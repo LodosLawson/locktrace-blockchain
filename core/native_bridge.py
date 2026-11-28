@@ -248,3 +248,91 @@ def get_shared_miner_engine():
                 _SHARED_MINER = LockTraceMinerEngine(preferred_engine="auto")
     return _SHARED_MINER
 
+
+# ── Hybrid Safe Batch SHA-256, Human-Challenge PoW & Chain-Link Verifier ──
+def fast_batch_sha256_hex(payloads: List[str]) -> List[str]:
+    """
+    Parallel SHA-256 hex hashing for pre-serialized canonical payloads.
+    Python retains canonical serialization SSOT -> zero cross-language consensus drift.
+    """
+    if not payloads:
+        return []
+    if is_rust_accelerated() and hasattr(_RUST_CORE, "batch_sha256_hex"):
+        try:
+            return list(_RUST_CORE.batch_sha256_hex(payloads))
+        except Exception:
+            pass
+    return [hashlib.sha256(str(p).encode("utf-8")).hexdigest() for p in payloads]
+
+
+def fast_verify_human_challenge_pow(challenge_prefix: str, nonce: str, difficulty_bits: int) -> bool:
+    """
+    Zero-allocation leading-zero-bit check for SHA-256(f"{challenge_prefix}:{nonce}").
+    Delegates to Rust native engine when active, with identical Python fallback.
+    """
+    try:
+        bits = int(difficulty_bits)
+        if not challenge_prefix or not nonce or bits < 1 or bits > 32:
+            return False
+    except Exception:
+        return False
+
+    if is_rust_accelerated() and hasattr(_RUST_CORE, "verify_human_challenge_pow"):
+        try:
+            return bool(_RUST_CORE.verify_human_challenge_pow(str(challenge_prefix), str(nonce), bits))
+        except Exception:
+            pass
+
+    digest = hashlib.sha256(f"{challenge_prefix}:{nonce}".encode("utf-8")).digest()
+    full_bytes = bits // 8
+    rem_bits = bits % 8
+    if any(b != 0 for b in digest[:full_bytes]):
+        return False
+    if rem_bits > 0:
+        mask = (0xFF << (8 - rem_bits)) & 0xFF
+        if (digest[full_bytes] & mask) != 0:
+            return False
+    return True
+
+
+def fast_verify_chain_links(blocks: List[Tuple[int, str, str, str, List[str], int]]) -> Tuple[bool, str]:
+    """
+    Pure cryptographic chain-linkage, PoW leading-zero, and Merkle-root batch verifier.
+    Each tuple: (block_index, expected_hash, previous_hash, declared_merkle_root, tx_hashes, min_leading_zeros).
+    Zero economic/business rules duplicated in Rust.
+    """
+    if not blocks:
+        return True, "Empty chain slice verified."
+    if is_rust_accelerated() and hasattr(_RUST_CORE, "verify_chain_links_batch"):
+        try:
+            ok, msg = _RUST_CORE.verify_chain_links_batch(blocks)
+            return bool(ok), str(msg)
+        except Exception:
+            pass
+
+    # Identical pure-Python fallback
+    for i in range(1, len(blocks)):
+        prev = blocks[i - 1]
+        curr = blocks[i]
+        if int(curr[0]) != int(prev[0]) + 1:
+            return False, f"Block index discontinuity: {prev[0]} followed by {curr[0]}"
+        if str(curr[2]).lower() != str(prev[1]).lower():
+            return False, f"Broken previous_hash link at block #{curr[0]}"
+
+    for idx, hash_hex, _prev_hash, merkle_hex, tx_hashes, min_zeros in blocks:
+        h = str(hash_hex or "").lower()
+        if len(h) != 64 or not all(c in "0123456789abcdef" for c in h):
+            return False, f"Invalid 64-char hex block hash at block #{idx}"
+        if int(idx) > 0 and int(min_zeros) > 0:
+            req = min(int(min_zeros), 64)
+            if not h.startswith("0" * req):
+                return False, f"Block #{idx} hash does not meet {req} leading-zero PoW target"
+        if merkle_hex and tx_hashes:
+            try:
+                calc = fast_compute_merkle_root(tx_hashes)
+            except ValueError as e:
+                return False, f"Merkle root error at block #{idx}: {e}"
+            if calc.lower() != str(merkle_hex).lower():
+                return False, f"Merkle root mismatch at block #{idx}"
+    return True, f"Verified {len(blocks)} blocks cryptographically."
+

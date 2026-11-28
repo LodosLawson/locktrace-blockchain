@@ -1458,8 +1458,8 @@ def _verify_human_proof(data: dict, ip: str) -> Tuple[bool, str]:
     if not hmac.compare_digest(sig, expected_sig):
         return False, "Invalid human verification challenge signature or IP mismatch."
 
-    digest = hashlib.sha256(f"{challenge_id}:{salt}:{nonce_str}".encode("utf-8")).digest()
-    if _count_leading_zero_bits(digest) < difficulty_bits:
+    from core.native_bridge import fast_verify_human_challenge_pow
+    if not fast_verify_human_challenge_pow(f"{challenge_id}:{salt}", nonce_str, difficulty_bits):
         return False, "Human verification proof-of-work did not meet required difficulty."
 
     with _HUMAN_CHALLENGE_LOCK:

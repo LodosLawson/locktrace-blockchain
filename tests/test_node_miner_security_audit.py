@@ -388,6 +388,49 @@ class TestNodeMinerSecurityAudit(unittest.TestCase):
         self.assertIn("MAX_POW_NONCES_PER_CALL", pow_rs)
         self.assertIn("is_valid_hex64", compact_rs)
         self.assertIn("serde_json::from_str", compact_rs)
+        self.assertIn("#![forbid(unsafe_code)]", lib_rs)
+
+    # ── 9. Hybrid Rust/Python Bridge Parity (Hash Batch, Human PoW, Chain Links) ─
+    def test_hybrid_native_bridge_hash_pow_and_chain_links(self):
+        from core.native_bridge import (
+            fast_batch_sha256_hex,
+            fast_verify_human_challenge_pow,
+            fast_verify_chain_links,
+            fast_compute_merkle_root,
+        )
+        hashes = fast_batch_sha256_hex(["hello", ""])
+        self.assertEqual(hashes[0], "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
+        self.assertEqual(hashes[1], "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+
+        # Human-challenge PoW parity
+        prefix = "chal-test:salt-1"
+        found_nonce = None
+        for n in range(5000):
+            if fast_verify_human_challenge_pow(prefix, str(n), 8):
+                found_nonce = str(n)
+                break
+        self.assertIsNotNone(found_nonce)
+        self.assertTrue(fast_verify_human_challenge_pow(prefix, found_nonce, 8))
+        self.assertFalse(fast_verify_human_challenge_pow("", found_nonce, 8))
+
+        # Chain-link batch verification parity
+        tx0 = "a" * 64
+        tx1 = "b" * 64
+        m0 = fast_compute_merkle_root([tx0])
+        m1 = fast_compute_merkle_root([tx1])
+        h0 = "000" + "1" * 61
+        h1 = "0000" + "2" * 60
+        ok, _ = fast_verify_chain_links([
+            (0, h0, "0" * 64, m0, [tx0], 0),
+            (1, h1, h0, m1, [tx1], 4),
+        ])
+        self.assertTrue(ok)
+        ok_bad, msg_bad = fast_verify_chain_links([
+            (0, h0, "0" * 64, m0, [tx0], 0),
+            (1, h1, "f" * 64, m1, [tx1], 4),
+        ])
+        self.assertFalse(ok_bad)
+        self.assertIn("previous_hash", msg_bad)
 
 
 if __name__ == "__main__":

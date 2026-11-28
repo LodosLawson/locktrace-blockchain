@@ -1,5 +1,8 @@
+#![forbid(unsafe_code)]
+
 pub mod compact;
 pub mod crypto;
+pub mod hash_batch;
 pub mod merkle;
 pub mod pow;
 
@@ -90,6 +93,34 @@ fn serialize_compact_block_json(json_str: &str) -> PyResult<String> {
 }
 
 #[pyfunction]
+fn batch_sha256_hex(py: Python<'_>, payloads: Vec<String>) -> PyResult<Vec<String>> {
+    let res = py.detach(|| hash_batch::batch_sha256_hex(&payloads));
+    res.map_err(|e| pyo3::exceptions::PyValueError::new_err(e))
+}
+
+#[pyfunction]
+fn verify_human_challenge_pow(
+    challenge_id: &str,
+    nonce: &str,
+    difficulty_bits: u32,
+) -> PyResult<bool> {
+    Ok(hash_batch::verify_human_challenge_pow(
+        challenge_id,
+        nonce,
+        difficulty_bits,
+    ))
+}
+
+#[pyfunction]
+fn verify_chain_links_batch(
+    py: Python<'_>,
+    blocks: Vec<(u64, String, String, String, Vec<String>, u32)>,
+) -> PyResult<(bool, String)> {
+    let res = py.detach(|| hash_batch::verify_chain_links_batch(&blocks));
+    res.map_err(|e| pyo3::exceptions::PyValueError::new_err(e))
+}
+
+#[pyfunction]
 fn is_native_rust_active() -> PyResult<bool> {
     Ok(true)
 }
@@ -104,6 +135,9 @@ fn locktrace_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(solve_pow, m)?)?;
     m.add_function(wrap_pyfunction!(validate_compact_block_json, m)?)?;
     m.add_function(wrap_pyfunction!(serialize_compact_block_json, m)?)?;
+    m.add_function(wrap_pyfunction!(batch_sha256_hex, m)?)?;
+    m.add_function(wrap_pyfunction!(verify_human_challenge_pow, m)?)?;
+    m.add_function(wrap_pyfunction!(verify_chain_links_batch, m)?)?;
     m.add_function(wrap_pyfunction!(is_native_rust_active, m)?)?;
     m.add("__version__", "2.24.0")?;
     Ok(())
