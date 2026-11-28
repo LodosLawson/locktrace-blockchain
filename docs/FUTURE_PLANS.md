@@ -41,3 +41,19 @@ BlocTag / LockTrace'in temel amacı, insanların düşüncelerini sansürsüz ve
 - Opsiyonel **zk-SNARK** korumalı transferler.
 - SECP256k1 üzerinden uçtan uca şifreli (**E2EE ECDH**) merkeziyetsiz direkt mesajlaşma.
 - Geçici köprü (`15–50 BCT`) ve Layer-1 transfer (`Min 3 BCT`) güvenlik limitlerinin ağ olgunlaştıkça kademeli olarak kaldırılması.
+
+## 6. Gizli Node (Stealth Node) & Lokasyonsuz P2P Keşif Mimarisi
+- **Hedef:** Bir operatörün kendi düğümünü (`node_runner.py`) gerçek IP adresi ve fiziksel lokasyonu **kesinlikle tespit edilemeyecek şekilde** çalıştırabilmesi; buna rağmen tüm nodeların birbirini bulup blok/işlem senkronize edebilmesi.
+- **Uygulama Yöntemleri:**
+  1. **Tor v3 Onion Services (`.onion` P2P Adresleri — Birincil Katman):**
+     - Her gizli node kendi makinesinde bir Tor v3 gizli servisi (`...onion:5000`) açar.
+     - P2P eş listesinde (`peers`) gerçek IP yerine yalnızca kriptografik `.onion` adresi duyurulur. Nodelar Tor tüneli üzerinden doğrudan Compact Block Relay alışverişi yapar; hiçbir düğüm diğerinin gerçek IP'sini veya ülkesini göremez.
+  2. **I2P (Garlic Routing) Yedek Katmanı:**
+     - Tor trafiğinin engellendiği bölgelerde `.b32.i2p` adresleri üzerinden ikinci anonim P2P kanalı sağlanır.
+  3. **IP'den Bağımsız Kriptografik Kimlik & Stake Tabanlı Sybil Koruması:**
+     - Nodelar birbirini IP ile değil, SECP256k1 imzalı `NodeID` + `BCT...` adresi ile doğrular.
+     - Gizli (`.onion`) nodelarda IPv4 `/24` yerine zincir üstü **`1,000 BCT` Validator Stake** doğal ve kırılamaz Sybil koruması işlevi görür.
+  4. **DHT & Circuit Relay (NAT / Port Açmadan Keşif):**
+     - Ev internetinden port yönlendirme yapmadan gizli node çalıştırmak için **Kademlia DHT + Circuit Relay / Rendezvous** mekanizmasıyla merkeziyetsiz eş keşfi yapılır.
+  5. **Hibrit Köprü Nodelar (Clearnet ↔ Onion Dual-Stack):**
+     - Hem açık internetten hem `.onion` ağından bağlı gönüllü hibrit nodelar, gizli nodelar ile açık nodelar arasında kesintisiz blok köprüsü kurarak ağın bölünmesini engeller.
