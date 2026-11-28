@@ -30,7 +30,7 @@ fn batch_verify_signatures(py: Python<'_>, items: Vec<(String, String, String)>)
             MAX_BATCH_SIGS
         )));
     }
-    let res = py.detach(|| {
+    let res = py.allow_threads(|| {
         crypto::batch_verify_signatures(&items)
     });
     Ok(res)
@@ -45,7 +45,7 @@ fn compute_merkle_root(py: Python<'_>, tx_hashes: Vec<String>) -> PyResult<Strin
             MAX_MERKLE_LEAVES
         )));
     }
-    let res = py.detach(|| {
+    let res = py.allow_threads(|| {
         merkle::compute_merkle_root(&tx_hashes)
     });
     res.map_err(|e| pyo3::exceptions::PyValueError::new_err(e))
@@ -70,7 +70,7 @@ fn solve_pow(
     max_nonces: u64,
     start_nonce: u64,
 ) -> PyResult<(bool, u64, String, f64)> {
-    let res = py.detach(|| {
+    let res = py.allow_threads(|| {
         pow::solve_pow(prefix, suffix, target_difficulty, max_nonces, start_nonce)
     });
     Ok(res)
@@ -94,7 +94,7 @@ fn serialize_compact_block_json(json_str: &str) -> PyResult<String> {
 
 #[pyfunction]
 fn batch_sha256_hex(py: Python<'_>, payloads: Vec<String>) -> PyResult<Vec<String>> {
-    let res = py.detach(|| hash_batch::batch_sha256_hex(&payloads));
+    let res = py.allow_threads(|| hash_batch::batch_sha256_hex(&payloads));
     res.map_err(|e| pyo3::exceptions::PyValueError::new_err(e))
 }
 
@@ -116,7 +116,7 @@ fn verify_chain_links_batch(
     py: Python<'_>,
     blocks: Vec<(u64, String, String, String, Vec<String>, u32)>,
 ) -> PyResult<(bool, String)> {
-    let res = py.detach(|| hash_batch::verify_chain_links_batch(&blocks));
+    let res = py.allow_threads(|| hash_batch::verify_chain_links_batch(&blocks));
     res.map_err(|e| pyo3::exceptions::PyValueError::new_err(e))
 }
 
