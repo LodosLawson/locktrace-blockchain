@@ -42,18 +42,16 @@ BlocTag / LockTrace'in temel amacı, insanların düşüncelerini sansürsüz ve
 - SECP256k1 üzerinden uçtan uca şifreli (**E2EE ECDH**) merkeziyetsiz direkt mesajlaşma.
 - Geçici köprü (`15–50 BCT`) ve Layer-1 transfer (`Min 3 BCT`) güvenlik limitlerinin ağ olgunlaştıkça kademeli olarak kaldırılması.
 
-## 6. Gizli Node (Stealth Node) & Lokasyonsuz P2P Keşif Mimarisi
-- **Hedef:** Bir operatörün kendi düğümünü (`node_runner.py`) gerçek IP adresi ve fiziksel lokasyonu **kesinlikle tespit edilemeyecek şekilde** çalıştırabilmesi; buna rağmen tüm nodeların birbirini bulup blok/işlem senkronize edebilmesi.
-- **Uygulama Yöntemleri:**
-  1. **Tor v3 Onion Services (`.onion` P2P Adresleri — Birincil Katman):**
-     - Her gizli node kendi makinesinde bir Tor v3 gizli servisi (`...onion:5000`) açar.
-     - P2P eş listesinde (`peers`) gerçek IP yerine yalnızca kriptografik `.onion` adresi duyurulur. Nodelar Tor tüneli üzerinden doğrudan Compact Block Relay alışverişi yapar; hiçbir düğüm diğerinin gerçek IP'sini veya ülkesini göremez.
-  2. **I2P (Garlic Routing) Yedek Katmanı:**
-     - Tor trafiğinin engellendiği bölgelerde `.b32.i2p` adresleri üzerinden ikinci anonim P2P kanalı sağlanır.
-  3. **IP'den Bağımsız Kriptografik Kimlik & Stake Tabanlı Sybil Koruması:**
-     - Nodelar birbirini IP ile değil, SECP256k1 imzalı `NodeID` + `BCT...` adresi ile doğrular.
-     - Gizli (`.onion`) nodelarda IPv4 `/24` yerine zincir üstü **`1,000 BCT` Validator Stake** doğal ve kırılamaz Sybil koruması işlevi görür.
-  4. **DHT & Circuit Relay (NAT / Port Açmadan Keşif):**
-     - Ev internetinden port yönlendirme yapmadan gizli node çalıştırmak için **Kademlia DHT + Circuit Relay / Rendezvous** mekanizmasıyla merkeziyetsiz eş keşfi yapılır.
-  5. **Hibrit Köprü Nodelar (Clearnet ↔ Onion Dual-Stack):**
-     - Hem açık internetten hem `.onion` ağından bağlı gönüllü hibrit nodelar, gizli nodelar ile açık nodelar arasında kesintisiz blok köprüsü kurarak ağın bölünmesini engeller.
+## 6. Opsiyonel Gizli Node (Stealth Mode — `--stealth`) & Lokasyonsuz P2P Mimarisi
+- **Tasarım Kararı (Opt-In / Varsayılan Değil):**
+  - Gizli mod **varsayılan olmayacaktır**; standart nodelar yüksek hız için normal internet (Clearnet) üzerinden çalışmaya devam eder.
+  - İsteyen operatörler ve gizlilik odaklı topluluk grupları `node_runner.py --stealth` (veya arayüzden seçilebilir mod) ile düğümlerini **opsiyonel olarak** gizli modda çalıştırarak hem kendi fiziksel lokasyonlarını hem de kendilerine bağlanan kullanıcıları koruyabilecektir.
+- **Seçilen En Güvenli Mimari:** **Tor v3 Onion Services (`.onion`) + `1,000 BCT` Stake Kimliği + Hibrit Köprü Nodelar**
+  - Her gizli node otomatik bir Tor v3 servisi (`...onion:5000`) açar; gerçek IP ve fiziksel lokasyon ağa asla duyurulmaz, port açma gerekmez, uçtan uca şifrelidir (MITM bağışıklığı).
+  - Hem Clearnet hem `.onion` bağlı gönüllü hibrit nodelar gizli ve açık nodelar arasında köprü kurar (ağ bölünmesi oluşmaz).
+  - *(İleride 2. fazda Tor engelli bölgeler için yedek olarak I2P `.b32.i2p` eklenebilir.)*
+- **Güvenlik Açığı Oluşturmamak İçin Zorunlu 4 Uygulama Kuralı:**
+  1. **Sybil / Eclipse Koruması:** `.onion` adresleri ücretsiz üretilebildiği için Quorum ödülleri yalnızca zincir üstü **`1,000 BCT` kilitli Validator Stake + SECP256k1 imzası** ile sınırlandırılır; peer listesinde `.onion` / clearnet dengesi zorunlu tutulur.
+  2. **SSRF & DNS Sızıntısı Engeli:** Mevcut SSRF kalkanı (`127.0.0.1`, `10.x`, `192.168.x` engeli) korunur; `.onion` trafiği yalnızca yerel Tor SOCKS5 (`socks5h://`, uzaktan DNS çözümlemeli) üzerinden çıkar.
+  3. **Sıfır IP Sızıntısı İzolasyonu:** `--stealth` modundaki bir node asla doğrudan açık IP'sinden HTTP isteği atmaz ve kendi açık IP'sini `peers` listesine yazmaz.
+  4. **Slowloris / Tor DoS Koruması:** Gizli peer bağlantılarında sıkı zaman aşımı (`8 sn`), eşzamanlı bağlantı tavanı ve **Compact Block Relay (~7.5 KB)** limiti zorunlu tutulur.
