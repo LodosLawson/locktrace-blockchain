@@ -45,12 +45,14 @@ pub fn solve_pow(
     base_hasher.update(prefix.as_bytes());
 
     // AUD16-01 & AUD17B-02: Clamp max_nonces to remaining nonces until u64::MAX without overflow
+    // Hard per-call ceiling prevents unbounded Rayon pool spin from a single FFI invocation.
+    const MAX_POW_NONCES_PER_CALL: u64 = 50_000_000;
     let remaining_nonces = if start_nonce == u64::MAX {
         1
     } else {
         (u64::MAX - start_nonce).saturating_add(1)
     };
-    let effective_max = max_nonces.min(remaining_nonces);
+    let effective_max = max_nonces.min(MAX_POW_NONCES_PER_CALL).min(remaining_nonces);
     if effective_max == 0 {
         return (false, 0, String::new(), 0.0);
     }

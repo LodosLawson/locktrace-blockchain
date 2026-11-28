@@ -650,6 +650,7 @@ class Blockchain:
             "transfer", "space_post", "space_like", "space_comment", "space_follow",
             "space_royalty_transfer", "space_royalty_transfer_all",
             "bns_register", "bns_transfer", "bns_set_price", "bns_buy",
+            "bns_set_primary", "bns_offer", "bns_cancel_offer",
             "bns_accept_offer", "avatar_mint", "avatar_equip",
             "room_create", "room_set_avatar", "room_transfer", "room_topic", "room_reply", "room_upvote",
             "room_verify"
@@ -5189,7 +5190,7 @@ class Blockchain:
                 rec = normalize_bct_address(tx.receiver)
                 snd = normalize_bct_address(tx.sender)
                 amt_u = _to_units(tx.amount)
-                if snd != VALIDATOR_STAKE_VAULT_ADDRESS or not rec:
+                if snd != VALIDATOR_STAKE_VAULT_ADDRESS or not rec or rec in self.slashed_validators:
                     evict_hashes.add(tx.hash())
                     continue
                 user_staked = available_stakes.get(rec, 0)
@@ -5213,11 +5214,17 @@ class Blockchain:
             elif tx.amount > 0:
                 snd = normalize_bct_address(tx.sender)
                 amt_u = _to_units(tx.amount)
+                is_sender_pays = (
+                    tx.tx_type == "transfer"
+                    and isinstance(tx.extra_data, dict)
+                    and tx.extra_data.get("fee_mode") == "sender_pays"
+                )
+                debit_u = amt_u + (_to_units(tx.fee) if is_sender_pays else 0)
                 if snd and snd not in ("GENESIS_VAULT", "GENESIS", TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS):
-                    if available_units.get(snd, 0) < amt_u:
+                    if available_units.get(snd, 0) < debit_u:
                         evict_hashes.add(tx.hash())
                         continue
-                    available_units[snd] -= amt_u
+                    available_units[snd] -= debit_u
             valid_txs.append(tx)
 
         if evict_hashes:
@@ -5436,7 +5443,17 @@ class Blockchain:
             clean_pub = (public_key or "").strip() or self.wallets.get(clean_miner, {}).get("public_key", "")
             if not clean_pub or not signature:
                 return False, "Miner ECDSA signature (public_key + signature) is required to submit a block.", None
-            if public_key_to_address(clean_pub) != clean_miner:
+            direct_owner = (public_key_to_address(clean_pub) == clean_miner)
+            delegated_node_owner = False
+            if not direct_owner and node_id and node_id in self.nodes:
+                reg_node = self.nodes[node_id]
+                if (
+                    reg_node.get("auth_verified")
+                    and normalize_bct_address(reg_node.get("miner_address", "")) == clean_miner
+                    and str(reg_node.get("owner_public_key", "")).strip() == clean_pub
+                ):
+                    delegated_node_owner = True
+            if not direct_owner and not delegated_node_owner:
                 return False, "Miner public key does not match miner wallet address!", None
 
             header_auth_msg = f"SUBMIT_BLOCK:{submitted_idx}:{submitted_hash}:{submitted_nonce}:{clean_miner}"
@@ -5471,6 +5488,9 @@ class Blockchain:
             raw_txs = block_data.get("transactions", [])
             if not isinstance(raw_txs, list) or not raw_txs:
                 return False, "Empty block not accepted.", None
+            max_block_txs = int(getattr(Config, "MAX_BLOCK_TRANSACTIONS", 5000))
+            if len(raw_txs) > max_block_txs:
+                return False, f"Block exceeds maximum transaction limit ({max_block_txs}).", None
 
             mempool_by_hash = {tx.hash(): tx for tx in self.pending_transactions}
             matched_user_txs: List[Transaction] = []
@@ -5685,6 +5705,11 @@ class Blockchain:
                 }
                 self.slashed_validators[clean_miner] = slash_info
                 storage.save_slashed_validator(clean_miner, slash_info)
+                # Purge any pending unstake transactions from the slashed validator immediately
+                self.pending_transactions = [
+                    t for t in self.pending_transactions
+                    if not (t.tx_type == "validator_unstake" and normalize_bct_address(t.receiver) == clean_miner)
+                ]
                 return False, f"Equivocation detected on block #{block_index}! Validator stake has been slashed.", None
             if clean_miner in self.slashed_validators:
                 return False, "Validator has been slashed for equivocation.", None

@@ -260,6 +260,18 @@ class PushNotificationService:
                     oldest_id = existing[0][0]
                     cur.execute("DELETE FROM push_subscriptions WHERE id = ?", (oldest_id,))
 
+                # Ownership guard: Prevent hijacking an existing push endpoint bound to another wallet
+                cur.execute(
+                    "SELECT wallet_address, auth FROM push_subscriptions WHERE endpoint = ?",
+                    (endpoint,)
+                )
+                conflict_row = cur.fetchone()
+                if conflict_row:
+                    existing_owner = normalize_bct_address(str(conflict_row[0] or ""))
+                    existing_auth = str(conflict_row[1] or "")
+                    if existing_owner != clean_addr and not secrets.compare_digest(existing_auth, auth):
+                        return False, "This push endpoint is already bound to another wallet."
+
                 # Upsert current subscription
                 cur.execute("""
                     INSERT INTO push_subscriptions 
@@ -388,7 +400,7 @@ class PushNotificationService:
 
     def get_subscriptions_for_wallet(self, wallet_address: str) -> List[Dict[str, Any]]:
         """Retrieve all active push subscriptions for a wallet."""
-        clean_addr = (wallet_address or "").strip()
+        clean_addr = normalize_bct_address((wallet_address or "").strip())
         if not clean_addr:
             return []
         with self.lock:

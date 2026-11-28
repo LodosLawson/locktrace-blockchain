@@ -126,16 +126,18 @@ class LockTraceMinerEngine:
 
         if self.gpu_ready and self.preferred_engine != "cpu":
             return {
-                "active_engine": f"Multi-Worker Engine ({cpu_count} Cores + OpenCL Ready)",
+                "active_engine": f"CPU Multi-Worker ({cpu_count} Threads | OpenCL Device Detected)",
                 "device_name": self.gpu_device_name,
                 "platform": self.gpu_platform_name,
                 "gpu_available": True,
+                "opencl_kernel_active": False,
             }
         return {
             "active_engine": f"CPU Multi-Worker ({cpu_count} Cores)",
             "device_name": "Host Processor",
             "platform": sys.platform,
             "gpu_available": self.gpu_ready,
+            "opencl_kernel_active": False,
         }
 
     def solve_pow(

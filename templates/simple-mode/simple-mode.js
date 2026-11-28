@@ -5108,6 +5108,10 @@
 
         if (typeof window.requestNewWallet === 'function') {
           await window.requestNewWallet();
+          // Scrub plaintext 12-word recovery phrase from JS memory immediately after creation
+          simpleState.seedMnemonic = '';
+          simpleState.seedSavedConfirmed = false;
+          try { previewMnemonicPhrase = ''; } catch (_e) { }
           navigateToSimpleScreen('SCR-SPC-03');
         }
       } catch (err) {
@@ -7424,6 +7428,9 @@
         simpleState.activeScreen = 'SCR-ONB-01';
       }
       applySimpleModeState(true, false);
+    } else {
+      // Prevent desktop blank screen when html.bloctag-simple-mode was pre-applied at boot
+      applySimpleModeState(false, false);
     }
     evaluateMobileGates(false);
 

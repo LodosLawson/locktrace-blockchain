@@ -28,6 +28,7 @@ update*.tar.gz
 *.tar.gz
 .env
 .env.*
+*.env
 !.env.example
 .netlify/
 node_modules/
@@ -43,6 +44,7 @@ repomix-output*
 output/
 
 backups/
+.backups/
 
 scratch/
 

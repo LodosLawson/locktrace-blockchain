@@ -33,7 +33,9 @@ class SQLiteStorage:
     def __init__(self, db_path: str):
         self.db_path = db_path
         self._local = threading.local()
-        os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
+        db_dir = os.path.dirname(self.db_path)
+        if db_dir:
+            os.makedirs(db_dir, exist_ok=True)
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
@@ -336,15 +338,17 @@ class SQLiteStorage:
             conn.close()
 
     def load_full_state(self) -> Optional[Tuple[int, dict]]:
-        """Loads full ledger state, shared mempool, and current revision from SQLite WAL."""
+        """Loads full ledger state, shared mempool, and current revision from SQLite WAL atomically."""
         conn = self._connect()
         try:
+            conn.execute("BEGIN DEFERRED;")
             cur = conn.execute(
                 "SELECT block_index, hash, previous_hash, merkle_root, timestamp, nonce, miner, version, transactions_json "
                 "FROM blocks ORDER BY block_index ASC;"
             )
             block_rows = cur.fetchall()
             if not block_rows:
+                conn.execute("COMMIT;")
                 return None
 
             meta_rows = conn.execute("SELECT key, value FROM meta;").fetchall()
@@ -412,6 +416,7 @@ class SQLiteStorage:
             except Exception:
                 pending_asset_transfers = {}
 
+            conn.execute("COMMIT;")
             return revision, {
                 "chain": chain_dicts,
                 "pending_transactions": pending_txs,
@@ -424,6 +429,13 @@ class SQLiteStorage:
                 "total_transactions": int(meta.get("total_transactions", "0")),
                 "total_fees_collected": float(meta.get("total_fees_collected", "0.0")),
             }
+        except Exception:
+            try:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK;")
+            except Exception:
+                pass
+            raise
         finally:
             conn.close()
 

@@ -822,3 +822,14 @@ LockTrace v2.8.9 sürümü ile çözülen 8 kritik bulgu ve optimizasyon:
    - Mobil giriş ekranlarına dairesel beyaz arka planlı gerçek BlocTag logosu (`/icons/icon-192.png`) eklendi; Pro Mod Reels akışında çakışma ve alt menü arkasında kesilme `fitProReelsStreamHeight` ile giderildi.
 4. **Geçici Köprü (15–50 BCT) & L1 Transfer (Min 3 BCT) Limitleri, API Anti-Bot Kalkanı & Cloudflare R2 Canlı Yedekleme:**
    - Çift yönlü köprü limiti (`15–50 BCT`, `%0.20` ücret) ve L1 minimum transfer (`3.00 BCT`) tüm backend + arayüz katmanlarında senkronize edildi. `/api/v1/auth/human-challenge` uyarlanabilir tek kullanımlık API PoW + IP başına 24 saatte 1 hoş geldin bonusu + Turnstile kancası, **Cloudflare R2 + Litestream** canlı SQLite WAL replikasyonu ve **AMM v2.2 (2–10 dk 3 cüzdan BTC/ETH/XRP senkron)** devreye alındı.
+
+## 🛡️ 46. BlocTag / LockTrace v2.24.0: Tam Katman Güvenlik Denetimi, Rust/Node Sertleştirmesi & wBCT 2/3 Safe Multisig Yönetişimi
+
+1. **Base Mainnet wBCT 2/3 Safe Multisig Yönetişim Devri (`Ownable2Step`):**
+   - `WrappedBlocTag` (`0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28`) kontrat sahipliği `transferOwnership` → `acceptOwnership` ile **2/3 Safe Multisig** (`0x59699Ae96C27164dd4f5c048c84d41662FcE8620`) adresine devredilerek tek-anahtarlı yönetim riski kalıcı olarak kaldırıldı.
+2. **Köprü, Relayer & AMM Bot Güvenlik Sertleştirmesi:**
+   - `/api/v1/bridge/claim_burn` DB yazımından önce Base on-chain doğrulama yapacak şekilde sertleştirildi (front-running DB zehirleme koruması); `_verify_l1_bridge_lock_tx` onaylı blok şartı ve `BridgeRelayer` çoklu-blok kesinlik (`depth >= 3`) kontrolü eklendi; `wbct_market_maker.py` içine `%3` `MAX_SLIPPAGE_BPS` (`amountOutMinimum`), `120s` deadline ve EIP-1559 gas eklendi.
+3. **Konsensüs, Defter, SQLite & Push/API Düzeltmeleri:**
+   - Slashed validator bekleyen unstake işlemleri mempool'dan anında atılıyor; `sender_pays` mempool ödeme gücü ve 3 BNS işleminde arz korunumu (`fee_bearing_types`) düzeltildi; `SQLiteStorage.load_full_state()` atomik `BEGIN DEFERRED` snapshot'a alındı; `/api/v1/notifications/test-push` 500 hatası, Push endpoint devralma koruması, Thirdweb Admin API koruması ve CORS/PNA sertleştirmesi uygulandı.
+4. **`node_runner.py`, Rust (`locktrace_rs` v2.24.0) & Frontend/PWA:**
+   - `node_runner.py` SSRF 3xx yönlendirme engeli, v2.21+ PoW zorluk eşitliği, çok çekirdekli/Rust madenci ve ayrı `--wallet` ödeme imzası eklendi; Rust FFI DoS sınırları (`50K` batch/merkle, `50M` PoW, 64-hex + JSON `compact.rs`) eklendi; Frontend DOM özel anahtar temizliği, CSPRNG zorunluluğu, SW MIME önbellek koruması, masaüstü Simple Mode fix'i ve **23/23 yerel güvenlik testi** doğrulandı.

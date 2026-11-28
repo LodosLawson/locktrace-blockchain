@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.11.0)
+LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.24.0)
 ============================================================================================
-Run your own independent archival validator, Proof-of-Work miner (CPU & GPU Accelerated),
+Run your own independent archival validator, Proof-of-Work miner (Rust Rayon / Multi-Worker CPU),
 and cryptographically verified decentralized Web Wallet on Linux, macOS, or Windows with
 ZERO external Python package dependencies!
 
@@ -44,6 +44,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -53,7 +54,7 @@ logger = logging.getLogger("LockTraceNode")
 
 DEFAULT_SEED = "https://www.locktrace.space"
 FALLBACK_SEED = "http://129.151.205.219"
-VERSION = "2.23.0"
+VERSION = "2.24.0"
 
 # ═════════════════════════════════════════════════════════════════════
 # HIGH-PERFORMANCE MINING ENGINE (OPENCL GPU & MULTI-WORKER CPU)
@@ -113,15 +114,22 @@ class LockTraceMinerEngine:
                 ctypes.c_void_p, ctypes.c_uint64, ctypes.c_uint32,
                 ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_uint32)
             ]
-            devices = (ctypes.c_void_p * 8)()
             CL_DEVICE_TYPE_ALL = 0xFFFFFFFF
             err = self._cl.clGetDeviceIDs(
-                self._cl_platform, CL_DEVICE_TYPE_ALL, 8, devices, ctypes.byref(num_devices)
+                self._cl_platform, CL_DEVICE_TYPE_ALL, 0, None, ctypes.byref(num_devices)
             )
             if err != 0 or num_devices.value == 0:
                 return
 
-            dev_idx = min(self.device_id, num_devices.value - 1)
+            dev_count = int(num_devices.value)
+            devices = (ctypes.c_void_p * dev_count)()
+            err = self._cl.clGetDeviceIDs(
+                self._cl_platform, CL_DEVICE_TYPE_ALL, dev_count, devices, None
+            )
+            if err != 0:
+                return
+
+            dev_idx = min(max(0, int(self.device_id)), dev_count - 1)
             self._cl_device = devices[dev_idx]
 
             dev_buf = ctypes.create_string_buffer(1024)
@@ -135,19 +143,33 @@ class LockTraceMinerEngine:
             self.gpu_ready = False
 
     def get_engine_info(self) -> dict:
+        cpu_count = os.cpu_count() or 4
+        try:
+            from core.native_bridge import is_rust_accelerated
+            if is_rust_accelerated():
+                return {
+                    "active_engine": f"Rust Rayon Parallel Core ({cpu_count} Threads)",
+                    "device_name": "SIMD/Rayon Native Accelerated Core",
+                    "platform": sys.platform,
+                    "gpu_available": self.gpu_ready,
+                    "opencl_kernel_active": False,
+                }
+        except Exception:
+            pass
         if self.gpu_ready and self.preferred_engine != "cpu":
             return {
-                "active_engine": "GPU (OpenCL Accelerated)",
+                "active_engine": f"CPU Multi-Worker ({cpu_count} Threads | OpenCL Device Detected)",
                 "device_name": self.gpu_device_name,
                 "platform": self.gpu_platform_name,
                 "gpu_available": True,
+                "opencl_kernel_active": False,
             }
-        cpu_count = os.cpu_count() or 4
         return {
-            "active_engine": f"CPU Multi-Worker ({cpu_count} Cores)",
+            "active_engine": f"CPU Multi-Worker ({cpu_count} Threads)",
             "device_name": "Host Processor",
             "platform": sys.platform,
             "gpu_available": self.gpu_ready,
+            "opencl_kernel_active": False,
         }
 
     def solve_pow(
@@ -158,47 +180,93 @@ class LockTraceMinerEngine:
         stop_event: threading.Event = None,
         start_nonce: int = 0
     ) -> tuple:
-        dummy = dict(block_candidate)
-        sentinel = f"__LOCKTRACE_NONCE_SENTINEL_{id(dummy)}__"
-        dummy["nonce"] = sentinel
-        serialized = json.dumps(dummy, sort_keys=True)
-        parts = serialized.split(f'"{sentinel}"')
-        if len(parts) != 2:
+        try:
+            target_diff = int(target_difficulty)
+            if target_diff < 1 or target_diff > 64:
+                return False, 0, "", 0.0
+        except Exception:
             return False, 0, "", 0.0
 
-        prefix = parts[0]
-        suffix = parts[1]
-        target_prefix = "0" * int(target_difficulty)
+        dummy = dict(block_candidate)
+        sentinel = f"__LOCKTRACE_NONCE_{secrets.token_hex(16)}__"
+        dummy["nonce"] = sentinel
+        serialized = json.dumps(dummy, sort_keys=True)
+        target_token = f'"nonce": "{sentinel}"'
+        token_pos = serialized.find(target_token)
+        if token_pos == -1:
+            return False, 0, "", 0.0
 
-        t_start = time.perf_counter()
-        solved_nonce = -1
-        solved_hash = ""
-        hashes_computed = 0
+        prefix = serialized[:token_pos + len('"nonce": ')]
+        suffix = serialized[token_pos + len(target_token):]
+        target_prefix = "0" * target_diff
 
         s_nonce = max(0, int(start_nonce))
-        end_nonce = s_nonce + max(1, int(max_nonces))
-        batch_size = 100_000
-        for base in range(s_nonce, end_nonce, batch_size):
-            if stop_event and stop_event.is_set():
-                break
+        max_n = max(1, int(max_nonces))
+        t_start = time.perf_counter()
 
-            limit = min(base + batch_size, end_nonce)
-            for n in range(base, limit):
-                candidate_str = prefix + str(n) + suffix
-                h = hashlib.sha256(candidate_str.encode("utf-8")).hexdigest()
-                hashes_computed += 1
-                if h.startswith(target_prefix):
-                    solved_nonce = n
-                    solved_hash = h
+        # 1. Native Rust Rayon acceleration when core.native_bridge is available
+        try:
+            from core.native_bridge import is_rust_accelerated, _RUST_CORE
+            if is_rust_accelerated() and _RUST_CORE is not None:
+                chunk_size = 200_000
+                scanned = 0
+                last_hr = 0.0
+                while scanned < max_n:
+                    if stop_event and stop_event.is_set():
+                        break
+                    batch = min(chunk_size, max_n - scanned)
+                    ok, nonce, h, hr = _RUST_CORE.solve_pow(prefix, suffix, target_diff, batch, s_nonce + scanned)
+                    last_hr = float(hr)
+                    if ok:
+                        return True, int(nonce), str(h), last_hr
+                    scanned += batch
+                return False, 0, "", last_hr
+        except Exception:
+            pass
+
+        # 2. Multi-Worker CPU Pool fallback (Zero external dependencies)
+        workers = max(1, min(os.cpu_count() or 4, 16))
+        end_nonce = s_nonce + max_n
+        chunk_size = max(10_000, min(50_000, (max_n + workers - 1) // workers))
+        found_flag = threading.Event()
+        result_box = {"nonce": -1, "hash": ""}
+        hashes_lock = threading.Lock()
+        total_hashes = [0]
+        base_sha = hashlib.sha256(prefix.encode("utf-8"))
+        suffix_bytes = suffix.encode("utf-8")
+
+        def _worker(w_start: int, w_end: int):
+            local_count = 0
+            for n in range(w_start, w_end):
+                if found_flag.is_set() or (stop_event and stop_event.is_set()):
                     break
+                h_ctx = base_sha.copy()
+                h_ctx.update(str(n).encode("ascii"))
+                h_ctx.update(suffix_bytes)
+                h_hex = h_ctx.hexdigest()
+                local_count += 1
+                if h_hex.startswith(target_prefix):
+                    if not found_flag.is_set():
+                        found_flag.set()
+                        result_box["nonce"] = n
+                        result_box["hash"] = h_hex
+                    break
+            with hashes_lock:
+                total_hashes[0] += local_count
 
-            if solved_hash:
-                break
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = []
+            for base in range(s_nonce, end_nonce, chunk_size):
+                if found_flag.is_set() or (stop_event and stop_event.is_set()):
+                    break
+                futures.append(pool.submit(_worker, base, min(base + chunk_size, end_nonce)))
+            for f in futures:
+                f.result()
 
         elapsed = max(0.0001, time.perf_counter() - t_start)
-        hashrate = round(hashes_computed / elapsed, 2)
-        if solved_hash:
-            return True, solved_nonce, solved_hash, hashrate
+        hashrate = round(total_hashes[0] / elapsed, 2)
+        if result_box["hash"]:
+            return True, result_box["nonce"], result_box["hash"], hashrate
         return False, 0, "", hashrate
 
 ATOMIC_UNIT = 100_000_000
@@ -206,6 +274,13 @@ TOTAL_SUPPLY = 1_000_000_000_000.0
 TREASURY_ADDRESS = "BCT_HAZINE_0000000000000000000000000000000000000000"
 BRIDGE_VAULT_ADDRESS = "BCT_BRIDGE_VAULT_000000000000000000000000000000000"
 BLOCK_REWARD = 0.05
+POW_HARDENING_HEIGHT = 1304
+HARDENED_BASE_DIFFICULTY = 5
+HARDENED_MIN_DIFFICULTY = 4
+MAX_DIFFICULTY = 8
+MIN_TRANSACTION = 3.0
+MAX_TRANSACTION = 10_000_000.0
+MAX_BLOCK_TRANSACTIONS = 5_000
 
 # Official Immutable LockTrace Frontend Release Signing Trust Anchor (SECP256k1 Public Key)
 RELEASE_AUTHORITY_ADDRESS = "BCT885bc383a03ebed0aa11cedfbfac0d52be3d4080"
@@ -854,11 +929,22 @@ class LockTraceNode:
                 os.chmod(path, 0o600)
             except Exception:
                 pass
-        if private_key:
-            kp = PureSecp256k1.generate_keypair(private_key_hex=private_key)
-            with open(wallet_file, "w", encoding="utf-8") as f:
-                json.dump(kp, f, indent=2)
-            _lock_wallet_perms(wallet_file)
+        def _write_wallet_secure(path: str, payload: dict):
+            raw = json.dumps(payload, indent=2).encode("utf-8")
+            if os.name != "nt":
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(raw)
+            else:
+                with open(path, "wb") as f:
+                    f.write(raw)
+            _lock_wallet_perms(path)
+
+        env_key = os.environ.get("LOCKTRACE_NODE_PRIVATE_KEY", "").strip()
+        effective_key = (private_key or env_key).strip()
+        if effective_key:
+            kp = PureSecp256k1.generate_keypair(private_key_hex=effective_key)
+            _write_wallet_secure(wallet_file, kp)
             return kp
 
         if os.path.exists(wallet_file):
@@ -874,9 +960,7 @@ class LockTraceNode:
                 pass
 
         kp = PureSecp256k1.generate_keypair()
-        with open(wallet_file, "w", encoding="utf-8") as f:
-            json.dump(kp, f, indent=2)
-        _lock_wallet_perms(wallet_file)
+        _write_wallet_secure(wallet_file, kp)
         print("\n" + "=" * 72)
         print(" [NON-CUSTODIAL KEYGEN] Local SECP256k1 Validator Keypair Created!")
         print(f" Validator Node Key: {kp['address']}")
@@ -930,11 +1014,27 @@ class LockTraceNode:
         headers = {"User-Agent": f"LockTrace-Node/{VERSION}", "Content-Type": "application/json"}
         req = urllib.request.Request(url, data=body, headers=headers, method=method)
         is_local = "127.0.0.1" in target_base or "localhost" in target_base
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({})) if is_local else urllib.request.build_opener()
+
+        # SSRF Redirect Guard: Block 3xx redirects to prevent malicious peers from redirecting to internal IPs
+        class _SafeNoRedirectHandler(urllib.request.HTTPRedirectHandler):
+            def _block_redirect(self, req_obj, fp, code, msg, hdrs):
+                raise urllib.error.HTTPError(req_obj.full_url, code, "Redirect blocked by SSRF defense", hdrs, fp)
+            http_error_301 = _block_redirect
+            http_error_302 = _block_redirect
+            http_error_303 = _block_redirect
+            http_error_307 = _block_redirect
+            http_error_308 = _block_redirect
+
+        handlers = [_SafeNoRedirectHandler()]
+        if is_local:
+            handlers.append(urllib.request.ProxyHandler({}))
+        opener = urllib.request.build_opener(*handlers)
         try:
             with opener.open(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as he:
+            if he.code in (301, 302, 303, 307, 308):
+                return {"success": False, "message": "HTTP redirect blocked by SSRF defense", "_blocked": True, "_http_code": he.code}
             try:
                 return json.loads(he.read().decode("utf-8"))
             except Exception:
@@ -943,7 +1043,7 @@ class LockTraceNode:
             if not is_local and not base_url and self.seed_url != FALLBACK_SEED:
                 alt_req = urllib.request.Request(f"{FALLBACK_SEED}{endpoint}", data=body, headers=headers, method=method)
                 try:
-                    with urllib.request.urlopen(alt_req, timeout=timeout) as resp:
+                    with opener.open(alt_req, timeout=timeout) as resp:
                         return json.loads(resp.read().decode("utf-8"))
                 except Exception as e:
                     logger.debug(f"Fallback seed request failed: {e}")
@@ -1004,7 +1104,9 @@ class LockTraceNode:
 
                     if receiver == clean_addr:
                         exists = True
-                        if tx_type in net_credit_types:
+                        if tx_type == "transfer" and extra.get("fee_mode") == "sender_pays":
+                            units += amt_u
+                        elif tx_type in net_credit_types:
                             units += (amt_u - fee_u)
                         elif tx_type == "bns_transfer":
                             if receiver == TREASURY_ADDRESS:
@@ -1019,7 +1121,10 @@ class LockTraceNode:
                         units += (amt_u - fee_u)
                     if sender == clean_addr:
                         exists = True
-                        units -= amt_u
+                        if tx_type == "transfer" and extra.get("fee_mode") == "sender_pays":
+                            units -= (amt_u + fee_u)
+                        else:
+                            units -= amt_u
                         if not (tx_type == "validator_unstake" and sig_str and not sig_str.startswith("UNSTAKE_RELEASE_")):
                             nonce += 1
                     if tx_type in ("space_like", "space_comment") and extra.get("author") == clean_addr:
@@ -1386,23 +1491,32 @@ class LockTraceNode:
             return False, "Non-custodial ECDSA signature and public_key are required."
         if PureSecp256k1.public_key_to_address(pub) != sender:
             return False, "Public key does not match wallet address!"
-        if sig in self.used_client_sigs and time.time() - self.used_client_sigs[sig] < 600:
+
+        now_ts = time.time()
+        # Prune expired signatures to prevent unbounded memory growth (DoS)
+        if len(self.used_client_sigs) > 2000:
+            cutoff = now_ts - 600.0
+            self.used_client_sigs = {k: v for k, v in self.used_client_sigs.items() if v > cutoff}
+
+        if sig in self.used_client_sigs and now_ts - self.used_client_sigs[sig] < 600:
             return False, "Replay signature rejected."
 
         _, expected_nonce, _ = self.local_calc_balance_and_nonce(sender)
         client_nonce = data.get("nonce")
+        if client_nonce is None and ts is None:
+            return False, "Replay protection requires a valid nonce or timestamp."
         if client_nonce is not None and int(client_nonce) != expected_nonce:
             return False, f"Invalid transaction nonce. Expected: {expected_nonce}"
 
         for cand in canonical_variants:
             if ts is not None:
-                if abs(time.time() - float(ts)) > 300:
+                if abs(now_ts - float(ts)) > 300:
                     return False, "Signature timestamp expired."
                 msg = f"{cand}:{ts}:{expected_nonce}" if client_nonce is not None else f"{cand}:{ts}"
             else:
-                msg = f"{cand}:{expected_nonce}" if client_nonce is not None else cand
+                msg = f"{cand}:{expected_nonce}"
             if PureSecp256k1.verify_sha256(pub, msg, sig):
-                self.used_client_sigs[sig] = time.time()
+                self.used_client_sigs[sig] = now_ts
                 return True, ""
         return False, "Invalid ECDSA digital signature!"
 
@@ -1437,6 +1551,7 @@ class LockTraceNode:
             rew_tx["tx_hash"] = calculate_tx_hash_dict(rew_tx)
             txs.append(rew_tx)
 
+        req_diff = HARDENED_MIN_DIFFICULTY if new_idx >= POW_HARDENING_HEIGHT else 3
         merkle = compute_merkle_root([t["tx_hash"] for t in txs])
         candidate = {
             "index": new_idx,
@@ -1448,14 +1563,16 @@ class LockTraceNode:
             "timestamp": now_ts,
             "nonce": 0,
         }
-        nonce = 0
+        start_n = 0
         while True:
-            candidate["nonce"] = nonce
-            h = calculate_block_hash_dict(candidate)
-            if h.startswith("000"):
-                candidate["hash"] = h
+            ok, winning_nonce, solved_hash, _ = self.miner_engine.solve_pow(
+                candidate, target_difficulty=req_diff, max_nonces=2_000_000, start_nonce=start_n
+            )
+            if ok and solved_hash:
+                candidate["nonce"] = winning_nonce
+                candidate["hash"] = solved_hash
                 break
-            nonce += 1
+            start_n += 2_000_000
 
         self._verify_and_store_blocks([candidate])
         self.blocks_mined += 1
@@ -1492,12 +1609,20 @@ class LockTraceNode:
             pub = str(payload.get("public_key", "")).strip()
             if addr and pub and PureSecp256k1.public_key_to_address(pub) == addr:
                 bal, nonce, _ = self.local_calc_balance_and_nonce(addr)
+                if path == "/api/v1/wallet/import":
+                    return 200, {
+                        "success": True,
+                        "message": "Wallet imported and verified on local P2P node.",
+                        "data": {"address": addr, "public_key": pub, "balance": bal, "nonce": nonce},
+                    }
                 has_welcome = any(
                     _normalize_bct_address(t.get("receiver", "")) == addr and t.get("tx_type") == "reward"
                     for b in self.chain_by_index.values()
                     for t in b.get("transactions", [])
                 )
-                if not has_welcome and self.local_calc_balance_and_nonce(TREASURY_ADDRESS)[0] >= 1.0:
+                last_grant = getattr(self, "_last_autonomous_welcome_ts", 0.0)
+                can_grant_now = (time.time() - last_grant) >= 3600.0
+                if not has_welcome and can_grant_now and self.local_calc_balance_and_nonce(TREASURY_ADDRESS)[0] >= 1.0:
                     welcome_tx = {
                         "sender": TREASURY_ADDRESS,
                         "receiver": addr,
@@ -1510,10 +1635,11 @@ class LockTraceNode:
                         "extra_data": {"purpose": "genesis_welcome_grant"}
                     }
                     self._mine_autonomous_p2p_block(welcome_tx)
+                    self._last_autonomous_welcome_ts = time.time()
                     bal, nonce, _ = self.local_calc_balance_and_nonce(addr)
                 return 200, {
                     "success": True,
-                    "message": "Wallet verified on local P2P node and 1.00 BCT Welcome Bonus granted!",
+                    "message": "Wallet verified on local P2P node.",
                     "data": {"address": addr, "public_key": pub, "balance": bal, "nonce": nonce},
                 }
             return 400, {"success": False, "message": "Invalid public key or wallet address."}
@@ -1524,13 +1650,13 @@ class LockTraceNode:
             sender = _normalize_bct_address(raw_sender)
             receiver = _normalize_bct_address(raw_receiver)
             amount = round(float(payload.get("amount", 0.0)), 8)
-            min_tx = 0.01
-            max_tx = 1_000_000.0
+            min_tx = MIN_TRANSACTION
+            max_tx = MAX_TRANSACTION
             min_fee = 0.001
             if amount < min_tx:
                 return 400, {"success": False, "message": f"Minimum transfer limit is {min_tx} BCT to prevent network dust spam."}
             if amount > max_tx:
-                return 400, {"success": False, "message": f"Maximum single transfer limit is {max_tx:,.0f} BCT (Anti-Whale limit: <= 10% circulating supply)."}
+                return 400, {"success": False, "message": f"Maximum single transfer limit is {max_tx:,.0f} BCT."}
             if sender == receiver or not _is_valid_bct_address(receiver):
                 return 400, {"success": False, "message": "Invalid recipient address or amount."}
             amt_trim = f"{amount:.8f}".rstrip("0").rstrip(".") or "0"
@@ -1545,21 +1671,21 @@ class LockTraceNode:
             ok, err = self._verify_client_action_sig(payload, sender, variants)
             if not ok:
                 return 403, {"success": False, "message": err}
-            bal, _, _ = self.local_calc_balance_and_nonce(sender)
-            if bal < amount:
-                return 400, {"success": False, "message": f"Insufficient balance ({bal:.4f} BCT)."}
             fee = max(min_fee, round(amount * 0.01, 8))
-            if amount <= fee:
-                return 400, {"success": False, "message": f"Transfer amount must exceed network fee ({min_fee} BCT)."}
+            total_required = round(amount + fee, 8)
+            bal, _, _ = self.local_calc_balance_and_nonce(sender)
+            if bal < total_required:
+                return 400, {"success": False, "message": f"Insufficient balance ({bal:.4f} BCT; required {total_required:.4f} BCT including fee)."}
             tx = {
                 "sender": sender,
                 "receiver": receiver,
                 "amount": amount,
                 "fee": fee,
-                "net_amount": round(amount - fee, 8),
+                "net_amount": amount,
                 "signature": payload["signature"],
                 "timestamp": time.time(),
                 "tx_type": "transfer",
+                "extra_data": {"fee_mode": "sender_pays"},
             }
             blk = self._mine_autonomous_p2p_block(tx)
             return 201, {
@@ -1812,7 +1938,13 @@ class LockTraceNode:
                         return False
                     return True
                 is_local = bool(re.match(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$", origin, re.I))
-                is_trusted = origin in ("https://locktrace.space", "https://www.locktrace.space", "https://spectacular-brioche-aafb73.netlify.app")
+                is_trusted = origin in (
+                    "https://locktrace.space",
+                    "https://www.locktrace.space",
+                    "https://bloctag.space",
+                    "https://www.bloctag.space",
+                    "https://spectacular-brioche-aafb73.netlify.app",
+                )
                 return is_local or is_trusted
 
             def _safe_header(self, val: str) -> str:
@@ -1837,6 +1969,8 @@ class LockTraceNode:
                 ALLOWED_ORIGIN_MAP = {
                     "https://locktrace.space": "https://locktrace.space",
                     "https://www.locktrace.space": "https://www.locktrace.space",
+                    "https://bloctag.space": "https://bloctag.space",
+                    "https://www.bloctag.space": "https://www.bloctag.space",
                     "https://spectacular-brioche-aafb73.netlify.app": "https://spectacular-brioche-aafb73.netlify.app",
                     "http://127.0.0.1:5000": "http://127.0.0.1:5000",
                     "http://localhost:5000": "http://localhost:5000",
@@ -1909,7 +2043,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-3WVw7oXxyaxB6i9uhR9aXK8M9SuZvvv0xu9ecO4dc5Q=' 'sha256-VOqSxwsWPaVZgT4K3AXRTGl30ReaN7OROYctgwJ3eJE=' 'sha256-hDhnX+/u/D0cD0juNe7n7F1FUD+ONIY3QwT1tGF0+tQ=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-3WVw7oXxyaxB6i9uhR9aXK8M9SuZvvv0xu9ecO4dc5Q=' 'sha256-hDhnX+/u/D0cD0juNe7n7F1FUD+ONIY3QwT1tGF0+tQ=' 'sha256-pkZV5BDOHv6TWPS9HSkjG8xx3/cltpgoCSc6IW284b4=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -2575,9 +2709,13 @@ class LockTraceNode:
         if calculate_block_hash_dict(blk) != b_hash:
             return False
 
-        # SEC-02 Fix: Do NOT blindly trust untrusted "difficulty" < base_difficulty from gossiped JSON.
-        # Only permit reduced difficulty if the block's timestamp genuinely exceeds prev_blk["timestamp"] + 120s.
-        req_diff = int(base_difficulty)
+        # SEC-02 & v2.21.0 PoW Hardening Fix:
+        # Blocks >= POW_HARDENING_HEIGHT (1304) enforce HARDENED_BASE_DIFFICULTY (5) and floor HARDENED_MIN_DIFFICULTY (4).
+        # Legacy historical blocks (< 1304) retain base_difficulty=3 / floor=1 for full Genesis archival sync.
+        is_hardened = b_idx >= POW_HARDENING_HEIGHT
+        req_diff = HARDENED_BASE_DIFFICULTY if is_hardened else int(base_difficulty)
+        min_floor = HARDENED_MIN_DIFFICULTY if is_hardened else 1
+        lwma_floor = HARDENED_MIN_DIFFICULTY if is_hardened else 2
         with self.chain_lock:
             if b_idx > 0 and (b_idx - 1) in self.chain_by_index:
                 prev_blk = self.chain_by_index[b_idx - 1]
@@ -2597,16 +2735,16 @@ class LockTraceNode:
                         t_diffs = [max(0.1, min(recent_ts[k] - recent_ts[k - 1], 120.0)) for k in range(1, len(recent_ts))]
                         w_sum = sum((idx_i + 1) * d for idx_i, d in enumerate(t_diffs))
                         w_tot = sum(idx_i + 1 for idx_i in range(len(t_diffs)))
-                        if (w_sum / max(1.0, w_tot)) > 36.0 and req_diff > 2:
-                            req_diff = max(2, req_diff - 1)
+                        if (w_sum / max(1.0, w_tot)) > 36.0 and req_diff > lwma_floor:
+                            req_diff = max(lwma_floor, req_diff - 1)
                 if dt > 120.0:
                     stall_drop = int((dt - 120.0) // 60.0) + 1
-                    req_diff = max(1, req_diff - stall_drop)
+                    req_diff = max(min_floor, req_diff - stall_drop)
             elif b_idx > 0 and self.snapshot_height > 0 and b_idx <= self.snapshot_height:
                 # First boundary block in snapshot window has no prev_blk in memory; allow LWMA/stall floor
-                req_diff = 1
+                req_diff = min_floor
 
-        if b_idx > 0 and not b_hash.startswith("0" * max(1, req_diff)):
+        if b_idx > 0 and not b_hash.startswith("0" * max(min_floor, req_diff)):
             return False
 
         txs = blk.get("transactions", [])
@@ -2638,11 +2776,11 @@ class LockTraceNode:
             fee_u = _to_units(float(t.get("fee", 0.0)))
             if amt_u < 0 or fee_u < 0:
                 return False
-            if ttype == "transfer" and amt_u > _to_units(1_000_000.0):
+            if ttype == "transfer" and amt_u > _to_units(MAX_TRANSACTION):
                 return False
             if b_idx > 0 and ttype == "genesis":
                 return False
-            if ttype in ("mining_reward", "validator_reward"):
+            if ttype in ("mining_reward", "validator_reward", "observer_reward"):
                 if str(t.get("sender", "")) != TREASURY_ADDRESS:
                     return False
                 reward_total_u += amt_u
@@ -2705,7 +2843,7 @@ class LockTraceNode:
 
         prefilled = {}
         raw_prefilled = compact_data.get("prefilled_transactions", []) or []
-        if not isinstance(raw_prefilled, list) or len(raw_prefilled) > 2000:
+        if not isinstance(raw_prefilled, list) or len(raw_prefilled) > MAX_BLOCK_TRANSACTIONS:
             return False
         for item in raw_prefilled:
             if isinstance(item, dict) and "index" in item and "tx" in item and isinstance(item["tx"], dict):
@@ -2720,7 +2858,7 @@ class LockTraceNode:
         except (ValueError, TypeError):
             return False
 
-        if total_txs < 1 or total_txs > 500:
+        if total_txs < 1 or total_txs > MAX_BLOCK_TRANSACTIONS:
             return False
 
         assembled = []
@@ -3075,35 +3213,31 @@ class LockTraceNode:
 
     def gossip_block_to_peers(self, block_dict: dict):
         compact_data = self._build_compact_block(block_dict)
+
+        def _relay_to_peer(ep: str):
+            # v2.6.0 Compact Block Relay first (~90% bandwidth reduction); fall back to full block only if peer rejects/lacks endpoint
+            res = self.request(
+                endpoint="/p2p/gossip/compact_block",
+                data={"compact_block": compact_data, "node_id": self.node_id},
+                method="POST",
+                base_url=ep,
+                timeout=2.5,
+            )
+            if not res.get("success") and not res.get("_blocked"):
+                self.request(
+                    endpoint="/p2p/gossip/block",
+                    data={"block": block_dict},
+                    method="POST",
+                    base_url=ep,
+                    timeout=2.5,
+                )
+
         for _nid, peer in list(self.known_peers.items())[:15]:
             if peer.get("is_genesis"):
                 continue
             ep = str(peer.get("endpoint", "")).rstrip("/")
             if ep.startswith("http"):
-                # v2.6.0 Compact Block Relay (~90% bandwidth reduction)
-                threading.Thread(
-                    target=self.request,
-                    kwargs={
-                        "endpoint": "/p2p/gossip/compact_block",
-                        "data": {"compact_block": compact_data, "node_id": self.node_id},
-                        "method": "POST",
-                        "base_url": ep,
-                        "timeout": 2.5,
-                    },
-                    daemon=True,
-                ).start()
-                # Full Block Gossip Fallback
-                threading.Thread(
-                    target=self.request,
-                    kwargs={
-                        "endpoint": "/p2p/gossip/block",
-                        "data": {"block": block_dict},
-                        "method": "POST",
-                        "base_url": ep,
-                        "timeout": 2.5,
-                    },
-                    daemon=True,
-                ).start()
+                threading.Thread(target=_relay_to_peer, args=(ep,), daemon=True).start()
 
     def print_status(self):
         os.system("cls" if os.name == "nt" else "clear")
@@ -3150,7 +3284,7 @@ class LockTraceNode:
         if self.enable_web and not self.frontend_verified:
             print(f" {TAMPER_WARNING_TEXT}")
             print("=" * 74)
-        print(" Active: Verified Web UI + P2P Gossip + Quorum (30%) + CPU PoW (70%). Ctrl+C to stop.")
+        print(" Active: Verified Web UI + P2P Gossip + PoW Proposer (50%) + Validator Quorum (40%) + Observer (10%). Ctrl+C to stop.")
 
     def run(self):
         print(f"[INIT] Syncing archival chain & peers from {self.seed_url}...")

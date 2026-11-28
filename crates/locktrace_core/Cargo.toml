@@ -1,8 +1,8 @@
 [package]
 name = "locktrace_rs"
-version = "2.9.7"
+version = "2.24.0"
 edition = "2021"
-authors = ["LockTrace Core Architecture Team <locktracetoken+space@gmail.com>"]
+authors = ["LockTrace Core Architecture Team <contact@bloctag.space>"]
 description = "Native Rust Acceleration Core for LockTrace Layer-1 Blockchain"
 license = "MIT"
 

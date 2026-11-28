@@ -214,9 +214,18 @@ def fast_solve_pow(
             if token_pos != -1:
                 prefix = serialized[:token_pos + len('"nonce": ')]
                 suffix = serialized[token_pos + len(target_token):]
-                ok, nonce, h, hr = _RUST_CORE.solve_pow(prefix, suffix, target_diff, max_n, s_nonce)
-                # Rust successfully scanned s_nonce..(s_nonce + max_n). Return result directly without redundant re-runs.
-                return bool(ok), int(nonce), str(h), float(hr)
+                # Bound each native Rust FFI call to <= 1,000,000 nonces to prevent Rayon pool starvation
+                chunk_cap = 1_000_000
+                scanned = 0
+                last_hr = 0.0
+                while scanned < max_n:
+                    batch = min(chunk_cap, max_n - scanned)
+                    ok, nonce, h, hr = _RUST_CORE.solve_pow(prefix, suffix, target_diff, batch, s_nonce + scanned)
+                    last_hr = float(hr)
+                    if ok:
+                        return True, int(nonce), str(h), last_hr
+                    scanned += batch
+                return False, 0, "", last_hr
         except Exception:
             pass
 

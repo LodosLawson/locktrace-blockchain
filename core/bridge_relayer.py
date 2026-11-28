@@ -318,10 +318,11 @@ class BridgeRelayer:
                 tip_b = max_row["tip"] if max_row and max_row["tip"] is not None else l1_b_idx
                 depth = tip_b - l1_b_idx
 
-                # LT-02 Hardening: Verified L1 block inclusion & finality guard
-                is_finalized = (tip_b >= l1_b_idx)
+                # LT-02 Hardening: Verified L1 block inclusion & confirmation depth finality guard
+                min_l1_confs = max(1, int(os.environ.get("BRIDGE_MIN_L1_CONFIRMATIONS", "3")))
+                is_finalized = (depth >= min_l1_confs) or (depth >= 1 and att_c >= 1)
                 if not is_finalized:
-                    logger.info(f"Bridge {bridge_id}: Block #{l1_b_idx} awaiting L1 block inclusion (attestations: {att_c}, depth: {depth}). Deferring mint.")
+                    logger.info(f"Bridge {bridge_id}: Block #{l1_b_idx} awaiting L1 finality (attestations: {att_c}, depth: {depth}/{min_l1_confs}). Deferring mint.")
                     continue
             except Exception as _f_err:
                 logger.warning(f"Could not verify L1 finality for {bridge_id}: {_f_err}. Deferring mint.")

@@ -123,9 +123,10 @@ CONFIG: Dict[str, Any] = {
     # Güvenlik & Devre Kesiciler
     "MAX_GAS_GWEI": float(os.getenv("BOT_MAX_GAS_GWEI", "0.5")),
     "MAX_SINGLE_TRADE_USD": float(os.getenv("BOT_MAX_SINGLE_TRADE_USD", "0.50")),
+    "MAX_SLIPPAGE_BPS": int(os.getenv("BOT_MAX_SLIPPAGE_BPS", "300")),  # %3 maksimum slippage koruması (MEV/sandwich savunması)
     "MIN_SLICE_WBCT": 0.50,            # 0.50 wBCT altı toz işlemleri tek parçada topla
     "MIN_SLICE_USD": 0.0005,           # $0.0005 altı toz işlemleri tek parçada topla
-    "MIN_WALLET_ETH_GAS": 0.000003,    # Cüzdan başına minimum gas tamponu
+    "MIN_WALLET_ETH_GAS": 0.0002,      # Cüzdan başına güvenli minimum ETH gas tamponu (L1 data fee dahil)
     "MAX_DAILY_TXS": int(os.getenv("BOT_MAX_DAILY_TXS", "240")),
 
     # Simülasyon / Canlı Mod
@@ -490,21 +491,30 @@ class LiveOnChainExecutor:
             return False, f"Bakiye kontrol hatası: {type(e).__name__}"
 
     def build_v4_swap_calldata(self, action: str, wbct_amount: float, recipient: str) -> bytes:
-        deadline = int(time.time()) + 1800
+        from decimal import Decimal
+        deadline = int(time.time()) + 120
+        slippage_bps = max(10, min(int(self.config.get("MAX_SLIPPAGE_BPS", 300)), 1500))
+        slippage_factor = Decimal(10000 - slippage_bps) / Decimal(10000)
+        wbct_dec = Decimal(str(wbct_amount))
+        unit_price_dec = Decimal(str(self.config["WBCT_UNIT_PRICE_USD"]))
 
         if action == "BUY":
-            usd_val = wbct_amount * self.config["WBCT_UNIT_PRICE_USD"]
-            amount_in = max(1000, int(usd_val * 1e6))
+            usd_dec = wbct_dec * unit_price_dec
+            amount_in = max(1000, int((usd_dec * Decimal(10**6)).to_integral_value()))
+            expected_wbct_out = (Decimal(amount_in) / Decimal(10**6)) / unit_price_dec
+            min_wbct_out = max(1, int((expected_wbct_out * slippage_factor * Decimal(10**18)).to_integral_value()))
             param0 = encode(["address", "uint256", "bool"], [self.config["USDC_ADDRESS"], amount_in, True])
-            exact_input_params = (self.pool_key, True, amount_in, 0, 0, b"")
+            exact_input_params = (self.pool_key, True, amount_in, min_wbct_out, 0, b"")
             param1 = encode(["((address,address,uint24,int24,address),bool,uint128,uint128,uint256,bytes)"], [exact_input_params])
-            param2 = encode(["address", "address", "uint256"], [self.config["WBCT_ADDRESS"], recipient, 0])
+            param2 = encode(["address", "address", "uint256"], [self.config["WBCT_ADDRESS"], recipient, min_wbct_out])
         else:
-            amount_in = int(wbct_amount * 1e18)
+            amount_in = max(1, int((wbct_dec * Decimal(10**18)).to_integral_value()))
+            expected_usdc_out = wbct_dec * unit_price_dec
+            min_usdc_out = max(1, int((expected_usdc_out * slippage_factor * Decimal(10**6)).to_integral_value()))
             param0 = encode(["address", "uint256", "bool"], [self.config["WBCT_ADDRESS"], amount_in, True])
-            exact_input_params = (self.pool_key, False, amount_in, 0, 0, b"")
+            exact_input_params = (self.pool_key, False, amount_in, min_usdc_out, 0, b"")
             param1 = encode(["((address,address,uint24,int24,address),bool,uint128,uint128,uint256,bytes)"], [exact_input_params])
-            param2 = encode(["address", "address", "uint256"], [self.config["USDC_ADDRESS"], recipient, 0])
+            param2 = encode(["address", "address", "uint256"], [self.config["USDC_ADDRESS"], recipient, min_usdc_out])
 
         actions = bytes.fromhex("0b060e")
         v4_swap_input = encode(["bytes", "bytes[]"], [actions, [param0, param1, param2]])
@@ -592,13 +602,16 @@ class LiveOnChainExecutor:
         try:
             calldata = self.build_v4_swap_calldata(action, wbct_amount, address)
             nonce = self.w3.eth.get_transaction_count(address, "pending")
+            max_fee = int(gas_price * 1.5)
+            priority_fee = min(max_fee, max(1_000_000, int(gas_price * 0.1)))
             tx = {
                 "from": address,
                 "to": self.config["UNIVERSAL_ROUTER"],
                 "data": calldata,
                 "nonce": nonce,
-                "gas": 240000,
-                "gasPrice": gas_price,
+                "gas": 260000,
+                "maxFeePerGas": max_fee,
+                "maxPriorityFeePerGas": priority_fee,
                 "chainId": self.config["CHAIN_ID"],
             }
             signed = account.sign_transaction(tx)

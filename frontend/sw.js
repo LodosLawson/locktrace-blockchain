@@ -1,4 +1,4 @@
-const CACHE_NAME = 'locktrace-pwa-v114';
+const CACHE_NAME = 'locktrace-pwa-v115';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -55,17 +55,24 @@ self.addEventListener('fetch', (event) => {
 
   // 3. Navigation / HTML shell & Simple Mode JS/CSS: Network-First with Offline Fallback
   if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/simple-mode/')) {
+    const isNav = event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html';
     event.respondWith(
       fetch(event.request).then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200) {
-          const clone = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+          const ct = (networkResponse.headers.get('content-type') || '').toLowerCase();
+          // Prevent Netlify SPA fallback (text/html) from poisoning JS/CSS cache entries, and cache navigations under canonical /index.html
+          const validType = isNav ? ct.includes('text/html') : !ct.includes('text/html');
+          if (validType) {
+            const clone = networkResponse.clone();
+            const cacheKey = isNav ? '/index.html' : event.request;
+            caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, clone));
+          }
         }
         return networkResponse;
       }).catch(() => {
-        return caches.match(event.request).then((res) => res || caches.match(url.pathname)).then((res) => {
+        return caches.match(isNav ? '/index.html' : event.request).then((res) => res || caches.match(url.pathname)).then((res) => {
           if (res) return res;
-          if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+          if (isNav) {
             return caches.match('/index.html').then((r) => r || caches.match('/'));
           }
           return new Response('', { status: 504, statusText: 'Offline' });
@@ -75,15 +82,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3b. Immutable On-Chain Avatar Assets: Cache-First (0ms repeat load)
+  // 3b. Immutable On-Chain Avatar Assets: Cache-First (0ms repeat load, Content-Type guarded)
   if (url.pathname.startsWith('/avatars/')) {
     event.respondWith(
       caches.match(event.request).then((cachedResponse) => {
         if (cachedResponse) return cachedResponse;
         return fetch(event.request).then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const clone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+            const ct = (networkResponse.headers.get('content-type') || '').toLowerCase();
+            if (ct.startsWith('image/')) {
+              const clone = networkResponse.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+            }
           }
           return networkResponse;
         });
@@ -92,15 +102,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 4. Stale-While-Revalidate for static icons and manifest
+  // 4. Stale-While-Revalidate for static icons and manifest (reject HTML fallback poisoning)
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       const fetchPromise = fetch(event.request).then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200) {
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
-          });
+        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+          const ct = (networkResponse.headers.get('content-type') || '').toLowerCase();
+          if (!ct.includes('text/html')) {
+            const responseToCache = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(event.request, responseToCache);
+            });
+          }
         }
         return networkResponse;
       }).catch(() => cachedResponse || new Response('', { status: 504, statusText: 'Offline' }));

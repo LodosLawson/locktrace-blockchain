@@ -40,7 +40,7 @@ if os.path.exists(env_path):
 
 class Config:
     # ── Protokol & Versiyon ───────────────────────────
-    PROTOCOL_VERSION = "2.23.0"
+    PROTOCOL_VERSION = "2.24.0"
     NETWORK_NAME = os.environ.get("BCT_NETWORK", "mainnet")
 
     # ── Anti-Stall & Resilience Parameters (v2.5.0) ───
@@ -195,6 +195,9 @@ class Config:
     MAX_TRANSACTION = 10_000_000    # Maksimum tek seferde transfer (10M BCT)
     BRIDGE_MIN_AMOUNT = 15.0        # Çift yönlü köprü minimum limiti (L1 <-> Base wBCT, geçici)
     BRIDGE_MAX_AMOUNT = 50.0        # Çift yönlü köprü maksimum limiti (L1 <-> Base wBCT, geçici)
+    WELCOME_BONUS_MAX_PER_IP_24H = int(os.environ.get("BCT_WELCOME_BONUS_MAX_PER_IP_24H", "1"))
+    TURNSTILE_SITE_KEY = os.environ.get("TURNSTILE_SITE_KEY", "").strip()
+    TURNSTILE_SECRET_KEY = os.environ.get("TURNSTILE_SECRET_KEY", "").strip()
     MAX_PENDING_TX = 5000          # Maksimum bekleyen işlem
     AUTO_MINE = True               # Otomatik madencilik
 

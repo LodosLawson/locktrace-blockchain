@@ -15,8 +15,18 @@ fn verify_signature(pub_hex: &str, data: &str, sig_hex: &str) -> PyResult<bool> 
     Ok(crypto::verify_signature(pub_hex, data, sig_hex))
 }
 
+const MAX_BATCH_SIGS: usize = 50_000;
+const MAX_MERKLE_LEAVES: usize = 50_000;
+
 #[pyfunction]
 fn batch_verify_signatures(py: Python<'_>, items: Vec<(String, String, String)>) -> PyResult<Vec<bool>> {
+    if items.len() > MAX_BATCH_SIGS {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "batch_verify_signatures limit exceeded: {} > {}",
+            items.len(),
+            MAX_BATCH_SIGS
+        )));
+    }
     let res = py.detach(|| {
         crypto::batch_verify_signatures(&items)
     });
@@ -25,6 +35,13 @@ fn batch_verify_signatures(py: Python<'_>, items: Vec<(String, String, String)>)
 
 #[pyfunction]
 fn compute_merkle_root(py: Python<'_>, tx_hashes: Vec<String>) -> PyResult<String> {
+    if tx_hashes.len() > MAX_MERKLE_LEAVES {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "compute_merkle_root limit exceeded: {} > {}",
+            tx_hashes.len(),
+            MAX_MERKLE_LEAVES
+        )));
+    }
     let res = py.detach(|| {
         merkle::compute_merkle_root(&tx_hashes)
     });
@@ -88,6 +105,6 @@ fn locktrace_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(validate_compact_block_json, m)?)?;
     m.add_function(wrap_pyfunction!(serialize_compact_block_json, m)?)?;
     m.add_function(wrap_pyfunction!(is_native_rust_active, m)?)?;
-    m.add("__version__", "2.9.7")?;
+    m.add("__version__", "2.24.0")?;
     Ok(())
 }

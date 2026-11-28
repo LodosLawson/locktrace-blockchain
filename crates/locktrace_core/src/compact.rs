@@ -127,22 +127,27 @@ impl NativeCompactBlock {
                     p.index
                 ));
             }
+            if serde_json::from_str::<serde_json::Value>(&p.raw_json).is_err() {
+                return Err(format!(
+                    "Prefilled transaction at index {} contains malformed JSON",
+                    p.index
+                ));
+            }
         }
 
-        // 3. String field bounding and non-empty checks (AUD16-04)
-        if self.header.hash.is_empty()
-            || self.header.previous_hash.is_empty()
-            || self.header.merkle_root.is_empty()
-            || self.header.miner.is_empty()
-        {
-            return Err("Compact block header fields (hash, previous_hash, merkle_root, miner) cannot be empty".to_string());
+        // 3. Header version, hex hash, and string field bounding checks (AUD16-04 / v2.23.0)
+        if self.header.version == 0 {
+            return Err("Compact block header version must be >= 1".to_string());
         }
-        if self.header.hash.len() > MAX_FIELD_LEN
-            || self.header.previous_hash.len() > MAX_FIELD_LEN
-            || self.header.merkle_root.len() > MAX_FIELD_LEN
-            || self.header.miner.len() > MAX_FIELD_LEN
+        if self.header.miner.is_empty() || self.header.miner.len() > MAX_FIELD_LEN {
+            return Err("Compact block header miner field is empty or exceeds maximum length".to_string());
+        }
+        let is_valid_hex64 = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
+        if !is_valid_hex64(&self.header.hash)
+            || !is_valid_hex64(&self.header.previous_hash)
+            || !is_valid_hex64(&self.header.merkle_root)
         {
-            return Err("Compact block header field exceeds maximum allowed length".to_string());
+            return Err("Compact block header hashes (hash, previous_hash, merkle_root) must be valid 64-char hex strings".to_string());
         }
 
         Ok(())
@@ -176,14 +181,14 @@ mod tests {
     fn dummy_header(ts: f64) -> CompactHeader {
         CompactHeader {
             index: 100,
-            version: 1,
-            merkle_root: "0000abc".to_string(),
+            version: 2,
+            merkle_root: "0000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
             miner: "BCT_MINER".to_string(),
-            previous_hash: "0000prev".to_string(),
+            previous_hash: "0000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".to_string(),
             timestamp: ts,
             nonce: 42,
             difficulty: 4,
-            hash: "0000hash".to_string(),
+            hash: "0000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc".to_string(),
         }
     }
 

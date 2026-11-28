@@ -349,7 +349,8 @@ class BridgeManager:
         amount_bct: float,
         chain: str = "base",
         tx_hash_l1: str = "",
-        tx_hash_evm: str = ""
+        tx_hash_evm: str = "",
+        allow_verified_burn_override: bool = False
     ) -> Dict[str, Any]:
         """
         Registers an intent or record to bridge BCT <-> wBCT.
@@ -370,11 +371,16 @@ class BridgeManager:
         if not isinstance(amount_bct, (int, float)) or not math.isfinite(amount_bct):
             return {"success": False, "error": "Bridge amount must be a finite number"}
 
-        if amount_bct < MIN_BRIDGE_AMOUNT:
-            return {"success": False, "error": f"Temporary bridge limit: minimum amount is {MIN_BRIDGE_AMOUNT:.2f} BCT (both directions; this limit will be lifted in the future)."}
+        # Enforce temporary 15-50 BCT limit on both directions for orders;
+        # only bypass when recording an already-executed & verified on-chain EVM burn so user funds are never stranded.
+        if not (direction == "EVM_TO_L1" and allow_verified_burn_override):
+            if amount_bct < MIN_BRIDGE_AMOUNT:
+                return {"success": False, "error": f"Temporary bridge limit: minimum amount is {MIN_BRIDGE_AMOUNT:.2f} BCT (both directions; this limit will be lifted in the future)."}
 
-        if amount_bct > MAX_BRIDGE_AMOUNT:
-            return {"success": False, "error": f"Temporary bridge limit: maximum amount is {MAX_BRIDGE_AMOUNT:.2f} BCT per transfer (both directions; this limit will be lifted in the future)."}
+            if amount_bct > MAX_BRIDGE_AMOUNT:
+                return {"success": False, "error": f"Temporary bridge limit: maximum amount is {MAX_BRIDGE_AMOUNT:.2f} BCT per transfer (both directions; this limit will be lifted in the future)."}
+        elif amount_bct < 1.0:
+            return {"success": False, "error": "Minimum EVM->L1 burn amount is 1.00 BCT."}
 
         chain = chain.lower().strip()
         if chain not in SUPPORTED_CHAINS:

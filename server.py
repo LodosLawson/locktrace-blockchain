@@ -456,7 +456,7 @@ def _record_abuse_signal(ip: str, status_code: int):
 def before_request():
     g.start_time = time.time()
     g.request_id = secrets.token_hex(8)
-    if request.method != "OPTIONS" and request.path.startswith("/api/"):
+    if request.method != "OPTIONS" and request.path.startswith(("/api/", "/p2p/")):
         ip = get_client_ip()
         remain = _is_ip_jailed(ip)
         if remain > 0:
@@ -482,8 +482,14 @@ def before_request():
 
 @app.after_request
 def after_request(response):
-    if request.path.startswith("/api/"):
-        _record_abuse_signal(get_client_ip(), response.status_code)
+    if request.path.startswith(("/api/", "/p2p/")):
+        # Do not penalize legitimate retryable 409 responses (bridge confirmation polling / stale PoW blocks)
+        is_benign_409 = (
+            response.status_code == 409
+            and request.path in ("/api/v1/bridge/claim_burn", "/api/v1/mining/submit")
+        )
+        if not is_benign_409:
+            _record_abuse_signal(get_client_ip(), response.status_code)
     duration = time.time() - getattr(g, "start_time", time.time())
     response.headers["X-Request-ID"] = getattr(g, "request_id", "unknown")
     response.headers["X-Response-Time"] = f"{duration:.4f}s"
@@ -496,7 +502,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-3WVw7oXxyaxB6i9uhR9aXK8M9SuZvvv0xu9ecO4dc5Q=' 'sha256-VOqSxwsWPaVZgT4K3AXRTGl30ReaN7OROYctgwJ3eJE=' 'sha256-hDhnX+/u/D0cD0juNe7n7F1FUD+ONIY3QwT1tGF0+tQ=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
+        "script-src 'self' 'sha256-3WVw7oXxyaxB6i9uhR9aXK8M9SuZvvv0xu9ecO4dc5Q=' 'sha256-hDhnX+/u/D0cD0juNe7n7F1FUD+ONIY3QwT1tGF0+tQ=' 'sha256-pkZV5BDOHv6TWPS9HSkjG8xx3/cltpgoCSc6IW284b4=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -509,11 +515,13 @@ def after_request(response):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     origin = request.headers.get("Origin", "")
     allowed = [o.strip() for o in (Config.CORS_ORIGINS or []) if o.strip()]
-    if origin and (not allowed or "*" in allowed or origin in allowed):
+    origin_allowed = bool(origin and (not allowed or "*" in allowed or origin in allowed))
+    if origin_allowed:
         response.headers["Access-Control-Allow-Origin"] = origin
-    elif "Access-Control-Allow-Origin" not in response.headers:
+        response.headers.add("Vary", "Origin")
+        response.headers["Access-Control-Allow-Private-Network"] = "true"
+    elif not origin and "Access-Control-Allow-Origin" not in response.headers:
         response.headers["Access-Control-Allow-Origin"] = allowed[0] if allowed else "*"
-    response.headers["Access-Control-Allow-Private-Network"] = "true"
     response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
     response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-API-Key, ngrok-skip-browser-warning"
     return response
@@ -965,7 +973,7 @@ def api_notifications_test_push():
         return api_response(False, message="Rate limit exceeded for test push. Please wait.", status=429)
 
     data = request.get_json(silent=True) or {}
-    wallet_address = str(data.get("wallet_address", "") or "").strip()
+    wallet_address = normalize_bct_address(str(data.get("wallet_address", "") or "").strip())
     if not wallet_address or not is_valid_bct_address(wallet_address):
         return api_response(False, message="Valid BCT wallet address required.", status=400)
 
@@ -977,7 +985,7 @@ def api_notifications_test_push():
         return api_response(False, message="Cryptographic wallet signature (public_key, signature, timestamp) required for test push.", status=401)
     if abs(time.time() - ts_val) > 300:
         return api_response(False, message="Test push signature expired. Please retry.", status=401)
-    derived_addr = Wallet.address_from_public_key(public_key)
+    derived_addr = normalize_bct_address(public_key_to_address(public_key) or "")
     if derived_addr != wallet_address:
         return api_response(False, message="Public key does not match wallet address.", status=401)
     ts_str = str(raw_ts).strip()
@@ -2707,12 +2715,12 @@ def api_staking_participants():
 # ── Mining, PoW Block Templates & Multi-Node Reward Endpoints ─
 @app.route("/api/v1/mining/job", methods=["GET"])
 def api_mining_job():
-    """Provides current mining difficulty, pending fees, and 70/30 reward pool metrics."""
+    """Provides current mining difficulty, pending fees, and 50/40/10 consensus reward pool metrics."""
     with blockchain.lock:
         blockchain._load_state(sweep_overdue=False)
         pending_count = len(blockchain.pending_transactions)
         pending_fees = sum(tx.fee for tx in blockchain.pending_transactions if tx.tx_type == "transfer")
-        space_fees = sum(tx.fee for tx in blockchain.pending_transactions if tx.tx_type in ("space_post", "space_like", "space_comment"))
+        space_fees = sum(tx.fee for tx in blockchain.pending_transactions if tx.tx_type in ("space_post", "space_like", "space_comment", "room_topic", "room_reply", "room_upvote"))
         miner_cut = round(pending_fees * MINER_FEE_SHARE + space_fees, 8)
         block_index = len(blockchain.chain)
         prev_hash = blockchain.chain[-1].hash if blockchain.chain else "0" * 64
@@ -2720,6 +2728,9 @@ def api_mining_job():
         active_vals = len(blockchain.get_eligible_validators("", block_index))
 
     total_pool = round(BLOCK_REWARD + miner_cut, 8) if pending_count > 0 else 0.0
+    miner_pct = int(getattr(Config, "REWARD_MINER_PERCENT", 50))
+    val_pct = int(getattr(Config, "REWARD_VALIDATOR_PERCENT", 40))
+    obs_pct = int(getattr(Config, "REWARD_OBSERVER_PERCENT", 10))
     return api_response(True, data={
         "block_index": block_index,
         "previous_hash": prev_hash,
@@ -2728,8 +2739,9 @@ def api_mining_job():
         "block_subsidy": BLOCK_REWARD if pending_count > 0 else 0.0,
         "pending_fees": round(pending_fees + space_fees, 8),
         "potential_reward_pool": total_pool,
-        "proposer_share_pct": 70 if active_vals > 0 else 100,
-        "validator_pool_share_pct": 30 if active_vals > 0 else 0,
+        "proposer_share_pct": miner_pct if active_vals > 0 else (miner_pct + val_pct),
+        "validator_pool_share_pct": val_pct if active_vals > 0 else 0,
+        "observer_pool_share_pct": obs_pct,
         "eligible_validators": active_vals,
     })
 
@@ -4645,6 +4657,8 @@ def api_thirdweb_claim_erc1155():
 
 @app.route("/api/v1/thirdweb/status/<transaction_id>", methods=["GET"])
 def api_thirdweb_status(transaction_id: str):
+    if not _require_admin_api_key():
+        return api_response(False, message="Admin API key required for Thirdweb engine status.", status=401)
     if not check_rate_limit("tw_status", limit=20, window_seconds=60):
         return api_response(False, message="Rate limit exceeded", status=429)
     clean_tx_id = (transaction_id or "").strip()
@@ -4659,6 +4673,8 @@ def api_thirdweb_status(transaction_id: str):
 
 @app.route("/api/v1/thirdweb/wait-hash/<transaction_id>", methods=["GET"])
 def api_thirdweb_wait_hash(transaction_id: str):
+    if not _require_admin_api_key():
+        return api_response(False, message="Admin API key required for Thirdweb wait-hash.", status=401)
     if not check_rate_limit("tw_wait", limit=10, window_seconds=60):
         return api_response(False, message="Rate limit exceeded", status=429)
     clean_tx_id = (transaction_id or "").strip()
@@ -4781,6 +4797,9 @@ def _verify_l1_bridge_lock_tx(tx_hash_l1: str, expected_sender: str, expected_am
     tx_obj = blockchain.get_tx_by_hash(clean_hash)
     if not tx_obj:
         return False, "Layer-1 lock transaction not found on LockTrace blockchain or mempool."
+
+    if str(tx_obj.get("status", "")).lower() != "confirmed" or tx_obj.get("block_index") is None:
+        return False, "Layer-1 lock transaction is still unconfirmed in mempool. Please wait for block confirmation."
 
     if str(tx_obj.get("tx_type", "")) != "transfer":
         return False, "Referenced Layer-1 transaction is not a standard BCT transfer."
@@ -5001,12 +5020,8 @@ def api_bridge_claim_burn():
     if blockchain.is_wallet_burned(bct_address):
         return api_response(False, message="Recipient wallet has been permanently burned and cannot receive bridge unlocks.", status=403)
 
-    if amount_bct < Config.BRIDGE_MIN_AMOUNT or amount_bct > Config.BRIDGE_MAX_AMOUNT:
-        return api_response(
-            False,
-            message=f"Temporary bridge limit: transfer must be between {Config.BRIDGE_MIN_AMOUNT:g} and {Config.BRIDGE_MAX_AMOUNT:g} BCT (both directions; this limit will be lifted in the future).",
-            status=400,
-        )
+    if amount_bct < 1.0:
+        return api_response(False, message="Minimum EVM->L1 bridge burn amount is 1.00 BCT.", status=400)
 
     # Concurrency Lock (LT-02 Race-Condition & Double-Spend Defense)
     with _BRIDGE_CLAIM_LOCK:
@@ -5015,50 +5030,62 @@ def api_bridge_claim_burn():
         _BRIDGE_CLAIMS_IN_FLIGHT.add(evm_tx_hash)
 
     try:
-        # 0. Check if this EVM transaction has already been unlocked on-chain
-        for block in blockchain.chain:
-            for tx in block.transactions:
-                if tx.tx_type == "bridge_unlock" and tx.extra_data and str(tx.extra_data.get("evm_tx_hash", "")).lower() == evm_tx_hash:
-                    with bridge_manager._get_connection() as conn:
-                        conn.execute("UPDATE bridge_transactions SET status = 'COMPLETED', updated_at = ? WHERE tx_hash_evm = ?", (time.time(), evm_tx_hash))
-                    return api_response(True, data={
-                        "already_unlocked": True,
-                        "evm_tx_hash": evm_tx_hash,
-                        "recipient": bct_address,
-                        "message": "This EVM burn transaction has already been unlocked on LockTrace."
-                    }, status=200)
+        # 0. Check if this EVM transaction has already been unlocked on-chain (under blockchain.lock)
+        already_done = False
+        with blockchain.lock:
+            blockchain._load_state(sweep_overdue=False)
+            for block in blockchain.chain:
+                for tx in block.transactions:
+                    if tx.tx_type == "bridge_unlock" and tx.extra_data and str(tx.extra_data.get("evm_tx_hash", "")).lower() == evm_tx_hash:
+                        already_done = True
+                        break
+                if already_done:
+                    break
+        if already_done:
+            with bridge_manager._get_connection() as conn:
+                conn.execute("UPDATE bridge_transactions SET status = 'COMPLETED', updated_at = ? WHERE lower(tx_hash_evm) = lower(?)", (time.time(), evm_tx_hash))
+            return api_response(True, data={
+                "already_unlocked": True,
+                "evm_tx_hash": evm_tx_hash,
+                "recipient": bct_address,
+                "message": "This EVM burn transaction has already been unlocked on LockTrace."
+            }, status=200)
 
-        # 1. Register order in bridge_manager immediately as PENDING (so background relayer daemon can track & auto-retry)
-        order_res = bridge_manager.create_bridge_order(
-            direction="EVM_TO_L1",
-            bct_address=bct_address,
-            evm_address=safe_sender,
-            amount_bct=amount_bct,
-            chain="base",
-            tx_hash_evm=evm_tx_hash
-        )
-        if not order_res.get("success"):
-            return api_response(False, message=order_res.get("error", "Invalid bridge claim order."), status=400)
-        bridge_id = order_res.get("data", {}).get("bridge_id", "")
-
-        # 2. Cryptographic On-Chain Verification on Base Mainnet
+        # 1. Cryptographic On-Chain Verification on Base Mainnet BEFORE writing to DB (prevents front-running DB poisoning)
         verified, v_msg, event_data = verify_evm_burn_receipt(
             evm_tx_hash=evm_tx_hash,
             expected_recipient=bct_address,
-            expected_amount=amount_bct
+            expected_amount=amount_bct,
+            wbct_contract=Config.WBCT_CONTRACT_ADDRESS,
+            rpc_url=Config.BASE_RPC_URL,
         )
         if not verified:
             # Allow admin key override only if network is offline and caller has admin key
             if event_data.get("network_error") and _require_admin_api_key():
                 logger.warning(f"Bridge unlock granted via ADMIN_API_KEY override for {evm_tx_hash}")
             elif is_transient_bridge_error(v_msg) or "confirmation" in v_msg.lower() or event_data.get("confirmations") is not None:
-                # F-08 & AUD18-02: Pending confirmation depth is retryable - mark PENDING in DB and return 409 retryable
-                if bridge_id:
-                    with bridge_manager._get_connection() as conn:
-                        conn.execute(
-                            "UPDATE bridge_transactions SET status = 'PENDING', error_message = ?, updated_at = ? WHERE bridge_id = ?",
-                            (f"Awaiting Base confirmations: {v_msg}", time.time(), bridge_id)
-                        )
+                # Only persist PENDING order when the Base receipt itself was found and matches recipient/amount
+                bridge_id = ""
+                if event_data.get("confirmations") is not None:
+                    verified_rec = normalize_bct_address(str(event_data.get("recipient") or bct_address))
+                    verified_amt = float(event_data.get("amount_bct") or amount_bct)
+                    verified_snd = str(event_data.get("sender") or safe_sender).strip().lower()
+                    order_res = bridge_manager.create_bridge_order(
+                        direction="EVM_TO_L1",
+                        bct_address=verified_rec,
+                        evm_address=verified_snd,
+                        amount_bct=verified_amt,
+                        chain="base",
+                        tx_hash_evm=evm_tx_hash,
+                        allow_verified_burn_override=True,
+                    )
+                    bridge_id = order_res.get("data", {}).get("bridge_id", "") if order_res.get("success") else ""
+                    if bridge_id:
+                        with bridge_manager._get_connection() as conn:
+                            conn.execute(
+                                "UPDATE bridge_transactions SET status = 'PENDING', error_message = ?, updated_at = ? WHERE bridge_id = ?",
+                                (f"Awaiting Base confirmations: {v_msg}", time.time(), bridge_id)
+                            )
                 return api_response(False, data={
                     "retryable": True,
                     "bridge_id": bridge_id,
@@ -5066,17 +5093,27 @@ def api_bridge_claim_burn():
                     "required": event_data.get("required", 12)
                 }, message=f"Base onayları bekleniyor ({v_msg}). İşleminiz kayıt altına alındı ve relayer tarafından otomatik tamamlanacaktır.", status=409)
             else:
-                if bridge_id:
-                    with bridge_manager._get_connection() as conn:
-                        conn.execute(
-                            "UPDATE bridge_transactions SET status = 'FAILED', error_message = ?, updated_at = ? WHERE bridge_id = ? AND direction = 'EVM_TO_L1' AND status != 'COMPLETED'",
-                            (v_msg, time.time(), bridge_id)
-                        )
                 return api_response(False, message=f"Burn could not be verified on Base Mainnet: {v_msg}", status=400)
         else:
             verified_sender = str(event_data.get("sender") or "").strip().lower()
             if verified_sender.startswith("0x") and len(verified_sender) == 42:
                 safe_sender = verified_sender
+            if event_data.get("recipient"):
+                bct_address = normalize_bct_address(str(event_data["recipient"]))
+            if event_data.get("amount_bct"):
+                amount_bct = float(event_data["amount_bct"])
+
+        # 2. Register verified order in bridge_manager
+        order_res = bridge_manager.create_bridge_order(
+            direction="EVM_TO_L1",
+            bct_address=bct_address,
+            evm_address=safe_sender,
+            amount_bct=amount_bct,
+            chain="base",
+            tx_hash_evm=evm_tx_hash,
+            allow_verified_burn_override=True,
+        )
+        bridge_id = order_res.get("data", {}).get("bridge_id", "") if order_res.get("success") else ""
 
         # 3. Execute on-chain Layer-1 unlock (transfers BCT to user and seals block)
         ok, msg, tx_data = blockchain.execute_bridge_unlock(
