@@ -502,7 +502,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-3WVw7oXxyaxB6i9uhR9aXK8M9SuZvvv0xu9ecO4dc5Q=' 'sha256-hDhnX+/u/D0cD0juNe7n7F1FUD+ONIY3QwT1tGF0+tQ=' 'sha256-pkZV5BDOHv6TWPS9HSkjG8xx3/cltpgoCSc6IW284b4=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
+        "script-src 'self' 'sha256-3WVw7oXxyaxB6i9uhR9aXK8M9SuZvvv0xu9ecO4dc5Q=' 'sha256-HYZhaKn03K/GpIVNysmxcFOXTo8sFuR1/tHDwS67xLk=' 'sha256-hDhnX+/u/D0cD0juNe7n7F1FUD+ONIY3QwT1tGF0+tQ=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -958,6 +958,40 @@ def api_notifications_unsubscribe():
     if not ok:
         return api_response(False, message=msg, status=401)
     return api_response(True, message=msg)
+
+
+@app.route("/api/v1/notifications/preferences", methods=["GET", "POST"])
+def api_notifications_preferences():
+    """Reads or updates per-category Web Push notification preferences (default: likes/comments/follows ON; staking/transfers/system OFF)."""
+    if not push_service:
+        return api_response(False, message="Web Push service not available on this node", status=503)
+
+    if request.method == "GET":
+        wallet_address = normalize_bct_address(str(request.args.get("wallet", "") or "").strip())
+        if not wallet_address or not is_valid_bct_address(wallet_address):
+            return api_response(False, message="Valid BCT wallet address required.", status=400)
+        return api_response(True, data={"wallet_address": wallet_address, "preferences": push_service.get_preferences(wallet_address)})
+
+    if not check_rate_limit("push_prefs", limit=20, window_seconds=60):
+        return api_response(False, message="Rate limit exceeded.", status=429)
+
+    data = request.get_json(silent=True) or {}
+    wallet_address = str(data.get("wallet_address", "") or "").strip()
+    public_key = str(data.get("public_key", "") or "").strip()
+    signature = str(data.get("signature", "") or "").strip()
+    timestamp = safe_float(data.get("timestamp"), default=0.0) or 0.0
+    prefs = data.get("preferences") or {}
+
+    ok, msg, saved = push_service.set_preferences(
+        wallet_address=wallet_address,
+        public_key=public_key,
+        prefs_input=prefs,
+        timestamp=timestamp,
+        signature=signature,
+    )
+    if not ok:
+        return api_response(False, message=msg, status=401 if "signature" in msg.lower() or "key" in msg.lower() else 400)
+    return api_response(True, message=msg, data={"wallet_address": normalize_bct_address(wallet_address), "preferences": saved})
 
 
 @app.route("/api/v1/notifications/test-push", methods=["POST"])
@@ -2900,7 +2934,7 @@ def api_space_create_post():
                         title="💬 Space'te Etiketlendiniz!",
                         body=f"{display_sender} sizden bahsetti: \"{snippet}...\"",
                         url="/#space",
-                        category="space"
+                        category="comments"
                     )
         except Exception as _s_err:
             logger.debug(f"Space mention push error: {_s_err}")
@@ -2954,7 +2988,7 @@ def api_space_like():
                     title="❤️ Gönderiniz Beğenildi!",
                     body=f"{liker[:8]}... Space gönderinizi beğendi (+0.002 BCT telif).",
                     url="/#space",
-                    category="space"
+                    category="likes"
                 )
         except Exception as _l_err:
             logger.debug(f"Space like push error: {_l_err}")
@@ -3016,7 +3050,7 @@ def api_space_comment():
                     title="💬 Gönderinize Yorum Yapıldı!",
                     body=f"{display_commenter}: \"{snippet}...\"",
                     url="/#space",
-                    category="space"
+                    category="comments"
                 )
 
             # 2. Notify anyone tagged with # or @ in the comment
@@ -3029,7 +3063,7 @@ def api_space_comment():
                         title="💬 Yorumda Etiketlendiniz!",
                         body=f"{display_commenter} yorumda sizden bahsetti: \"{snippet}...\"",
                         url="/#space",
-                        category="space"
+                        category="comments"
                     )
         except Exception as _c_err:
             logger.debug(f"Space comment push error: {_c_err}")
@@ -3081,7 +3115,7 @@ def api_space_follow():
                 title="🌟 Yeni Bir Takipçiniz Var!",
                 body=f"{follower[:8]}... sizi takip etmeye başladı (+0.50 BCT kazanç).",
                 url="/#space",
-                category="space"
+                category="follows"
             )
         except Exception as _f_err:
             logger.debug(f"Space follow push error: {_f_err}")

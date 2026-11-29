@@ -188,6 +188,22 @@ class TestFullAuditRemediation(unittest.TestCase):
             ok_att, msg_att = ps.subscribe(attacker["address"], attacker["public_key"], {"endpoint": endpoint, "keys": {"p256dh": "B" * 32, "auth": "wrong_attacker_auth"}}, ts, a_sig)
             self.assertFalse(ok_att, msg="Attacker hijacked victim's push endpoint!")
 
+            # Default notification preferences: likes/comments/follows ON; staking/transfers/system OFF
+            defs = ps.get_preferences(victim["address"])
+            self.assertTrue(defs["likes"])
+            self.assertTrue(defs["comments"])
+            self.assertTrue(defs["follows"])
+            self.assertFalse(defs["staking"])
+            self.assertFalse(defs["transfers"])
+            self.assertFalse(defs["system"])
+
+            # Authenticated preference update enables staking rewards
+            p_sig = node_runner.PureSecp256k1.sign_sha256(victim["private_key"], f"LOCKTRACE_PUSH_PREFS:{victim['address']}:{ts}")
+            ok_p, _, saved_p = ps.set_preferences(victim["address"], victim["public_key"], {"staking": True, "likes": False}, ts, p_sig)
+            self.assertTrue(ok_p)
+            self.assertTrue(saved_p["staking"])
+            self.assertFalse(saved_p["likes"])
+
     # 10. Thirdweb status/wait endpoints require Admin API key
     def test_thirdweb_status_requires_admin_key(self):
         import server

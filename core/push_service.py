@@ -95,13 +95,49 @@ except ImportError:
     logger.warning("pywebpush or cryptography not available in this Python environment.")
 
 
-DEFAULT_VAPID_CLAIM = "mailto:locktracetoken+space@gmail.com"
+DEFAULT_VAPID_CLAIM = "mailto:contact@bloctag.space"
+
+DEFAULT_PUSH_PREFS: Dict[str, bool] = {
+    "likes": True,
+    "comments": True,
+    "follows": True,
+    "staking": False,
+    "transfers": False,
+    "system": False,
+}
+
+PUSH_CATEGORY_COOLDOWNS: Dict[str, float] = {
+    "likes": 60.0,      # Coalesce bursts of likes to max 1 OS push per 60s
+    "comments": 15.0,
+    "follows": 15.0,
+    "staking": 300.0,   # Coalesce staking/mining reward pushes to max 1 per 5 min
+    "transfers": 15.0,
+    "system": 60.0,
+}
+
+
+def normalize_push_category(raw_category: str) -> str:
+    c = str(raw_category or "system").strip().lower()
+    if c in ("like", "likes", "space_like", "room_upvote"):
+        return "likes"
+    if c in ("comment", "comments", "space_comment", "room_reply", "mention", "mentions"):
+        return "comments"
+    if c in ("follow", "follows", "space_follow", "transfer_proposal", "asset_transfer", "request", "requests"):
+        return "follows"
+    if c in ("staking", "stake", "reward", "rewards", "validator_reward", "observer_reward", "mining_reward", "attestation_reward"):
+        return "staking"
+    if c in ("transfer", "transfers", "tips", "bns", "bns_buy", "bridge"):
+        return "transfers"
+    if c == "test":
+        return "test"
+    return "system"
 
 
 class PushNotificationService:
     def __init__(self, db_path: str = "blockchain.db", vapid_key_dir: Optional[str] = None):
         self.db_path = db_path
         self.lock = threading.RLock()
+        self._last_push_sent: Dict[Tuple[str, str], float] = {}
         
         # Locate VAPID key
         self.vapid_dir = vapid_key_dir or os.path.expanduser("~/.locktrace")
@@ -115,7 +151,7 @@ class PushNotificationService:
         self._init_db()
 
     def _init_db(self):
-        """Create push_subscriptions table with indices in SQLite WAL."""
+        """Create push_subscriptions and push_preferences tables with indices in SQLite WAL."""
         with self.lock:
             conn = None
             try:
@@ -135,6 +171,13 @@ class PushNotificationService:
                     );
                 """)
                 cur.execute("CREATE INDEX IF NOT EXISTS idx_push_wallet ON push_subscriptions(wallet_address);")
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS push_preferences (
+                        wallet_address TEXT PRIMARY KEY,
+                        prefs_json TEXT NOT NULL,
+                        updated_at REAL NOT NULL
+                    );
+                """)
                 conn.commit()
             except Exception as e:
                 logger.error(f"Error initializing push database: {e}")
@@ -434,29 +477,144 @@ class PushNotificationService:
                     except Exception:
                         pass
 
+    def get_preferences(self, wallet_address: str) -> Dict[str, bool]:
+        """Returns per-category push preferences for a wallet (defaults: likes/comments/follows ON, others OFF)."""
+        clean_addr = normalize_bct_address((wallet_address or "").strip())
+        prefs = dict(DEFAULT_PUSH_PREFS)
+        if not clean_addr:
+            return prefs
+        with self.lock:
+            conn = None
+            try:
+                conn = sqlite3.connect(self.db_path, timeout=10.0)
+                cur = conn.cursor()
+                cur.execute("SELECT prefs_json FROM push_preferences WHERE wallet_address = ?", (clean_addr,))
+                row = cur.fetchone()
+                if row and row[0]:
+                    stored = json.loads(row[0])
+                    if isinstance(stored, dict):
+                        for k in DEFAULT_PUSH_PREFS:
+                            if k in stored:
+                                prefs[k] = bool(stored[k])
+            except Exception as e:
+                logger.debug(f"Failed to read push preferences: {e}")
+            finally:
+                if conn:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+        return prefs
+
+    def set_preferences(
+        self,
+        wallet_address: str,
+        public_key: str,
+        prefs_input: Dict[str, Any],
+        timestamp: float,
+        signature: str,
+    ) -> Tuple[bool, str, Dict[str, bool]]:
+        """Cryptographically updates per-category notification preferences for a wallet."""
+        clean_addr = normalize_bct_address((wallet_address or "").strip())
+        clean_pub = (public_key or "").strip()
+        clean_sig = (signature or "").strip()
+        if not clean_addr or not (clean_addr.startswith("BCT") and len(clean_addr) == 43):
+            return False, "Invalid wallet address.", dict(DEFAULT_PUSH_PREFS)
+        if not clean_pub or not clean_sig:
+            return False, "Cryptographic wallet signature required.", dict(DEFAULT_PUSH_PREFS)
+        if public_key_to_address(clean_pub) != clean_addr:
+            return False, "Public key does not match wallet address.", dict(DEFAULT_PUSH_PREFS)
+        try:
+            ts = float(timestamp)
+            if not math.isfinite(ts) or abs(time.time() - ts) > 300:
+                return False, "Preference update timestamp expired.", dict(DEFAULT_PUSH_PREFS)
+        except Exception:
+            return False, "Invalid timestamp.", dict(DEFAULT_PUSH_PREFS)
+
+        auth_msg = f"LOCKTRACE_PUSH_PREFS:{clean_addr}:{int(ts)}"
+        if not verify_signature(clean_pub, auth_msg, clean_sig):
+            return False, "Invalid ECDSA signature.", dict(DEFAULT_PUSH_PREFS)
+
+        sanitized = dict(DEFAULT_PUSH_PREFS)
+        if isinstance(prefs_input, dict):
+            for k in DEFAULT_PUSH_PREFS:
+                if k in prefs_input:
+                    sanitized[k] = bool(prefs_input[k])
+
+        with self.lock:
+            conn = None
+            try:
+                conn = sqlite3.connect(self.db_path, timeout=10.0)
+                with conn:
+                    conn.execute(
+                        """
+                        INSERT INTO push_preferences (wallet_address, prefs_json, updated_at)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(wallet_address) DO UPDATE SET
+                            prefs_json = excluded.prefs_json,
+                            updated_at = excluded.updated_at;
+                        """,
+                        (clean_addr, json.dumps(sanitized), time.time()),
+                    )
+                return True, "Notification preferences updated.", sanitized
+            except Exception as e:
+                logger.error(f"Failed to persist push preferences: {e}")
+                return False, "Database error saving preferences.", sanitized
+            finally:
+                if conn:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+
     def send_push_to_wallet(
         self,
         wallet_address: str,
         title: str,
         body: str,
         url: str = "/#cuzdanim",
-        category: str = "transfer"
+        category: str = "transfers"
     ):
-        """Asynchronously dispatches a Web Push payload to all registered devices of a wallet."""
+        """Asynchronously dispatches a Web Push payload honoring per-category user preferences & anti-spam coalescing."""
         if not HAS_WEBPUSH or not self.vapid_obj:
             return
 
-        subs = self.get_subscriptions_for_wallet(wallet_address)
+        clean_addr = normalize_bct_address((wallet_address or "").strip())
+        if not clean_addr:
+            return
+
+        norm_cat = normalize_push_category(category)
+        if norm_cat != "test":
+            prefs = self.get_preferences(clean_addr)
+            if not prefs.get(norm_cat, False):
+                return
+            now = time.time()
+            cooldown = PUSH_CATEGORY_COOLDOWNS.get(norm_cat, 15.0)
+            with self.lock:
+                if len(self._last_push_sent) > 20000:
+                    self._last_push_sent.clear()
+                last_ts = self._last_push_sent.get((clean_addr, norm_cat), 0.0)
+                if (now - last_ts) < cooldown:
+                    return
+                self._last_push_sent[(clean_addr, norm_cat)] = now
+
+        subs = self.get_subscriptions_for_wallet(clean_addr)
         if not subs:
             return
+
+        # Coalesce noisy categories (likes, staking) into a single replaceable OS notification tag
+        if norm_cat in ("likes", "staking"):
+            push_tag = f"locktrace-{norm_cat}"
+        else:
+            push_tag = f"locktrace-{norm_cat}-{int(time.time())}"
 
         payload = {
             "title": title[:80],
             "body": body[:180],
             "url": url[:120],
-            "category": category[:24],
+            "category": norm_cat[:24],
             "timestamp": time.time(),
-            "tag": f"locktrace-{category}-{int(time.time())}"
+            "tag": push_tag
         }
 
         # AUD12-04: Run dispatch in a bounded thread pool executor to eliminate thread exhaustion DoS

@@ -466,26 +466,39 @@
       return window.getNotificationCategoryPrefs();
     }
     try {
-      const raw = localStorage.getItem('locktrace_notif_prefs_v1');
+      const raw = localStorage.getItem('locktrace_notif_prefs_v2');
       if (raw) {
         const parsed = JSON.parse(raw);
         return {
-          transfer: parsed.transfer !== false,
-          space: parsed.space !== false,
-          system: parsed.system !== false
+          likes: parsed.likes !== false,
+          comments: parsed.comments !== false,
+          follows: parsed.follows !== false,
+          staking: parsed.staking === true,
+          transfers: parsed.transfers === true,
+          system: parsed.system === true
         };
       }
     } catch (_e) { }
-    return { transfer: true, space: true, system: true };
+    return { likes: true, comments: true, follows: true, staking: false, transfers: false, system: false };
   }
 
   function isNotifAllowedByPrefs(n) {
     if (!n) return false;
     const prefs = getNotifCategoryPrefs();
-    const cat = String(n.category || 'system').toLowerCase();
-    if (cat === 'transfer' || cat === 'tips') return prefs.transfer !== false;
-    if (cat === 'space' || cat === 'mentions') return prefs.space !== false;
-    return prefs.system !== false;
+    const sub = (typeof window.resolveNotifSubCategory === 'function')
+      ? window.resolveNotifSubCategory(n)
+      : (() => {
+          const icon = String(n.icon || '').toLowerCase();
+          const title = String(n.title || '').toLowerCase();
+          const cat = String(n.category || 'system').toLowerCase();
+          if (icon === 'favorite' || title.includes('liked') || title.includes('beğen')) return 'likes';
+          if (icon === 'chat_bubble' || title.includes('comment') || title.includes('yorum') || title.includes('mention')) return 'comments';
+          if (icon === 'person_add' || title.includes('follow') || title.includes('takip') || title.includes('devir')) return 'follows';
+          if (icon === 'memory' || icon === 'verified_user' || icon === 'visibility' || title.includes('staking') || title.includes('validator') || title.includes('observer') || title.includes('mining')) return 'staking';
+          if (cat === 'transfer' || cat === 'tips') return 'transfers';
+          return 'system';
+        })();
+    return prefs[sub] !== false;
   }
 
   function getUnreadNotificationsCount() {
@@ -4439,6 +4452,23 @@
       return true;
     });
 
+    const prefs = getNotifCategoryPrefs();
+    const prefPills = [
+      { key: 'likes', label: 'Beğeni', icon: 'favorite', on: prefs.likes },
+      { key: 'comments', label: 'Yorum', icon: 'chat_bubble', on: prefs.comments },
+      { key: 'follows', label: 'Takip/İstek', icon: 'person_add', on: prefs.follows },
+      { key: 'staking', label: 'Staking Ödül', icon: 'verified_user', on: prefs.staking },
+      { key: 'transfers', label: 'Transfer', icon: 'arrow_downward', on: prefs.transfers },
+      { key: 'system', label: 'Oda/Sistem', icon: 'tune', on: prefs.system }
+    ].map(p => `
+      <button type="button" onclick="if(typeof window.toggleNotificationCategoryPref==='function'){window.toggleNotificationCategoryPref('${p.key}');}"
+        class="px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-all active:scale-95 ${p.on ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-surface-container border-outline-variant/20 text-on-surface-variant opacity-75'}">
+        <span class="material-symbols-outlined notranslate text-[14px]" translate="no">${p.icon}</span>
+        <span>${p.label}</span>
+        <span class="text-[9.5px] font-mono opacity-80">${p.on ? 'Açık' : 'Kapalı'}</span>
+      </button>
+    `).join('');
+
     return `
       ${renderTopBar(t('top_notifications', 'Notifications'), false)}
       <main class="flex-1 flex flex-col w-full px-5 pt-2 pb-24 simple-screen-animate">
@@ -4466,6 +4496,20 @@
               <span class="material-symbols-outlined notranslate text-[16px]" translate="no">done_all</span>
               <span>${t('notif_mark_all', 'Mark All Read')}</span>
             </button>
+          </div>
+        </div>
+
+        <!-- Granular Notification Category Toggles (Default: Likes/Comments/Follows ON; Staking/Transfers/System OFF) -->
+        <div class="mb-3 p-2.5 rounded-2xl bg-surface-container-low border border-outline-variant/15">
+          <div class="flex items-center justify-between mb-2 px-0.5">
+            <span class="text-[11px] font-bold text-on-surface flex items-center gap-1.5">
+              <span class="material-symbols-outlined notranslate text-[15px] text-primary" translate="no">notifications_active</span>
+              <span>Bildirim Tercihleri</span>
+            </span>
+            <span class="text-[9.5px] font-mono text-on-surface-variant">Aç / Kapat</span>
+          </div>
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            ${prefPills}
           </div>
         </div>
 

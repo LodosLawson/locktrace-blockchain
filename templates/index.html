@@ -119,7 +119,7 @@
 
   <!-- Stitch Simplified Mobile UI Module (Modular Pro / Simple Mode) -->
   <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=2.24.0" />
-  <script src="/simple-mode/simple-mode.js?v=2.24.0" integrity="sha256-ZhrJFijqpZXnsdFbceOr/CXQa+UNsB1yJU247NcCCUw=" crossorigin="anonymous" defer></script>
+  <script src="/simple-mode/simple-mode.js?v=2.24.0" integrity="sha256-xtwwRZPCdgcydAUwNX2Dmmg0NaL8ZbGxhCdBw/G5uSI=" crossorigin="anonymous" defer></script>
 
   <!-- Tailwind CSS & Exact Stitch Design Tokens -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -8743,7 +8743,7 @@
               </div>
             </div>
 
-            <!-- Notification Preferences (Per-Category On/Off) -->
+            <!-- Notification Preferences (6 Granular Per-Category On/Off) -->
             <div class="px-3.5 py-3 flex flex-col gap-2">
               <div class="flex items-center gap-2.5 min-w-0">
                 <span class="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
@@ -8751,24 +8751,39 @@
                 </span>
                 <div class="min-w-0">
                   <div class="text-xs font-bold text-on-surface">Bildirim Türleri</div>
-                  <div class="text-[10.5px] text-on-surface-variant">Hangi bildirimlerin görüneceğini kategoriye göre seç</div>
+                  <div class="text-[10.5px] text-on-surface-variant">Varsayılan: Beğeni, Yorum ve Takip açık; diğerlerini aç/kapat</div>
                 </div>
               </div>
               <div class="grid grid-cols-3 gap-1.5 pl-10">
-                <button type="button" onclick="toggleNotificationCategoryPref('transfer')" id="accNotifPrefTransfer"
+                <button type="button" onclick="toggleNotificationCategoryPref('likes')" id="accNotifPrefLikes"
                   class="px-2 py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all">
-                  <span>Transfer/Tip</span>
+                  <span>Beğeni</span>
                   <span class="font-mono text-[9.5px]" data-pref-state>Açık</span>
                 </button>
-                <button type="button" onclick="toggleNotificationCategoryPref('space')" id="accNotifPrefSpace"
+                <button type="button" onclick="toggleNotificationCategoryPref('comments')" id="accNotifPrefComments"
                   class="px-2 py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all">
-                  <span>Space/Oda</span>
+                  <span>Yorum</span>
                   <span class="font-mono text-[9.5px]" data-pref-state>Açık</span>
+                </button>
+                <button type="button" onclick="toggleNotificationCategoryPref('follows')" id="accNotifPrefFollows"
+                  class="px-2 py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all">
+                  <span>Takip/İstek</span>
+                  <span class="font-mono text-[9.5px]" data-pref-state>Açık</span>
+                </button>
+                <button type="button" onclick="toggleNotificationCategoryPref('staking')" id="accNotifPrefStaking"
+                  class="px-2 py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all">
+                  <span>Staking Ödül</span>
+                  <span class="font-mono text-[9.5px]" data-pref-state>Kapalı</span>
+                </button>
+                <button type="button" onclick="toggleNotificationCategoryPref('transfers')" id="accNotifPrefTransfers"
+                  class="px-2 py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all">
+                  <span>Transfer</span>
+                  <span class="font-mono text-[9.5px]" data-pref-state>Kapalı</span>
                 </button>
                 <button type="button" onclick="toggleNotificationCategoryPref('system')" id="accNotifPrefSystem"
                   class="px-2 py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all">
-                  <span>Sistem</span>
-                  <span class="font-mono text-[9.5px]" data-pref-state>Açık</span>
+                  <span>Oda/Sistem</span>
+                  <span class="font-mono text-[9.5px]" data-pref-state>Kapalı</span>
                 </button>
               </div>
             </div>
@@ -10548,36 +10563,54 @@
         </button>
       </div>
 
-      <!-- Notification Category Mute & Silence Control Panel (Item 3) -->
+      <!-- Notification Category Granular Control Panel -->
       <div id="notifSettingsSection" class="hidden p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/20 flex flex-col gap-2.5 transition-all">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <span class="material-symbols-outlined notranslate text-primary text-[18px]" translate="no">tune</span>
-            <span class="text-xs font-bold text-on-surface">Bildirim Türlerini Sustur / Mute Channels</span>
+            <span class="text-xs font-bold text-on-surface">Bildirim Tercihleri (Aç / Kapat)</span>
           </div>
-          <span class="text-[10px] text-on-surface-variant font-mono">Real-time Silence</span>
+          <span class="text-[10px] text-on-surface-variant font-mono">Anti-Spam Active</span>
         </div>
         <p class="text-[11px] text-on-surface-variant leading-relaxed">
-          İstemediğiniz bildirim kategorilerini seçerek susturabilirsiniz. Susturulan bildirimler ses, titreşim ve anlık açılır pencere (toast) üretmez.
+          Varsayılan olarak yalnızca <strong>Beğeni, Yorum ve Takip/İstek</strong> bildirimleri açıktır. <strong>Staking Ödülleri, Transfer ve Oda/Sistem</strong> bildirimlerini buradan dilediğiniz gibi açıp kapatabilirsiniz.
         </p>
         <div class="grid grid-cols-3 gap-1.5 pt-0.5">
-          <button type="button" onclick="toggleNotificationCategoryMute('transfer')" id="btnNotifMuteTransfer"
-            class="p-2 rounded-xl border border-outline-variant/20 bg-surface-container-high/40 flex flex-col items-center gap-1 text-center transition-all">
-            <span class="material-symbols-outlined notranslate text-[18px] text-emerald-400" id="iconNotifMuteTransfer" translate="no">arrow_downward</span>
-            <span class="text-[10px] font-bold text-on-surface">Transfers</span>
-            <span class="text-[9px] px-1.5 py-0.2 rounded-full font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30" id="badgeNotifMuteTransfer">Aktif</span>
+          <button type="button" onclick="toggleNotificationCategoryPref('likes')" id="modalNotifPrefLikes"
+            class="p-2 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 text-center cursor-pointer transition-all">
+            <span class="material-symbols-outlined notranslate text-[18px]" translate="no">favorite</span>
+            <span>Beğeniler</span>
+            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>Açık</span>
           </button>
-          <button type="button" onclick="toggleNotificationCategoryMute('space')" id="btnNotifMuteSpace"
-            class="p-2 rounded-xl border border-outline-variant/20 bg-surface-container-high/40 flex flex-col items-center gap-1 text-center transition-all">
-            <span class="material-symbols-outlined notranslate text-[18px] text-purple-400" id="iconNotifMuteSpace" translate="no">forum</span>
-            <span class="text-[10px] font-bold text-on-surface">Space</span>
-            <span class="text-[9px] px-1.5 py-0.2 rounded-full font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30" id="badgeNotifMuteSpace">Aktif</span>
+          <button type="button" onclick="toggleNotificationCategoryPref('comments')" id="modalNotifPrefComments"
+            class="p-2 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 text-center cursor-pointer transition-all">
+            <span class="material-symbols-outlined notranslate text-[18px]" translate="no">chat_bubble</span>
+            <span>Yorumlar</span>
+            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>Açık</span>
           </button>
-          <button type="button" onclick="toggleNotificationCategoryMute('system')" id="btnNotifMuteSystem"
-            class="p-2 rounded-xl border border-outline-variant/20 bg-surface-container-high/40 flex flex-col items-center gap-1 text-center transition-all">
-            <span class="material-symbols-outlined notranslate text-[18px] text-primary" id="iconNotifMuteSystem" translate="no">verified_user</span>
-            <span class="text-[10px] font-bold text-on-surface">System</span>
-            <span class="text-[9px] px-1.5 py-0.2 rounded-full font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30" id="badgeNotifMuteSystem">Aktif</span>
+          <button type="button" onclick="toggleNotificationCategoryPref('follows')" id="modalNotifPrefFollows"
+            class="p-2 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 text-center cursor-pointer transition-all">
+            <span class="material-symbols-outlined notranslate text-[18px]" translate="no">person_add</span>
+            <span>Takip &amp; İstek</span>
+            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>Açık</span>
+          </button>
+          <button type="button" onclick="toggleNotificationCategoryPref('staking')" id="modalNotifPrefStaking"
+            class="p-2 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 text-center cursor-pointer transition-all">
+            <span class="material-symbols-outlined notranslate text-[18px]" translate="no">verified_user</span>
+            <span>Staking Ödül</span>
+            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>Kapalı</span>
+          </button>
+          <button type="button" onclick="toggleNotificationCategoryPref('transfers')" id="modalNotifPrefTransfers"
+            class="p-2 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 text-center cursor-pointer transition-all">
+            <span class="material-symbols-outlined notranslate text-[18px]" translate="no">arrow_downward</span>
+            <span>Transfer/BNS</span>
+            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>Kapalı</span>
+          </button>
+          <button type="button" onclick="toggleNotificationCategoryPref('system')" id="modalNotifPrefSystem"
+            class="p-2 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 text-center cursor-pointer transition-all">
+            <span class="material-symbols-outlined notranslate text-[18px]" translate="no">settings</span>
+            <span>Oda &amp; Sistem</span>
+            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>Kapalı</span>
           </button>
         </div>
       </div>
@@ -24065,6 +24098,7 @@
       const isHidden = panel.classList.contains('hidden');
       if (isHidden) {
         panel.classList.remove('hidden');
+        if (typeof _syncNotificationPrefButtons === 'function') _syncNotificationPrefButtons();
       } else {
         panel.classList.add('hidden');
       }
@@ -24858,16 +24892,20 @@
       } catch (_e) { }
     }
 
+    let _lastNotifAlertBySubCat = {};
+
     function addNotification(item, shouldAlert = true) {
       if (!item || !item.title) return;
-      const prefs = (typeof getNotificationCategoryPrefs === 'function') ? getNotificationCategoryPrefs() : { transfer: true, space: true, system: true };
-      const rawCat = String(item.category || 'system').toLowerCase();
-      if ((rawCat === 'transfer' || rawCat === 'tips') && prefs.transfer === false) return;
-      if ((rawCat === 'space' || rawCat === 'mentions') && prefs.space === false) return;
-      if (rawCat !== 'transfer' && rawCat !== 'tips' && rawCat !== 'space' && rawCat !== 'mentions' && prefs.system === false) return;
+      const subCat = (typeof resolveNotifSubCategory === 'function') ? resolveNotifSubCategory(item) : 'system';
+      const prefs = (typeof getNotificationCategoryPrefs === 'function')
+        ? getNotificationCategoryPrefs()
+        : { likes: true, comments: true, follows: true, staking: false, transfers: false, system: false };
+      if (prefs[subCat] === false) return;
+
       const notif = {
         id: item.id || ('notif-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7)),
         category: item.category || 'system',
+        subCategory: subCat,
         title: item.title,
         body: item.body || '',
         icon: item.icon || (item.category === 'transfer' ? 'arrow_downward' : (item.category === 'space' ? 'forum' : 'notifications')),
@@ -24876,6 +24914,17 @@
         actionUrl: item.actionUrl || '',
         data: item.data || null
       };
+
+      // Anti-spam alert coalescing for rapid likes (60s) and staking rewards (300s)
+      if (shouldAlert && (subCat === 'likes' || subCat === 'staking')) {
+        const nowMs = Date.now();
+        const minGapMs = subCat === 'likes' ? 60000 : 300000;
+        if ((nowMs - (_lastNotifAlertBySubCat[subCat] || 0)) < minGapMs) {
+          shouldAlert = false;
+        } else {
+          _lastNotifAlertBySubCat[subCat] = nowMs;
+        }
+      }
 
       notificationsCache = notificationsCache.filter(n => n.id !== notif.id);
       notificationsCache.unshift(notif);
@@ -25007,7 +25056,12 @@
       const container = document.getElementById('notificationList');
       if (!container) return;
 
+      const prefs = (typeof getNotificationCategoryPrefs === 'function')
+        ? getNotificationCategoryPrefs()
+        : { likes: true, comments: true, follows: true, staking: false, transfers: false, system: false };
       const filtered = notificationsCache.filter(n => {
+        const sub = (typeof resolveNotifSubCategory === 'function') ? resolveNotifSubCategory(n) : 'system';
+        if (prefs[sub] === false) return false;
         if (currentNotifFilter === 'all') return true;
         return n.category === currentNotifFilter;
       });
@@ -25368,6 +25422,7 @@
               if (!isAlreadyInCache) {
                 const txType = tx.type || tx.tx_type || 'transfer';
                 let notifCategory = 'transfer';
+                let notifSubCategory = 'transfers';
                 let notifTitle = `💸 +${formatBct(info.displayAmount, 4)} BCT Transfer Received!`;
                 let notifBody = `${shortAddr(info.counterparty)} transferred funds to your wallet.`;
                 let notifIcon = info.icon || 'arrow_downward';
@@ -25375,12 +25430,14 @@
 
                 if (txType === 'space_like' || (info.isRoyalty && txType !== 'space_comment' && !info.isFollowReward)) {
                   notifCategory = 'space';
+                  notifSubCategory = 'likes';
                   notifTitle = '❤️ Post Liked!';
                   notifBody = `${shortAddr(info.counterparty)} liked your Space cast (+${formatBct(info.displayAmount, 4)} BCT Creator Royalty).`;
                   notifIcon = 'favorite';
                   notifAction = '#space';
                 } else if (txType === 'space_comment') {
                   notifCategory = 'space';
+                  notifSubCategory = 'comments';
                   notifTitle = '💬 New Comment on Post!';
                   notifBody = `${shortAddr(info.counterparty)} commented on your cast (+${formatBct(info.displayAmount, 4)} BCT Royalty).`;
                   notifIcon = 'chat_bubble';
@@ -25388,30 +25445,42 @@
                   notifAction = cmtPid ? ('#post-' + cmtPid) : '#space';
                 } else if (info.isFollowReward || txType === 'space_follow') {
                   notifCategory = 'space';
+                  notifSubCategory = 'follows';
                   notifTitle = '🤝 New Follower!';
                   notifBody = `${shortAddr(info.counterparty)} followed your profile (+${formatBct(info.displayAmount, 4)} BCT Follower Reward).`;
                   notifIcon = 'person_add';
                   notifAction = '#space';
                 } else if (txType === 'bns_buy') {
                   notifCategory = 'transfer';
+                  notifSubCategory = 'transfers';
                   notifTitle = '🏷️ BNS Domain Sold!';
                   notifBody = `${shortAddr(info.counterparty)} purchased your .bct domain (+${formatBct(info.displayAmount, 4)} BCT).`;
                   notifIcon = 'domain';
                   notifAction = '#cuzdanim';
                 } else if (txType === 'mining_reward') {
                   notifCategory = 'system';
+                  notifSubCategory = 'staking';
                   notifTitle = '⛏️ Block Mining Reward!';
                   notifBody = `+${formatBct(info.displayAmount, 4)} BCT PoW mining reward credited to your wallet.`;
                   notifIcon = 'memory';
                   notifAction = '#cuzdanim';
                 } else if (txType === 'validator_reward' || txType === 'attestation_reward') {
                   notifCategory = 'system';
+                  notifSubCategory = 'staking';
                   notifTitle = '🛡️ Validator Quorum Reward!';
                   notifBody = `+${formatBct(info.displayAmount, 4)} BCT PoS quorum reward credited to your wallet.`;
                   notifIcon = 'verified_user';
                   notifAction = '#cuzdanim';
+                } else if (txType === 'observer_reward') {
+                  notifCategory = 'system';
+                  notifSubCategory = 'staking';
+                  notifTitle = '👁️ Observer Staking Reward!';
+                  notifBody = `+${formatBct(info.displayAmount, 4)} BCT Observer staking reward credited to your wallet.`;
+                  notifIcon = 'visibility';
+                  notifAction = '#cuzdanim';
                 } else if (txType === 'reward' || txType === 'welcome_bonus' || (String(tx.sender || '').startsWith('bct_hazine_') && Number(info.displayAmount) === 1)) {
                   notifCategory = 'transfer';
+                  notifSubCategory = 'transfers';
                   notifTitle = '🎁 Welcome Bonus Received!';
                   notifBody = `+${formatBct(info.displayAmount, 4)} BCT BlocTag genesis network bonus credited to your wallet.`;
                   notifIcon = 'redeem';
@@ -25421,6 +25490,7 @@
                 addNotification({
                   id: notifId,
                   category: notifCategory,
+                  subCategory: notifSubCategory,
                   title: notifTitle,
                   body: notifBody,
                   icon: notifIcon,
@@ -28141,50 +28211,109 @@
       showToast(`${mode === 'simple' ? 'Simple' : 'Pro'} Mod alt menü: ${prefs[mode] === 'glass' ? 'Şeffaf' : 'Mat'}`, 'blur_on');
     }
 
+    const NOTIF_PREFS_V2_KEY = 'locktrace_notif_prefs_v2';
+    const DEFAULT_NOTIF_PREFS_V2 = {
+      likes: true,
+      comments: true,
+      follows: true,
+      staking: false,
+      transfers: false,
+      system: false
+    };
+
+    function resolveNotifSubCategory(item) {
+      if (!item) return 'system';
+      if (item.subCategory && item.subCategory in DEFAULT_NOTIF_PREFS_V2) {
+        return item.subCategory;
+      }
+      const icon = String(item.icon || '').toLowerCase();
+      const title = String(item.title || '').toLowerCase();
+      const cat = String(item.category || 'system').toLowerCase();
+      if (icon === 'favorite' || title.includes('liked') || title.includes('beğen')) return 'likes';
+      if (icon === 'chat_bubble' || title.includes('comment') || title.includes('yorum') || title.includes('mention') || title.includes('etiket')) return 'comments';
+      if (icon === 'person_add' || title.includes('follow') || title.includes('takip') || title.includes('devir') || title.includes('transfer proposal') || title.includes('istek')) return 'follows';
+      if (icon === 'memory' || icon === 'verified_user' || icon === 'visibility' || title.includes('staking') || title.includes('validator') || title.includes('observer') || title.includes('mining reward')) return 'staking';
+      if (cat === 'transfer' || cat === 'tips' || title.includes('transfer') || title.includes('bns') || title.includes('bonus')) return 'transfers';
+      return 'system';
+    }
+
     function getNotificationCategoryPrefs() {
       try {
-        const raw = localStorage.getItem(NOTIF_PREFS_KEY);
+        const raw = localStorage.getItem(NOTIF_PREFS_V2_KEY);
         if (raw) {
           const p = JSON.parse(raw);
           return {
-            transfer: p.transfer !== false,
-            space: p.space !== false,
-            system: p.system !== false
+            likes: p.likes !== false,
+            comments: p.comments !== false,
+            follows: p.follows !== false,
+            staking: p.staking === true,
+            transfers: p.transfers === true,
+            system: p.system === true
           };
         }
       } catch (_e) {}
-      return { transfer: true, space: true, system: true };
+      return Object.assign({}, DEFAULT_NOTIF_PREFS_V2);
+    }
+
+    async function _syncNotifPrefsToPushServer(prefs) {
+      try {
+        const acc = (typeof getActiveWalletAccount === 'function') ? getActiveWalletAccount() : null;
+        if (!acc || !acc.address || !acc.public_key) return;
+        if (typeof sessionUnlockedKeys === 'undefined' || !sessionUnlockedKeys || !sessionUnlockedKeys.private_key) return;
+        const ts = Math.floor(Date.now() / 1000);
+        const msg = `LOCKTRACE_PUSH_PREFS:${acc.address}:${ts}`;
+        const sig = await LockTraceCrypto.signData(sessionUnlockedKeys.private_key, msg);
+        await apiFetch('/notifications/preferences', {
+          method: 'POST',
+          body: JSON.stringify({
+            wallet_address: acc.address,
+            public_key: acc.public_key,
+            timestamp: ts,
+            signature: sig,
+            preferences: prefs
+          })
+        });
+      } catch (_e) { }
     }
 
     function _syncNotificationPrefButtons() {
       const prefs = getNotificationCategoryPrefs();
       const map = [
-        ['accNotifPrefTransfer', prefs.transfer],
-        ['accNotifPrefSpace', prefs.space],
-        ['accNotifPrefSystem', prefs.system]
+        ['accNotifPrefLikes', 'modalNotifPrefLikes', prefs.likes],
+        ['accNotifPrefComments', 'modalNotifPrefComments', prefs.comments],
+        ['accNotifPrefFollows', 'modalNotifPrefFollows', prefs.follows],
+        ['accNotifPrefStaking', 'modalNotifPrefStaking', prefs.staking],
+        ['accNotifPrefTransfers', 'modalNotifPrefTransfers', prefs.transfers],
+        ['accNotifPrefSystem', 'modalNotifPrefSystem', prefs.system]
       ];
-      map.forEach(([id, enabled]) => {
-        const btn = document.getElementById(id);
-        if (!btn) return;
-        btn.className = enabled
-          ? 'px-2 py-1.5 rounded-xl border border-primary/40 bg-primary/15 text-primary text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all'
-          : 'px-2 py-1.5 rounded-xl border border-outline-variant/20 bg-surface-container text-on-surface-variant text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all opacity-70';
-        const st = btn.querySelector('[data-pref-state]');
-        if (st) st.textContent = enabled ? 'Açık' : 'Kapalı';
+      map.forEach(([accId, modalId, enabled]) => {
+        [accId, modalId].forEach(id => {
+          const btn = document.getElementById(id);
+          if (!btn) return;
+          btn.className = enabled
+            ? 'px-2 py-1.5 rounded-xl border border-primary/40 bg-primary/15 text-primary text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all'
+            : 'px-2 py-1.5 rounded-xl border border-outline-variant/20 bg-surface-container text-on-surface-variant text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all opacity-70';
+          const st = btn.querySelector('[data-pref-state]');
+          if (st) st.textContent = enabled ? 'Açık' : 'Kapalı';
+        });
       });
     }
 
     function toggleNotificationCategoryPref(cat) {
       const prefs = getNotificationCategoryPrefs();
       if (cat in prefs) prefs[cat] = !prefs[cat];
-      try { localStorage.setItem(NOTIF_PREFS_KEY, JSON.stringify(prefs)); } catch (_e) {}
+      try { localStorage.setItem(NOTIF_PREFS_V2_KEY, JSON.stringify(prefs)); } catch (_e) {}
       _syncNotificationPrefButtons();
+      if (typeof renderNotificationList === 'function') renderNotificationList();
+      if (typeof updateNotificationBadges === 'function') updateNotificationBadges();
       if (window.BlocTagSimpleMode && typeof window.BlocTagSimpleMode.refresh === 'function') {
         window.BlocTagSimpleMode.refresh(true);
       }
+      _syncNotifPrefsToPushServer(prefs);
       showToast(`Bildirim tercihi güncellendi`, 'notifications_active');
     }
 
+    window.resolveNotifSubCategory = resolveNotifSubCategory;
     window.getNotificationCategoryPrefs = getNotificationCategoryPrefs;
     window.setNavBarStylePreset = setNavBarStylePreset;
     window.toggleNavBarStyleForMode = toggleNavBarStyleForMode;
