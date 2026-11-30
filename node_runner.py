@@ -2748,8 +2748,11 @@ class LockTraceNode:
             return False
 
         txs = blk.get("transactions", [])
-        if not isinstance(txs, list) or not txs:
+        if not isinstance(txs, list):
             return False
+        if not txs:
+            mroot = str(blk.get("merkle_root", "")).lower()
+            return mroot in ("", "0" * 64)
 
         system_tx_types = {
             "genesis", "reward", "mining_reward", "validator_reward",
@@ -2758,6 +2761,7 @@ class LockTraceNode:
             "fiat_buy", "treasury_buy", "faucet"
         }
         reward_total_u = 0
+        observer_reward_count = 0
         fee_total_u = 0
         computed_tx_hashes = []
         for t in txs:
@@ -2776,7 +2780,7 @@ class LockTraceNode:
             fee_u = _to_units(float(t.get("fee", 0.0)))
             if amt_u < 0 or fee_u < 0:
                 return False
-            if ttype == "transfer" and amt_u > _to_units(MAX_TRANSACTION):
+            if b_idx >= POW_HARDENING_HEIGHT and ttype == "transfer" and amt_u > _to_units(MAX_TRANSACTION):
                 return False
             if b_idx > 0 and ttype == "genesis":
                 return False
@@ -2784,6 +2788,8 @@ class LockTraceNode:
                 if str(t.get("sender", "")) != TREASURY_ADDRESS:
                     return False
                 reward_total_u += amt_u
+                if ttype == "observer_reward":
+                    observer_reward_count += 1
             else:
                 fee_total_u += fee_u
                 if b_idx >= 800 and ttype not in system_tx_types:
@@ -2798,7 +2804,8 @@ class LockTraceNode:
                         if not derived or derived != _normalize_bct_address(str(t.get("sender", ""))):
                             return False
 
-        max_allowed_reward_u = _to_units(BLOCK_REWARD) + fee_total_u + 100
+        # Each observer_reward may carry up to 0.25 BCT of dust accrued across prior blocks before crossing threshold
+        max_allowed_reward_u = _to_units(BLOCK_REWARD) + fee_total_u + (observer_reward_count * _to_units(0.25)) + 100
         if b_idx > 0 and reward_total_u > max_allowed_reward_u:
             return False
 
