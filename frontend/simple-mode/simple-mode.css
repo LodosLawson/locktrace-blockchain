@@ -308,6 +308,27 @@ html.bloctag-mobile-gate-open #toast {
   animation: bloctagSimpleMorphIn 0.35s var(--simple-ease-spring);
 }
 
+/* Mobile Non-PWA Public Preview Mode: ONLY Home (ana-sayfa), Docs (api-docs), and Security (guvenlik) allowed */
+html.bloctag-mobile-public-preview #desktopSidebar,
+html.bloctag-mobile-public-preview #mobileTopHeader,
+html.bloctag-mobile-public-preview #desktopTopHeader,
+html.bloctag-mobile-public-preview #mobile-nav,
+html.bloctag-mobile-public-preview #pwaBannerContainer,
+html.bloctag-mobile-public-preview #bloctag-simple-mode-shell,
+html.bloctag-mobile-public-preview #bloctag-simple-bottom-nav-portal,
+html.bloctag-mobile-public-preview .tab-content:not(#tab-ana-sayfa):not(#tab-api-docs):not(#tab-guvenlik) {
+  display: none !important;
+}
+
+html.bloctag-mobile-public-preview body > div.md\:pl-64 {
+  padding-top: calc(60px + env(safe-area-inset-top, 0px)) !important;
+  padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+html.bloctag-mobile-public-preview #toast {
+  z-index: 145 !important;
+}
+
 /* Bulletproof Tweet / Post Card & Body Wrapping (Prevents flex blow-out & inline-flex line collapse) */
 .simple-post-card {
   min-width: 0;

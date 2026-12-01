@@ -40,6 +40,11 @@
   let _iosInstallSheetOpen = false;
   let _guestSharedLinkBypass = false;
   let _guestSharedTarget = null;
+  const MOBILE_GATE_PUBLIC_TABS = new Set(['ana-sayfa', 'api-docs', 'guvenlik']);
+  let _mobilePublicPreviewTab = null; // 'ana-sayfa' | 'api-docs' | 'guvenlik' | null
+  let _mobilePublicPreviewReturnStep = 'pwa';
+  let _mobilePublicPreviewObserver = null;
+  let _mobilePublicPreviewListenersBound = false;
 
   // Eagerly register Service Worker so Chromium fires beforeinstallprompt as fast as possible
   try {
@@ -6331,6 +6336,9 @@
     markManualPwaInstalled: () => handleMarkManualPwaInstalled(),
     showPwaInstallStepsAgain: () => handleShowPwaInstallStepsAgain(),
     openInstalledAppHint: (ev) => handleOpenInstalledAppHint(ev),
+    openMobilePublicPage: (tabId) => openMobilePublicPage(tabId),
+    exitMobilePublicPage: () => exitMobilePublicPage(),
+    returnToMobilePwaGate: (showNotice) => returnToMobilePwaGate(showNotice !== false),
     promptPwaInstallFromGuest: () => handleGuestSharedEscape(),
     exitGuestSharedPreview: () => handleGuestSharedEscape(),
     switchGuestSharedMode: (nextMode) => switchGuestSharedMode(nextMode),
@@ -6888,11 +6896,275 @@
     `;
   }
 
+  function isMobilePublicPreviewActive() {
+    return Boolean(
+      _mobilePublicPreviewTab &&
+      MOBILE_GATE_PUBLIC_TABS.has(_mobilePublicPreviewTab) &&
+      isMobileDevice() &&
+      !isStandalonePwaApp()
+    );
+  }
+
+  function getMobilePublicLabels(lang) {
+    const isTr = lang === 'tr';
+    return {
+      stripTitle: isTr ? 'Uygulamayı kurmadan incele' : 'Explore without installing',
+      home: isTr ? 'Ana Sayfa' : 'Home',
+      docs: isTr ? 'Dokümantasyon' : 'Docs',
+      security: isTr ? 'Güvenlik' : 'Security',
+      back: isTr ? 'Geri' : 'Back',
+      install: isTr ? 'Kur' : 'Install',
+      pwaRequiredToast: isTr
+        ? 'Diğer sayfalara erişmek için BlocTag uygulamasını kurun.'
+        : 'Install the BlocTag app to access all other pages.'
+    };
+  }
+
+  function renderMobileGatePublicQuickLinks(lang) {
+    const lbl = getMobilePublicLabels(lang);
+    return `
+      <div class="w-full flex flex-col gap-2 pt-1">
+        <div class="flex items-center justify-center gap-1.5 text-[10.5px] font-mono uppercase tracking-wider text-on-surface-variant/80">
+          <span class="material-symbols-outlined notranslate text-[13px] text-primary" translate="no">explore</span>
+          <span>${lbl.stripTitle}</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <button type="button" onclick="window.BlocTagSimpleMode.openMobilePublicPage('ana-sayfa')"
+            class="p-3 rounded-2xl bg-surface-container/90 hover:bg-surface-container-high border border-outline-variant/25 hover:border-primary/45 flex flex-col items-center justify-center text-center gap-1.5 active:scale-[0.96] transition-all cursor-pointer">
+            <span class="w-9 h-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center">
+              <span class="material-symbols-outlined notranslate text-[20px]" translate="no">home</span>
+            </span>
+            <span class="text-[11px] font-semibold text-on-surface leading-tight">${lbl.home}</span>
+          </button>
+          <button type="button" onclick="window.BlocTagSimpleMode.openMobilePublicPage('api-docs')"
+            class="p-3 rounded-2xl bg-surface-container/90 hover:bg-surface-container-high border border-outline-variant/25 hover:border-primary/45 flex flex-col items-center justify-center text-center gap-1.5 active:scale-[0.96] transition-all cursor-pointer">
+            <span class="w-9 h-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center">
+              <span class="material-symbols-outlined notranslate text-[20px]" translate="no">menu_book</span>
+            </span>
+            <span class="text-[11px] font-semibold text-on-surface leading-tight">${lbl.docs}</span>
+          </button>
+          <button type="button" onclick="window.BlocTagSimpleMode.openMobilePublicPage('guvenlik')"
+            class="p-3 rounded-2xl bg-surface-container/90 hover:bg-surface-container-high border border-outline-variant/25 hover:border-primary/45 flex flex-col items-center justify-center text-center gap-1.5 active:scale-[0.96] transition-all cursor-pointer">
+            <span class="w-9 h-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center">
+              <span class="material-symbols-outlined notranslate text-[20px]" translate="no">verified_user</span>
+            </span>
+            <span class="text-[11px] font-semibold text-on-surface leading-tight">${lbl.security}</span>
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderMobilePublicPreviewBar() {
+    if (!isMobilePublicPreviewActive()) {
+      removeMobilePublicPreviewBar();
+      return;
+    }
+    const lang = getGateLanguage();
+    const lbl = getMobilePublicLabels(lang);
+    let bar = document.getElementById('bloctag-mobile-public-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'bloctag-mobile-public-bar';
+      document.body.appendChild(bar);
+    }
+    const items = [
+      { id: 'ana-sayfa', icon: 'home', label: lbl.home },
+      { id: 'api-docs', icon: 'menu_book', label: lbl.docs },
+      { id: 'guvenlik', icon: 'verified_user', label: lbl.security }
+    ];
+    bar.className = 'fixed top-0 left-0 right-0 z-[130] bg-[#131315]/95 backdrop-blur-xl border-b border-primary/25 shadow-lg px-2.5 pt-[max(8px,env(safe-area-inset-top,8px))] pb-2 flex items-center justify-between gap-2';
+    bar.innerHTML = `
+      <button type="button" onclick="window.BlocTagSimpleMode.exitMobilePublicPage()"
+        class="h-9 px-3 rounded-full bg-surface-container hover:bg-surface-container-high border border-outline-variant/30 text-on-surface text-xs font-semibold flex items-center gap-1 active:scale-95 transition-all cursor-pointer shrink-0">
+        <span class="material-symbols-outlined notranslate text-[18px]" translate="no">arrow_back</span>
+        <span>${lbl.back}</span>
+      </button>
+      <div class="flex items-center gap-1 min-w-0">
+        ${items.map((it) => {
+          const active = _mobilePublicPreviewTab === it.id;
+          return `
+            <button type="button" onclick="window.BlocTagSimpleMode.openMobilePublicPage('${it.id}')" title="${it.label}"
+              class="h-9 px-2.5 rounded-full flex items-center justify-center gap-1 text-[11px] font-semibold transition-all cursor-pointer active:scale-95 ${active ? 'bg-primary/20 text-primary border border-primary/45' : 'bg-surface-container/70 text-on-surface-variant border border-outline-variant/20'}">
+              <span class="material-symbols-outlined notranslate text-[17px]" translate="no">${it.icon}</span>
+              ${active ? `<span class="max-w-[78px] truncate">${it.label}</span>` : ''}
+            </button>
+          `;
+        }).join('')}
+      </div>
+      <button type="button" onclick="window.BlocTagSimpleMode.returnToMobilePwaGate(false)"
+        class="h-9 px-3 rounded-full bg-primary text-on-primary text-xs font-bold flex items-center gap-1 shadow-md shadow-primary/20 active:scale-95 transition-all cursor-pointer shrink-0">
+        <span class="material-symbols-outlined notranslate text-[16px]" translate="no">download</span>
+        <span>${lbl.install}</span>
+      </button>
+    `;
+  }
+
+  function removeMobilePublicPreviewBar() {
+    const bar = document.getElementById('bloctag-mobile-public-bar');
+    if (bar) bar.remove();
+  }
+
+  function stopMobilePublicPreviewWatchdog() {
+    if (_mobilePublicPreviewObserver) {
+      try { _mobilePublicPreviewObserver.disconnect(); } catch (_e) { }
+      _mobilePublicPreviewObserver = null;
+    }
+  }
+
+  function enforceMobilePublicPreviewGuard() {
+    if (!isMobilePublicPreviewActive()) return;
+    // Check if any non-whitelisted .tab-content became active/visible
+    const activeTabs = document.querySelectorAll('.tab-content.active');
+    for (let i = 0; i < activeTabs.length; i++) {
+      const id = String(activeTabs[i].id || '');
+      const tabKey = id.startsWith('tab-') ? id.slice(4) : id;
+      if (!MOBILE_GATE_PUBLIC_TABS.has(tabKey)) {
+        returnToMobilePwaGate(true);
+        return;
+      }
+    }
+    // Check URL hash against whitelist
+    const rawHash = String(window.location.hash || '').replace(/^#/, '').trim();
+    if (rawHash && !MOBILE_GATE_PUBLIC_TABS.has(rawHash) && !rawHash.startsWith('public-')) {
+      returnToMobilePwaGate(true);
+    }
+  }
+
+  function startMobilePublicPreviewWatchdog() {
+    stopMobilePublicPreviewWatchdog();
+    if (typeof MutationObserver !== 'undefined') {
+      const obs = new MutationObserver(() => {
+        if (isMobilePublicPreviewActive()) {
+          enforceMobilePublicPreviewGuard();
+        }
+      });
+      document.querySelectorAll('.tab-content').forEach((el) => {
+        obs.observe(el, { attributes: true, attributeFilter: ['class', 'style'] });
+      });
+      _mobilePublicPreviewObserver = obs;
+    }
+    if (!_mobilePublicPreviewListenersBound) {
+      _mobilePublicPreviewListenersBound = true;
+      window.addEventListener('hashchange', () => {
+        if (isMobilePublicPreviewActive()) {
+          enforceMobilePublicPreviewGuard();
+        }
+      });
+      window.addEventListener('popstate', () => {
+        if (isMobilePublicPreviewActive()) {
+          exitMobilePublicPage(true);
+        }
+      });
+    }
+  }
+
+  function openMobilePublicPage(tabId) {
+    const cleanTab = String(tabId || '').trim();
+    if (!MOBILE_GATE_PUBLIC_TABS.has(cleanTab)) {
+      returnToMobilePwaGate(true);
+      return;
+    }
+    if (!isMobileDevice() || isStandalonePwaApp()) {
+      if (typeof window._origSwitchTab === 'function') {
+        window._origSwitchTab(cleanTab, true, true);
+      } else if (typeof window.switchTab === 'function') {
+        window.switchTab(cleanTab);
+      }
+      return;
+    }
+
+    const wasAlreadyPreview = isMobilePublicPreviewActive();
+    if (!wasAlreadyPreview) {
+      _mobilePublicPreviewReturnStep = _mobileGateStep || 'pwa';
+    }
+    _mobilePublicPreviewTab = cleanTab;
+
+    closeMobileOnboardingGate();
+    applySimpleModeState(false, false);
+    try {
+      document.documentElement.classList.add('bloctag-mobile-public-preview');
+    } catch (_e) { }
+
+    // Switch strictly to the whitelisted tab without mutating URL hash to non-public routes
+    if (typeof window._origSwitchTab === 'function') {
+      window._origSwitchTab(cleanTab, false, false);
+    } else if (typeof window.switchTab === 'function') {
+      window.switchTab(cleanTab, false, false);
+    }
+
+    // Ensure ONLY the selected whitelisted tab is marked active
+    document.querySelectorAll('.tab-content').forEach((el) => {
+      if (el.id === `tab-${cleanTab}`) {
+        el.classList.add('active');
+      } else {
+        el.classList.remove('active');
+      }
+    });
+
+    if (!wasAlreadyPreview) {
+      try {
+        window.history.pushState({ bloctagMobilePublicPreview: cleanTab }, '', window.location.pathname + window.location.search);
+      } catch (_e) { }
+    }
+
+    renderMobilePublicPreviewBar();
+    startMobilePublicPreviewWatchdog();
+    try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (_e) { window.scrollTo(0, 0); }
+  }
+
+  function exitMobilePublicPage(fromPopState = false) {
+    const returnStep = _mobilePublicPreviewReturnStep || 'pwa';
+    _mobilePublicPreviewTab = null;
+    stopMobilePublicPreviewWatchdog();
+    removeMobilePublicPreviewBar();
+    try {
+      document.documentElement.classList.remove('bloctag-mobile-public-preview');
+    } catch (_e) { }
+    if (!fromPopState && window.history && window.history.state && window.history.state.bloctagMobilePublicPreview) {
+      try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (_e) { }
+    }
+    if (isMobileDevice() && !isStandalonePwaApp()) {
+      renderMobileOnboardingGate(returnStep);
+    }
+  }
+
+  function returnToMobilePwaGate(showNotice = true) {
+    _mobilePublicPreviewTab = null;
+    stopMobilePublicPreviewWatchdog();
+    removeMobilePublicPreviewBar();
+    try {
+      document.documentElement.classList.remove('bloctag-mobile-public-preview');
+      if (window.location.hash) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    } catch (_e) { }
+    if (isMobileDevice() && !isStandalonePwaApp()) {
+      let alreadyInstalled = Boolean(window.__bloctagPwaInstalled);
+      try {
+        if (localStorage.getItem(PWA_INSTALLED_STORAGE_KEY) === 'true') alreadyInstalled = true;
+      } catch (_e) { }
+      renderMobileOnboardingGate(alreadyInstalled ? 'pwa-installed' : 'pwa');
+      if (showNotice && typeof window.showToast === 'function') {
+        const lbl = getMobilePublicLabels(getGateLanguage());
+        window.showToast(lbl.pwaRequiredToast, 'install_mobile');
+      }
+    }
+  }
+
   function renderMobileOnboardingGate(step) {
     if (!isMobileDevice()) {
       closeMobileOnboardingGate();
       return;
     }
+
+    // Ensure public preview chrome is cleaned up whenever gate opens
+    _mobilePublicPreviewTab = null;
+    stopMobilePublicPreviewWatchdog();
+    removeMobilePublicPreviewBar();
+    try {
+      document.documentElement.classList.remove('bloctag-mobile-public-preview');
+    } catch (_e) { }
 
     _mobileGateStep = step;
     const lang = getGateLanguage();
@@ -6903,6 +7175,7 @@
     const overlay = ensureMobileGateOverlay();
     document.documentElement.classList.add('bloctag-mobile-gate-open');
     const langBarHtml = renderGateLanguageBar(lang);
+    const publicQuickLinksHtml = renderMobileGatePublicQuickLinks(lang);
     const securityNoticeHtml = renderMobileGateSecurityNotice(lang);
 
     if (step === 'web3') {
@@ -6965,6 +7238,7 @@
             <span class="material-symbols-outlined notranslate text-[14px] text-primary" translate="no">verified_user</span>
             <span>${t.nonCustodialFooter}</span>
           </div>
+          ${publicQuickLinksHtml}
           ${securityNoticeHtml}
         </div>
       `;
@@ -7139,6 +7413,7 @@
               `}
             </div>
           `}
+          ${publicQuickLinksHtml}
           ${securityNoticeHtml}
         </div>
       `;
@@ -7185,6 +7460,7 @@
               ${t.doneRetryBtn}
             </button>
           </div>
+          ${publicQuickLinksHtml}
           ${securityNoticeHtml}
         </div>
       `;
@@ -7357,6 +7633,10 @@
       return;
     }
 
+    if (!forceRequirePwa && isMobilePublicPreviewActive()) {
+      return;
+    }
+
     // Shared Post / Profile Guest Bypass: let mobile visitors immediately read shared content
     // without being blocked by the Web3 onboarding or mandatory PWA install wall!
     const sharedTarget = _guestSharedTarget || getSharedDeepLinkTarget();
@@ -7514,6 +7794,10 @@
     const origOpenSpacePostDetail = window.openSpacePostDetail;
     if (typeof origOpenSpacePostDetail === 'function' && !origOpenSpacePostDetail._simpleHooked) {
       const wrappedOpenPostDetail = function (postId) {
+        if (isMobilePublicPreviewActive()) {
+          returnToMobilePwaGate(true);
+          return;
+        }
         if (simpleState.enabled && postId) {
           navigateToSimpleScreen('SCR-SPC-04', { postId: postId });
           return;
@@ -7527,6 +7811,10 @@
     const origOpenUserProfile = window.openUserProfile;
     if (typeof origOpenUserProfile === 'function' && !origOpenUserProfile._simpleHooked) {
       const wrappedOpenUserProfile = function (targetAddrOrHandle) {
+        if (isMobilePublicPreviewActive()) {
+          returnToMobilePwaGate(true);
+          return;
+        }
         if (isGuestLockedSession()) {
           const locked = _guestSharedTarget || getSharedDeepLinkTarget();
           const req = normalizeSharedId(targetAddrOrHandle);
@@ -7571,11 +7859,20 @@
       window.filterSpaceByEntity = wrappedFilterEntity;
     }
 
-    // Intercept Pro Mode tab navigation while in Simple Mode OR Guest Shared Preview Lock
+    // Intercept Pro Mode tab navigation while in Simple Mode, Guest Shared Preview Lock, OR Mobile Public Preview
     const origSwitchTab = window.switchTab;
     if (typeof origSwitchTab === 'function' && !origSwitchTab._simpleHooked) {
       window._origSwitchTab = origSwitchTab;
       const wrappedSwitchTab = function (tabId) {
+        if (isMobilePublicPreviewActive()) {
+          const cleanTab = String(tabId || '').trim();
+          if (MOBILE_GATE_PUBLIC_TABS.has(cleanTab)) {
+            openMobilePublicPage(cleanTab);
+            return;
+          }
+          returnToMobilePwaGate(true);
+          return;
+        }
         if (isGuestLockedSession()) {
           notifyGuestStayOnSharedPage();
           return;
@@ -7612,10 +7909,14 @@
       window.switchTab = wrappedSwitchTab;
     }
 
-    // Intercept Mobile Menu open in Simple Mode and route to Simple Menu Screen
+    // Intercept Mobile Menu open in Simple Mode OR Mobile Public Preview
     const origOpenMobileMenuModal = window.openMobileMenuModal;
     if (typeof origOpenMobileMenuModal === 'function' && !origOpenMobileMenuModal._simpleHooked) {
       const wrappedOpenMobileMenu = function () {
+        if (isMobilePublicPreviewActive()) {
+          returnToMobilePwaGate(true);
+          return;
+        }
         if (simpleState.enabled) {
           navigateToSimpleScreen('SCR-MNU-07');
           return;
@@ -7625,6 +7926,30 @@
       wrappedOpenMobileMenu._simpleHooked = true;
       window.openMobileMenuModal = wrappedOpenMobileMenu;
     }
+
+    // Strict Anti-Bypass Guard for any restricted wallet/profile/app modal during Mobile Public Preview
+    [
+      'openProMobileProfileTab',
+      'openReceiveBctModal',
+      'openVaultModal',
+      'openCreateWalletModal',
+      'openImportWalletModal',
+      'openWalletBackupModal',
+      'openStakeModal'
+    ].forEach((fnName) => {
+      const origFn = window[fnName];
+      if (typeof origFn === 'function' && !origFn._mobilePublicGuarded) {
+        const guarded = function () {
+          if (isMobilePublicPreviewActive()) {
+            returnToMobilePwaGate(true);
+            return;
+          }
+          return origFn.apply(this, arguments);
+        };
+        guarded._mobilePublicGuarded = true;
+        window[fnName] = guarded;
+      }
+    });
 
     // Right-Edge 29px Swipe Gesture: Space (SCR-SPC-03) -> Protocol Rooms (SCR-ROOMS), and Left-Edge Swipe back
     if (!window._simpleRoomsSwipeBound) {
