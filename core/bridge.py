@@ -303,6 +303,14 @@ class BridgeManager:
             conn.execute("""
                 CREATE INDEX IF NOT EXISTS idx_bridge_status ON bridge_transactions (status);
             """)
+            try:
+                conn.execute("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_bridge_unique_evm_claim_lower
+                    ON bridge_transactions (lower(tx_hash_evm))
+                    WHERE direction = 'EVM_TO_L1' AND tx_hash_evm IS NOT NULL AND tx_hash_evm != '';
+                """)
+            except sqlite3.IntegrityError:
+                pass
             conn.execute("""
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_bridge_unique_evm_claim
                 ON bridge_transactions (tx_hash_evm)
@@ -390,7 +398,10 @@ class BridgeManager:
         net = round(amount_bct - fee, 8)
         now = time.time()
 
-        # Deduplication check: if order with this tx_hash already exists, validate direction match
+        tx_hash_l1 = (tx_hash_l1 or "").strip().lower()
+        tx_hash_evm = (tx_hash_evm or "").strip().lower()
+
+        # Deduplication check: if order with this tx_hash already exists, validate direction & owner match
         if tx_hash_evm:
             with self._get_connection() as conn:
                 existing = conn.execute(
@@ -403,6 +414,11 @@ class BridgeManager:
                         return {
                             "success": False,
                             "error": f"This EVM transaction hash already belongs to a {ex.get('direction')} order and cannot be used for {direction}."
+                        }
+                    if str(ex.get("bct_address", "")).lower() != clean_bct.lower():
+                        return {
+                            "success": False,
+                            "error": "This EVM transaction hash is already bound to a different LockTrace wallet."
                         }
                     return {"success": True, "data": ex}
 

@@ -138,6 +138,7 @@ class PushNotificationService:
         self.db_path = db_path
         self.lock = threading.RLock()
         self._last_push_sent: Dict[Tuple[str, str], float] = {}
+        self._used_push_sigs: Dict[str, float] = {}
         
         # Locate VAPID key
         self.vapid_dir = vapid_key_dir or os.path.expanduser("~/.locktrace")
@@ -531,15 +532,27 @@ class PushNotificationService:
         except Exception:
             return False, "Invalid timestamp.", dict(DEFAULT_PUSH_PREFS)
 
-        auth_msg = f"LOCKTRACE_PUSH_PREFS:{clean_addr}:{int(ts)}"
-        if not verify_signature(clean_pub, auth_msg, clean_sig):
-            return False, "Invalid ECDSA signature.", dict(DEFAULT_PUSH_PREFS)
-
         sanitized = dict(DEFAULT_PUSH_PREFS)
         if isinstance(prefs_input, dict):
             for k in DEFAULT_PUSH_PREFS:
                 if k in prefs_input:
                     sanitized[k] = bool(prefs_input[k])
+
+        # Support both prefs-bound signature and backward-compatible timestamp signature, with single-use replay protection
+        prefs_hash = hashlib.sha256(json.dumps(sanitized, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+        auth_msg_bound = f"LOCKTRACE_PUSH_PREFS:{clean_addr}:{prefs_hash}:{int(ts)}"
+        auth_msg_legacy = f"LOCKTRACE_PUSH_PREFS:{clean_addr}:{int(ts)}"
+        if not (verify_signature(clean_pub, auth_msg_bound, clean_sig) or verify_signature(clean_pub, auth_msg_legacy, clean_sig)):
+            return False, "Invalid ECDSA signature.", dict(DEFAULT_PUSH_PREFS)
+
+        norm_sig = clean_sig[2:].lower() if clean_sig.startswith(("0x", "0X")) else clean_sig.lower()
+        now_t = time.time()
+        with self.lock:
+            if len(self._used_push_sigs) > 5000:
+                self._used_push_sigs = {k: v for k, v in self._used_push_sigs.items() if v > now_t}
+            if norm_sig in self._used_push_sigs and self._used_push_sigs[norm_sig] > now_t:
+                return False, "Replay push preference signature rejected.", dict(DEFAULT_PUSH_PREFS)
+            self._used_push_sigs[norm_sig] = now_t + 360.0
 
         with self.lock:
             conn = None

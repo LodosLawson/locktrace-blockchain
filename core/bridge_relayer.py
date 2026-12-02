@@ -113,7 +113,7 @@ class BridgeRelayer:
             self.account = None
             logger.info("web3 library not installed. BridgeRelayer is inactive on this standard node.")
             return
-        self.w3 = Web3(Web3.HTTPProvider(BASE_RPC_URL, request_kwargs={"headers": {"User-Agent": "Mozilla/5.0"}}))
+        self.w3 = Web3(Web3.HTTPProvider(BASE_RPC_URL, request_kwargs={"timeout": 15, "headers": {"User-Agent": "Mozilla/5.0"}}))
         self.contract = self.w3.eth.contract(address=Web3.to_checksum_address(WBCT_CONTRACT), abi=WBCT_ABI)
         self.account = self._load_or_create_wallet()
 
@@ -318,9 +318,9 @@ class BridgeRelayer:
                 tip_b = max_row["tip"] if max_row and max_row["tip"] is not None else l1_b_idx
                 depth = tip_b - l1_b_idx
 
-                # LT-02 Hardening: Verified L1 block inclusion & confirmation depth finality guard
+                # LT-02 Hardening: Strict unconditional L1 confirmation depth finality guard (no 1-attestation bypass)
                 min_l1_confs = max(1, int(os.environ.get("BRIDGE_MIN_L1_CONFIRMATIONS", "3")))
-                is_finalized = (depth >= min_l1_confs) or (depth >= 1 and att_c >= 1)
+                is_finalized = depth >= min_l1_confs
                 if not is_finalized:
                     logger.info(f"Bridge {bridge_id}: Block #{l1_b_idx} awaiting L1 finality (attestations: {att_c}, depth: {depth}/{min_l1_confs}). Deferring mint.")
                     continue
@@ -334,8 +334,12 @@ class BridgeRelayer:
                     except Exception:
                         pass
 
-            # Validate destination
-            if not Web3.is_address(evm_dest) or evm_dest.lower() == WBCT_CONTRACT.lower():
+            # Validate destination (reject zero address & token contract address)
+            if (
+                not Web3.is_address(evm_dest)
+                or evm_dest.lower() == WBCT_CONTRACT.lower()
+                or evm_dest.lower() == "0x0000000000000000000000000000000000000000"
+            ):
                 logger.warning(f"Rejecting bridge {bridge_id}: invalid destination or token contract address ({evm_dest})")
                 self._mark_failed(bridge_id, "Invalid EVM destination address or cannot mint to token contract address.")
                 continue

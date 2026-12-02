@@ -128,7 +128,13 @@ pub fn verify_chain_links_batch(
             }
         }
 
-        if !merkle_hex.is_empty() && !tx_hashes.is_empty() {
+        if tx_hashes.is_empty() {
+            if !merkle_hex.eq_ignore_ascii_case("0000000000000000000000000000000000000000000000000000000000000000") {
+                return Some(format!("Non-zero merkle root for empty block #{}", idx));
+            }
+        } else if merkle_hex.is_empty() {
+            return Some(format!("Missing merkle root for non-empty block #{}", idx));
+        } else {
             match merkle::compute_merkle_root(tx_hashes) {
                 Ok(calc) => {
                     if !calc.eq_ignore_ascii_case(merkle_hex) {

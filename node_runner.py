@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.24.0)
+LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.25.0)
 ============================================================================================
 Run your own independent archival validator, Proof-of-Work miner (Rust Rayon / Multi-Worker CPU),
 and cryptographically verified decentralized Web Wallet on Linux, macOS, or Windows with
@@ -32,6 +32,7 @@ import ctypes
 import ipaddress
 import json
 import logging
+import math
 import mimetypes
 import os
 import re
@@ -54,7 +55,7 @@ logger = logging.getLogger("LockTraceNode")
 
 DEFAULT_SEED = "https://www.locktrace.space"
 FALLBACK_SEED = "http://129.151.205.219"
-VERSION = "2.24.0"
+VERSION = "2.25.0"
 
 # ═════════════════════════════════════════════════════════════════════
 # HIGH-PERFORMANCE MINING ENGINE (OPENCL GPU & MULTI-WORKER CPU)
@@ -732,13 +733,26 @@ class LockTraceNode:
         if os.path.exists(index_path) and not os.path.exists(manifest_path):
             return False
 
+        # SSRF Redirect Guard + bounded read for frontend bootstrap fetches
+        class _BootstrapNoRedirect(urllib.request.HTTPRedirectHandler):
+            def _block(self, req_obj, fp, code, msg, hdrs):
+                raise urllib.error.HTTPError(req_obj.full_url, code, "Redirect blocked by SSRF defense", hdrs, fp)
+            http_error_301 = _block
+            http_error_302 = _block
+            http_error_303 = _block
+            http_error_307 = _block
+            http_error_308 = _block
+
+        _MAX_FRONTEND_BYTES = 4 * 1024 * 1024
+        safe_opener = urllib.request.build_opener(_BootstrapNoRedirect())
+
         sources = [self.seed_url, FALLBACK_SEED] + [
             str(p.get("endpoint", "")).rstrip("/")
             for p in list(self.known_peers.values())[:5]
             if str(p.get("endpoint", "")).startswith("http")
         ]
         for base in sources:
-            if not base:
+            if not base or not self._is_safe_peer_endpoint(base):
                 continue
             try:
                 int_res = self.request("/api/v1/frontend/integrity", base_url=base, timeout=6.0)
@@ -750,8 +764,11 @@ class LockTraceNode:
                     continue
 
                 req = urllib.request.Request(f"{base}/index.html", headers={"User-Agent": f"LockTrace-Node/{VERSION}"})
-                with urllib.request.urlopen(req, timeout=8.0) as resp:
-                    raw_html = resp.read().replace(b"\r\n", b"\n")
+                with safe_opener.open(req, timeout=8.0) as resp:
+                    raw_html = resp.read(_MAX_FRONTEND_BYTES + 1)
+                    if len(raw_html) > _MAX_FRONTEND_BYTES:
+                        continue
+                    raw_html = raw_html.replace(b"\r\n", b"\n")
 
                 if hashlib.sha256(raw_html).hexdigest() != str(manifest["index_html_sha256"]).lower():
                     continue  # Remote node served tampered HTML! Reject immediately!
@@ -774,14 +791,22 @@ class LockTraceNode:
                 with open(manifest_path, "w", encoding="utf-8") as f:
                     json.dump(clean_manifest, f, indent=2)
 
-                # Optionally fetch sw.js & manifest.json if valid
+                # Optionally fetch sw.js & manifest.json if valid (bounded + no-redirect)
                 for extra_file in ("sw.js", "manifest.json"):
                     try:
                         r2 = urllib.request.Request(f"{base}/{extra_file}", headers={"User-Agent": f"LockTrace-Node/{VERSION}"})
-                        with urllib.request.urlopen(r2, timeout=5.0) as resp2:
-                            b2 = resp2.read().replace(b"\r\n", b"\n")
+                        with safe_opener.open(r2, timeout=5.0) as resp2:
+                            b2 = resp2.read(512 * 1024 + 1)
+                            if len(b2) > 512 * 1024:
+                                continue
+                            b2 = b2.replace(b"\r\n", b"\n")
                         if extra_file == "sw.js" and clean_manifest["sw_js_sha256"]:
                             if hashlib.sha256(b2).hexdigest() != clean_manifest["sw_js_sha256"]:
+                                continue
+                        if extra_file == "manifest.json":
+                            # Validate JSON structure before writing untrusted manifest
+                            m_parsed = json.loads(b2.decode("utf-8"))
+                            if not isinstance(m_parsed, dict):
                                 continue
                         with open(os.path.join(self.frontend_dir, extra_file), "wb") as ef:
                             ef.write(b2)
@@ -1029,14 +1054,18 @@ class LockTraceNode:
         if is_local:
             handlers.append(urllib.request.ProxyHandler({}))
         opener = urllib.request.build_opener(*handlers)
+        _MAX_P2P_RESP_BYTES = 10 * 1024 * 1024
         try:
             with opener.open(req, timeout=timeout) as resp:
-                return json.loads(resp.read().decode("utf-8"))
+                raw_bytes = resp.read(_MAX_P2P_RESP_BYTES + 1)
+                if len(raw_bytes) > _MAX_P2P_RESP_BYTES:
+                    return {"success": False, "message": "Response size limit exceeded", "_blocked": True}
+                return json.loads(raw_bytes.decode("utf-8"))
         except urllib.error.HTTPError as he:
             if he.code in (301, 302, 303, 307, 308):
                 return {"success": False, "message": "HTTP redirect blocked by SSRF defense", "_blocked": True, "_http_code": he.code}
             try:
-                return json.loads(he.read().decode("utf-8"))
+                return json.loads(he.read(256 * 1024).decode("utf-8"))
             except Exception:
                 return {"success": False, "message": f"HTTP {he.code}", "_http_code": he.code}
         except urllib.error.URLError:
@@ -1044,7 +1073,10 @@ class LockTraceNode:
                 alt_req = urllib.request.Request(f"{FALLBACK_SEED}{endpoint}", data=body, headers=headers, method=method)
                 try:
                     with opener.open(alt_req, timeout=timeout) as resp:
-                        return json.loads(resp.read().decode("utf-8"))
+                        raw_alt = resp.read(_MAX_P2P_RESP_BYTES + 1)
+                        if len(raw_alt) > _MAX_P2P_RESP_BYTES:
+                            return {"success": False, "message": "Response size limit exceeded", "_blocked": True}
+                        return json.loads(raw_alt.decode("utf-8"))
                 except Exception as e:
                     logger.debug(f"Fallback seed request failed: {e}")
                     return {"success": False, "message": "Connection to fallback seed failed", "_offline": True}
@@ -1493,30 +1525,42 @@ class LockTraceNode:
             return False, "Public key does not match wallet address!"
 
         now_ts = time.time()
-        # Prune expired signatures to prevent unbounded memory growth (DoS)
-        if len(self.used_client_sigs) > 2000:
-            cutoff = now_ts - 600.0
-            self.used_client_sigs = {k: v for k, v in self.used_client_sigs.items() if v > cutoff}
-
-        if sig in self.used_client_sigs and now_ts - self.used_client_sigs[sig] < 600:
-            return False, "Replay signature rejected."
+        norm_sig = sig[2:].lower() if sig.startswith(("0x", "0X")) else sig.lower()
+        with self.chain_lock:
+            # Prune expired signatures to prevent unbounded memory growth (DoS)
+            if len(self.used_client_sigs) > 2000:
+                cutoff = now_ts - 600.0
+                self.used_client_sigs = {k: v for k, v in self.used_client_sigs.items() if v > cutoff}
+            if norm_sig in self.used_client_sigs and now_ts - self.used_client_sigs[norm_sig] < 600:
+                return False, "Replay signature rejected."
 
         _, expected_nonce, _ = self.local_calc_balance_and_nonce(sender)
         client_nonce = data.get("nonce")
         if client_nonce is None and ts is None:
             return False, "Replay protection requires a valid nonce or timestamp."
-        if client_nonce is not None and int(client_nonce) != expected_nonce:
-            return False, f"Invalid transaction nonce. Expected: {expected_nonce}"
+        if client_nonce is not None:
+            try:
+                if int(client_nonce) != expected_nonce:
+                    return False, f"Invalid transaction nonce. Expected: {expected_nonce}"
+            except (TypeError, ValueError):
+                return False, "Invalid transaction nonce format."
+
+        if ts is not None:
+            try:
+                ts_f = float(ts)
+                if not math.isfinite(ts_f) or abs(now_ts - ts_f) > 300:
+                    return False, "Signature timestamp expired."
+            except (TypeError, ValueError):
+                return False, "Invalid signature timestamp format."
 
         for cand in canonical_variants:
             if ts is not None:
-                if abs(now_ts - float(ts)) > 300:
-                    return False, "Signature timestamp expired."
                 msg = f"{cand}:{ts}:{expected_nonce}" if client_nonce is not None else f"{cand}:{ts}"
             else:
                 msg = f"{cand}:{expected_nonce}"
             if PureSecp256k1.verify_sha256(pub, msg, sig):
-                self.used_client_sigs[sig] = now_ts
+                with self.chain_lock:
+                    self.used_client_sigs[norm_sig] = now_ts
                 return True, ""
         return False, "Invalid ECDSA digital signature!"
 
@@ -1649,7 +1693,13 @@ class LockTraceNode:
             raw_receiver = str(payload.get("receiver", "")).strip()
             sender = _normalize_bct_address(raw_sender)
             receiver = _normalize_bct_address(raw_receiver)
-            amount = round(float(payload.get("amount", 0.0)), 8)
+            try:
+                raw_amt = float(payload.get("amount", 0.0))
+            except (TypeError, ValueError):
+                return 400, {"success": False, "message": "Invalid transfer amount."}
+            if not math.isfinite(raw_amt):
+                return 400, {"success": False, "message": "Transfer amount must be finite."}
+            amount = round(raw_amt, 8)
             min_tx = MIN_TRANSACTION
             max_tx = MAX_TRANSACTION
             min_fee = 0.001
@@ -2043,7 +2093,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-HYZhaKn03K/GpIVNysmxcFOXTo8sFuR1/tHDwS67xLk=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-hDhnX+/u/D0cD0juNe7n7F1FUD+ONIY3QwT1tGF0+tQ=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-HSTvvZ+M65pdqjTYd/HHU6/oxgCf1qWIxLxFUjq8ClI=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-hDhnX+/u/D0cD0juNe7n7F1FUD+ONIY3QwT1tGF0+tQ=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -2760,6 +2810,8 @@ class LockTraceNode:
             "bridge_vault_deposit", "validator_unstake", "frontend_release",
             "fiat_buy", "treasury_buy", "faucet"
         }
+        # Disallow legacy mint/faucet system types in post-hardening blocks
+        deprecated_system_types = {"fiat_buy", "treasury_buy", "faucet"}
         reward_total_u = 0
         observer_reward_count = 0
         fee_total_u = 0
@@ -2776,15 +2828,24 @@ class LockTraceNode:
             rec = _normalize_bct_address(str(t.get("receiver", ""))).lower()
 
             ttype = str(t.get("tx_type", "transfer"))
-            amt_u = _to_units(float(t.get("amount", 0.0)))
-            fee_u = _to_units(float(t.get("fee", 0.0)))
+            try:
+                raw_amt = float(t.get("amount", 0.0))
+                raw_fee = float(t.get("fee", 0.0))
+            except (TypeError, ValueError):
+                return False
+            if not (math.isfinite(raw_amt) and math.isfinite(raw_fee)):
+                return False
+            amt_u = _to_units(raw_amt)
+            fee_u = _to_units(raw_fee)
             if amt_u < 0 or fee_u < 0:
+                return False
+            if b_idx >= POW_HARDENING_HEIGHT and ttype in deprecated_system_types:
                 return False
             if b_idx >= POW_HARDENING_HEIGHT and ttype == "transfer" and amt_u > _to_units(MAX_TRANSACTION):
                 return False
             if b_idx > 0 and ttype == "genesis":
                 return False
-            if ttype in ("mining_reward", "validator_reward", "observer_reward"):
+            if ttype in ("mining_reward", "validator_reward", "observer_reward", "reward"):
                 if str(t.get("sender", "")) != TREASURY_ADDRESS:
                     return False
                 reward_total_u += amt_u
@@ -2798,10 +2859,20 @@ class LockTraceNode:
                         sig_hex = sig_hex[2:]
                     if len(sig_hex) != 128 or not all(c in "0123456789abcdefABCDEF" for c in sig_hex):
                         return False
+                    # Enforce Low-S (BIP-62/146) on signature s-value
+                    s_val = int(sig_hex[64:128], 16)
+                    if s_val <= 0 or s_val > (PureSecp256k1.N // 2):
+                        return False
                     pub_hex = str(t.get("public_key", "") or (t.get("extra_data") or {}).get("public_key", "")).strip()
+                    if b_idx >= POW_HARDENING_HEIGHT and not pub_hex:
+                        return False
                     if pub_hex:
                         derived = PureSecp256k1.public_key_to_address(pub_hex)
                         if not derived or derived != _normalize_bct_address(str(t.get("sender", ""))):
+                            return False
+                        # Verify ECDSA signature if signed_payload is present in extra_data
+                        signed_pl = (t.get("extra_data") or {}).get("signed_payload")
+                        if signed_pl and not PureSecp256k1.verify_sha256(pub_hex, str(signed_pl), sig_hex):
                             return False
 
         # Each observer_reward may carry up to 0.25 BCT of dust accrued across prior blocks before crossing threshold
@@ -2982,6 +3053,9 @@ class LockTraceNode:
                 ep = str(p.get("endpoint", "") or "").rstrip("/")
                 if nid and nid != self.node_id and ep.startswith("http") and "local-only" not in ep:
                     if self._is_safe_peer_endpoint(ep):
+                        if len(self.known_peers) >= 200 and nid not in self.known_peers:
+                            oldest_key = next(iter(self.known_peers))
+                            self.known_peers.pop(oldest_key, None)
                         self.known_peers[nid] = p
 
     def sync_state_snapshot(self) -> bool:

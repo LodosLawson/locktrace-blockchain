@@ -327,7 +327,12 @@ def fast_verify_chain_links(blocks: List[Tuple[int, str, str, str, List[str], in
             req = min(int(min_zeros), 64)
             if not h.startswith("0" * req):
                 return False, f"Block #{idx} hash does not meet {req} leading-zero PoW target"
-        if merkle_hex and tx_hashes:
+        if not tx_hashes:
+            if str(merkle_hex or "").lower() != ("0" * 64):
+                return False, f"Non-zero merkle root for empty block #{idx}"
+        else:
+            if not merkle_hex:
+                return False, f"Missing merkle root for non-empty block #{idx}"
             try:
                 calc = fast_compute_merkle_root(tx_hashes)
             except ValueError as e:

@@ -65,7 +65,11 @@ class ThirdwebService:
             return {"success": False, "error": f"Engine runner not found at {ENGINE_SCRIPT}"}
 
         cmd = ["node", ENGINE_SCRIPT, command] + list(args)
-        env = os.environ.copy()
+        # Strict minimal allowlisted environment for Node.js subprocess (prevent leaking unrelated server secrets)
+        env = {}
+        for k in ("PATH", "SYSTEMROOT", "COMSPEC", "TEMP", "TMP", "HOME", "NODE_ENV"):
+            if k in os.environ:
+                env[k] = os.environ[k]
         if self.secret_key:
             env["THIRDWEB_SECRET_KEY"] = self.secret_key
         if self.server_private_key:
@@ -117,9 +121,14 @@ class ThirdwebService:
                     return {"success": False, "error": "Thirdweb engine operation failed"}
 
             try:
-                return json.loads(stdout)
+                parsed_out = json.loads(stdout)
+                if not isinstance(parsed_out, dict):
+                    return {"success": False, "error": "Unexpected Thirdweb engine response format"}
+                return parsed_out
             except Exception:
-                return {"success": True, "raw": stdout}
+                safe_raw = _mask_text(stdout[:200], known_secrets)
+                logger.error(f"Non-JSON Thirdweb CLI output: {safe_raw}")
+                return {"success": False, "error": "Invalid non-JSON response from Thirdweb engine"}
         except subprocess.TimeoutExpired:
             return {"success": False, "error": "Thirdweb operation timed out (45s)"}
         except Exception as e:

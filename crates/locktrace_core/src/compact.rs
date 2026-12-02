@@ -88,7 +88,8 @@ impl NativeCompactBlock {
                     sid
                 ));
             }
-            if !seen_short_ids.insert(sid) {
+            let sid_lower = sid.to_ascii_lowercase();
+            if !seen_short_ids.insert(sid_lower) {
                 return Err(format!(
                     "Duplicate short_id ({}) detected in compact block",
                     sid

@@ -7,7 +7,11 @@ use sha2::{Digest, Sha256};
 /// Accepts 64-byte raw uncompressed (X || Y), 65-byte uncompressed (0x04 || X || Y),
 /// or 33-byte compressed (0x02/0x03 || X) formats.
 pub fn parse_verifying_key(pub_hex: &str) -> Option<VerifyingKey> {
-    let clean = pub_hex.trim().trim_start_matches("0x").trim_start_matches("0X");
+    let trimmed = pub_hex.trim();
+    let clean = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+        .unwrap_or(trimmed);
     let bytes = hex::decode(clean).ok()?;
     let sec1_bytes = if bytes.len() == 64 {
         let mut s = Vec::with_capacity(65);
@@ -59,7 +63,11 @@ pub fn verify_signature(pub_hex: &str, data: &str, sig_hex: &str) -> bool {
         None => return false,
     };
 
-    let clean_sig = sig_hex.trim().trim_start_matches("0x").trim_start_matches("0X");
+    let trimmed_sig = sig_hex.trim();
+    let clean_sig = trimmed_sig
+        .strip_prefix("0x")
+        .or_else(|| trimmed_sig.strip_prefix("0X"))
+        .unwrap_or(trimmed_sig);
     let sig_bytes = match hex::decode(clean_sig) {
         Ok(b) if b.len() == 64 => b,
         _ => return false,

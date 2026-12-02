@@ -146,14 +146,18 @@ class SlidingWindowRateLimiter:
             return True
 
     def register_signature_once(self, sig_hex: str, ttl_seconds: int = 600) -> bool:
-        """Returns True if signature has not been seen inside replay window."""
+        """Returns True if signature has not been seen inside replay window (case- & 0x-normalized)."""
+        clean = (sig_hex or "").strip()
+        if clean.startswith("0x") or clean.startswith("0X"):
+            clean = clean[2:]
+        clean = clean.lower()
         now = time.time()
         with self._lock:
             self._cleanup_if_needed(now, force=(len(self._used_signatures) > self.MAX_SIG_CACHE))
-            exp = self._used_signatures.get(sig_hex)
+            exp = self._used_signatures.get(clean)
             if exp and now <= exp:
                 return False
-            self._used_signatures[sig_hex] = now + ttl_seconds
+            self._used_signatures[clean] = now + ttl_seconds
             return True
 
     def check_action_cooldown(self, wallet: str, action_type: str, cooldown_seconds: int) -> Tuple[bool, float]:
@@ -186,9 +190,9 @@ TRUSTED_LOCAL_PROXIES = {"127.0.0.1", "::1", "localhost"}
 def get_client_ip() -> str:
     """
     Resolve client IP safely.
-    Only trusts proxy headers (X-Real-IP / X-Forwarded-For) if incoming connection
+    Only trusts proxy headers (X-Real-IP / rightmost X-Forwarded-For) if incoming connection
     originates from a trusted local reverse-proxy (e.g., Nginx on 127.0.0.1).
-    Prevents IP spoofing and rate limit bypasses.
+    Prevents leftmost X-Forwarded-For IP spoofing and rate limit bypasses.
     """
     remote = (request.remote_addr or "127.0.0.1").strip()
     if remote in TRUSTED_LOCAL_PROXIES:
@@ -197,7 +201,8 @@ def get_client_ip() -> str:
             return real_ip[:64]
         fwd = request.headers.get("X-Forwarded-For", "").strip()
         if fwd:
-            return fwd.split(",")[0].strip()[:64]
+            # Use rightmost proxy-appended IP, never client-controlled leftmost entry
+            return fwd.split(",")[-1].strip()[:64]
     return remote[:64]
 
 
@@ -327,8 +332,8 @@ def resolve_authenticated_action(data: dict, expected_address: str, canonical_pa
             ts_val = safe_float(client_ts)
             if ts_val is None or abs(time.time() - ts_val) > 300:
                 return False, 401, "Signature timestamp expired or invalid.", "", "", ""
-        elif expected_nonce is None:
-            return False, 401, "Signature timestamp is required to prevent replay attacks.", "", "", ""
+        elif not require_nonce and client_nonce is None:
+            return False, 401, "Signature timestamp is required to prevent off-chain replay attacks.", "", "", ""
 
         for cand in candidates:
             if client_ts is not None:
@@ -347,10 +352,14 @@ def resolve_authenticated_action(data: dict, expected_address: str, canonical_pa
             return False, 409, "Replay signature rejected.", "", "", ""
 
         if (require_nonce or client_nonce is not None) and hasattr(blockchain, "_pending_auth_nonces"):
+            norm_sig = client_sig[2:].lower() if client_sig.startswith(("0x", "0X")) else client_sig.lower()
             with blockchain.lock:
                 if len(blockchain._pending_auth_nonces) > 10000:
-                    blockchain._pending_auth_nonces.clear()
-                blockchain._pending_auth_nonces[client_sig] = expected_nonce
+                    # Evict oldest half instead of wiping all in-flight nonces
+                    drop_n = len(blockchain._pending_auth_nonces) // 2
+                    for k_old in list(blockchain._pending_auth_nonces.keys())[:drop_n]:
+                        blockchain._pending_auth_nonces.pop(k_old, None)
+                blockchain._pending_auth_nonces[norm_sig] = expected_nonce
 
         return True, 200, "", client_sig, pub_hex, signed_payload
 
@@ -502,7 +511,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-HYZhaKn03K/GpIVNysmxcFOXTo8sFuR1/tHDwS67xLk=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-hDhnX+/u/D0cD0juNe7n7F1FUD+ONIY3QwT1tGF0+tQ=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
+        "script-src 'self' 'sha256-HSTvvZ+M65pdqjTYd/HHU6/oxgCf1qWIxLxFUjq8ClI=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-hDhnX+/u/D0cD0juNe7n7F1FUD+ONIY3QwT1tGF0+tQ=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -713,10 +722,13 @@ _bootstrap_onchain_frontend_seal()
 
 
 def is_local_or_lan_request() -> bool:
-    """Returns True ONLY if request originates from loopback/LAN or explicit BCT_DEV_MODE."""
+    """Returns True ONLY if direct socket remote_addr is loopback/LAN (never trusts proxy headers) or explicit BCT_DEV_MODE."""
     if Config.DEBUG or getattr(Config, "DEV_MODE", False) or os.environ.get("BCT_DEV_MODE", "false").lower() == "true":
         return True
-    client_ip = (get_client_ip() or "").strip().lower()
+    # Never trust X-Forwarded-For / X-Real-IP for security bypasses; if behind local Nginx with proxy headers, treat as external
+    if request.headers.get("X-Real-IP") or request.headers.get("X-Forwarded-For"):
+        return False
+    client_ip = (request.remote_addr or "").strip().lower()
     if client_ip in ("127.0.0.1", "::1", "localhost"):
         return True
     if client_ip.startswith("192.168.") or client_ip.startswith("10."):

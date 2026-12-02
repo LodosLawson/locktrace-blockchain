@@ -6010,7 +6010,7 @@
                              style="background-color:${st.selectedColor};"
                              title="${isTr ? 'Büyütmek için dokun' : 'Tap to enlarge'}"
                              onclick="window.BlocTagSimpleMode.openAvatarLightboxByKey('${prevZoomKey}', false)">
-                          <img src="${selectedItem.image_url}" alt="${esc(selectedItem.name)}" decoding="async" class="w-full h-full object-contain p-1 select-none pointer-events-none" />
+                          <img src="${esc(/^\/avatars\/[a-zA-Z0-9_\/.-]+$/.test(String(selectedItem.image_url || '')) ? selectedItem.image_url : '')}" alt="${esc(selectedItem.name)}" decoding="async" class="w-full h-full object-contain p-1 select-none pointer-events-none" />
                           <div class="absolute bottom-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center opacity-80 group-hover:opacity-100">
                             <span class="material-symbols-outlined notranslate text-[14px]" translate="no">zoom_in</span>
                           </div>
@@ -6053,12 +6053,13 @@
                     </div>
                     <div class="flex items-center gap-2 flex-wrap">
                       ${curatedColors.map(c => {
-            const active = c.hex.toUpperCase() === st.selectedColor;
+            const safeHex = /^#[0-9A-Fa-f]{6}$/.test(String(c.hex || '')) ? String(c.hex) : '#FFFFFF';
+            const active = safeHex.toUpperCase() === st.selectedColor;
             return `
-                          <button type="button" title="${esc(isTr ? (c.name_tr || c.name) : c.name)} (${c.hex})"
-                            onclick="window.BlocTagSimpleMode.selectAvatarColor('${c.hex}')"
+                          <button type="button" title="${esc(isTr ? (c.name_tr || c.name) : c.name)} (${safeHex})"
+                            onclick="window.BlocTagSimpleMode.selectAvatarColor('${safeHex}')"
                             class="w-7 h-7 rounded-full cursor-pointer transition-transform ${active ? 'scale-115 ring-2 ring-primary ring-offset-2 ring-offset-surface-container-low' : 'ring-1 ring-outline-variant/40 hover:scale-105'}"
-                            style="background-color:${c.hex};"></button>
+                            style="background-color:${safeHex};"></button>
                         `;
           }).join('')}
                       <!-- Custom Any-Color Picker (60fps mobile-safe: in-place preview on drag, debounced quote on commit) -->
@@ -6129,7 +6130,7 @@
                       <button type="button" onclick="window.BlocTagSimpleMode.selectAvatarItem('${escAttr(item.base_id)}')"
                         class="p-2 rounded-2xl bg-surface-container-low border ${isSel ? 'border-primary ring-2 ring-primary/35 bg-primary/5' : 'border-outline-variant/15 hover:border-outline-variant/40'} flex flex-col items-center gap-1.5 transition-all cursor-pointer active:scale-95">
                         <div class="w-14 h-14 rounded-full overflow-hidden shadow-sm ring-1 ring-outline-variant/20" style="background-color:${isSel ? st.selectedColor : '#FFFFFF'};">
-                          <img src="${item.image_url}" alt="${esc(item.name)}" class="w-full h-full object-contain p-0.5 select-none pointer-events-none" loading="lazy" />
+                          <img src="${esc(/^\/avatars\/[a-zA-Z0-9_\/.-]+$/.test(String(item.image_url || '')) ? item.image_url : '')}" alt="${esc(item.name)}" class="w-full h-full object-contain p-0.5 select-none pointer-events-none" loading="lazy" />
                         </div>
                         <span class="text-[11px] font-semibold text-on-surface truncate w-full text-center">${esc(isTr ? item.name_tr : item.name)}</span>
                         <span class="text-[9.5px] font-mono text-outline">${esc(item.base_id)} • ${defP}</span>

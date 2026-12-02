@@ -833,3 +833,16 @@ LockTrace v2.8.9 sürümü ile çözülen 8 kritik bulgu ve optimizasyon:
    - Slashed validator bekleyen unstake işlemleri mempool'dan anında atılıyor; `sender_pays` mempool ödeme gücü ve 3 BNS işleminde arz korunumu (`fee_bearing_types`) düzeltildi; `SQLiteStorage.load_full_state()` atomik `BEGIN DEFERRED` snapshot'a alındı; `/api/v1/notifications/test-push` 500 hatası, Push endpoint devralma koruması, Thirdweb Admin API koruması ve CORS/PNA sertleştirmesi uygulandı.
 4. **`node_runner.py`, Rust (`locktrace_rs` v2.24.0) & Frontend/PWA:**
    - `node_runner.py` SSRF 3xx yönlendirme engeli, v2.21+ PoW zorluk eşitliği, çok çekirdekli/Rust madenci ve ayrı `--wallet` ödeme imzası eklendi; Rust FFI DoS sınırları (`50K` batch/merkle, `50M` PoW, 64-hex + JSON `compact.rs`) eklendi; Frontend DOM özel anahtar temizliği, CSPRNG zorunluluğu, SW MIME önbellek koruması, masaüstü Simple Mode fix'i ve **23/23 yerel güvenlik testi** doğrulandı.
+
+## 🛡️ 47. BlocTag / LockTrace v2.25.0: Derinlemesine Güvenlik Sertleştirmesi & Stitch Gece/Gündüz Tema Paketi
+
+1. **Çekirdek Konsensüs, Kriptografi & Rust (`locktrace_rs` v2.25.0):**
+   - Hex büyük/küçük harf ve `0x` öneki ile imza tekrarı (replay) açığı kanonik `_canonical_sig()` normalleştirmesiyle kapatıldı.
+   - `apply_verified_state_snapshot()` için kriptografik Release Authority ECDSA imzası, sonlu negatif-olmayan bakiye ve `TOTAL_SUPPLY` korunumu zorunlu kılındı.
+   - `Block.calculate_hash()` eski tam-gövde / `_raw_tx_dicts` geri dönüşü yalnızca tarihi bloklarla (`index <= 884`) sınırlandı; `submit_mined_block()` LWMA zorluğu deterministik `submitted_ts` ile hizalandı; `verify_full_chain_integrity()` toplam arz korunumu (`net_units == 0`), `verify_merkle_proof()` boş-kök/derinlik koruması, `reconstruct_compact_block()` `5,000` tx üst sınırı ve `SQLiteStorage.load_delta_state()` atomik `BEGIN DEFERRED` transaction'ı eklendi.
+2. **API Sunucusu, P2P Node, Köprü & Servisler (`server.py`, `node_runner.py`, `core/bridge*.py`, `core/push_service.py`, `core/thirdweb_service.py`):**
+   - `node_runner.py` `verify_single_block()` Low-S, zorunlu `public_key`, eski `faucet`/`fiat_buy`/`treasury_buy` reddi ve `reward` üst sınırı ile sertleştirildi; frontend bootstrap ve P2P isteklerine no-redirect + boyut üst sınırı eklendi.
+   - `get_client_ip()` en sağdaki ters-vekil `X-Forwarded-For` IP'sini okuyacak şekilde düzeltildi; `is_local_or_lan_request()` vekil başlıklarını reddediyor; Push tercihleri için tek kullanımlık replay önbelleği, `BridgeRelayer` için koşulsuz L1 onay derinliği + sıfır adres reddi, `ThirdwebService` için daraltılmış `env` + fail-closed JSON kontrolü eklendi.
+3. **Stitch Gece/Gündüz (Day/Night) Tema Paketi & Frontend XSS Koruması:**
+   - **Web, Pro Mobil ve Simple Mode** genelinde eksiksiz Stitch Gece/Gündüz teması (masaüstü üst çubuk anahtarı, Pro Mod Tercihler/PWA tema seçici, Simple Mode çerçeve/header/alt-nav kontrast düzeltmeleri, toast bildirimleri, bildirim çekmecesi ve modallar için tam Gündüz/Gece uyumu) eklendi.
+   - `onclick` içi `esc()`/`escapeHtml()` noktaları `sanitizeJsAttr()` ile değiştirildi; BaseScan URL, `/avatars/` ve `#RRGGBB` renk doğrulamaları eklendi; `nginx_ssl.conf` `server_tokens off` + HSTS `preload` ile sertleştirildi; **58/58 yerel güvenlik ve konsensüs testi** başarıyla geçti.

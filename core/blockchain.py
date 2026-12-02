@@ -62,6 +62,14 @@ logger = logging.getLogger("LockTrace")
 ATOMIC_UNIT = 100_000_000                 # 1 BCT = 10^8 atomic units (prevents IEEE-754 drift at 1T scale)
 
 
+def _canonical_sig(sig: str) -> str:
+    """Canonicalize ECDSA hex signature (strip whitespace, single 0x/0X prefix, lowercase) to block hex-case replay."""
+    s = (sig or "").strip()
+    if s.startswith("0x") or s.startswith("0X"):
+        s = s[2:]
+    return s.lower()
+
+
 def _to_units(val: float) -> int:
     return int((Decimal(str(val)) * ATOMIC_UNIT).to_integral_value(rounding=ROUND_HALF_UP))
 
@@ -302,18 +310,28 @@ def compute_merkle_proof(tx_hashes: List[str], target_hash: str) -> Optional[Lis
 
 
 def verify_merkle_proof(tx_hash: str, proof: List[dict], expected_root: str) -> bool:
-    """Verify SPV Merkle inclusion proof deterministically."""
+    """Verify SPV Merkle inclusion proof deterministically (hardened against empty-root & depth DoS)."""
     current = (tx_hash or "").strip().lower()
     root_clean = (expected_root or "").strip().lower()
     if not HEX_64_PATTERN.match(current) or not HEX_64_PATTERN.match(root_clean):
+        return False
+    # Reject all-zero empty-block sentinel
+    if root_clean == ("0" * 64) or current == ("0" * 64):
+        return False
+    if not isinstance(proof, list) or len(proof) > 64:
         return False
     if not proof:
         # In single-transaction blocks, leaf == root (proof path is empty)
         return current == root_clean
     for step in proof:
+        if not isinstance(step, dict):
+            return False
         sibling = str(step.get("hash", "")).strip().lower()
         pos = str(step.get("position", "")).strip().lower()
         if not HEX_64_PATTERN.match(sibling):
+            return False
+        # Solitary duplicated leaf must always be positioned on the right (matching build_merkle_proof)
+        if sibling == current and pos != "right":
             return False
         if pos == "right":
             current = hashlib.sha256(f"{current}{sibling}".encode("utf-8")).hexdigest()
@@ -387,19 +405,20 @@ class Block:
             h_header = self._header_hash()
             if not getattr(self, "hash", "") or h_header == self.hash:
                 return h_header
-            # Backwards compatibility for historical v2 blocks (#0-#884) hashed with full transaction body
-            h_legacy = self._hash_payload([tx.to_dict() for tx in self.transactions])
-            if h_legacy == self.hash:
-                return h_legacy
-            if self._raw_tx_dicts:
-                h_raw = self._hash_payload(self._raw_tx_dicts)
-                if h_raw == self.hash:
-                    return h_raw
+            # Strict historical height bound: only blocks #0-#884 may fall back to legacy full-body hash
+            if self.index <= 884:
+                h_legacy = self._hash_payload([tx.to_dict() for tx in self.transactions])
+                if h_legacy == self.hash:
+                    return h_legacy
+                if self._raw_tx_dicts:
+                    h_raw = self._hash_payload(self._raw_tx_dicts)
+                    if h_raw == self.hash:
+                        return h_raw
             return h_header
         if precomputed_tx_dicts is not None:
             return self._hash_payload(precomputed_tx_dicts)
         h = self._hash_payload([tx.to_dict() for tx in self.transactions])
-        if hasattr(self, "hash") and self.hash and h != self.hash and self._raw_tx_dicts:
+        if self.index <= 884 and hasattr(self, "hash") and self.hash and h != self.hash and self._raw_tx_dicts:
             h_raw = self._hash_payload(self._raw_tx_dicts)
             if h_raw == self.hash:
                 return h_raw
@@ -409,7 +428,7 @@ class Block:
         self.merkle_root = compute_merkle_root([tx.hash() for tx in self.transactions])
         tx_dicts = [tx.to_dict() for tx in self.transactions]
         target = "0" * difficulty
-        sentinel = -999999999
+        sentinel = -(10**15 + secrets.randbelow(10**12))
         if self.version >= 2:
             payload = {
                 "version": self.version,
@@ -441,10 +460,10 @@ class Block:
                     break
                 nonce += 1
         else:
-            self.hash = self.calculate_hash(tx_dicts)
+            self.hash = self._header_hash() if self.version >= 2 else self.calculate_hash(tx_dicts)
             while not self.hash.startswith(target):
                 self.nonce += 1
-                self.hash = self.calculate_hash(tx_dicts)
+                self.hash = self._header_hash() if self.version >= 2 else self.calculate_hash(tx_dicts)
         self._cached_dict = None
 
     def to_dict(self) -> dict:
@@ -760,7 +779,7 @@ class Blockchain:
             units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + fee_u
 
         if tx.signature:
-            used_sigs.add(tx.signature.strip())
+            used_sigs.add(_canonical_sig(tx.signature))
 
     def _ensure_ledger_index(self):
         """
@@ -862,7 +881,7 @@ class Blockchain:
             burned = set(self._confirmed_burned_wallets)
             clean_pending = []
             for tx in self.pending_transactions:
-                sig = (tx.signature or "").strip()
+                sig = _canonical_sig(tx.signature)
                 if sig and (sig in self._confirmed_used_sigs or sig in mempool_sigs):
                     continue  # Already sealed in confirmed block or duplicate in mempool; skip
                 clean_pending.append(tx)
@@ -885,7 +904,7 @@ class Blockchain:
 
     def _is_signature_used(self, sig: str) -> bool:
         """O(1) two-tier signature replay check across confirmed chain and live mempool without copying history."""
-        clean_sig = (sig or "").strip()
+        clean_sig = _canonical_sig(sig)
         return bool(clean_sig and (clean_sig in self._confirmed_used_sigs or clean_sig in self._mempool_used_sigs))
 
     def verify_and_recalc_units(self, address: str) -> int:
@@ -935,13 +954,15 @@ class Blockchain:
             return False, "Invalid ECDSA digital signature!"
 
         # Full-history on-chain & mempool signature replay protection (O(1) two-tier lookup across all blocks #0..tip)
-        clean_sig = signature.strip()
+        clean_sig = _canonical_sig(signature)
         self._ensure_ledger_index()
         if self._is_signature_used(clean_sig):
             return False, "Replay transaction signature rejected (already used on-chain or in mempool)!"
 
         # Atomic under-lock nonce verification (closes TOCTOU window between HTTP auth & ledger admission)
         req_nonce = self._pending_auth_nonces.pop(clean_sig, None)
+        if req_nonce is None:
+            req_nonce = self._pending_auth_nonces.pop(signature.strip(), None)
         if req_nonce is not None:
             current_nonce = self._sender_nonce_map.get(clean_addr, 0)
             if req_nonce != current_nonce:
@@ -5592,7 +5613,7 @@ class Blockchain:
                 version=submitted_ver,
                 merkle_root=expected_merkle,
             )
-            diff = self.get_current_difficulty()
+            diff = compute_lwma_difficulty(self.chain, self.difficulty, now_ts=submitted_ts)
             target_prefix = "0" * diff
             if candidate_block.hash != submitted_hash or not candidate_block.hash.startswith(target_prefix):
                 return False, f"Invalid Proof-of-Work hash! ({diff} leading zeroes required)", None
@@ -6304,6 +6325,14 @@ class Blockchain:
                 return False, f"Ledger solvency violation: {len(neg_accounts)} account(s) have negative balance.", {
                     "negative_accounts": neg_accounts[:10]
                 }
+
+            # Strict total supply conservation: sum of all atomic units (including GENESIS_VAULT debits) must be 0
+            if "GENESIS_VAULT" in self._confirmed_units_map or "GENESIS" in self._confirmed_units_map:
+                net_units = sum(self._confirmed_units_map.values())
+                if net_units != 0:
+                    return False, f"Total supply conservation violation: net ledger drift = {net_units} atomic units.", {
+                        "net_units_drift": net_units
+                    }
 
             return True, "Full chain structural and solvency integrity verified.", {
                 "blocks": len(self.chain),
@@ -9172,35 +9201,87 @@ class Blockchain:
         """
         Reconstructs a full block from compact block payload using local mempool transactions.
         If any transactions are missing, returns the exact indices required to fetch via getblocktxn.
-        Enforces strict cryptographic Merkle verification upon assembly.
+        Enforces strict bounds, canonical tx hash recomputation, and cryptographic Merkle verification.
         """
+        if not isinstance(compact_data, dict):
+            return False, "Invalid compact block payload", None, []
         header = compact_data.get("header") or {}
-        prefilled = {item["index"]: item["tx"] for item in compact_data.get("prefilled_transactions", []) if "index" in item}
+        if not isinstance(header, dict):
+            return False, "Invalid compact block header", None, []
+
+        raw_prefilled = compact_data.get("prefilled_transactions", [])
         short_ids = compact_data.get("short_ids", [])
-        total_txs = int(compact_data.get("total_transactions", len(short_ids) + len(prefilled)))
+        if not isinstance(raw_prefilled, list) or not isinstance(short_ids, list):
+            return False, "Invalid compact block lists", None, []
+
+        MAX_COMPACT_TXS = 5000
+        try:
+            total_txs = int(compact_data.get("total_transactions", len(short_ids) + len(raw_prefilled)))
+        except (TypeError, ValueError):
+            return False, "Invalid total_transactions value", None, []
+        if total_txs < 0 or total_txs > MAX_COMPACT_TXS:
+            return False, f"total_transactions ({total_txs}) out of bounds (0..{MAX_COMPACT_TXS})", None, []
+        if len(raw_prefilled) + len(short_ids) != total_txs:
+            return False, "Compact block prefilled + short_ids count mismatch", None, []
+
+        prefilled: Dict[int, dict] = {}
+        for item in raw_prefilled:
+            if not isinstance(item, dict) or "index" not in item or not isinstance(item.get("tx"), dict):
+                return False, "Malformed prefilled transaction entry", None, []
+            try:
+                p_idx = int(item["index"])
+            except (TypeError, ValueError):
+                return False, "Invalid prefilled index", None, []
+            if p_idx < 0 or p_idx >= total_txs or p_idx in prefilled:
+                return False, "Out-of-range or duplicate prefilled index", None, []
+            prefilled[p_idx] = item["tx"]
+
+        def _recompute_tx_dict_hash(td: dict) -> str:
+            try:
+                tx_obj = Transaction(
+                    sender=str(td.get("sender", "")),
+                    receiver=str(td.get("receiver", td.get("recipient", ""))),
+                    amount=float(td.get("amount", 0.0)),
+                    fee=float(td.get("fee", 0.0)),
+                    tx_type=str(td.get("tx_type", "transfer")),
+                    signature=str(td.get("signature", "")),
+                    public_key=str(td.get("public_key", "")),
+                    timestamp=float(td.get("timestamp", 0.0)),
+                    extra_data=td.get("extra_data") if isinstance(td.get("extra_data"), dict) else {},
+                )
+                return tx_obj.hash()
+            except Exception:
+                return ""
 
         lookup: Dict[str, dict] = {}
         with self.lock:
             for p in self.pending_transactions:
                 h = p.hash()
-                lookup[h[:16]] = p.to_dict()
+                lookup[h[:16].lower()] = p.to_dict()
 
         if extra_txs:
+            if not isinstance(extra_txs, list) or len(extra_txs) > MAX_COMPACT_TXS:
+                return False, "Invalid extra_txs payload", None, []
             for etx in extra_txs:
-                eh = etx.get("tx_hash", "")
+                if not isinstance(etx, dict):
+                    continue
+                eh = _recompute_tx_dict_hash(etx)
                 if eh:
-                    lookup[eh[:16]] = etx
+                    etx_copy = dict(etx)
+                    etx_copy["tx_hash"] = eh
+                    lookup[eh[:16].lower()] = etx_copy
 
         assembled_txs: List[dict] = []
         missing_indices: List[int] = []
+        short_id_cursor = 0
 
         for i in range(total_txs):
             if i in prefilled:
                 assembled_txs.append(prefilled[i])
             else:
-                s_idx = i - 1
-                if 0 <= s_idx < len(short_ids):
-                    sid = short_ids[s_idx]
+                if short_id_cursor < len(short_ids):
+                    sid = str(short_ids[short_id_cursor] or "").strip().lower()
+                    short_id_cursor += 1
                     if sid in lookup:
                         assembled_txs.append(lookup[sid])
                     else:
@@ -9211,12 +9292,17 @@ class Blockchain:
         if missing_indices:
             return False, "Missing transactions", None, missing_indices
 
-        hashes = [t.get("tx_hash", "") for t in assembled_txs]
+        hashes = []
+        for t in assembled_txs:
+            ch = _recompute_tx_dict_hash(t)
+            if not ch:
+                return False, "Malformed transaction inside compact block", None, []
+            hashes.append(ch)
         try:
             calc_merkle = compute_merkle_root(hashes)
         except ValueError:
             return False, "Merkle root calculation failed due to invalid or duplicate hashes", None, []
-        if calc_merkle != header.get("merkle_root", "").lower():
+        if calc_merkle != str(header.get("merkle_root", "")).strip().lower():
             return False, "Merkle root mismatch after reconstruction", None, []
 
         full_block = dict(header)
@@ -9279,18 +9365,62 @@ class Blockchain:
             self._snapshot_cache = {"key": cache_key, "ts": now, "data": snap_data}
             return dict(snap_data)
 
-    def apply_verified_state_snapshot(self, snapshot_data: dict) -> Tuple[bool, str]:
+    def apply_verified_state_snapshot(self, snapshot_data: dict, require_authority_signature: bool = True) -> Tuple[bool, str]:
         """
         Applies and commits an audited state snapshot into local database.
-        Strictly re-evaluates state_root before committing.
+        Strictly verifies cryptographic authority signature, state_root integrity,
+        finite non-negative balances, and TOTAL_SUPPLY conservation before committing.
         """
         with self.lock:
+            if not isinstance(snapshot_data, dict):
+                return False, "Invalid snapshot payload"
+
             declared_root = str(snapshot_data.get("state_root", "")).strip().lower()
+            if not HEX_64_PATTERN.match(declared_root):
+                return False, "Invalid declared state_root format"
+
             balances = snapshot_data.get("balances", {})
             wallets = snapshot_data.get("wallets", {})
             bns = snapshot_data.get("bns_records", snapshot_data.get("bns_domains", {}))
+            if not isinstance(balances, dict) or not isinstance(wallets, dict) or not isinstance(bns, dict):
+                return False, "Malformed snapshot structure"
 
-            sorted_balances = sorted((k, round(float(v), 8)) for k, v in balances.items())
+            # Verify cryptographic authority signature over (snapshot_height, snapshot_block_hash, state_root)
+            if require_authority_signature:
+                from config import Config
+                auth_pub = str(snapshot_data.get("authority_public_key", "") or "").strip()
+                auth_sig = str(snapshot_data.get("authority_signature", "") or "").strip()
+                expected_auth_pub = str(getattr(Config, "RELEASE_AUTHORITY_PUBLIC_KEY", "") or "").strip()
+                if not expected_auth_pub or not auth_pub or not auth_sig:
+                    return False, "Snapshot rejected: missing cryptographic authority signature."
+                if auth_pub.lower() != expected_auth_pub.lower():
+                    return False, "Snapshot rejected: untrusted authority public key."
+                snap_h = int(snapshot_data.get("snapshot_height", -1))
+                snap_bh = str(snapshot_data.get("snapshot_block_hash", "") or "").strip().lower()
+                auth_msg = f"LOCKTRACE_STATE_SNAPSHOT:{snap_h}:{snap_bh}:{declared_root}"
+                if not verify_signature(auth_pub, auth_msg, auth_sig):
+                    return False, "Snapshot rejected: invalid ECDSA authority signature."
+
+            # Validate finite non-negative balances and TOTAL_SUPPLY conservation
+            sanitized_balances: Dict[str, float] = {}
+            total_non_genesis_units = 0
+            max_supply_units = _to_units(TOTAL_SUPPLY)
+            for k, v in balances.items():
+                try:
+                    fv = float(v)
+                except (TypeError, ValueError):
+                    return False, f"Invalid non-numeric balance for {k}"
+                if not math.isfinite(fv):
+                    return False, f"Non-finite balance for {k}"
+                if k not in ("GENESIS_VAULT", "GENESIS"):
+                    if fv < 0:
+                        return False, f"Negative balance rejected in snapshot for {k}"
+                    total_non_genesis_units += _to_units(fv)
+                sanitized_balances[str(k)] = fv
+            if total_non_genesis_units > max_supply_units:
+                return False, "Snapshot rejected: circulating balances exceed TOTAL_SUPPLY."
+
+            sorted_balances = sorted((k, round(float(v), 8)) for k, v in sanitized_balances.items())
             sorted_wallets = sorted((k, int(w.get("nonce", 0))) for k, w in wallets.items() if isinstance(w, dict))
             sorted_bns = sorted((k, str(v.get("owner", ""))) for k, v in bns.items() if isinstance(v, dict))
 
@@ -9304,7 +9434,7 @@ class Blockchain:
             if calc_root != declared_root:
                 return False, f"State root verification failed: {calc_root} != {declared_root}"
 
-            self.balances = {k: float(v) for k, v in balances.items()}
+            self.balances = sanitized_balances
             self.wallets = dict(wallets)
             self.bns_records = dict(bns)
             self.total_transactions = int(snapshot_data.get("total_transactions", self.total_transactions))

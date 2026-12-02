@@ -448,12 +448,17 @@ class SQLiteStorage:
         if since_block_index < 0 or not expected_tip_hash:
             return None
         conn = self._connect()
+        in_tx = False
         try:
+            conn.execute("BEGIN DEFERRED;")
+            in_tx = True
             anchor = conn.execute(
                 "SELECT hash FROM blocks WHERE block_index = ?;",
                 (int(since_block_index),),
             ).fetchone()
             if not anchor or str(anchor["hash"]) != str(expected_tip_hash):
+                conn.execute("COMMIT;")
+                in_tx = False
                 return None
 
             cur = conn.execute(
@@ -528,6 +533,8 @@ class SQLiteStorage:
             except Exception:
                 pending_asset_transfers = {}
 
+            conn.execute("COMMIT;")
+            in_tx = False
             return revision, {
                 "new_blocks": new_chain_dicts,
                 "pending_transactions": pending_txs,
@@ -541,6 +548,11 @@ class SQLiteStorage:
                 "total_fees_collected": float(meta.get("total_fees_collected", "0.0")),
             }
         except Exception:
+            if in_tx:
+                try:
+                    conn.execute("ROLLBACK;")
+                except Exception:
+                    pass
             return None
         finally:
             conn.close()
@@ -837,17 +849,22 @@ class SQLiteStorage:
 
     def get_transactions_for_address(self, address: str, limit: int = 100) -> List[dict]:
         """High-speed indexed retrieval of wallet transaction history O(log N)."""
+        try:
+            safe_limit = max(1, min(int(limit), 200))
+        except (TypeError, ValueError):
+            safe_limit = 100
+        safe_addr = str(address or "").replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         conn = self._connect()
         try:
             cur = conn.execute(
                 """
                 SELECT tx_hash, block_index, sender, recipient, amount, fee, tx_type, timestamp, extra_json
                 FROM tx_lookup
-                WHERE sender = ? OR recipient = ? OR extra_json LIKE ? OR extra_json LIKE ?
+                WHERE sender = ? OR recipient = ? OR extra_json LIKE ? ESCAPE '\\' OR extra_json LIKE ? ESCAPE '\\'
                 ORDER BY block_index DESC, timestamp DESC
                 LIMIT ?;
                 """,
-                (address, address, f'%"author": "{address}"%', f'%"target": "{address}"%', limit),
+                (address, address, f'%"author": "{safe_addr}"%', f'%"target": "{safe_addr}"%', safe_limit),
             )
             rows = cur.fetchall()
             results = []
