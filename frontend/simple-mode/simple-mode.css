@@ -388,25 +388,104 @@ html.bloctag-simple-mode.bloctag-simple-light {
 
 html.bloctag-simple-mode.bloctag-simple-light,
 html.bloctag-simple-mode.bloctag-simple-light body,
-html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-mode-shell {
+html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-mode-shell,
+html.bloctag-simple-mode.bloctag-simple-light .simple-app-frame {
   background-color: #f7f9fb !important;
   color: #191c1e !important;
 }
 
-html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-mode-shell,
-html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-bottom-nav-portal {
-  transition: background-color 0.25s ease, color 0.25s ease;
+@media (min-width: 640px) {
+  html.bloctag-simple-mode.bloctag-simple-light .simple-app-frame {
+    border-left: 1px solid rgba(187, 202, 191, 0.65) !important;
+    border-right: 1px solid rgba(187, 202, 191, 0.65) !important;
+    box-shadow: 0 0 44px rgba(25, 28, 30, 0.08) !important;
+  }
+
+  html.bloctag-simple-mode.bloctag-simple-light .simple-bottom-nav {
+    border-left: 1px solid rgba(187, 202, 191, 0.65) !important;
+    border-right: 1px solid rgba(187, 202, 191, 0.65) !important;
+  }
 }
 
-/* Crisp light-mode contrast for cards, bottom nav, and accent badges */
+html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-mode-shell,
+html.bloctag-simple-mode.bloctag-simple-light .simple-app-frame,
+html.bloctag-simple-mode.bloctag-simple-light .simple-top-header,
+html.bloctag-simple-mode.bloctag-simple-light .simple-bottom-nav {
+  transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+
+/* Sticky Top Header in Day Mode */
+html.bloctag-simple-mode.bloctag-simple-light .simple-top-header {
+  background-color: rgba(247, 249, 251, 0.92) !important;
+  border-bottom: 1px solid rgba(187, 202, 191, 0.55) !important;
+  color: #191c1e !important;
+}
+
+/* Bottom Navigation (Default, Glass, Solid) & Guest Bar in Day Mode */
+html.bloctag-simple-mode.bloctag-simple-light .simple-bottom-nav,
 html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-bottom-nav-portal > nav,
 html.bloctag-simple-mode.bloctag-simple-light #bloctag-guest-join-bar {
   background-color: rgba(255, 255, 255, 0.94) !important;
-  border-color: rgba(187, 202, 191, 0.65) !important;
+  border-top: 1px solid rgba(187, 202, 191, 0.65) !important;
   box-shadow: 0 -4px 20px rgba(25, 28, 30, 0.06) !important;
+  color: #191c1e !important;
 }
 
-html.bloctag-simple-mode.bloctag-simple-light .text-emerald-400 {
+html.bloctag-simple-mode.bloctag-simple-light.bloctag-nav-simple-glass .simple-bottom-nav {
+  background-color: rgba(255, 255, 255, 0.78) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(165%) !important;
+  backdrop-filter: blur(24px) saturate(165%) !important;
+  border-top: 1px solid rgba(0, 108, 73, 0.22) !important;
+}
+
+html.bloctag-simple-mode.bloctag-simple-light.bloctag-nav-simple-solid .simple-bottom-nav {
+  background-color: #ffffff !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border-top: 1px solid rgba(187, 202, 191, 0.72) !important;
+}
+
+/* Mode Pill Switch in Day Mode */
+html.bloctag-simple-mode.bloctag-simple-light .bloctag-mode-pill-switch {
+  background-color: #eceef0 !important;
+  border-color: rgba(0, 108, 73, 0.3) !important;
+}
+
+html.bloctag-simple-mode.bloctag-simple-light .bloctag-mode-pill-option.active-pro {
+  background-color: #ffffff !important;
+  color: #191c1e !important;
+  box-shadow: 0 1px 4px rgba(25, 28, 30, 0.12) !important;
+}
+
+html.bloctag-simple-mode.bloctag-simple-light .bloctag-mode-pill-option.active-simple {
+  background-color: #006c49 !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 8px rgba(0, 108, 73, 0.28) !important;
+}
+
+/* Elevated White Cards & Crisp Form Inputs on #f7f9fb Canvas */
+html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-mode-shell .bg-surface-container-low {
+  background-color: #ffffff;
+  box-shadow: 0 1px 3px rgba(25, 28, 30, 0.05);
+}
+
+html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-mode-shell input,
+html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-mode-shell textarea,
+html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-mode-shell select {
+  color: #191c1e;
+}
+
+/* Soft Modal Backdrops in Day Mode */
+html.bloctag-simple-mode.bloctag-simple-light #simple-composer-modal,
+html.bloctag-simple-mode.bloctag-simple-light #simple-lang-modal,
+html.bloctag-simple-mode.bloctag-simple-light #simple-avatar-studio-modal,
+html.bloctag-simple-mode.bloctag-simple-light #simple-pro-confirm-modal {
+  background-color: rgba(25, 28, 30, 0.42) !important;
+}
+
+/* AAA Light-Mode Contrast for Colored Accent Text */
+html.bloctag-simple-mode.bloctag-simple-light .text-emerald-400,
+html.bloctag-simple-mode.bloctag-simple-light .text-emerald-300 {
   color: #006c49 !important;
 }
 
@@ -416,13 +495,24 @@ html.bloctag-simple-mode.bloctag-simple-light .text-amber-300 {
 }
 
 html.bloctag-simple-mode.bloctag-simple-light .text-sky-400,
-html.bloctag-simple-mode.bloctag-simple-light .text-blue-400 {
+html.bloctag-simple-mode.bloctag-simple-light .text-blue-400,
+html.bloctag-simple-mode.bloctag-simple-light .text-cyan-400 {
   color: #1d4ed8 !important;
 }
 
-html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-mode-shell .bg-surface-container-low {
-  background-color: #ffffff;
-  box-shadow: 0 1px 3px rgba(25, 28, 30, 0.04);
+html.bloctag-simple-mode.bloctag-simple-light .text-rose-400,
+html.bloctag-simple-mode.bloctag-simple-light .text-red-400 {
+  color: #ba1a1a !important;
+}
+
+html.bloctag-simple-mode.bloctag-simple-light .text-purple-400,
+html.bloctag-simple-mode.bloctag-simple-light .text-indigo-400 {
+  color: #6d28d9 !important;
+}
+
+html.bloctag-simple-mode.bloctag-simple-light #toast {
+  background-color: #191c1e !important;
+  color: #f7f9fb !important;
 }
 
 /* Bulletproof Tweet / Post Card & Body Wrapping (Prevents flex blow-out & inline-flex line collapse) */
