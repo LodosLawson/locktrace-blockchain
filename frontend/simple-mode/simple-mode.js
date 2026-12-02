@@ -2087,13 +2087,33 @@
   }
 
   function syncSimpleThemeClass() {
-    const isLight = Boolean(simpleState.enabled && getSimpleTheme() === 'light');
+    const mobile = isMobileDevice();
+    const wantLight = getSimpleTheme() === 'light';
+    const isSimpleLight = Boolean(mobile && simpleState.enabled && wantLight);
+    const isProMobileLight = Boolean(mobile && !simpleState.enabled && wantLight && !isMobilePublicPreviewActive());
+    const anyLight = isSimpleLight || isProMobileLight;
     try {
-      document.documentElement.classList.toggle('bloctag-simple-light', isLight);
+      document.documentElement.classList.toggle('bloctag-simple-light', isSimpleLight);
+      document.documentElement.classList.toggle('bloctag-pro-mobile-light', isProMobileLight);
       const themeMeta = document.querySelector('meta[name="theme-color"]');
       if (themeMeta) {
-        themeMeta.setAttribute('content', isLight ? '#f7f9fb' : '#131315');
+        themeMeta.setAttribute('content', anyLight ? '#f7f9fb' : '#131315');
       }
+      // Sync Pro Mode Preferences & PWA Night/Day pill UI
+      const proIcon = document.getElementById('proMobileThemeIcon');
+      if (proIcon) proIcon.textContent = wantLight ? 'light_mode' : 'dark_mode';
+      const proSub = document.getElementById('proMobileThemeSub');
+      if (proSub) {
+        proSub.textContent = wantLight ? 'Gündüz Modu • Stitch Beyaz Tema' : 'Gece Modu • Varsayılan Koyu Tema';
+      }
+      document.querySelectorAll('[data-pro-theme-opt]').forEach((btn) => {
+        const opt = btn.getAttribute('data-pro-theme-opt');
+        const active = (opt === 'light' && wantLight) || (opt === 'dark' && !wantLight);
+        btn.classList.toggle('bg-primary', active);
+        btn.classList.toggle('text-on-primary', active);
+        btn.classList.toggle('shadow-sm', active);
+        btn.classList.toggle('text-on-surface-variant', !active);
+      });
     } catch (_e) { }
   }
 

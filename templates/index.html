@@ -119,7 +119,7 @@
 
   <!-- Stitch Simplified Mobile UI Module (Modular Pro / Simple Mode) -->
   <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=2.24.0" />
-  <script src="/simple-mode/simple-mode.js?v=2.24.0" integrity="sha256-9XOuAMakhd7AOTbyViGhwlj2MOQfFKDUcn4lkg+pl7Q=" crossorigin="anonymous" defer></script>
+  <script src="/simple-mode/simple-mode.js?v=2.24.0" integrity="sha256-tnk6NmdYaMyl7f30BqQEsNy3BbaVEESSXzNkEEK28iw=" crossorigin="anonymous" defer></script>
 
   <!-- Tailwind CSS & Exact Stitch Design Tokens -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -8143,6 +8143,34 @@
                 class="w-11 h-6 bg-surface-container-highest peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary">
               </div>
             </label>
+          </div>
+        </div>
+        <!-- Mobile Pro Mode Night / Day Theme Toggle (Stitch Light Theme) -->
+        <div
+          class="p-3 rounded-2xl bg-surface-container-low border border-outline-variant/20 flex items-center justify-between gap-2.5 shadow-xs">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-8 h-8 rounded-xl bg-primary/20 text-primary flex items-center justify-center shrink-0">
+              <span id="proMobileThemeIcon" class="material-symbols-outlined notranslate text-[19px]" translate="no">dark_mode</span>
+            </div>
+            <div class="flex flex-col min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-bold text-on-surface truncate">Gece / Gündüz Modu</span>
+                <span class="px-1.5 py-0.2 rounded-full bg-primary/15 text-primary font-mono text-[9px] font-bold">Stitch</span>
+              </div>
+              <span id="proMobileThemeSub" class="text-[10px] text-on-surface-variant line-clamp-1">Gece Modu • Varsayılan Koyu Tema</span>
+            </div>
+          </div>
+          <div class="flex items-center p-0.5 rounded-full bg-surface-container border border-outline-variant/25 shrink-0">
+            <button type="button" data-pro-theme-opt="dark" onclick="if(window.BlocTagSimpleMode) window.BlocTagSimpleMode.setSimpleTheme('dark')"
+              class="h-7 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer bg-primary text-on-primary shadow-sm">
+              <span class="material-symbols-outlined notranslate text-[14px]" translate="no">dark_mode</span>
+              <span>Gece</span>
+            </button>
+            <button type="button" data-pro-theme-opt="light" onclick="if(window.BlocTagSimpleMode) window.BlocTagSimpleMode.setSimpleTheme('light')"
+              class="h-7 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer text-on-surface-variant">
+              <span class="material-symbols-outlined notranslate text-[14px]" translate="no">light_mode</span>
+              <span>Gündüz</span>
+            </button>
           </div>
         </div>
       </div>

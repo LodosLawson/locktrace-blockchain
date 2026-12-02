@@ -330,12 +330,14 @@ html.bloctag-mobile-public-preview #toast {
 }
 
 /* =========================================================================
-   STITCH OFFICIAL LIGHT THEME (DAY MODE) FOR SIMPLE MODE
+   STITCH OFFICIAL LIGHT THEME (DAY MODE) FOR SIMPLE MODE & MOBILE PRO MODE
    Source: Stitch Design System assets/d0e29dc61d73427ca3e3b0e530f2748f
    Scoped strictly to Simple Mode (html.bloctag-simple-mode.bloctag-simple-light)
-   so default Night Mode and Pro Mode remain 100% untouched.
+   and Mobile Pro Mode (html.bloctag-pro-mobile-light) so Desktop Web & default
+   Night Mode remain 100% untouched.
    ========================================================================= */
-html.bloctag-simple-mode.bloctag-simple-light {
+html.bloctag-simple-mode.bloctag-simple-light,
+html.bloctag-pro-mobile-light {
   color-scheme: light;
   --c-background: 247 249 251;
   --c-error: 186 26 26;
@@ -389,9 +391,90 @@ html.bloctag-simple-mode.bloctag-simple-light {
 html.bloctag-simple-mode.bloctag-simple-light,
 html.bloctag-simple-mode.bloctag-simple-light body,
 html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-mode-shell,
-html.bloctag-simple-mode.bloctag-simple-light .simple-app-frame {
+html.bloctag-simple-mode.bloctag-simple-light .simple-app-frame,
+html.bloctag-pro-mobile-light,
+html.bloctag-pro-mobile-light body {
   background-color: #f7f9fb !important;
   color: #191c1e !important;
+}
+
+/* Mobile Pro Mode Header, Bottom Nav (Default/Glass/Solid) & Cards in Day Mode */
+html.bloctag-pro-mobile-light #mobileTopHeader {
+  background-color: rgba(247, 249, 251, 0.92) !important;
+  border-bottom: 1px solid rgba(187, 202, 191, 0.55) !important;
+  color: #191c1e !important;
+}
+
+html.bloctag-pro-mobile-light #mobile-nav {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  border-top: 1px solid rgba(187, 202, 191, 0.65) !important;
+  box-shadow: 0 -4px 20px rgba(25, 28, 30, 0.06) !important;
+}
+
+html.bloctag-pro-mobile-light.bloctag-nav-pro-glass #mobile-nav {
+  background-color: rgba(255, 255, 255, 0.78) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(165%) !important;
+  backdrop-filter: blur(24px) saturate(165%) !important;
+  border-top: 1px solid rgba(0, 108, 73, 0.22) !important;
+}
+
+html.bloctag-pro-mobile-light.bloctag-nav-pro-solid #mobile-nav {
+  background-color: #ffffff !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border-top: 1px solid rgba(187, 202, 191, 0.72) !important;
+}
+
+html.bloctag-pro-mobile-light .bg-surface-container-low {
+  background-color: #ffffff;
+  box-shadow: 0 1px 3px rgba(25, 28, 30, 0.05);
+}
+
+html.bloctag-pro-mobile-light #mobileMenuDrawerCard {
+  background-color: #f7f9fb !important;
+  border-color: rgba(187, 202, 191, 0.7) !important;
+}
+
+html.bloctag-pro-mobile-light .bloctag-mode-pill-switch {
+  background-color: #eceef0 !important;
+  border-color: rgba(0, 108, 73, 0.3) !important;
+}
+
+html.bloctag-pro-mobile-light .bloctag-mode-pill-option.active-pro {
+  background-color: #ffffff !important;
+  color: #191c1e !important;
+  box-shadow: 0 1px 4px rgba(25, 28, 30, 0.12) !important;
+}
+
+html.bloctag-pro-mobile-light .text-emerald-400,
+html.bloctag-pro-mobile-light .text-emerald-300 {
+  color: #006c49 !important;
+}
+
+html.bloctag-pro-mobile-light .text-amber-400,
+html.bloctag-pro-mobile-light .text-amber-300 {
+  color: #b45309 !important;
+}
+
+html.bloctag-pro-mobile-light .text-sky-400,
+html.bloctag-pro-mobile-light .text-blue-400,
+html.bloctag-pro-mobile-light .text-cyan-400 {
+  color: #1d4ed8 !important;
+}
+
+html.bloctag-pro-mobile-light .text-rose-400,
+html.bloctag-pro-mobile-light .text-red-400 {
+  color: #ba1a1a !important;
+}
+
+html.bloctag-pro-mobile-light .text-purple-400,
+html.bloctag-pro-mobile-light .text-indigo-400 {
+  color: #6d28d9 !important;
+}
+
+html.bloctag-pro-mobile-light #toast {
+  background-color: #191c1e !important;
+  color: #f7f9fb !important;
 }
 
 @media (min-width: 640px) {
