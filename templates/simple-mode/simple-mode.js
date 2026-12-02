@@ -27,6 +27,7 @@
   'use strict';
 
   const SIMPLE_MODE_STORAGE_KEY = 'locktrace_ui_simple_mode_v1';
+  const SIMPLE_THEME_STORAGE_KEY = 'locktrace_simple_theme_v1'; // 'dark' (default) | 'light' (Stitch Light)
   const WEB3_ONBOARDING_STORAGE_KEY = 'locktrace_web3_onboarding_choice_v1';
   const PWA_INSTALLED_STORAGE_KEY = 'locktrace_pwa_installed_v1';
   const PWA_BACK_BTN_STORAGE_KEY = 'locktrace_pwa_back_btn_enabled_v1';
@@ -493,16 +494,16 @@
     const sub = (typeof window.resolveNotifSubCategory === 'function')
       ? window.resolveNotifSubCategory(n)
       : (() => {
-          const icon = String(n.icon || '').toLowerCase();
-          const title = String(n.title || '').toLowerCase();
-          const cat = String(n.category || 'system').toLowerCase();
-          if (icon === 'favorite' || title.includes('liked') || title.includes('beğen')) return 'likes';
-          if (icon === 'chat_bubble' || title.includes('comment') || title.includes('yorum') || title.includes('mention')) return 'comments';
-          if (icon === 'person_add' || title.includes('follow') || title.includes('takip') || title.includes('devir')) return 'follows';
-          if (icon === 'memory' || icon === 'verified_user' || icon === 'visibility' || title.includes('staking') || title.includes('validator') || title.includes('observer') || title.includes('mining')) return 'staking';
-          if (cat === 'transfer' || cat === 'tips') return 'transfers';
-          return 'system';
-        })();
+        const icon = String(n.icon || '').toLowerCase();
+        const title = String(n.title || '').toLowerCase();
+        const cat = String(n.category || 'system').toLowerCase();
+        if (icon === 'favorite' || title.includes('liked') || title.includes('beğen')) return 'likes';
+        if (icon === 'chat_bubble' || title.includes('comment') || title.includes('yorum') || title.includes('mention')) return 'comments';
+        if (icon === 'person_add' || title.includes('follow') || title.includes('takip') || title.includes('devir')) return 'follows';
+        if (icon === 'memory' || icon === 'verified_user' || icon === 'visibility' || title.includes('staking') || title.includes('validator') || title.includes('observer') || title.includes('mining')) return 'staking';
+        if (cat === 'transfer' || cat === 'tips') return 'transfers';
+        return 'system';
+      })();
     return prefs[sub] !== false;
   }
 
@@ -2077,6 +2078,49 @@
     }
   }
 
+  function getSimpleTheme() {
+    try {
+      return localStorage.getItem(SIMPLE_THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
+    } catch (_e) {
+      return 'dark';
+    }
+  }
+
+  function syncSimpleThemeClass() {
+    const isLight = Boolean(simpleState.enabled && getSimpleTheme() === 'light');
+    try {
+      document.documentElement.classList.toggle('bloctag-simple-light', isLight);
+      const themeMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeMeta) {
+        themeMeta.setAttribute('content', isLight ? '#f7f9fb' : '#131315');
+      }
+    } catch (_e) { }
+  }
+
+  function setSimpleTheme(mode) {
+    const clean = mode === 'light' ? 'light' : 'dark';
+    try {
+      localStorage.setItem(SIMPLE_THEME_STORAGE_KEY, clean);
+    } catch (_e) { }
+    syncSimpleThemeClass();
+    if (simpleState.enabled) {
+      renderSimpleMode(false);
+    }
+    if (typeof window.showToast === 'function') {
+      const isTr = (typeof getActiveLanguageCode === 'function' ? getActiveLanguageCode() : 'en') === 'tr';
+      window.showToast(
+        clean === 'light'
+          ? (isTr ? 'Gündüz Modu (Beyaz Tema) aktif edildi' : 'Day Mode (Light Theme) enabled')
+          : (isTr ? 'Gece Modu (Koyu Tema) aktif edildi' : 'Night Mode (Dark Theme) enabled'),
+        clean === 'light' ? 'light_mode' : 'dark_mode'
+      );
+    }
+  }
+
+  function toggleSimpleTheme() {
+    setSimpleTheme(getSimpleTheme() === 'light' ? 'dark' : 'light');
+  }
+
   function applySimpleModeState(enabled, withAnimation = true) {
     simpleState.enabled = Boolean(enabled);
     const html = document.documentElement;
@@ -2089,6 +2133,7 @@
 
     if (simpleState.enabled) {
       html.classList.add('bloctag-simple-mode');
+      syncSimpleThemeClass();
       const acc = getActiveWallet();
       if (!acc && (simpleState.activeScreen === 'SCR-WLT-HOME' || simpleState.activeScreen === 'SCR-SPC-03')) {
         simpleState.activeScreen = 'SCR-ONB-01';
@@ -2104,6 +2149,7 @@
       } catch (_e) { }
     } else {
       html.classList.remove('bloctag-simple-mode');
+      syncSimpleThemeClass();
     }
 
     syncModeToggleControls(simpleState.enabled);
@@ -4732,6 +4778,38 @@
             <span class="material-symbols-outlined notranslate text-[18px] text-on-surface-variant" translate="no">chevron_right</span>
           </button>
 
+          <!-- Appearance / Night & Day Theme Toggle (Simple Mode Only) -->
+          ${(() => {
+            const curTheme = getSimpleTheme();
+            const isLight = curTheme === 'light';
+            const isTr = activeLangCode === 'tr';
+            return `
+              <div class="w-full p-3 rounded-2xl bg-surface-container-low border border-outline-variant/15 flex items-center justify-between gap-2.5">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-8 h-8 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                    <span class="material-symbols-outlined notranslate text-[18px]" translate="no">${isLight ? 'light_mode' : 'dark_mode'}</span>
+                  </div>
+                  <div class="flex flex-col min-w-0">
+                    <span class="text-xs font-bold text-on-surface">${isTr ? 'Tema (Gece / Gündüz)' : 'Appearance (Night / Day)'}</span>
+                    <span class="text-[10px] text-on-surface-variant truncate">${isLight ? (isTr ? 'Gündüz Modu • Beyaz Tema' : 'Day Mode • Light Theme') : (isTr ? 'Gece Modu • Varsayılan' : 'Night Mode • Default')}</span>
+                  </div>
+                </div>
+                <div class="flex items-center p-0.5 rounded-full bg-surface-container border border-outline-variant/25 shrink-0">
+                  <button type="button" onclick="window.BlocTagSimpleMode.setSimpleTheme('dark')"
+                    class="h-7 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${!isLight ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
+                    <span class="material-symbols-outlined notranslate text-[14px]" translate="no">dark_mode</span>
+                    <span>${isTr ? 'Gece' : 'Night'}</span>
+                  </button>
+                  <button type="button" onclick="window.BlocTagSimpleMode.setSimpleTheme('light')"
+                    class="h-7 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${isLight ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
+                    <span class="material-symbols-outlined notranslate text-[14px]" translate="no">light_mode</span>
+                    <span>${isTr ? 'Gündüz' : 'Day'}</span>
+                  </button>
+                </div>
+              </div>
+            `;
+          })()}
+
           <!-- Language Selector -->
           <button type="button" onclick="window.BlocTagSimpleMode.openLanguageModal()"
             class="w-full p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 flex items-center justify-between text-left transition-all active:scale-[0.99] cursor-pointer">
@@ -4830,7 +4908,7 @@
     if (simpleState.activeScreen === 'SCR-PRF-FOLLOW' || simpleState.activeScreen === 'SCR-PRF-FOLLOWERS' || simpleState.activeScreen === 'SCR-PRF-FOLLOWING') {
       return `PRFFOLLOW|${addr}|${simpleState.followTargetAddr}|${simpleState.followTab}|${simpleState.followFilter}|${simpleState.followSearch}|${unread}`;
     }
-    return `${simpleState.activeScreen}|${addr}|${myAvVid}|${targetAvVid}|${bal}|${nonce}|${hidden}|${unread}|${simpleState.profileTarget}|${simpleState.profileTab}|${simpleState.notifFilter}|${simpleState.importModeOpen}|${simpleState.seedSavedConfirmed}`;
+    return `${simpleState.activeScreen}|${addr}|${myAvVid}|${targetAvVid}|${bal}|${nonce}|${hidden}|${unread}|${simpleState.profileTarget}|${simpleState.profileTab}|${simpleState.notifFilter}|${simpleState.importModeOpen}|${simpleState.seedSavedConfirmed}|${getSimpleTheme()}`;
   }
 
   function patchSimpleLiveValuesInPlace() {
@@ -6327,6 +6405,9 @@
     openLanguageModal: () => openSimpleLanguageModal(),
     closeLanguageModal: () => closeSimpleLanguageModal(),
     selectLanguage: (code) => setLanguagePreference(code),
+    setSimpleTheme: (mode) => setSimpleTheme(mode),
+    toggleSimpleTheme: () => toggleSimpleTheme(),
+    getSimpleTheme: () => getSimpleTheme(),
     selectWeb3Experience: (choice) => handleSelectWeb3Experience(choice),
     setGateLanguage: (langCode) => handleSetGateLanguage(langCode),
     triggerMandatoryPwaInstall: () => handleTriggerMandatoryPwaInstall(),
@@ -6982,15 +7063,15 @@
       </button>
       <div class="flex items-center gap-1 min-w-0">
         ${items.map((it) => {
-          const active = _mobilePublicPreviewTab === it.id;
-          return `
+      const active = _mobilePublicPreviewTab === it.id;
+      return `
             <button type="button" onclick="window.BlocTagSimpleMode.openMobilePublicPage('${it.id}')" title="${it.label}"
               class="h-9 px-2.5 rounded-full flex items-center justify-center gap-1 text-[11px] font-semibold transition-all cursor-pointer active:scale-95 ${active ? 'bg-primary/20 text-primary border border-primary/45' : 'bg-surface-container/70 text-on-surface-variant border border-outline-variant/20'}">
               <span class="material-symbols-outlined notranslate text-[17px]" translate="no">${it.icon}</span>
               ${active ? `<span class="max-w-[78px] truncate">${it.label}</span>` : ''}
             </button>
           `;
-        }).join('')}
+    }).join('')}
       </div>
       <button type="button" onclick="window.BlocTagSimpleMode.returnToMobilePwaGate(false)"
         class="h-9 px-3 rounded-full bg-primary text-on-primary text-xs font-bold flex items-center gap-1 shadow-md shadow-primary/20 active:scale-95 transition-all cursor-pointer shrink-0">

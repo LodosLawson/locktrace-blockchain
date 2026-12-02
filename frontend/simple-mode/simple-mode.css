@@ -329,6 +329,102 @@ html.bloctag-mobile-public-preview #toast {
   z-index: 145 !important;
 }
 
+/* =========================================================================
+   STITCH OFFICIAL LIGHT THEME (DAY MODE) FOR SIMPLE MODE
+   Source: Stitch Design System assets/d0e29dc61d73427ca3e3b0e530f2748f
+   Scoped strictly to Simple Mode (html.bloctag-simple-mode.bloctag-simple-light)
+   so default Night Mode and Pro Mode remain 100% untouched.
+   ========================================================================= */
+html.bloctag-simple-mode.bloctag-simple-light {
+  color-scheme: light;
+  --c-background: 247 249 251;
+  --c-error: 186 26 26;
+  --c-error-container: 255 218 214;
+  --c-inverse-on-surface: 239 241 243;
+  --c-inverse-primary: 78 222 163;
+  --c-inverse-surface: 45 49 51;
+  --c-on-background: 25 28 30;
+  --c-on-error: 255 255 255;
+  --c-on-error-container: 147 0 10;
+  --c-on-primary: 255 255 255;
+  --c-on-primary-container: 0 66 43;
+  --c-on-primary-fixed: 0 33 19;
+  --c-on-primary-fixed-variant: 0 82 54;
+  --c-on-secondary: 255 255 255;
+  --c-on-secondary-container: 92 100 122;
+  --c-on-secondary-fixed: 19 27 46;
+  --c-on-secondary-fixed-variant: 63 70 92;
+  --c-on-surface: 25 28 30;
+  --c-on-surface-variant: 60 74 66;
+  --c-on-tertiary: 255 255 255;
+  --c-on-tertiary-container: 44 58 78;
+  --c-on-tertiary-fixed: 13 28 47;
+  --c-on-tertiary-fixed-variant: 58 72 92;
+  --c-outline: 108 122 113;
+  --c-outline-variant: 187 202 191;
+  --c-primary: 0 108 73;
+  --c-primary-container: 16 185 129;
+  --c-primary-fixed: 111 251 190;
+  --c-primary-fixed-dim: 78 222 163;
+  --c-secondary: 86 94 116;
+  --c-secondary-container: 218 226 253;
+  --c-secondary-fixed: 218 226 253;
+  --c-secondary-fixed-dim: 190 198 224;
+  --c-surface: 247 249 251;
+  --c-surface-bright: 247 249 251;
+  --c-surface-container: 236 238 240;
+  --c-surface-container-high: 230 232 234;
+  --c-surface-container-highest: 224 227 229;
+  --c-surface-container-low: 242 244 246;
+  --c-surface-container-lowest: 255 255 255;
+  --c-surface-dim: 216 218 220;
+  --c-surface-tint: 0 108 73;
+  --c-surface-variant: 224 227 229;
+  --c-tertiary: 81 95 116;
+  --c-tertiary-container: 149 164 187;
+  --c-tertiary-fixed: 213 227 253;
+  --c-tertiary-fixed-dim: 185 199 224;
+}
+
+html.bloctag-simple-mode.bloctag-simple-light,
+html.bloctag-simple-mode.bloctag-simple-light body,
+html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-mode-shell {
+  background-color: #f7f9fb !important;
+  color: #191c1e !important;
+}
+
+html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-mode-shell,
+html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-bottom-nav-portal {
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* Crisp light-mode contrast for cards, bottom nav, and accent badges */
+html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-bottom-nav-portal > nav,
+html.bloctag-simple-mode.bloctag-simple-light #bloctag-guest-join-bar {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  border-color: rgba(187, 202, 191, 0.65) !important;
+  box-shadow: 0 -4px 20px rgba(25, 28, 30, 0.06) !important;
+}
+
+html.bloctag-simple-mode.bloctag-simple-light .text-emerald-400 {
+  color: #006c49 !important;
+}
+
+html.bloctag-simple-mode.bloctag-simple-light .text-amber-400,
+html.bloctag-simple-mode.bloctag-simple-light .text-amber-300 {
+  color: #b45309 !important;
+}
+
+html.bloctag-simple-mode.bloctag-simple-light .text-sky-400,
+html.bloctag-simple-mode.bloctag-simple-light .text-blue-400 {
+  color: #1d4ed8 !important;
+}
+
+html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-mode-shell .bg-surface-container-low {
+  background-color: #ffffff;
+  box-shadow: 0 1px 3px rgba(25, 28, 30, 0.04);
+}
+
 /* Bulletproof Tweet / Post Card & Body Wrapping (Prevents flex blow-out & inline-flex line collapse) */
 .simple-post-card {
   min-width: 0;
