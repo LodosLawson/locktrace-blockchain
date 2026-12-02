@@ -441,9 +441,33 @@ html.bloctag-web-light .text-indigo-400 {
   color: #6d28d9 !important;
 }
 
-html.bloctag-web-light #toast {
-  background-color: #191c1e !important;
-  color: #f7f9fb !important;
+/* Unified Light-Mode Popups, Toast Notifications, Modals & Dark-Hex Surface Overrides (Web + Mobile Pro + Simple Mode) */
+:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) #toast {
+  background-color: #ffffff !important;
+  color: #191c1e !important;
+  border: 1px solid rgba(187, 202, 191, 0.85) !important;
+  box-shadow: 0 10px 30px rgba(25, 28, 30, 0.14) !important;
+}
+
+:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) #notificationDrawerCard {
+  background-color: #ffffff !important;
+  color: #191c1e !important;
+  border-color: rgba(187, 202, 191, 0.75) !important;
+}
+
+:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) :is(#notificationModal, #mobileMenuModal, .bg-black\/75, .bg-black\/80, .bg-black\/85) {
+  background-color: rgba(25, 28, 30, 0.34) !important;
+}
+
+:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) :is(#walletViewUserBalance, #walletViewDexMarket, #walletDexLoader, .bg-\[\#181a1f\], .bg-\[\#1e2026\], .bg-\[\#121316\], .bg-\[\#121316\]\/70) {
+  background-color: #ffffff !important;
+  color: #191c1e !important;
+  border-color: rgba(187, 202, 191, 0.75) !important;
+}
+
+:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) .bg-\[\#181a1f\] .text-white,
+:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) .bg-\[\#1e2026\] .text-white {
+  color: #191c1e !important;
 }
 
 /* Mobile Pro Mode Header, Bottom Nav (Default/Glass/Solid) & Cards in Day Mode */
@@ -518,11 +542,6 @@ html.bloctag-pro-mobile-light .text-red-400 {
 html.bloctag-pro-mobile-light .text-purple-400,
 html.bloctag-pro-mobile-light .text-indigo-400 {
   color: #6d28d9 !important;
-}
-
-html.bloctag-pro-mobile-light #toast {
-  background-color: #191c1e !important;
-  color: #f7f9fb !important;
 }
 
 @media (min-width: 640px) {
@@ -639,11 +658,6 @@ html.bloctag-simple-mode.bloctag-simple-light .text-red-400 {
 html.bloctag-simple-mode.bloctag-simple-light .text-purple-400,
 html.bloctag-simple-mode.bloctag-simple-light .text-indigo-400 {
   color: #6d28d9 !important;
-}
-
-html.bloctag-simple-mode.bloctag-simple-light #toast {
-  background-color: #191c1e !important;
-  color: #f7f9fb !important;
 }
 
 /* Bulletproof Tweet / Post Card & Body Wrapping (Prevents flex blow-out & inline-flex line collapse) */
