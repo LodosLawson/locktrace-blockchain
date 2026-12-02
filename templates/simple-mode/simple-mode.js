@@ -2091,14 +2091,21 @@
     const wantLight = getSimpleTheme() === 'light';
     const isSimpleLight = Boolean(mobile && simpleState.enabled && wantLight);
     const isProMobileLight = Boolean(mobile && !simpleState.enabled && wantLight && !isMobilePublicPreviewActive());
-    const anyLight = isSimpleLight || isProMobileLight;
+    const isWebLight = Boolean(!mobile && wantLight);
+    const anyLight = isSimpleLight || isProMobileLight || isWebLight;
     try {
       document.documentElement.classList.toggle('bloctag-simple-light', isSimpleLight);
       document.documentElement.classList.toggle('bloctag-pro-mobile-light', isProMobileLight);
+      document.documentElement.classList.toggle('bloctag-web-light', isWebLight);
       const themeMeta = document.querySelector('meta[name="theme-color"]');
       if (themeMeta) {
         themeMeta.setAttribute('content', anyLight ? '#f7f9fb' : '#131315');
       }
+      // Sync Desktop Web Header Night/Day Toggle Button
+      const deskIcon = document.getElementById('desktopThemeToggleIcon');
+      if (deskIcon) deskIcon.textContent = wantLight ? 'light_mode' : 'dark_mode';
+      const deskLbl = document.getElementById('desktopThemeToggleLabel');
+      if (deskLbl) deskLbl.textContent = wantLight ? 'Gündüz' : 'Gece';
       // Sync Pro Mode Preferences & PWA Night/Day pill UI
       const proIcon = document.getElementById('proMobileThemeIcon');
       if (proIcon) proIcon.textContent = wantLight ? 'light_mode' : 'dark_mode';

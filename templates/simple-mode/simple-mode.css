@@ -330,14 +330,13 @@ html.bloctag-mobile-public-preview #toast {
 }
 
 /* =========================================================================
-   STITCH OFFICIAL LIGHT THEME (DAY MODE) FOR SIMPLE MODE & MOBILE PRO MODE
+   STITCH OFFICIAL LIGHT THEME (DAY MODE) FOR SIMPLE MODE, MOBILE PRO & DESKTOP WEB
    Source: Stitch Design System assets/d0e29dc61d73427ca3e3b0e530f2748f
-   Scoped strictly to Simple Mode (html.bloctag-simple-mode.bloctag-simple-light)
-   and Mobile Pro Mode (html.bloctag-pro-mobile-light) so Desktop Web & default
-   Night Mode remain 100% untouched.
+   Default remains Night Mode everywhere until toggled by the user.
    ========================================================================= */
 html.bloctag-simple-mode.bloctag-simple-light,
-html.bloctag-pro-mobile-light {
+html.bloctag-pro-mobile-light,
+html.bloctag-web-light {
   color-scheme: light;
   --c-background: 247 249 251;
   --c-error: 186 26 26;
@@ -393,9 +392,58 @@ html.bloctag-simple-mode.bloctag-simple-light body,
 html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-mode-shell,
 html.bloctag-simple-mode.bloctag-simple-light .simple-app-frame,
 html.bloctag-pro-mobile-light,
-html.bloctag-pro-mobile-light body {
+html.bloctag-pro-mobile-light body,
+html.bloctag-web-light,
+html.bloctag-web-light body {
   background-color: #f7f9fb !important;
   color: #191c1e !important;
+}
+
+/* Desktop Web Sidebar, Top Header, Cards & Contrast in Day Mode */
+html.bloctag-web-light #desktopSidebar {
+  background-color: #ffffff !important;
+  border-right: 1px solid rgba(187, 202, 191, 0.6) !important;
+}
+
+html.bloctag-web-light #desktopTopHeader {
+  background-color: rgba(247, 249, 251, 0.92) !important;
+  border-bottom: 1px solid rgba(187, 202, 191, 0.55) !important;
+}
+
+html.bloctag-web-light .bg-surface-container-low {
+  background-color: #ffffff;
+  box-shadow: 0 1px 3px rgba(25, 28, 30, 0.05);
+}
+
+html.bloctag-web-light .text-emerald-400,
+html.bloctag-web-light .text-emerald-300 {
+  color: #006c49 !important;
+}
+
+html.bloctag-web-light .text-amber-400,
+html.bloctag-web-light .text-amber-300 {
+  color: #b45309 !important;
+}
+
+html.bloctag-web-light .text-sky-400,
+html.bloctag-web-light .text-blue-400,
+html.bloctag-web-light .text-cyan-400 {
+  color: #1d4ed8 !important;
+}
+
+html.bloctag-web-light .text-rose-400,
+html.bloctag-web-light .text-red-400 {
+  color: #ba1a1a !important;
+}
+
+html.bloctag-web-light .text-purple-400,
+html.bloctag-web-light .text-indigo-400 {
+  color: #6d28d9 !important;
+}
+
+html.bloctag-web-light #toast {
+  background-color: #191c1e !important;
+  color: #f7f9fb !important;
 }
 
 /* Mobile Pro Mode Header, Bottom Nav (Default/Glass/Solid) & Cards in Day Mode */
