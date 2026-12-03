@@ -206,23 +206,27 @@ class BridgeRelayer:
             logger.error(f"Failed to check relayer balance: {e}")
             return 0
 
+        self._ensure_bridge_schema()
+        self._reconcile_minting_orders()
         self._recheck_stalled_locks()
 
         conn = sqlite3.connect(self.db_path, timeout=30.0)
         conn.row_factory = sqlite3.Row
+        now_ts = time.time()
         
         try:
             rows = conn.execute("""
                 SELECT bridge_id, direction, status, bct_address, evm_address,
-                       net_amount, tx_hash_l1, created_at
+                       net_amount, tx_hash_l1, created_at, COALESCE(retry_count, 0) AS retry_count
                 FROM bridge_transactions
                 WHERE status = 'LOCKED'
                   AND direction = 'L1_TO_EVM'
                   AND (tx_hash_evm IS NULL OR tx_hash_evm = '')
                   AND tx_hash_l1 IS NOT NULL
-                ORDER BY created_at ASC
+                  AND (next_retry_at IS NULL OR next_retry_at <= ?)
+                ORDER BY COALESCE(next_retry_at, 0) ASC, created_at ASC
                 LIMIT 10
-            """).fetchall()
+            """, (now_ts,)).fetchall()
         finally:
             conn.close()
 
@@ -312,7 +316,7 @@ class BridgeRelayer:
                     )
                     net_amt_dec = actual_vault_credit
                     from decimal import ROUND_DOWN as _RD
-            amt_wei = int((net_amt_dec * Decimal(10 ** 18)).to_integral_value(rounding=_RD))
+                    amt_wei = int((net_amt_dec * Decimal(10 ** 18)).to_integral_value(rounding=_RD))
 
                 l1_b_idx = tx_row["block_index"]
                 att_c = check_conn.execute("SELECT COUNT(*) AS c FROM block_attestations WHERE block_index = ?", (l1_b_idx,)).fetchone()["c"]
@@ -347,7 +351,7 @@ class BridgeRelayer:
                 continue
 
             logger.info(f"Minting {net_amt_dec} wBCT to {evm_dest} (L1 Hash: {l1_hash})...")
-            tx_evm = self._mint_on_base(evm_dest, amt_wei, l1_hash)
+            tx_evm = self._mint_on_base(evm_dest, amt_wei, l1_hash, bridge_id=bridge_id)
 
             if tx_evm:
                 if tx_evm == "ATTESTED_AWAITING_QUORUM":
@@ -358,10 +362,12 @@ class BridgeRelayer:
                     self._mark_completed(bridge_id, tx_evm)
                     processed += 1
                     logger.info(f"Bridge {bridge_id} SUCCESS! Base Tx: {tx_evm}")
+            else:
+                self._schedule_backoff(bridge_id, "Transient Base mint failure; scheduled for exponential backoff retry.")
 
         return processed
 
-    def _mint_on_base(self, to_address: str, amount_wei: int, l1_tx_hash: str) -> Optional[str]:
+    def _mint_on_base(self, to_address: str, amount_wei: int, l1_tx_hash: str, bridge_id: str = "") -> Optional[str]:
         try:
             # AUD18-04: Nonce & gas protection against non-positive amount
             if amount_wei <= 0:
@@ -409,10 +415,18 @@ class BridgeRelayer:
             })
 
             signed = self.account.sign_transaction(tx)
+            pre_hex = signed.hash.hex() if hasattr(signed, "hash") and signed.hash else ""
+            pre_tx_hash = pre_hex if (not pre_hex or pre_hex.startswith("0x")) else f"0x{pre_hex}"
+            # v2.27.0: Persist MINTING state + pre-computed tx_hash_evm BEFORE broadcasting to prevent double-mint on crash
+            if bridge_id and pre_tx_hash:
+                self._mark_minting(bridge_id, pre_tx_hash)
+
             raw_hash = self.w3.eth.send_raw_transaction(signed.raw_transaction)
             raw_hex = raw_hash.hex()
             # AUD18-04: Canonical 0x prefix enforcement on EVM transaction hash
             tx_hash_hex = raw_hex if raw_hex.startswith("0x") else f"0x{raw_hex}"
+            if bridge_id and tx_hash_hex != pre_tx_hash:
+                self._mark_minting(bridge_id, tx_hash_hex)
             logger.info(f"Submitted Base Tx: https://basescan.org/tx/{tx_hash_hex}")
 
             # Wait for receipt
@@ -428,11 +442,214 @@ class BridgeRelayer:
                 return tx_hash_hex
             else:
                 logger.error(f"Base transaction failed or reverted: {tx_hash_hex}")
+                if bridge_id:
+                    self._reset_minting_to_locked(bridge_id, f"Base tx reverted: {tx_hash_hex}")
                 return None
 
         except Exception as e:
             logger.error(f"Error executing mint on Base: {e}")
             return None
+
+    def _ensure_bridge_schema(self):
+        """Ensures v2.27.0 retry/backoff & scanner tables exist on the bridge SQLite database."""
+        if not os.path.exists(self.db_path):
+            return
+        conn = sqlite3.connect(self.db_path, timeout=30.0)
+        try:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(bridge_transactions)").fetchall()}
+            with conn:
+                if "evm_log_index" not in cols:
+                    conn.execute("ALTER TABLE bridge_transactions ADD COLUMN evm_log_index INTEGER NOT NULL DEFAULT 0")
+                if "retry_count" not in cols:
+                    conn.execute("ALTER TABLE bridge_transactions ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0")
+                if "next_retry_at" not in cols:
+                    conn.execute("ALTER TABLE bridge_transactions ADD COLUMN next_retry_at REAL NOT NULL DEFAULT 0.0")
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS bridge_scanner_state (
+                        chain TEXT PRIMARY KEY,
+                        last_scanned_block INTEGER NOT NULL DEFAULT 0,
+                        updated_at REAL NOT NULL DEFAULT 0.0
+                    )
+                """)
+        except Exception as e:
+            logger.debug(f"Bridge schema check skipped: {e}")
+        finally:
+            conn.close()
+
+    def _mark_minting(self, bridge_id: str, tx_hash_evm: str):
+        conn = sqlite3.connect(self.db_path, timeout=30.0)
+        try:
+            with conn:
+                conn.execute(
+                    "UPDATE bridge_transactions SET status = 'MINTING', tx_hash_evm = ?, updated_at = ? WHERE bridge_id = ?",
+                    (tx_hash_evm, time.time(), bridge_id),
+                )
+        finally:
+            conn.close()
+
+    def _reset_minting_to_locked(self, bridge_id: str, note: str = ""):
+        conn = sqlite3.connect(self.db_path, timeout=30.0)
+        try:
+            with conn:
+                conn.execute(
+                    "UPDATE bridge_transactions SET status = 'LOCKED', tx_hash_evm = NULL, error_message = ?, updated_at = ? WHERE bridge_id = ?",
+                    (str(note)[:255] or None, time.time(), bridge_id),
+                )
+        finally:
+            conn.close()
+
+    def _schedule_backoff(self, bridge_id: str, error_msg: str = ""):
+        """Increments retry_count and schedules exponential backoff (15s .. 3600s) so failing orders never block the queue."""
+        conn = sqlite3.connect(self.db_path, timeout=30.0)
+        try:
+            row = conn.execute("SELECT COALESCE(retry_count, 0) FROM bridge_transactions WHERE bridge_id = ?", (bridge_id,)).fetchone()
+            prev = int(row[0]) if row else 0
+            new_count = prev + 1
+            delay = min(3600, 15 * (2 ** min(new_count - 1, 8)))
+            now_t = time.time()
+            with conn:
+                conn.execute(
+                    "UPDATE bridge_transactions SET retry_count = ?, next_retry_at = ?, error_message = ?, updated_at = ? WHERE bridge_id = ?",
+                    (new_count, now_t + delay, str(error_msg)[:255] or None, now_t, bridge_id),
+                )
+        finally:
+            conn.close()
+
+    def _reconcile_minting_orders(self):
+        """v2.27.0: Reconciles in-flight MINTING orders after a crash/timeout before broadcasting any new tx."""
+        if not self.w3 or not os.path.exists(self.db_path):
+            return
+        conn = sqlite3.connect(self.db_path, timeout=30.0)
+        conn.row_factory = sqlite3.Row
+        try:
+            rows = conn.execute(
+                "SELECT bridge_id, tx_hash_l1, tx_hash_evm, updated_at FROM bridge_transactions "
+                "WHERE status = 'MINTING' AND direction = 'L1_TO_EVM' ORDER BY updated_at ASC LIMIT 20"
+            ).fetchall()
+        finally:
+            conn.close()
+
+        for r in rows:
+            bid = r["bridge_id"]
+            tx_evm = str(r["tx_hash_evm"] or "").strip()
+            raw_l1 = str(r["tx_hash_l1"] or "").strip().lower()
+            clean_l1 = raw_l1[2:] if raw_l1.startswith("0x") else raw_l1
+            age = time.time() - float(r["updated_at"] or 0.0)
+            try:
+                if tx_evm:
+                    try:
+                        rcpt = self.w3.eth.get_transaction_receipt(tx_evm)
+                    except Exception:
+                        rcpt = None
+                    if rcpt is not None:
+                        if int(rcpt.get("status", 0)) == 1:
+                            try:
+                                processed_on_chain = bool(self.contract.functions.processedL1Transactions(clean_l1).call())
+                            except Exception:
+                                processed_on_chain = True
+                            if processed_on_chain:
+                                self._mark_completed(bid, tx_evm)
+                            else:
+                                self._set_status(bid, "ATTESTED", "Attested by relayer; awaiting M-of-N quorum completion.")
+                            continue
+                        else:
+                            self._reset_minting_to_locked(bid, f"Previous Base mint tx reverted ({tx_evm[:16]}).")
+                            self._schedule_backoff(bid, "Previous Base mint tx reverted; scheduled for retry.")
+                            continue
+                # If no receipt after 180s, check contract directly before releasing lock
+                if age > 180:
+                    try:
+                        if clean_l1 and self.contract.functions.processedL1Transactions(clean_l1).call():
+                            self._mark_completed(bid, tx_evm or "PREVIOUSLY_MINTED_ON_BASE")
+                            continue
+                    except Exception:
+                        pass
+                    self._reset_minting_to_locked(bid, "Timed out awaiting Base receipt; re-queued with backoff.")
+                    self._schedule_backoff(bid, "Timed out awaiting Base receipt; re-queued with backoff.")
+            except Exception as ex:
+                logger.warning(f"Failed reconciling MINTING order {bid}: {ex}")
+
+    def scan_and_enqueue_base_burns(self, max_blocks_per_cycle: int = 2000) -> int:
+        """
+        v2.27.0: Autonomous Base Mainnet eth_getLogs scanner for BurnedToBridge events.
+        Ensures users whose browser closed or who used multicall/EIP-7702 are automatically
+        enqueued for L1 unlock with (tx_hash_evm, evm_log_index) uniqueness.
+        """
+        if not os.path.exists(self.db_path):
+            return 0
+        self._ensure_bridge_schema()
+        try:
+            from core.bridge import _call_base_rpc, scan_base_burn_logs, BridgeManager
+        except Exception as imp_err:
+            logger.debug(f"Burn scanner skipped (import error): {imp_err}")
+            return 0
+
+        b_res = _call_base_rpc({"jsonrpc": "2.0", "method": "eth_blockNumber", "params": [], "id": 10}, primary_rpc=BASE_RPC_URL, timeout=8)
+        if not b_res or not b_res.get("result"):
+            return 0
+        latest_blk = int(b_res["result"], 16)
+        min_confs = max(1, int(os.environ.get("MIN_EVM_CONFIRMATIONS", "12")))
+        safe_tip = max(0, latest_blk - min_confs)
+
+        conn = sqlite3.connect(self.db_path, timeout=30.0)
+        try:
+            row = conn.execute("SELECT last_scanned_block FROM bridge_scanner_state WHERE chain = 'base'").fetchone()
+            last_scanned = int(row[0]) if row else 0
+        finally:
+            conn.close()
+
+        if last_scanned <= 0:
+            # First run: start scanning from recent 500-block window so we don't scan from genesis
+            last_scanned = max(0, safe_tip - 500)
+        if safe_tip <= last_scanned:
+            return 0
+
+        scan_from = last_scanned + 1
+        scan_to = min(safe_tip, scan_from + max(1, int(max_blocks_per_cycle)) - 1)
+        ok, events = scan_base_burn_logs(scan_from, scan_to, rpc_url=BASE_RPC_URL, wbct_contract=WBCT_CONTRACT)
+        if not ok:
+            logger.debug(f"Base eth_getLogs scan failed for blocks {scan_from}..{scan_to}; will retry next cycle.")
+            return 0
+
+        enqueued = 0
+        bm = BridgeManager(db_path=self.db_path)
+        for ev in events:
+            recip = str(ev.get("recipient") or "").strip()
+            amt = float(ev.get("amount_bct") or 0.0)
+            sender = str(ev.get("sender") or "").strip()
+            txh = str(ev.get("tx_hash") or "").strip().lower()
+            log_idx = int(ev.get("log_index", 0) or 0)
+            if not (re.match(r"^BCT[0-9a-fA-F]{40}$", recip) and not re.match(r"^BCT0{40}$", recip, re.IGNORECASE)):
+                continue
+            if amt < 1.0 or not txh:
+                continue
+            res = bm.create_bridge_order(
+                direction="EVM_TO_L1",
+                bct_address=recip,
+                evm_address=sender,
+                amount_bct=amt,
+                chain="base",
+                tx_hash_evm=txh,
+                allow_verified_burn_override=True,
+                evm_log_index=log_idx,
+            )
+            if res.get("success"):
+                enqueued += 1
+
+        conn = sqlite3.connect(self.db_path, timeout=30.0)
+        try:
+            with conn:
+                conn.execute(
+                    "INSERT INTO bridge_scanner_state (chain, last_scanned_block, updated_at) VALUES ('base', ?, ?) "
+                    "ON CONFLICT(chain) DO UPDATE SET last_scanned_block = excluded.last_scanned_block, updated_at = excluded.updated_at",
+                    (scan_to, time.time()),
+                )
+        finally:
+            conn.close()
+
+        if enqueued:
+            logger.info(f"Base burn scanner [{scan_from}..{scan_to}]: discovered/enqueued {enqueued} BurnedToBridge event(s).")
+        return enqueued
 
     def _set_status(self, bridge_id: str, status: str, note: str = ""):
         conn = sqlite3.connect(self.db_path, timeout=30.0)
@@ -504,19 +721,22 @@ class BridgeRelayer:
         if not os.path.exists(self.db_path):
             return 0
 
+        self._ensure_bridge_schema()
         conn = sqlite3.connect(self.db_path, timeout=30.0)
         conn.row_factory = sqlite3.Row
+        now_ts = time.time()
         try:
             rows = conn.execute("""
                 SELECT bridge_id, direction, status, bct_address, evm_address,
-                       amount_bct, net_amount, tx_hash_evm
+                       amount_bct, net_amount, tx_hash_evm, COALESCE(evm_log_index, 0) AS evm_log_index
                 FROM bridge_transactions
                 WHERE status IN ('BURNED', 'PENDING')
                   AND direction = 'EVM_TO_L1'
                   AND tx_hash_evm IS NOT NULL AND tx_hash_evm != ''
-                ORDER BY created_at ASC
+                  AND (next_retry_at IS NULL OR next_retry_at <= ?)
+                ORDER BY COALESCE(next_retry_at, 0) ASC, created_at ASC
                 LIMIT 10
-            """).fetchall()
+            """, (now_ts,)).fetchall()
         finally:
             conn.close()
 
@@ -585,8 +805,9 @@ class BridgeRelayer:
                                 self._mark_completed(bridge_id, evm_hash)
                                 logger.info(f"Bridge {bridge_id} was already processed on L1. Marked COMPLETED.")
                             elif is_transient_bridge_error(msg):
-                                # AUD18-02: Do NOT mark FAILED if awaiting EVM confirmation depth
-                                logger.info(f"Bridge {bridge_id}: Awaiting confirmations ({msg[:120]}). Deferring.")
+                                # AUD18-02 + v2.27.0: Backoff transient errors so queue is never blocked
+                                self._schedule_backoff(bridge_id, msg)
+                                logger.info(f"Bridge {bridge_id}: Awaiting confirmations ({msg[:120]}). Scheduled backoff.")
                             else:
                                 self._mark_failed(bridge_id, msg)
                                 logger.warning(f"Bridge {bridge_id} unlock rejected: {msg}")
@@ -609,12 +830,16 @@ class BridgeRelayer:
                         # AUD18-02: Do NOT mark FAILED if transaction is waiting for EVM confirmations or temporary network/reorg state
                         is_pending_conf = is_transient_bridge_error(msg)
                         if is_pending_conf:
-                            logger.info(f"Bridge {bridge_id}: EVM tx {evm_hash[:16]} awaiting required confirmations ({msg[:120]}). Deferring.")
+                            self._schedule_backoff(bridge_id, msg)
+                            logger.info(f"Bridge {bridge_id}: EVM tx {evm_hash[:16]} awaiting required confirmations ({msg[:120]}). Scheduled backoff.")
                         else:
                             # Mark genuinely unrecoverable HTTP 400/403 (e.g. burned wallet)/422 requests as FAILED to prevent queue blockage
                             self._mark_failed(bridge_id, f"HTTP_{http_err.code}: {msg[:200]}")
+                    else:
+                        self._schedule_backoff(bridge_id, f"HTTP_{http_err.code}: {msg[:200]}")
                     time.sleep(1.0)
                 except Exception as e:
+                    self._schedule_backoff(bridge_id, str(e))
                     logger.error(f"Failed to process EVM burn {bridge_id}: {e}")
                     time.sleep(2.0)
             except Exception as e:
@@ -642,6 +867,7 @@ def run_daemon(interval_seconds: int = 10):
     while True:
         try:
             relayer.process_pending_locks()
+            relayer.scan_and_enqueue_base_burns()
             relayer.process_pending_burns()
         except Exception as ex:
             logger.error(f"Relayer loop error: {ex}")

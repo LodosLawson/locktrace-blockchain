@@ -73,6 +73,7 @@ Aşağıdaki mimari / altyapı kapsamlı geliştirmeler mevcut canlı akışı r
 4. **Market Maker Canlı Havuz Fiyatı & Permit2 Kontrolü:** `StateView.getSlot0` / `V4Quoter` üzerinden dinamik slippage hesabı, Permit2 allowance/expiration kontrolü ve kalıcı state dosyası.
 5. **`node_runner.py` Snapshot Tabanlı Replay, Fork-Choice/Reorg Kurtarma & `local_calc_balance_and_nonce` Tam Paritesi:** Snapshot taban bakiyesi üzerine blok oynatma ve çatallanmada ortak ata geri sarma.
 6. **`WrappedBlocTag.sol` M-of-N Revocation Deadlock Düzeltmesi:** Gelecek kontrat sürümünde `finalizeBridgeMint()` ve `relayerEpoch` mekanizması.
+7. **Resmi `node_runner.py` SHA-256 & Release Authority İmzalı Manifesti:** Kullanıcıların indirdikleri node yazılımının resmi, değiştirilmemiş ve trojansız olduğunu doğrulayabilmesi için `integrity.json` benzeri imzalı `node_integrity.json` ve başlangıç doğrulaması.
 
 ---
 

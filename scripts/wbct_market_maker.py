@@ -90,7 +90,13 @@ CONFIG: Dict[str, Any] = {
     "WBCT_ADDRESS": _checksum("0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28"),
     "USDC_ADDRESS": _checksum("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"),
     "UNIVERSAL_ROUTER": _checksum("0xd6145b2D3F379919E8CdEda7B97e37c4b2Ca9c40"),
+    "PERMIT2_ADDRESS": _checksum(os.getenv("BOT_PERMIT2_ADDRESS", "0x000000000022D473030F116dDEE9F6B43aC78BA3")),
+    "V4_STATE_VIEW": _checksum(os.getenv("BOT_V4_STATE_VIEW", "0xA3c0c9b65baD0b08107Aa264b0f3dB444b867A71")),
     "POOL_ID": "0xf38d2770459e2c4b5fa14af657c8726f1e96242af36d75ba4db1e57a911a9139",
+    "STATE_FILE": os.getenv(
+        "BOT_STATE_FILE",
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "mm_state.json"),
+    ),
 
     # Havuz Rezerv Parametreleri
     "POOL_WBCT_RESERVE": float(os.getenv("BOT_POOL_WBCT_RESERVE", "2391.0")),
@@ -142,6 +148,66 @@ ERC20_BALANCE_ABI = [
         "type": "function",
     }
 ]
+
+PERMIT2_ALLOWANCE_ABI = [
+    {
+        "inputs": [
+            {"internalType": "address", "name": "owner", "type": "address"},
+            {"internalType": "address", "name": "token", "type": "address"},
+            {"internalType": "address", "name": "spender", "type": "address"},
+        ],
+        "name": "allowance",
+        "outputs": [
+            {"internalType": "uint160", "name": "amount", "type": "uint160"},
+            {"internalType": "uint48", "name": "expiration", "type": "uint48"},
+            {"internalType": "uint48", "name": "nonce", "type": "uint48"},
+        ],
+        "stateMutability": "view",
+        "type": "function",
+    }
+]
+
+V4_STATE_VIEW_ABI = [
+    {
+        "inputs": [{"internalType": "bytes32", "name": "poolId", "type": "bytes32"}],
+        "name": "getSlot0",
+        "outputs": [
+            {"internalType": "uint160", "name": "sqrtPriceX96", "type": "uint160"},
+            {"internalType": "int24", "name": "tick", "type": "int24"},
+            {"internalType": "uint24", "name": "protocolFee", "type": "uint24"},
+            {"internalType": "uint24", "name": "lpFee", "type": "uint24"},
+        ],
+        "stateMutability": "view",
+        "type": "function",
+    }
+]
+
+
+def compute_wbct_price_from_sqrt_price_x96(sqrt_price_x96: int) -> Optional[float]:
+    """
+    Computes live wBCT unit price in USD (USDC) from Uniswap V4 slot0 sqrtPriceX96.
+    Pool order: token0 = USDC (6 decimals), token1 = wBCT (18 decimals).
+    raw_token1 / raw_token0 = (sqrtPriceX96 / 2^96)^2
+    human_wbct_per_usdc = (raw_token1 / raw_token0) / 10^(18 - 6)
+    wbct_price_usd = 1 / human_wbct_per_usdc
+    """
+    try:
+        sp = int(sqrt_price_x96)
+        if sp <= 0:
+            return None
+        from decimal import Decimal
+        ratio = (Decimal(sp) / Decimal(1 << 96)) ** 2
+        if ratio <= 0:
+            return None
+        wbct_per_usdc = ratio / Decimal(10 ** 12)
+        if wbct_per_usdc <= 0:
+            return None
+        price_usd = float(Decimal(1) / wbct_per_usdc)
+        if 1e-7 <= price_usd <= 1000.0:
+            return price_usd
+        return None
+    except Exception:
+        return None
 
 
 class PriceFeed:
@@ -198,9 +264,10 @@ class BasketImpactEngine:
     - Hareket büyüklüğüne göre 5 dakikalık pencere içine yayılmış 1, 2 veya 3 rastgele parçalı emir planlar.
     """
 
-    def __init__(self, config: Dict[str, Any], wallet_count: int = 3):
+    def __init__(self, config: Dict[str, Any], wallet_count: int = 3, state_file: Optional[str] = None):
         self.config = config
         self.wallet_count = max(1, wallet_count)
+        self.state_file = state_file if state_file is not None else config.get("STATE_FILE", "")
         self.initial_prices: Optional[Dict[str, float]] = None
         self.last_eval_time: float = 0.0
         self.next_eval_at: float = 0.0
@@ -208,6 +275,58 @@ class BasketImpactEngine:
         self.pending_slices: List[Dict[str, Any]] = []
         self.last_direction: Optional[str] = None
         self.direction_lock_until: float = 0.0
+        self.load_state()
+
+    def load_state(self) -> bool:
+        """v2.27.0: Restores persistent basket reference, cumulative executed impact & direction lock across restarts."""
+        if not self.state_file or not os.path.exists(self.state_file):
+            return False
+        try:
+            with open(self.state_file, "r", encoding="utf-8") as f:
+                st = json.load(f)
+            if not isinstance(st, dict):
+                return False
+            ip = st.get("initial_prices")
+            if isinstance(ip, dict) and all(sym in ip and float(ip[sym]) > 0 for sym in self.config["BASKET_SYMBOLS"]):
+                self.initial_prices = {sym: float(ip[sym]) for sym in self.config["BASKET_SYMBOLS"]}
+            self.cumulative_executed_pct = float(st.get("cumulative_executed_pct", 0.0) or 0.0)
+            ld = st.get("last_direction")
+            self.last_direction = ld if ld in ("BUY", "SELL") else None
+            self.direction_lock_until = float(st.get("direction_lock_until", 0.0) or 0.0)
+            self.last_eval_time = float(st.get("last_eval_time", 0.0) or 0.0)
+            logger.info(
+                f"[STATE YÜKLENDİ] Kümülatif={self.cumulative_executed_pct:+.3f}% | "
+                f"Son Yön={self.last_direction or 'YOK'} ({self.state_file})"
+            )
+            return True
+        except Exception as e:
+            logger.warning(f"[STATE OKUMA HATASI] {e}")
+            return False
+
+    def save_state(self) -> bool:
+        """v2.27.0: Atomically persists engine state to disk so restarts never reset cumulative basket tracking."""
+        if not self.state_file:
+            return False
+        try:
+            parent = os.path.dirname(os.path.abspath(self.state_file))
+            if parent and not os.path.exists(parent):
+                os.makedirs(parent, exist_ok=True)
+            payload = {
+                "initial_prices": self.initial_prices,
+                "cumulative_executed_pct": self.cumulative_executed_pct,
+                "last_direction": self.last_direction,
+                "direction_lock_until": self.direction_lock_until,
+                "last_eval_time": self.last_eval_time,
+                "updated_at": time.time(),
+            }
+            tmp_path = f"{self.state_file}.{os.getpid()}.tmp"
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+            os.replace(tmp_path, self.state_file)
+            return True
+        except Exception as e:
+            logger.warning(f"[STATE YAZMA HATASI] {e}")
+            return False
 
     def _roll_next_window(self, now: float) -> float:
         w_min = int(self.config.get("WINDOW_MIN_SECONDS", 360))
@@ -274,6 +393,7 @@ class BasketImpactEngine:
             self.initial_prices = dict(prices)
             self.last_eval_time = current_time
             span = self._roll_next_window(current_time)
+            self.save_state()
             summary = " | ".join(f"{k}=${v:.4f}" if v < 10 else f"{k}=${v:.2f}" for k, v in prices.items())
             logger.info(f"[REFERANS SEPET] Başlangıç endeksi sabitlendi: {summary} (İlk kontrol: {span/60:.1f} dk sonra)")
             return "HOLD", None
@@ -405,6 +525,7 @@ class BasketImpactEngine:
             if self.last_direction != action or now >= self.direction_lock_until:
                 self.direction_lock_until = now + random.uniform(lock_min, max(lock_min + 60, lock_max))
             self.last_direction = action
+        self.save_state()
 
 
 class LiveOnChainExecutor:
@@ -449,6 +570,44 @@ class LiveOnChainExecutor:
         )
         self.usdc_contract = self.w3.eth.contract(address=self.config["USDC_ADDRESS"], abi=ERC20_BALANCE_ABI)
         self.wbct_contract = self.w3.eth.contract(address=self.config["WBCT_ADDRESS"], abi=ERC20_BALANCE_ABI)
+        self.permit2_contract = self.w3.eth.contract(address=self.config["PERMIT2_ADDRESS"], abi=PERMIT2_ALLOWANCE_ABI)
+        self.state_view_contract = self.w3.eth.contract(address=self.config["V4_STATE_VIEW"], abi=V4_STATE_VIEW_ABI)
+        self._cached_pool_price: Optional[float] = None
+        self._cached_pool_price_at: float = 0.0
+
+    def get_live_pool_wbct_price_usd(self, max_age_seconds: float = 45.0) -> float:
+        """v2.27.0: Queries live Uniswap V4 StateView.getSlot0(poolId) for dynamic slippage pricing with safe fallback."""
+        now = time.time()
+        if self._cached_pool_price is not None and (now - self._cached_pool_price_at) < max_age_seconds:
+            return self._cached_pool_price
+        try:
+            pool_id_hex = str(self.config.get("POOL_ID") or "").strip()
+            pool_id_bytes = bytes.fromhex(pool_id_hex[2:] if pool_id_hex.startswith("0x") else pool_id_hex)
+            slot0 = self.state_view_contract.functions.getSlot0(pool_id_bytes).call()
+            sqrt_price_x96 = int(slot0[0])
+            live_price = compute_wbct_price_from_sqrt_price_x96(sqrt_price_x96)
+            if live_price is not None:
+                self._cached_pool_price = live_price
+                self._cached_pool_price_at = now
+                return live_price
+        except Exception as e:
+            logger.debug(f"[V4 SLOT0 FALLBACK] Canlı havuz fiyatı okunamadı ({type(e).__name__}); varsayılan fiyat kullanılıyor.")
+        return float(self.config["WBCT_UNIT_PRICE_USD"])
+
+    def check_permit2_allowance(self, owner: str, token_addr: str, required_raw_amount: int) -> Tuple[bool, str]:
+        """v2.27.0: Verifies Permit2 allowance amount & expiration for Universal Router before broadcasting swap."""
+        try:
+            amount, expiration, _nonce = self.permit2_contract.functions.allowance(
+                owner, token_addr, self.config["UNIVERSAL_ROUTER"]
+            ).call()
+            now_s = int(time.time())
+            if int(amount) < int(required_raw_amount):
+                return False, f"Permit2 allowance yetersiz ({amount} < {required_raw_amount})"
+            if int(expiration) <= now_s + 60:
+                return False, f"Permit2 izni süresi dolmuş/dolmak üzere (exp={expiration})"
+            return True, "OK"
+        except Exception as e:
+            return False, f"Permit2 kontrol hatası: {type(e).__name__}"
 
     def get_wallet_balances(self) -> List[Dict[str, Any]]:
         eth_usd = PriceFeed.get_eth_price() or 0.0
@@ -476,27 +635,35 @@ class LiveOnChainExecutor:
             if eth_bal < self.config["MIN_WALLET_ETH_GAS"]:
                 return False, f"Yetersiz Gas: {eth_bal:.6f} ETH (Min: {self.config['MIN_WALLET_ETH_GAS']:.6f} ETH)"
 
+            live_price = self.get_live_pool_wbct_price_usd()
             if action == "BUY":
                 usdc_bal = self.usdc_contract.functions.balanceOf(address).call() / 1e6
-                exact_req_usd = max(0.001, (req_wbct * self.config["WBCT_UNIT_PRICE_USD"]))
+                exact_req_usd = max(0.001, (req_wbct * live_price))
                 if usdc_bal < exact_req_usd:
                     return False, f"Yetersiz USDC: ${usdc_bal:.4f} (Gereken: ${exact_req_usd:.4f})"
+                p2_ok, p2_msg = self.check_permit2_allowance(address, self.config["USDC_ADDRESS"], int(exact_req_usd * 1e6))
+                if not p2_ok:
+                    return False, p2_msg
             elif action == "SELL":
                 wbct_bal = self.wbct_contract.functions.balanceOf(address).call() / 1e18
                 if wbct_bal < req_wbct:
                     return False, f"Yetersiz wBCT: {wbct_bal:.2f} wBCT (Gereken: {req_wbct:.2f} wBCT)"
+                p2_ok, p2_msg = self.check_permit2_allowance(address, self.config["WBCT_ADDRESS"], int(req_wbct * 1e18))
+                if not p2_ok:
+                    return False, p2_msg
 
             return True, "OK"
         except Exception as e:
             return False, f"Bakiye kontrol hatası: {type(e).__name__}"
 
-    def build_v4_swap_calldata(self, action: str, wbct_amount: float, recipient: str) -> bytes:
+    def build_v4_swap_calldata(self, action: str, wbct_amount: float, recipient: str, live_price_usd: Optional[float] = None) -> bytes:
         from decimal import Decimal
         deadline = int(time.time()) + 120
         slippage_bps = max(10, min(int(self.config.get("MAX_SLIPPAGE_BPS", 300)), 1500))
         slippage_factor = Decimal(10000 - slippage_bps) / Decimal(10000)
         wbct_dec = Decimal(str(wbct_amount))
-        unit_price_dec = Decimal(str(self.config["WBCT_UNIT_PRICE_USD"]))
+        unit_price_val = live_price_usd if (live_price_usd is not None and live_price_usd > 0) else self.get_live_pool_wbct_price_usd()
+        unit_price_dec = Decimal(str(unit_price_val))
 
         if action == "BUY":
             usd_dec = wbct_dec * unit_price_dec

@@ -515,7 +515,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' 'sha256-iul0T6KrDqdVpPZa7ZaN4gaHCA1V5GjeB9EI7RJmGn0=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
+        "script-src 'self' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' 'sha256-nvo/tWVmKwLI1w/Fl++iOpTzMfhsHezKur89sFEdq10=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -835,6 +835,17 @@ def shared_post_page(post_id: str = "", profile_id: str = "", room_id: str = "",
 @app.route("/manifest.json", methods=["GET"])
 def serve_manifest():
     return send_from_directory(os.path.join(ROOT_DIR, "frontend"), "manifest.json", mimetype="application/manifest+json")
+
+
+@app.route("/node_integrity.json", methods=["GET"])
+def serve_node_integrity():
+    """v2.27.0: Serves Release Authority-signed node_runner.py SHA-256 manifest for community node verification."""
+    node_manifest = os.path.join(ROOT_DIR, "frontend", "node_integrity.json")
+    if not os.path.exists(node_manifest):
+        return api_response(False, message="Official node_integrity.json manifest not yet published.", status=404)
+    resp = send_from_directory(os.path.join(ROOT_DIR, "frontend"), "node_integrity.json", mimetype="application/json")
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return resp
 
 
 @app.route("/sw.js", methods=["GET"])

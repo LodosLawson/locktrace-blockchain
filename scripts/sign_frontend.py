@@ -187,11 +187,39 @@ def sign_release(version: str, key_file: str):
     with open(template_manifest_path, "wb") as f:
         f.write(manifest_bytes)
 
+    # v2.27.0: Also sign official node_runner.py SHA-256 manifest (node_integrity.json) with Release Authority key
+    node_runner_path = os.path.join(ROOT_DIR, "node_runner.py")
+    node_sha256 = ""
+    if os.path.exists(node_runner_path):
+        node_bytes = canonical_file_bytes(node_runner_path)
+        node_sha256 = hashlib.sha256(node_bytes).hexdigest()
+        node_payload = f"LOCKTRACE_NODE_RELEASE:{version}:{node_sha256}"
+        node_sig = signer.sign(node_payload)
+        assert verify_signature(RELEASE_AUTHORITY_PUBKEY, node_payload, node_sig), "Node manifest self-verification failed!"
+        node_manifest = {
+            "version": version,
+            "released_at": manifest["released_at"],
+            "authority_address": RELEASE_AUTHORITY_ADDRESS,
+            "authority_public_key": RELEASE_AUTHORITY_PUBKEY,
+            "node_runner_sha256": node_sha256,
+            "canonical_payload": node_payload,
+            "signature": node_sig,
+        }
+        node_manifest_bytes = (json.dumps(node_manifest, indent=2) + "\n").encode("utf-8")
+        for out_p in (
+            os.path.join(ROOT_DIR, "frontend", "node_integrity.json"),
+            os.path.join(ROOT_DIR, "templates", "node_integrity.json"),
+        ):
+            with open(out_p, "wb") as f:
+                f.write(node_manifest_bytes)
+
     print("=" * 72)
     print(f" LOCKTRACE FRONTEND v{version} SIGNED & SEALED SUCCESSFULLY")
     print("=" * 72)
     print(f" index.html SHA-256 : {index_sha256}")
     print(f" sw.js SHA-256      : {sw_sha256}")
+    if node_sha256:
+        print(f" node_runner SHA-256: {node_sha256}")
     print(f" IPFS CIDv1         : ipfs://{ipfs_cid}")
     print(f" Authority Address  : {RELEASE_AUTHORITY_ADDRESS}")
     print(f" ECDSA Signature    : {signature[:32]}...{signature[-16:]}")

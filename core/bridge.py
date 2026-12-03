@@ -51,12 +51,105 @@ def _call_base_rpc(payload: dict, primary_rpc: str = "https://mainnet.base.org",
     return None
 
 
+def decode_burn_log_entry(log: dict, target_contract: str = WBCT_OFFICIAL_CONTRACT) -> Optional[Dict[str, Any]]:
+    """Decodes a single BurnedToBridge(address indexed sender, uint256 amount, string locktraceRecipient) log."""
+    from decimal import ROUND_DOWN as _RD
+    log_addr = str(log.get("address") or "").lower()
+    if log_addr != (target_contract or WBCT_OFFICIAL_CONTRACT).strip().lower():
+        return None
+    topics = log.get("topics") or []
+    if len(topics) < 2 or str(topics[0]).lower() != BURNED_TO_BRIDGE_TOPIC.lower():
+        return None
+    try:
+        sender_addr = "0x" + str(topics[1])[-40:].lower()
+        raw_data = str(log.get("data") or "")
+        if raw_data.startswith("0x"):
+            raw_data = raw_data[2:]
+        data_bytes = bytes.fromhex(raw_data)
+        if len(data_bytes) < 96:
+            return None
+        amount_wei = int.from_bytes(data_bytes[0:32], "big")
+        str_offset = int.from_bytes(data_bytes[32:64], "big")
+        if str_offset + 32 > len(data_bytes):
+            return None
+        str_len = int.from_bytes(data_bytes[str_offset:str_offset + 32], "big")
+        if str_offset + 32 + str_len > len(data_bytes):
+            return None
+        recip_bytes = data_bytes[str_offset + 32:str_offset + 32 + str_len]
+        recip_str = recip_bytes.decode("utf-8", errors="replace").strip()
+        if recip_str.upper().startswith("BCT") and len(recip_str) == 43:
+            recip_str = "BCT" + recip_str[3:].lower()
+
+        raw_log_idx = log.get("logIndex", 0)
+        if isinstance(raw_log_idx, str) and raw_log_idx.startswith("0x"):
+            log_index = int(raw_log_idx, 16)
+        else:
+            log_index = int(raw_log_idx or 0)
+
+        raw_blk = log.get("blockNumber", 0)
+        if isinstance(raw_blk, str) and raw_blk.startswith("0x"):
+            blk_num = int(raw_blk, 16)
+        else:
+            blk_num = int(raw_blk or 0)
+
+        return {
+            "tx_hash": str(log.get("transactionHash") or "").strip().lower(),
+            "log_index": log_index,
+            "block_number": blk_num,
+            "block_hash": str(log.get("blockHash") or "").strip().lower(),
+            "sender": sender_addr,
+            "amount_wei": amount_wei,
+            "amount_bct": float((Decimal(amount_wei) / Decimal(10 ** 18)).quantize(Decimal("0.00000001"), rounding=_RD)),
+            "recipient": recip_str,
+        }
+    except Exception as ex:
+        logger.debug(f"Failed decoding burn log entry: {ex}")
+        return None
+
+
+def scan_base_burn_logs(
+    from_block: int,
+    to_block: int,
+    rpc_url: str = "https://mainnet.base.org",
+    wbct_contract: str = WBCT_OFFICIAL_CONTRACT,
+) -> Tuple[bool, List[Dict[str, Any]]]:
+    """Queries Base Mainnet eth_getLogs for BurnedToBridge events in [from_block, to_block]."""
+    if to_block < from_block:
+        return True, []
+    target_contract = (wbct_contract or WBCT_OFFICIAL_CONTRACT).strip().lower()
+    res = _call_base_rpc(
+        {
+            "jsonrpc": "2.0",
+            "method": "eth_getLogs",
+            "params": [{
+                "address": target_contract,
+                "topics": [BURNED_TO_BRIDGE_TOPIC],
+                "fromBlock": hex(int(from_block)),
+                "toBlock": hex(int(to_block)),
+            }],
+            "id": 11,
+        },
+        primary_rpc=rpc_url or "https://mainnet.base.org",
+        timeout=15,
+    )
+    if not res or not isinstance(res.get("result"), list):
+        return False, []
+    decoded = []
+    for entry in res["result"]:
+        if isinstance(entry, dict) and not entry.get("removed", False):
+            ev = decode_burn_log_entry(entry, target_contract=target_contract)
+            if ev and ev.get("tx_hash"):
+                decoded.append(ev)
+    return True, decoded
+
+
 def verify_evm_burn_receipt(
     evm_tx_hash: str,
     expected_recipient: str,
     expected_amount: float,
     rpc_url: str = "https://mainnet.base.org",
-    wbct_contract: str = WBCT_OFFICIAL_CONTRACT
+    wbct_contract: str = WBCT_OFFICIAL_CONTRACT,
+    expected_log_index: Optional[int] = None,
 ) -> Tuple[bool, str, Dict[str, Any]]:
     """
     Cryptographically verifies that an EVM transaction on Base Mainnet successfully executed
@@ -121,45 +214,29 @@ def verify_evm_burn_receipt(
         # Helper to decode matching BurnedToBridge log from receipt (used both pre-finality and post-finality)
         def _decode_burn_log(canon_hash_val: str = "") -> Optional[dict]:
             from decimal import ROUND_DOWN as _RD
+            canon_expected = (
+                "BCT" + clean_recipient[3:].lower()
+                if clean_recipient.upper().startswith("BCT") and len(clean_recipient) == 43
+                else clean_recipient
+            )
+            expected_wei = int((Decimal(str(expected_amount)) * Decimal(10 ** 18)).to_integral_value(rounding=_RD))
             for log in (receipt.get("logs") or []):
-                log_addr = str(log.get("address") or "").lower()
-                if log_addr != target_contract:
+                ev = decode_burn_log_entry(log, target_contract=target_contract)
+                if not ev:
                     continue
-                topics = log.get("topics") or []
-                if len(topics) >= 2 and str(topics[0]).lower() == BURNED_TO_BRIDGE_TOPIC.lower():
-                    try:
-                        sender_addr = "0x" + str(topics[1])[-40:].lower()
-                        raw_data = str(log.get("data") or "")
-                        if raw_data.startswith("0x"):
-                            raw_data = raw_data[2:]
-                        data_bytes = bytes.fromhex(raw_data)
-                        amount_wei = int.from_bytes(data_bytes[0:32], "big")
-                        str_offset = int.from_bytes(data_bytes[32:64], "big")
-                        str_len = int.from_bytes(data_bytes[str_offset:str_offset + 32], "big")
-                        recip_bytes = data_bytes[str_offset + 32:str_offset + 32 + str_len]
-                        recip_str = recip_bytes.decode("utf-8", errors="replace").strip()
-
-                        def _to_canonical_bct(addr: str) -> str:
-                            s = (addr or "").strip()
-                            if s.upper().startswith("BCT") and len(s) == 43:
-                                return "BCT" + s[3:].lower()
-                            return s
-
-                        canon_recip = _to_canonical_bct(recip_str)
-                        canon_expected = _to_canonical_bct(clean_recipient)
-                        expected_wei = int((Decimal(str(expected_amount)) * Decimal(10 ** 18)).to_integral_value(rounding=_RD))
-                        if canon_recip == canon_expected and abs(amount_wei - expected_wei) <= 10 ** 10:
-                            return {
-                                "sender": sender_addr,
-                                "amount_bct": float((Decimal(amount_wei) / Decimal(10 ** 18)).quantize(Decimal("0.00000001"), rounding=_RD)),
-                                "recipient": canon_recip,
-                                "block_number": receipt.get("blockNumber"),
-                                "block_hash": canon_hash_val or receipt_block_hash,
-                                "confirmations": confs,
-                                "required": min_confs,
-                            }
-                    except Exception as ex:
-                        logger.debug(f"Failed decoding burn log: {ex}")
+                if expected_log_index is not None and ev["log_index"] != int(expected_log_index):
+                    continue
+                if ev["recipient"] == canon_expected and abs(ev["amount_wei"] - expected_wei) <= 10 ** 10:
+                    return {
+                        "sender": ev["sender"],
+                        "amount_bct": ev["amount_bct"],
+                        "recipient": ev["recipient"],
+                        "log_index": ev["log_index"],
+                        "block_number": receipt.get("blockNumber"),
+                        "block_hash": canon_hash_val or receipt_block_hash,
+                        "confirmations": confs,
+                        "required": min_confs,
+                    }
             return None
 
         if confs < min_confs:
@@ -286,7 +363,28 @@ class BridgeManager:
                     voucher_sig TEXT,
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL,
-                    error_message TEXT
+                    error_message TEXT,
+                    evm_log_index INTEGER NOT NULL DEFAULT 0,
+                    retry_count INTEGER NOT NULL DEFAULT 0,
+                    next_retry_at REAL NOT NULL DEFAULT 0.0
+                );
+            """)
+            # v2.27.0 live schema migrations for existing SQLite databases
+            existing_cols = {
+                row["name"] for row in conn.execute("PRAGMA table_info(bridge_transactions)").fetchall()
+            }
+            if "evm_log_index" not in existing_cols:
+                conn.execute("ALTER TABLE bridge_transactions ADD COLUMN evm_log_index INTEGER NOT NULL DEFAULT 0;")
+            if "retry_count" not in existing_cols:
+                conn.execute("ALTER TABLE bridge_transactions ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0;")
+            if "next_retry_at" not in existing_cols:
+                conn.execute("ALTER TABLE bridge_transactions ADD COLUMN next_retry_at REAL NOT NULL DEFAULT 0.0;")
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS bridge_scanner_state (
+                    chain TEXT PRIMARY KEY,
+                    last_scanned_block INTEGER NOT NULL DEFAULT 0,
+                    updated_at REAL NOT NULL DEFAULT 0.0
                 );
             """)
             conn.execute("""
@@ -298,19 +396,17 @@ class BridgeManager:
             conn.execute("""
                 CREATE INDEX IF NOT EXISTS idx_bridge_status ON bridge_transactions (status);
             """)
+            # Replace legacy tx_hash_evm-only unique index with (lower(tx_hash_evm), evm_log_index) for multi-burn support
+            conn.execute("DROP INDEX IF EXISTS idx_bridge_unique_evm_claim;")
+            conn.execute("DROP INDEX IF EXISTS idx_bridge_unique_evm_claim_lower;")
             try:
                 conn.execute("""
-                    CREATE UNIQUE INDEX IF NOT EXISTS idx_bridge_unique_evm_claim_lower
-                    ON bridge_transactions (lower(tx_hash_evm))
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_bridge_unique_evm_claim_log
+                    ON bridge_transactions (lower(tx_hash_evm), COALESCE(evm_log_index, 0))
                     WHERE direction = 'EVM_TO_L1' AND tx_hash_evm IS NOT NULL AND tx_hash_evm != '';
                 """)
             except sqlite3.IntegrityError:
                 pass
-            conn.execute("""
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_bridge_unique_evm_claim
-                ON bridge_transactions (tx_hash_evm)
-                WHERE direction = 'EVM_TO_L1' AND tx_hash_evm IS NOT NULL AND tx_hash_evm != '';
-            """)
             try:
                 conn.execute("""
                     CREATE UNIQUE INDEX IF NOT EXISTS idx_bridge_unique_l1_lock
@@ -353,7 +449,8 @@ class BridgeManager:
         chain: str = "base",
         tx_hash_l1: str = "",
         tx_hash_evm: str = "",
-        allow_verified_burn_override: bool = False
+        allow_verified_burn_override: bool = False,
+        evm_log_index: int = 0,
     ) -> Dict[str, Any]:
         """
         Registers an intent or record to bridge BCT <-> wBCT.
@@ -399,13 +496,14 @@ class BridgeManager:
 
         tx_hash_l1 = (tx_hash_l1 or "").strip().lower()
         tx_hash_evm = (tx_hash_evm or "").strip().lower()
+        clean_log_idx = max(0, int(evm_log_index or 0))
 
-        # Deduplication check: if order with this tx_hash already exists, validate direction & owner match
+        # Deduplication check: if order with this (tx_hash_evm, evm_log_index) already exists, validate direction & owner match
         if tx_hash_evm:
             with self._get_connection() as conn:
                 existing = conn.execute(
-                    "SELECT * FROM bridge_transactions WHERE lower(tx_hash_evm) = lower(?) LIMIT 1",
-                    (tx_hash_evm,)
+                    "SELECT * FROM bridge_transactions WHERE lower(tx_hash_evm) = lower(?) AND COALESCE(evm_log_index, 0) = ? LIMIT 1",
+                    (tx_hash_evm, clean_log_idx)
                 ).fetchone()
                 if existing:
                     ex = dict(existing)
@@ -435,7 +533,7 @@ class BridgeManager:
                     return {"success": True, "data": ex}
 
         # Generate unique deterministic bridge identifier
-        seed_str = f"{direction}:{clean_bct}:{clean_evm}:{amount_bct}:{now}:{os.urandom(8).hex()}"
+        seed_str = f"{direction}:{clean_bct}:{clean_evm}:{amount_bct}:{clean_log_idx}:{now}:{os.urandom(8).hex()}"
         bridge_id = f"brg_{hashlib.sha256(seed_str.encode('utf-8')).hexdigest()[:24]}"
 
         if direction == "EVM_TO_L1":
@@ -448,12 +546,12 @@ class BridgeManager:
                 INSERT INTO bridge_transactions (
                     bridge_id, direction, status, bct_address, evm_address, chain,
                     amount_bct, fee_bct, net_amount, tx_hash_l1, tx_hash_evm,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    created_at, updated_at, evm_log_index
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 bridge_id, direction, status, clean_bct, clean_evm, chain,
                 amount_bct, fee, net, tx_hash_l1 or None, tx_hash_evm or None,
-                now, now
+                now, now, clean_log_idx
             ))
 
         return {
