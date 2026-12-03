@@ -74,4 +74,11 @@ Aşağıdaki mimari / altyapı kapsamlı geliştirmeler mevcut canlı akışı r
 ## 6. Yerel Test & Canlı Yayın Doğrulaması
 
 - **Yerel Test Paketi:** `python -m unittest discover -s tests -q` → **68 / 68 PASS** (`OK`)
-- **Canlı Mainnet (`https://locktrace.space`):** *Dağıtım tamamlandığında mühürlenen SHA-256 ve IPFS CIDv1 değerleri aşağıya eklenecektir.*
+- **GitHub (`origin master`):** `5f8e212` (v2.26.0 sürümü) + imzalı manifest senkronizasyonu push edildi ve GitHub MCP üzerinden doğrulandı.
+- **Canlı Mainnet (`https://locktrace.space`):**
+  - **Servis Durumu:** `blockchaint` (`active`), `nginx` (`active`, `nginx -t` başarılı)
+  - **`/api/v1/health`:** `"status": "healthy"`, `"version": "2.26.0"`, `"chain_valid": true`, `"frontend_verified": true`
+  - **`index.html` SHA-256:** `e5c808ed2ea78b3042dbdf31437b2424c0376fac2a295cdaad638c2937faae8b`
+  - **`sw.js` SHA-256:** `a1323cee25def2507c4c1286ed0f13e9d3ccec6b48621e66939458c540d3bfdf`
+  - **IPFS CIDv1:** `ipfs://bafkreihfzaeo2lvhrmyefw67gfbxwjbeya3w7lbkffonvlldrqutp6vorm`
+  - **Release Authority:** `BCT885bc383a03ebed0aa11cedfbfac0d52be3d4080` (ECDSA imzalı & zincir üstü mühürlü)
