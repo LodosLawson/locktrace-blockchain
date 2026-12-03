@@ -455,8 +455,15 @@ html.bloctag-web-light .text-indigo-400 {
   border-color: rgba(187, 202, 191, 0.75) !important;
 }
 
-:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) :is(#notificationModal, #mobileMenuModal, .bg-black\/70, .bg-black\/75, .bg-black\/80, .bg-black\/85) {
+:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) :is(#notificationModal, #mobileMenuModal, #wallet-switcher-modal, .bg-black\/70, .bg-black\/75, .bg-black\/80, .bg-black\/85) {
   background-color: rgba(25, 28, 30, 0.34) !important;
+}
+
+/* Long-press wallet switcher triggers (prevent mobile OS callout/selection menu during 480ms hold) */
+[data-wallet-switcher-trigger="true"] {
+  -webkit-touch-callout: none !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
 }
 
 :is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) ::-webkit-scrollbar-track {

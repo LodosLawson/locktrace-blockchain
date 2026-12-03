@@ -2565,10 +2565,14 @@
             <span class="font-label-sm text-[10px] leading-none">Rooms</span>
           </button>
 
-          <!-- 3. Profile -->
-          <button type="button" onclick="window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: '' })"
-            class="flex flex-col items-center justify-center gap-0.5 flex-1 h-full transition-colors cursor-pointer ${isProfile ? 'text-emerald-400 font-semibold' : 'text-on-surface-variant hover:text-on-surface'}">
-            <span class="material-symbols-outlined notranslate text-[22px] leading-none ${isProfile ? 'text-emerald-400' : ''}" translate="no">person</span>
+          <!-- 3. Profile (Tap: Profile | Long-Press: Multi-Wallet Switcher up to 10 wallets) -->
+          <button type="button" data-wallet-switcher-trigger="true" onclick="window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: '' })"
+            title="${t('nav_profile_hold_hint', 'Profile (Hold to switch wallet)')}"
+            class="relative flex flex-col items-center justify-center gap-0.5 flex-1 h-full transition-colors cursor-pointer ${isProfile ? 'text-emerald-400 font-semibold' : 'text-on-surface-variant hover:text-on-surface'}">
+            <span class="relative inline-flex items-center justify-center">
+              <span class="material-symbols-outlined notranslate text-[22px] leading-none ${isProfile ? 'text-emerald-400' : ''}" translate="no">person</span>
+              ${(typeof window.getSavedWalletsList === 'function' && window.getSavedWalletsList().length > 1) ? `<span class="absolute -top-1 -right-2.5 min-w-[14px] h-[14px] px-1 rounded-full bg-primary text-on-primary font-mono text-[8.5px] font-bold flex items-center justify-center leading-none">${window.getSavedWalletsList().length}</span>` : ''}
+            </span>
             <span class="font-label-sm text-[10px] leading-none">${t('nav_profile', 'Profile')}</span>
           </button>
 
@@ -4014,8 +4018,20 @@
     // Owned BNS handles for current user
     const myOwnedHandles = isMyProfile ? getMyOwnedBnsHandles() : [];
 
+    const savedWalletsCount = (typeof window.getSavedWalletsList === 'function') ? window.getSavedWalletsList().length : (acc ? 1 : 0);
+    const maxWalletsCap = (typeof window.MAX_SAVED_WALLETS === 'number') ? window.MAX_SAVED_WALLETS : 10;
+    const profileSwitchBtnHtml = isMyProfile ? `
+      <button type="button" data-wallet-switcher-trigger="true"
+        onclick="if(typeof window.openWalletSwitcherModal==='function') window.openWalletSwitcherModal();"
+        title="${t('switch_wallet_btn', 'Switch Wallet')}"
+        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high hover:bg-primary/15 text-on-surface hover:text-primary border border-outline-variant/25 text-[11px] font-mono font-semibold transition-colors active:scale-95 cursor-pointer">
+        <span class="material-symbols-outlined notranslate text-[15px]" translate="no">switch_account</span>
+        <span>${savedWalletsCount}/${maxWalletsCap}</span>
+      </button>
+    ` : '';
+
     return `
-      ${renderTopBar(t('top_profile', 'Profile'), !isMyProfile)}
+      ${renderTopBar(t('top_profile', 'Profile'), !isMyProfile, profileSwitchBtnHtml)}
       ${renderGuestSharedBanner()}
       <main class="flex-1 flex flex-col w-full pb-24 simple-screen-animate">
         <!-- Minimalist Cover Scrim (Exact Stitch SCR-PRF-05) -->
@@ -7803,6 +7819,28 @@
       renderSimpleMode(false);
     }
   }
+
+  BlocTagSimpleMode.refresh = function () {
+    if (simpleState.enabled) renderSimpleMode(false);
+  };
+
+  BlocTagSimpleMode.onWalletSwitched = function () {
+    try {
+      simpleState.profileTarget = '';
+      simpleState.importModeOpen = false;
+      if (typeof simpleProfileCache !== 'undefined' && simpleProfileCache && typeof simpleProfileCache.clear === 'function') {
+        simpleProfileCache.clear();
+      }
+      if (!simpleState.enabled) return;
+      const acc = getActiveWallet();
+      if (!acc) {
+        simpleState.activeScreen = 'SCR-ONB-01';
+      } else if (simpleState.activeScreen === 'SCR-ONB-01') {
+        simpleState.activeScreen = 'SCR-WLT-HOME';
+      }
+      renderSimpleMode(true);
+    } catch (_e) { }
+  };
 
   // Expose globally for inline handlers & menu toggles
   window.BlocTagSimpleMode = BlocTagSimpleMode;

@@ -247,6 +247,40 @@ class TestV227ResilienceAndParity(unittest.TestCase):
         self.assertFalse(ok2)
         self.assertIn("signature", msg2.lower())
 
+    def test_multi_wallet_switcher_security_and_mode_parity(self):
+        """v2.27.0: 10-wallet encrypted switcher enforces cap, wipes sessionUnlockedKeys on switch, avoids XSS, and covers Web/Pro/Simple."""
+        with open("frontend/index.html", "r", encoding="utf-8") as f:
+            idx_src = f.read()
+        with open("frontend/simple-mode/simple-mode.js", "r", encoding="utf-8") as f:
+            sm_src = f.read()
+        with open("frontend/simple-mode/simple-mode.css", "r", encoding="utf-8") as f:
+            sm_css = f.read()
+
+        # 1. Cap = 10 & encrypted storage via sanitizeForStorage
+        self.assertIn("const MAX_SAVED_WALLETS = 10;", idx_src)
+        self.assertIn("const WALLETS_VAULT_KEY = 'locktrace_saved_wallets_v1';", idx_src)
+        self.assertIn("if (list.length >= MAX_SAVED_WALLETS)", idx_src)
+        self.assertIn("sanitizeForStorage(acc)", idx_src)
+
+        # 2. Session & key hygiene on wallet switch
+        self.assertIn("sessionUnlockedKeys = null;", idx_src)
+        self.assertIn("_clearSensitiveKeyDisplayDOM();", idx_src)
+        self.assertIn("if (hydrated.vaultEncrypted)", idx_src)
+
+        # 3. Safe DOM construction (textContent, no raw handle innerHTML injection in switcher rows)
+        self.assertIn("titleSpan.textContent = title;", idx_src)
+        self.assertIn("subSpan.textContent = `${shortAddr(w.address)} · ${balStr}`;", idx_src)
+
+        # 4. Long-press (480ms) + right-click delegation + Web/Pro/Simple triggers
+        self.assertIn("initWalletSwitcherLongPress", idx_src)
+        self.assertIn('data-wallet-switcher-trigger="true"', idx_src)
+        self.assertIn('id="wallet-switcher-modal"', idx_src)
+        self.assertIn('data-wallet-switcher-trigger="true"', sm_src)
+        self.assertIn("BlocTagSimpleMode.onWalletSwitched = function", sm_src)
+        self.assertIn("window.openWalletSwitcherModal", sm_src)
+        self.assertIn("#wallet-switcher-modal", sm_css)
+        self.assertIn("-webkit-touch-callout: none", sm_css)
+
 
 if __name__ == "__main__":
     unittest.main()
