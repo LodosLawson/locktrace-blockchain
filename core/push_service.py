@@ -155,16 +155,22 @@ class PushNotificationService:
         self._init_vapid_keys()
         self._init_db()
 
-    def _consume_push_sig(self, clean_sig: str) -> bool:
-        """Single-use signature replay guard (360s TTL) across subscribe/unsubscribe/preferences."""
+    def _consume_push_sig(self, clean_sig: str, signed_ts: Optional[float] = None) -> bool:
+        """Single-use signature replay guard (TTL strictly exceeds ±300s timestamp window) across subscribe/unsubscribe/preferences."""
         norm_sig = clean_sig[2:].lower() if clean_sig.startswith(("0x", "0X")) else clean_sig.lower()
         now_t = time.time()
+        exp_t = now_t + 620.0
+        if signed_ts is not None:
+            try:
+                exp_t = max(exp_t, float(signed_ts) + 320.0)
+            except Exception:
+                pass
         with self.lock:
             if len(self._used_push_sigs) > 5000:
                 self._used_push_sigs = {k: v for k, v in self._used_push_sigs.items() if v > now_t}
             if norm_sig in self._used_push_sigs and self._used_push_sigs[norm_sig] > now_t:
                 return False
-            self._used_push_sigs[norm_sig] = now_t + 360.0
+            self._used_push_sigs[norm_sig] = exp_t
             return True
 
     def _init_db(self):
@@ -573,14 +579,8 @@ class PushNotificationService:
         ):
             return False, "Invalid ECDSA signature.", dict(DEFAULT_PUSH_PREFS)
 
-        norm_sig = clean_sig[2:].lower() if clean_sig.startswith(("0x", "0X")) else clean_sig.lower()
-        now_t = time.time()
-        with self.lock:
-            if len(self._used_push_sigs) > 5000:
-                self._used_push_sigs = {k: v for k, v in self._used_push_sigs.items() if v > now_t}
-            if norm_sig in self._used_push_sigs and self._used_push_sigs[norm_sig] > now_t:
-                return False, "Replay push preference signature rejected.", dict(DEFAULT_PUSH_PREFS)
-            self._used_push_sigs[norm_sig] = now_t + 360.0
+        if not self._consume_push_sig(clean_sig, signed_ts=ts):
+            return False, "Replay push preference signature rejected.", dict(DEFAULT_PUSH_PREFS)
 
         with self.lock:
             conn = None

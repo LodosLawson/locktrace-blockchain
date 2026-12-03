@@ -21,6 +21,7 @@ v2.1 — Anti-Barcode Histerezis + Doğal Trend Dalgaları + Çoklu Sepet Endeks
 import argparse
 import json
 import logging
+import math
 import os
 import random
 import sys
@@ -146,7 +147,17 @@ ERC20_BALANCE_ABI = [
         "name": "balanceOf",
         "outputs": [{"name": "balance", "type": "uint256"}],
         "type": "function",
-    }
+    },
+    {
+        "constant": True,
+        "inputs": [
+            {"name": "_owner", "type": "address"},
+            {"name": "_spender", "type": "address"},
+        ],
+        "name": "allowance",
+        "outputs": [{"name": "remaining", "type": "uint256"}],
+        "type": "function",
+    },
 ]
 
 PERMIT2_ALLOWANCE_ABI = [
@@ -287,13 +298,21 @@ class BasketImpactEngine:
             if not isinstance(st, dict):
                 return False
             ip = st.get("initial_prices")
-            if isinstance(ip, dict) and all(sym in ip and float(ip[sym]) > 0 for sym in self.config["BASKET_SYMBOLS"]):
+            if isinstance(ip, dict) and all(
+                sym in ip and math.isfinite(float(ip[sym])) and float(ip[sym]) > 0
+                for sym in self.config["BASKET_SYMBOLS"]
+            ):
                 self.initial_prices = {sym: float(ip[sym]) for sym in self.config["BASKET_SYMBOLS"]}
-            self.cumulative_executed_pct = float(st.get("cumulative_executed_pct", 0.0) or 0.0)
+            cum_val = float(st.get("cumulative_executed_pct", 0.0) or 0.0)
+            self.cumulative_executed_pct = cum_val if math.isfinite(cum_val) else 0.0
             ld = st.get("last_direction")
             self.last_direction = ld if ld in ("BUY", "SELL") else None
-            self.direction_lock_until = float(st.get("direction_lock_until", 0.0) or 0.0)
-            self.last_eval_time = float(st.get("last_eval_time", 0.0) or 0.0)
+            dl_val = float(st.get("direction_lock_until", 0.0) or 0.0)
+            self.direction_lock_until = dl_val if math.isfinite(dl_val) else 0.0
+            le_val = float(st.get("last_eval_time", 0.0) or 0.0)
+            self.last_eval_time = le_val if math.isfinite(le_val) else 0.0
+            ne_val = float(st.get("next_eval_at", 0.0) or 0.0)
+            self.next_eval_at = ne_val if math.isfinite(ne_val) else 0.0
             logger.info(
                 f"[STATE YÜKLENDİ] Kümülatif={self.cumulative_executed_pct:+.3f}% | "
                 f"Son Yön={self.last_direction or 'YOK'} ({self.state_file})"
@@ -317,6 +336,7 @@ class BasketImpactEngine:
                 "last_direction": self.last_direction,
                 "direction_lock_until": self.direction_lock_until,
                 "last_eval_time": self.last_eval_time,
+                "next_eval_at": self.next_eval_at,
                 "updated_at": time.time(),
             }
             tmp_path = f"{self.state_file}.{os.getpid()}.tmp"
@@ -595,8 +615,12 @@ class LiveOnChainExecutor:
         return float(self.config["WBCT_UNIT_PRICE_USD"])
 
     def check_permit2_allowance(self, owner: str, token_addr: str, required_raw_amount: int) -> Tuple[bool, str]:
-        """v2.27.0: Verifies Permit2 allowance amount & expiration for Universal Router before broadcasting swap."""
+        """v2.27.1: Verifies both ERC-20 -> Permit2 allowance and Permit2 -> Universal Router allowance & expiration."""
         try:
+            tok_contract = self.usdc_contract if token_addr.lower() == self.config["USDC_ADDRESS"].lower() else self.wbct_contract
+            erc20_allow = int(tok_contract.functions.allowance(owner, self.config["PERMIT2_ADDRESS"]).call())
+            if erc20_allow < int(required_raw_amount):
+                return False, f"ERC-20 -> Permit2 allowance yetersiz ({erc20_allow} < {required_raw_amount})"
             amount, expiration, _nonce = self.permit2_contract.functions.allowance(
                 owner, token_addr, self.config["UNIVERSAL_ROUTER"]
             ).call()
@@ -629,13 +653,13 @@ class LiveOnChainExecutor:
             })
         return rows
 
-    def check_wallet_liquidity(self, address: str, action: str, req_wbct: float, req_usd: float) -> Tuple[bool, str]:
+    def check_wallet_liquidity(self, address: str, action: str, req_wbct: float, req_usd: float, live_price_usd: Optional[float] = None) -> Tuple[bool, str]:
         try:
             eth_bal = float(self.w3.from_wei(self.w3.eth.get_balance(address), "ether"))
             if eth_bal < self.config["MIN_WALLET_ETH_GAS"]:
                 return False, f"Yetersiz Gas: {eth_bal:.6f} ETH (Min: {self.config['MIN_WALLET_ETH_GAS']:.6f} ETH)"
 
-            live_price = self.get_live_pool_wbct_price_usd()
+            live_price = live_price_usd if (live_price_usd is not None and live_price_usd > 0) else self.get_live_pool_wbct_price_usd()
             if action == "BUY":
                 usdc_bal = self.usdc_contract.functions.balanceOf(address).call() / 1e6
                 exact_req_usd = max(0.001, (req_wbct * live_price))
@@ -665,10 +689,11 @@ class LiveOnChainExecutor:
         unit_price_val = live_price_usd if (live_price_usd is not None and live_price_usd > 0) else self.get_live_pool_wbct_price_usd()
         unit_price_dec = Decimal(str(unit_price_val))
 
+        pool_fee_factor = Decimal("0.991")  # Deduct 0.90% LP pool fee before slippage floor
         if action == "BUY":
             usd_dec = wbct_dec * unit_price_dec
             amount_in = max(1000, int((usd_dec * Decimal(10**6)).to_integral_value()))
-            expected_wbct_out = (Decimal(amount_in) / Decimal(10**6)) / unit_price_dec
+            expected_wbct_out = ((Decimal(amount_in) / Decimal(10**6)) / unit_price_dec) * pool_fee_factor
             min_wbct_out = max(1, int((expected_wbct_out * slippage_factor * Decimal(10**18)).to_integral_value()))
             param0 = encode(["address", "uint256", "bool"], [self.config["USDC_ADDRESS"], amount_in, True])
             exact_input_params = (self.pool_key, True, amount_in, min_wbct_out, 0, b"")
@@ -677,7 +702,7 @@ class LiveOnChainExecutor:
             param2 = encode(["address", "address", "uint256"], [self.config["WBCT_ADDRESS"], recipient, 0])
         else:
             amount_in = max(1, int((wbct_dec * Decimal(10**18)).to_integral_value()))
-            expected_usdc_out = wbct_dec * unit_price_dec
+            expected_usdc_out = (wbct_dec * unit_price_dec) * pool_fee_factor
             min_usdc_out = max(1, int((expected_usdc_out * slippage_factor * Decimal(10**6)).to_integral_value()))
             param0 = encode(["address", "uint256", "bool"], [self.config["WBCT_ADDRESS"], amount_in, True])
             exact_input_params = (self.pool_key, False, amount_in, min_usdc_out, 0, b"")
@@ -707,9 +732,14 @@ class LiveOnChainExecutor:
             logger.warning(f"[DEVRE KESİCİ] Günlük maksimum işlem limitine ({self.config['MAX_DAILY_TXS']}) ulaşıldı.")
             return False
 
-        # Güvenlik 2: Tek işlem USD tavanı
-        if usd_amount <= 0 or usd_amount > self.config["MAX_SINGLE_TRADE_USD"]:
-            logger.error(f"[GÜVENLİK ENGELİ] İşlem tutarı sınır dışı: ${usd_amount:.4f} (Tavan: ${self.config['MAX_SINGLE_TRADE_USD']})")
+        # Güvenlik 2: Tek işlem USD tavanı (canlı havuz fiyatıyla doğrulanır — statik fiyat bypass engeli)
+        live_price = self.get_live_pool_wbct_price_usd()
+        actual_usd = round(wbct_amount * live_price, 6)
+        if usd_amount <= 0 or actual_usd <= 0 or actual_usd > self.config["MAX_SINGLE_TRADE_USD"]:
+            logger.error(
+                f"[GÜVENLİK ENGELİ] Canlı işlem tutarı sınır dışı: ${actual_usd:.4f} "
+                f"(Plan: ${usd_amount:.4f} | Tavan: ${self.config['MAX_SINGLE_TRADE_USD']})"
+            )
             return False
 
         signable = [(i, w) for i, w in enumerate(self.wallets) if w[1]]
@@ -754,14 +784,14 @@ class LiveOnChainExecutor:
         selected_idx = None
         for cand_idx in candidates:
             name, _key, address = self.wallets[cand_idx]
-            has_funds, reason = self.check_wallet_liquidity(address, action, wbct_amount, usd_amount)
+            has_funds, reason = self.check_wallet_liquidity(address, action, wbct_amount, actual_usd, live_price_usd=live_price)
             if has_funds:
                 selected_idx = cand_idx
                 break
             logger.warning(f"[BAKİYE YETERSİZ - YEDEK CÜZDANA GEÇİLİYOR] {name} ({address[:6]}...{address[-4:]}): {reason}")
 
         if selected_idx is None:
-            logger.error(f"[TÜM CÜZDANLAR YETERSİZ] {action} ({wbct_amount:.2f} wBCT / ${usd_amount:.4f}) yürütülemedi!")
+            logger.error(f"[TÜM CÜZDANLAR YETERSİZ] {action} ({wbct_amount:.2f} wBCT / ${actual_usd:.4f}) yürütülemedi!")
             return False
 
         self.last_wallet_idx = selected_idx
@@ -769,7 +799,7 @@ class LiveOnChainExecutor:
         account = Account.from_key(key)
 
         try:
-            calldata = self.build_v4_swap_calldata(action, wbct_amount, address)
+            calldata = self.build_v4_swap_calldata(action, wbct_amount, address, live_price_usd=live_price)
             nonce = self.w3.eth.get_transaction_count(address, "pending")
             max_fee = int(gas_price * 1.5)
             priority_fee = min(max_fee, max(1_000_000, int(gas_price * 0.1)))

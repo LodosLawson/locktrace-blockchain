@@ -178,11 +178,11 @@ class TestV227ResilienceAndParity(unittest.TestCase):
         w_alice = Wallet()
         w_bob = Wallet()
 
-        # Simulate verified snapshot baseline at height 100
+        # Simulate verified snapshot baseline at height 100 (inclusive!)
         node.snapshot_height = 100
         node.snapshot_balances = {w_alice.address: nr._to_units(50.0)}
         node.snapshot_nonces = {w_alice.address: 4}
-        # Block 99 (pre-snapshot, must NOT be replayed) & Block 100 (post-snapshot, MUST be replayed)
+        # Block 100 (inclusive in snapshot, MUST NOT be replayed) & Block 101 (post-snapshot, MUST be replayed)
         node.chain_by_index = {
             99: {
                 "index": 99, "hash": "aa" * 32,
@@ -190,9 +190,12 @@ class TestV227ResilienceAndParity(unittest.TestCase):
             },
             100: {
                 "index": 100, "hash": "bb" * 32,
+                "transactions": [{"sender": w_alice.address, "receiver": w_bob.address, "amount": 8.0, "fee": 0.08, "tx_type": "transfer"}],
+            },
+            101: {
+                "index": 101, "hash": "ff" * 32,
                 "transactions": [{"sender": w_alice.address, "receiver": w_bob.address, "amount": 5.0, "fee": 0.05, "tx_type": "transfer"}],
             },
-            101: {"index": 101, "hash": "ff" * 32, "transactions": []},
             102: {"index": 102, "hash": "ee" * 32, "transactions": []},
         }
         bal, nonce, exists = node.local_calc_balance_and_nonce(w_alice.address)
@@ -236,7 +239,7 @@ class TestV227ResilienceAndParity(unittest.TestCase):
         self.assertIn("authority", msg1.lower())
 
         ok2, msg2 = node.verify_own_integrity(manifest={
-            "version": "2.27.0",
+            "version": nr.VERSION,
             "authority_public_key": (
                 "5e3686d4e64119cc049dd966e57150a04db4160a335610c8740748ba618c0023"
                 "21a5882ed90bfd5597bc144a7c4926369aec9b89070d3d337819d6626c67a150"
@@ -246,6 +249,70 @@ class TestV227ResilienceAndParity(unittest.TestCase):
         })
         self.assertFalse(ok2)
         self.assertIn("signature", msg2.lower())
+
+    def test_v2271_audit_fixes_multiburn_unlock_ping_auth_and_bns_offer_guards(self):
+        """v2.27.1: Multi-burn execute_bridge_unlock(evm_log_index), /nodes/ping forged auth rejection, and BNS accept/cancel guards."""
+        from core.blockchain import Blockchain, Transaction
+        import server as srv
+
+        bc = Blockchain(data_dir=self.tmpdir.name)
+        w1 = Wallet()
+        w2 = Wallet()
+        w_attacker = Wallet()
+
+        # Fund BRIDGE_VAULT via a sealed block so execute_bridge_unlock sees vault reserve
+        from core.bridge import BRIDGE_VAULT_ADDRESS
+        from core.blockchain import TREASURY_ADDRESS
+        bc.pending_transactions.append(
+            Transaction(sender=TREASURY_ADDRESS, receiver=BRIDGE_VAULT_ADDRESS, amount=100.0, fee=0.0, tx_type="welcome_bonus")
+        )
+        bc._mine_block()
+        bc._save_state()
+
+        evm_tx = "0x" + "55" * 32
+        ok0, msg0, _ = bc.execute_bridge_unlock(w1.address, 15.0, evm_tx, evm_log_index=0)
+        self.assertTrue(ok0, msg0)
+        # Second burn in same multicall tx with log_index=2 must succeed
+        ok2, msg2, _ = bc.execute_bridge_unlock(w2.address, 20.0, evm_tx, evm_log_index=2)
+        self.assertTrue(ok2, msg2)
+        # Replaying log_index=0 must fail (already processed or pending in mempool)
+        ok0_dup, msg_dup, _ = bc.execute_bridge_unlock(w1.address, 15.0, evm_tx, evm_log_index=0)
+        self.assertFalse(ok0_dup)
+        self.assertTrue("already" in msg_dup.lower() or "pending" in msg_dup.lower(), msg_dup)
+
+        # /nodes/ping with unknown node_id + forged dummy pubkey/sig must be rejected with 403
+        client = srv.app.test_client()
+        resp = client.post("/api/v1/nodes/ping", json={
+            "node_id": "forged-ghost-node-999",
+            "public_key": w_attacker.get_public_key_hex(),
+            "signature": "00" * 64,
+            "timestamp": str(int(time.time())),
+        })
+        self.assertEqual(resp.status_code, 403)
+
+        # BNS _apply_tx_to_bns_maps: non-owner accept_offer & empty-owner set_price must be ignored
+        bns_rec, bns_rev = {}, {}
+        Blockchain._apply_tx_to_bns_maps(
+            1, "confirmed",
+            Transaction(sender=w1.address, receiver="BCT_TREASURY", amount=5.0, tx_type="bns_register",
+                        extra_data={"name": "bob.bct", "owner": w1.address, "cost": 5.0}),
+            bns_rec, bns_rev,
+        )
+        Blockchain._apply_tx_to_bns_maps(
+            2, "confirmed",
+            Transaction(sender=w_attacker.address, receiver="BCT_TREASURY", amount=0.0, tx_type="bns_set_price",
+                        extra_data={"name": "bob.bct", "owner": "", "price": 1.0}),
+            bns_rec, bns_rev,
+        )
+        self.assertEqual(bns_rec["bob.bct"]["sale_price"], 0.0)
+
+        Blockchain._apply_tx_to_bns_maps(
+            3, "confirmed",
+            Transaction(sender=w_attacker.address, receiver=w_attacker.address, amount=1.0, tx_type="bns_accept_offer",
+                        extra_data={"name": "bob.bct", "offer_id": "fake", "bidder": w_attacker.address, "seller": w_attacker.address, "amount": 1.0}),
+            bns_rec, bns_rev,
+        )
+        self.assertEqual(bns_rec["bob.bct"]["owner"], w1.address)
 
     def test_multi_wallet_switcher_security_and_mode_parity(self):
         """v2.27.0: 10-wallet encrypted switcher enforces cap, wipes sessionUnlockedKeys on switch, avoids XSS, and covers Web/Pro/Simple."""

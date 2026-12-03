@@ -5323,8 +5323,8 @@
         if (typeof window.handleImportInputLive === 'function') {
           await window.handleImportInputLive(val);
         }
-        await window.executeImportWallet();
-        if (getActiveWallet()) {
+        const importedOk = await window.executeImportWallet();
+        if (importedOk === true && getActiveWallet()) {
           simpleState.importModeOpen = false;
           navigateToSimpleScreen('SCR-WLT-HOME');
         }
@@ -8094,7 +8094,11 @@
       'openCreateWalletModal',
       'openImportWalletModal',
       'openWalletBackupModal',
-      'openStakeModal'
+      'openStakeModal',
+      'openWalletSwitcherModal',
+      'switchToSavedWallet',
+      'openAddWalletFromSwitcher',
+      'removeSavedWallet'
     ].forEach((fnName) => {
       const origFn = window[fnName];
       if (typeof origFn === 'function' && !origFn._mobilePublicGuarded) {

@@ -515,7 +515,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-4zUJKWr4t8eQDupxTmco2fdqS0xRtLFSjwT9XJe50h0=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
+        "script-src 'self' 'sha256-SaYgoxrXb1ELrnw3ksf1hvpcvSTxYUC6x7n8lygaIHE=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -2528,11 +2528,11 @@ def api_ping_node():
     ts_exact = str(raw_ts).strip() if ts_val is not None else None
     hashrate_hs = safe_float(data.get("hashrate_hs", 0.0), default=0.0) or 0.0
 
-    # Security: Prevent anonymous node ghost-registration via /nodes/ping.
-    # Unknown node_ids must either supply valid ECDSA credentials or register first via /api/v1/nodes/register.
+    # Security: Prevent anonymous/forged ghost-node registration via /nodes/ping.
+    clean_node_id = re.sub(r'[^a-zA-Z0-9._-]', '', node_id)[:64]
     with blockchain.lock:
         blockchain._load_state(sweep_overdue=False)
-        known_node = node_id in blockchain.nodes
+        known_node = bool(clean_node_id and clean_node_id in blockchain.nodes)
     if not known_node and not (pub_key and sig and ts_exact):
         return api_response(
             False,
@@ -2542,7 +2542,7 @@ def api_ping_node():
 
     try:
         blockchain.register_or_ping_node(
-            node_id=node_id,
+            node_id=clean_node_id or node_id,
             block_height=safe_int(data.get("block_height", len(blockchain.chain)), default=len(blockchain.chain), min_val=0),
             miner_address=miner_addr,
             public_key=pub_key,
@@ -2550,6 +2550,7 @@ def api_ping_node():
             timestamp=ts_exact,
             hashrate_hs=hashrate_hs,
             client_ip=get_client_ip(),
+            require_auth_for_new=True,
         )
     except PermissionError as pe:
         logger.warning(f"Node ping rejected: {pe}")
@@ -5134,34 +5135,22 @@ def api_bridge_claim_burn():
     if amount_bct < 1.0:
         return api_response(False, message="Minimum EVM->L1 bridge burn amount is 1.00 BCT.", status=400)
 
+    raw_log_idx = payload.get("evm_log_index")
+    req_log_idx = None
+    if raw_log_idx is not None and str(raw_log_idx).strip() != "":
+        try:
+            req_log_idx = max(0, int(raw_log_idx))
+        except (TypeError, ValueError):
+            return api_response(False, message="Invalid evm_log_index (non-negative integer required).", status=400)
+
+    claim_key = (evm_tx_hash, req_log_idx)
     # Concurrency Lock (LT-02 Race-Condition & Double-Spend Defense)
     with _BRIDGE_CLAIM_LOCK:
-        if evm_tx_hash in _BRIDGE_CLAIMS_IN_FLIGHT:
+        if claim_key in _BRIDGE_CLAIMS_IN_FLIGHT:
             return api_response(False, message="This EVM burn transaction is currently being processed.", status=409)
-        _BRIDGE_CLAIMS_IN_FLIGHT.add(evm_tx_hash)
+        _BRIDGE_CLAIMS_IN_FLIGHT.add(claim_key)
 
     try:
-        # 0. Check if this EVM transaction has already been unlocked on-chain (under blockchain.lock)
-        already_done = False
-        with blockchain.lock:
-            blockchain._load_state(sweep_overdue=False)
-            for block in blockchain.chain:
-                for tx in block.transactions:
-                    if tx.tx_type == "bridge_unlock" and tx.extra_data and str(tx.extra_data.get("evm_tx_hash", "")).lower() == evm_tx_hash:
-                        already_done = True
-                        break
-                if already_done:
-                    break
-        if already_done:
-            with bridge_manager._get_connection() as conn:
-                conn.execute("UPDATE bridge_transactions SET status = 'COMPLETED', updated_at = ? WHERE lower(tx_hash_evm) = lower(?)", (time.time(), evm_tx_hash))
-            return api_response(True, data={
-                "already_unlocked": True,
-                "evm_tx_hash": evm_tx_hash,
-                "recipient": bct_address,
-                "message": "This EVM burn transaction has already been unlocked on LockTrace."
-            }, status=200)
-
         # 1. Cryptographic On-Chain Verification on Base Mainnet BEFORE writing to DB (prevents front-running DB poisoning)
         verified, v_msg, event_data = verify_evm_burn_receipt(
             evm_tx_hash=evm_tx_hash,
@@ -5169,7 +5158,42 @@ def api_bridge_claim_burn():
             expected_amount=amount_bct,
             wbct_contract=Config.WBCT_CONTRACT_ADDRESS,
             rpc_url=Config.BASE_RPC_URL,
+            expected_log_index=req_log_idx,
         )
+        resolved_log_idx = (
+            int(event_data["log_index"])
+            if isinstance(event_data, dict) and event_data.get("log_index") is not None
+            else (req_log_idx if req_log_idx is not None else 0)
+        )
+
+        # 0. Check if this (evm_tx_hash, resolved_log_idx) has already been unlocked on-chain (under blockchain.lock)
+        already_done = False
+        with blockchain.lock:
+            blockchain._load_state(sweep_overdue=False)
+            for block in blockchain.chain:
+                for tx in block.transactions:
+                    if tx.tx_type == "bridge_unlock" and isinstance(tx.extra_data, dict) and str(tx.extra_data.get("evm_tx_hash", "")).lower() == evm_tx_hash:
+                        ex_li = tx.extra_data.get("evm_log_index")
+                        if ex_li is None or int(ex_li) == resolved_log_idx:
+                            already_done = True
+                            break
+                if already_done:
+                    break
+        if already_done:
+            with bridge_manager._get_connection() as conn:
+                conn.execute(
+                    "UPDATE bridge_transactions SET status = 'COMPLETED', updated_at = ? "
+                    "WHERE lower(tx_hash_evm) = lower(?) AND COALESCE(evm_log_index, 0) = ? AND direction = 'EVM_TO_L1'",
+                    (time.time(), evm_tx_hash, resolved_log_idx),
+                )
+            return api_response(True, data={
+                "already_unlocked": True,
+                "evm_tx_hash": evm_tx_hash,
+                "evm_log_index": resolved_log_idx,
+                "recipient": bct_address,
+                "message": "This EVM burn transaction has already been unlocked on LockTrace."
+            }, status=200)
+
         if not verified:
             # Allow admin key override only if network is offline and caller has admin key
             if event_data.get("network_error") and _require_admin_api_key():
@@ -5193,6 +5217,7 @@ def api_bridge_claim_burn():
                         chain="base",
                         tx_hash_evm=evm_tx_hash,
                         allow_verified_burn_override=True,
+                        evm_log_index=resolved_log_idx,
                     )
                     bridge_id = order_res.get("data", {}).get("bridge_id", "") if order_res.get("success") else ""
                     if bridge_id:
@@ -5218,7 +5243,7 @@ def api_bridge_claim_burn():
             if event_data.get("amount_bct"):
                 amount_bct = float(event_data["amount_bct"])
 
-        # 2. Register verified order in bridge_manager
+        # 2. Register verified order in bridge_manager (keyed by (tx_hash_evm, resolved_log_idx))
         order_res = bridge_manager.create_bridge_order(
             direction="EVM_TO_L1",
             bct_address=bct_address,
@@ -5227,6 +5252,7 @@ def api_bridge_claim_burn():
             chain="base",
             tx_hash_evm=evm_tx_hash,
             allow_verified_burn_override=True,
+            evm_log_index=resolved_log_idx,
         )
         bridge_id = order_res.get("data", {}).get("bridge_id", "") if order_res.get("success") else ""
 
@@ -5235,7 +5261,8 @@ def api_bridge_claim_burn():
             recipient_address=bct_address,
             amount_bct=amount_bct,
             evm_tx_hash=evm_tx_hash,
-            evm_sender=safe_sender
+            evm_sender=safe_sender,
+            evm_log_index=resolved_log_idx,
         )
 
         if not ok:
@@ -5277,7 +5304,7 @@ def api_bridge_claim_burn():
         }, status=200)
     finally:
         with _BRIDGE_CLAIM_LOCK:
-            _BRIDGE_CLAIMS_IN_FLIGHT.discard(evm_tx_hash)
+            _BRIDGE_CLAIMS_IN_FLIGHT.discard(claim_key)
 
 
 

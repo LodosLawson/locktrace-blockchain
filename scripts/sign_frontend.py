@@ -88,7 +88,31 @@ def verify_local_frontend() -> bool:
         print("⛔ UYARI: Service Worker (sw.js) dosyası eksik, değiştirilmiş veya manipüle edilmiş! Çalıştırılamaz.")
         return False
 
-    print("✅ [DOĞRULANDI] LockTrace Frontend SHA-256 Checksum & ECDSA İmzası Geçerli!")
+    # v2.27.1: Also verify official node_integrity.json & node_runner.py when published
+    node_manifest_path = os.path.join(ROOT_DIR, "frontend", "node_integrity.json")
+    node_runner_path = os.path.join(ROOT_DIR, "node_runner.py")
+    if os.path.exists(node_manifest_path):
+        with open(node_manifest_path, "r", encoding="utf-8") as nf:
+            nm = json.load(nf)
+        n_pub = str(nm.get("authority_public_key", "")).strip()
+        n_sig = str(nm.get("signature", "")).strip()
+        n_ver = str(nm.get("version", "")).strip()
+        n_exp_sha = str(nm.get("node_runner_sha256", "")).strip().lower()
+        if n_pub.lower() != RELEASE_AUTHORITY_PUBKEY.lower() or public_key_to_address(n_pub) != RELEASE_AUTHORITY_ADDRESS:
+            print("⛔ UYARI: node_integrity.json Release Authority açık anahtarı geçersiz!")
+            return False
+        if not verify_signature(RELEASE_AUTHORITY_PUBKEY, f"LOCKTRACE_NODE_RELEASE:{n_ver}:{n_exp_sha}", n_sig):
+            print("⛔ UYARI: node_integrity.json ECDSA imzası geçersiz!")
+            return False
+        if not os.path.exists(node_runner_path):
+            print("⛔ UYARI: node_runner.py bulunamadı!")
+            return False
+        actual_node_sha = hashlib.sha256(canonical_file_bytes(node_runner_path)).hexdigest()
+        if actual_node_sha != n_exp_sha:
+            print("⛔ UYARI: node_runner.py SHA-256 özeti node_integrity.json ile uyuşmuyor!")
+            return False
+
+    print("✅ [DOĞRULANDI] LockTrace Frontend & Node SHA-256 Checksum & ECDSA İmzası Geçerli!")
     print(f"   Sürüm            : v{ver}")
     print(f"   index.html SHA256: {actual_index_sha}")
     print(f"   IPFS CIDv1       : ipfs://{expected_cid}")

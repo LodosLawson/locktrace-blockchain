@@ -107,6 +107,8 @@ class BridgeRelayer:
         self.db_path = db_path
         self.chain_db_path = chain_db_path if os.path.exists(chain_db_path) else db_path
         self.key_path = key_path
+        self._schema_ensured = False
+        self._bridge_manager = None
         if not HAS_WEB3:
             self.w3 = None
             self.contract = None
@@ -273,6 +275,7 @@ class BridgeRelayer:
                 continue
             if self._minted_last_24h() + net_amt_dec > DAILY_MINT_LIMIT_BCT:
                 logger.warning(f"Bridge {bridge_id}: rolling 24h mint cap {DAILY_MINT_LIMIT_BCT} BCT reached. Deferring.")
+                self._defer_without_penalty(bridge_id, 60.0)
                 continue
 
             # L1 Finality & Proof-of-Reserve Vault Credit Verification:
@@ -294,6 +297,7 @@ class BridgeRelayer:
                         self._set_status(bridge_id, "STALLED", "L1 lock not yet sealed; will auto-resume once confirmed.")
                     else:
                         logger.info(f"Bridge {bridge_id}: L1 lock tx {clean_l1[:16]}... not yet sealed in a block. Deferring mint.")
+                        self._defer_without_penalty(bridge_id, 15.0)
                     continue
 
                 # Strict 1:1 Proof-of-Reserve invariant: verify recipient is BRIDGE_VAULT and cap mint <= actual vault credit
@@ -329,6 +333,7 @@ class BridgeRelayer:
                 is_finalized = depth >= min_l1_confs
                 if not is_finalized:
                     logger.info(f"Bridge {bridge_id}: Block #{l1_b_idx} awaiting L1 finality (attestations: {att_c}, depth: {depth}/{min_l1_confs}). Deferring mint.")
+                    self._defer_without_penalty(bridge_id, 15.0)
                     continue
             except Exception as _f_err:
                 logger.warning(f"Could not verify L1 finality for {bridge_id}: {_f_err}. Deferring mint.")
@@ -354,7 +359,9 @@ class BridgeRelayer:
             tx_evm = self._mint_on_base(evm_dest, amt_wei, l1_hash, bridge_id=bridge_id)
 
             if tx_evm:
-                if tx_evm == "ATTESTED_AWAITING_QUORUM":
+                if tx_evm == "KEEP_MINTING":
+                    logger.info(f"Bridge {bridge_id}: Keeping MINTING state pending RPC quorum reconciliation.")
+                elif tx_evm == "ATTESTED_AWAITING_QUORUM":
                     self._set_status(bridge_id, "ATTESTED", "Attested by relayer; awaiting M-of-N quorum completion.")
                 elif tx_evm == "ALREADY_PROCESSED_ON_CHAIN":
                     self._mark_completed(bridge_id, "PREVIOUSLY_MINTED_ON_BASE")
@@ -432,13 +439,14 @@ class BridgeRelayer:
             # Wait for receipt
             receipt = self.w3.eth.wait_for_transaction_receipt(raw_hash, timeout=30)
             if receipt["status"] == 1:
-                # Verify M-of-N quorum completion: only treat as minted if processedL1Transactions is now True
+                # Verify M-of-N quorum completion: fail closed on RPC error (keep MINTING for reconciliation next cycle)
                 try:
                     if not self.contract.functions.processedL1Transactions(clean_l1_hash).call():
                         logger.info(f"Base Tx {tx_hash_hex} attested L1 tx {clean_l1_hash[:12]} (awaiting M-of-N quorum).")
                         return "ATTESTED_AWAITING_QUORUM"
-                except Exception:
-                    pass
+                except Exception as q_err:
+                    logger.warning(f"Quorum check RPC error for {tx_hash_hex}; keeping MINTING for next cycle reconciliation: {q_err}")
+                    return "KEEP_MINTING"
                 return tx_hash_hex
             else:
                 logger.error(f"Base transaction failed or reverted: {tx_hash_hex}")
@@ -451,9 +459,17 @@ class BridgeRelayer:
             return None
 
     def _ensure_bridge_schema(self):
-        """Ensures v2.27.0 retry/backoff & scanner tables exist on the bridge SQLite database."""
-        if not os.path.exists(self.db_path):
+        """Ensures v2.27.0 retry/backoff & scanner tables exist on the bridge SQLite database (runs once per process)."""
+        if self._schema_ensured or not os.path.exists(self.db_path):
             return
+        try:
+            from core.bridge import BridgeManager
+            if self._bridge_manager is None:
+                self._bridge_manager = BridgeManager(db_path=self.db_path)
+            self._schema_ensured = True
+            return
+        except Exception:
+            pass
         conn = sqlite3.connect(self.db_path, timeout=30.0)
         try:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(bridge_transactions)").fetchall()}
@@ -471,8 +487,21 @@ class BridgeRelayer:
                         updated_at REAL NOT NULL DEFAULT 0.0
                     )
                 """)
+            self._schema_ensured = True
         except Exception as e:
             logger.debug(f"Bridge schema check skipped: {e}")
+        finally:
+            conn.close()
+
+    def _defer_without_penalty(self, bridge_id: str, delay_seconds: float = 15.0):
+        """Advances next_retry_at briefly without incrementing retry_count so deferred orders never starve the LIMIT 10 queue."""
+        conn = sqlite3.connect(self.db_path, timeout=30.0)
+        try:
+            with conn:
+                conn.execute(
+                    "UPDATE bridge_transactions SET next_retry_at = ? WHERE bridge_id = ?",
+                    (time.time() + max(5.0, float(delay_seconds)), bridge_id),
+                )
         finally:
             conn.close()
 
@@ -545,8 +574,9 @@ class BridgeRelayer:
                         if int(rcpt.get("status", 0)) == 1:
                             try:
                                 processed_on_chain = bool(self.contract.functions.processedL1Transactions(clean_l1).call())
-                            except Exception:
-                                processed_on_chain = True
+                            except Exception as q_err:
+                                logger.warning(f"Deferring MINTING reconciliation for {bid} due to quorum RPC error: {q_err}")
+                                continue
                             if processed_on_chain:
                                 self._mark_completed(bid, tx_evm)
                             else:
@@ -556,14 +586,15 @@ class BridgeRelayer:
                             self._reset_minting_to_locked(bid, f"Previous Base mint tx reverted ({tx_evm[:16]}).")
                             self._schedule_backoff(bid, "Previous Base mint tx reverted; scheduled for retry.")
                             continue
-                # If no receipt after 180s, check contract directly before releasing lock
+                # If no receipt after 180s, verify contract & mempool state (fail-closed on RPC errors)
                 if age > 180:
                     try:
                         if clean_l1 and self.contract.functions.processedL1Transactions(clean_l1).call():
                             self._mark_completed(bid, tx_evm or "PREVIOUSLY_MINTED_ON_BASE")
                             continue
-                    except Exception:
-                        pass
+                    except Exception as c_err:
+                        logger.warning(f"Deferring MINTING timeout reset for {bid} due to RPC error: {c_err}")
+                        continue
                     self._reset_minting_to_locked(bid, "Timed out awaiting Base receipt; re-queued with backoff.")
                     self._schedule_backoff(bid, "Timed out awaiting Base receipt; re-queued with backoff.")
             except Exception as ex:
@@ -612,29 +643,32 @@ class BridgeRelayer:
             return 0
 
         enqueued = 0
-        bm = BridgeManager(db_path=self.db_path)
-        for ev in events:
-            recip = str(ev.get("recipient") or "").strip()
-            amt = float(ev.get("amount_bct") or 0.0)
-            sender = str(ev.get("sender") or "").strip()
-            txh = str(ev.get("tx_hash") or "").strip().lower()
-            log_idx = int(ev.get("log_index", 0) or 0)
-            if not (re.match(r"^BCT[0-9a-fA-F]{40}$", recip) and not re.match(r"^BCT0{40}$", recip, re.IGNORECASE)):
-                continue
-            if amt < 1.0 or not txh:
-                continue
-            res = bm.create_bridge_order(
-                direction="EVM_TO_L1",
-                bct_address=recip,
-                evm_address=sender,
-                amount_bct=amt,
-                chain="base",
-                tx_hash_evm=txh,
-                allow_verified_burn_override=True,
-                evm_log_index=log_idx,
-            )
-            if res.get("success"):
-                enqueued += 1
+        if events:
+            if self._bridge_manager is None:
+                self._bridge_manager = BridgeManager(db_path=self.db_path)
+            bm = self._bridge_manager
+            for ev in events:
+                recip = str(ev.get("recipient") or "").strip()
+                amt = float(ev.get("amount_bct") or 0.0)
+                sender = str(ev.get("sender") or "").strip()
+                txh = str(ev.get("tx_hash") or "").strip().lower()
+                log_idx = int(ev.get("log_index", 0) or 0)
+                if not (re.match(r"^BCT[0-9a-fA-F]{40}$", recip) and not re.match(r"^BCT0{40}$", recip, re.IGNORECASE)):
+                    continue
+                if amt < 1.0 or not txh:
+                    continue
+                res = bm.create_bridge_order(
+                    direction="EVM_TO_L1",
+                    bct_address=recip,
+                    evm_address=sender,
+                    amount_bct=amt,
+                    chain="base",
+                    tx_hash_evm=txh,
+                    allow_verified_burn_override=True,
+                    evm_log_index=log_idx,
+                )
+                if res.get("success"):
+                    enqueued += 1
 
         conn = sqlite3.connect(self.db_path, timeout=30.0)
         try:
@@ -666,7 +700,7 @@ class BridgeRelayer:
         try:
             rows = conn.execute(
                 "SELECT net_amount FROM bridge_transactions WHERE direction = 'L1_TO_EVM' "
-                "AND status = 'COMPLETED' AND updated_at >= ?", (time.time() - 86400,)).fetchall()
+                "AND status IN ('COMPLETED', 'MINTING', 'ATTESTED') AND updated_at >= ?", (time.time() - 86400,)).fetchall()
             return sum((Decimal(str(r[0] or 0)) for r in rows), Decimal("0"))
         finally:
             conn.close()
@@ -692,15 +726,22 @@ class BridgeRelayer:
             chain_conn.close()
             conn.close()
 
-    def _mark_completed(self, bridge_id: str, tx_hash_evm: str):
+    def _mark_completed(self, bridge_id: str, tx_hash_evm: str, tx_hash_l1: str = ""):
         conn = sqlite3.connect(self.db_path, timeout=30.0)
         try:
             with conn:
-                conn.execute("""
-                    UPDATE bridge_transactions
-                    SET status = 'COMPLETED', tx_hash_evm = ?, updated_at = ?
-                    WHERE bridge_id = ?
-                """, (tx_hash_evm, time.time(), bridge_id))
+                if tx_hash_l1:
+                    conn.execute("""
+                        UPDATE bridge_transactions
+                        SET status = 'COMPLETED', tx_hash_evm = ?, tx_hash_l1 = COALESCE(NULLIF(?, ''), tx_hash_l1), updated_at = ?
+                        WHERE bridge_id = ?
+                    """, (tx_hash_evm, tx_hash_l1, time.time(), bridge_id))
+                else:
+                    conn.execute("""
+                        UPDATE bridge_transactions
+                        SET status = 'COMPLETED', tx_hash_evm = ?, updated_at = ?
+                        WHERE bridge_id = ?
+                    """, (tx_hash_evm, time.time(), bridge_id))
         finally:
             conn.close()
 
@@ -782,6 +823,7 @@ class BridgeRelayer:
                 api_base = os.environ.get("LOCKTRACE_API_URL", "http://127.0.0.1:5000").rstrip("/")
                 req_data = json.dumps({
                     "evm_tx_hash": evm_hash,
+                    "evm_log_index": int(r["evm_log_index"] or 0),
                     "bct_address": bct_dest,
                     "amount": amt,
                     "evm_sender": evm_sender
@@ -796,7 +838,8 @@ class BridgeRelayer:
                     with urllib.request.urlopen(req, timeout=35) as resp:
                         resp_json = json.loads(resp.read().decode("utf-8"))
                         if resp_json.get("success") or (resp_json.get("data") or {}).get("already_unlocked") is True:
-                            self._mark_completed(bridge_id, evm_hash)
+                            l1_txh = str((resp_json.get("data") or {}).get("l1_tx_hash") or "")
+                            self._mark_completed(bridge_id, evm_hash, tx_hash_l1=l1_txh)
                             processed += 1
                             logger.info(f"Bridge {bridge_id} EVM->L1 unlock SUCCESS: {amt} BCT to {bct_dest}")
                         else:

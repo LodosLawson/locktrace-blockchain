@@ -1215,6 +1215,8 @@ class Blockchain:
         if new_fee > min_fee_val and min_fee_idx >= 0:
             evicted = self.pending_transactions.pop(min_fee_idx)
             self._removed_mempool_hashes.append(evicted.hash())
+            self.total_transactions = max(0, self.total_transactions - 1)
+            self.total_fees_collected = max(0.0, round(self.total_fees_collected - min_fee_val, 8))
             logger.info(
                 f"Mempool RBF Eviction: Evicted tx {evicted.hash()[:10]} (fee {min_fee_val:.6f}) "
                 f"for higher priority tx {tx.hash()[:10]} (fee {new_fee:.6f})"
@@ -1222,6 +1224,8 @@ class Blockchain:
             self.pending_transactions.append(tx)
             return True, "Transaction admitted via priority mempool eviction"
 
+        if min_fee_idx < 0:
+            return False, "Mempool is at full capacity (5,000 protected protocol txs). Please retry in a few seconds."
         return False, f"Mempool is at full capacity (5,000 txs). Higher transaction fee required (> {min_fee_val:.6f} BCT) for priority inclusion."
 
     def create_transaction(self, sender: str, receiver: str,
@@ -4542,11 +4546,12 @@ class Blockchain:
             }
 
     def execute_bridge_unlock(self, recipient_address: str, amount_bct: float,
-                              evm_tx_hash: str, evm_sender: str = "") -> Tuple[bool, str, Optional[dict]]:
+                              evm_tx_hash: str, evm_sender: str = "",
+                              evm_log_index: Optional[int] = None) -> Tuple[bool, str, Optional[dict]]:
         """
         Executes verified Layer-1 unlock after wBCT burn on Base Mainnet.
         Transfers native BCT from BRIDGE_VAULT_ADDRESS (or TREASURY) to recipient_address.
-        Strictly idempotent: Prevents double-unlocking the same evm_tx_hash.
+        Strictly idempotent: Prevents double-unlocking the same (evm_tx_hash, evm_log_index).
         """
         with self.lock:
             self._load_state()
@@ -4561,14 +4566,25 @@ class Blockchain:
             clean_hash = (evm_tx_hash or "").strip().lower()
             if not clean_hash:
                 return False, "EVM transaction hash is required.", None
+            clean_log_idx = int(evm_log_index) if evm_log_index is not None else None
 
-            # Deduplication: Ensure this EVM tx hash hasn't already been unlocked
+            def _unlock_matches(tx_obj) -> bool:
+                if tx_obj.tx_type != "bridge_unlock" or not isinstance(tx_obj.extra_data, dict):
+                    return False
+                if str(tx_obj.extra_data.get("evm_tx_hash", "")).strip().lower() != clean_hash:
+                    return False
+                existing_idx = tx_obj.extra_data.get("evm_log_index")
+                if clean_log_idx is None or existing_idx is None:
+                    return True
+                return int(existing_idx) == clean_log_idx
+
+            # Deduplication: Ensure this (evm_tx_hash, evm_log_index) hasn't already been unlocked
             for block in self.chain:
                 for tx in block.transactions:
-                    if tx.tx_type == "bridge_unlock" and tx.extra_data and str(tx.extra_data.get("evm_tx_hash", "")).lower() == clean_hash:
+                    if _unlock_matches(tx):
                         return False, "This EVM burn transaction has already been processed (Replay blocked).", None
             for tx in self.pending_transactions:
-                if tx.tx_type == "bridge_unlock" and tx.extra_data and str(tx.extra_data.get("evm_tx_hash", "")).lower() == clean_hash:
+                if _unlock_matches(tx):
                     return False, "This EVM burn transaction is pending in mempool.", None
 
             try:
@@ -4603,13 +4619,16 @@ class Blockchain:
                 "direction": "EVM_TO_L1",
                 "timestamp": time.time()
             }
+            if clean_log_idx is not None:
+                extra_data["evm_log_index"] = clean_log_idx
 
+            unlock_sig = f"BRIDGE_UNLOCK:{clean_hash}:{clean_log_idx}" if clean_log_idx is not None else f"BRIDGE_UNLOCK:{clean_hash}"
             unlock_tx = Transaction(
                 sender=sender_vault,
                 receiver=clean_recipient,
                 amount=amount_bct,
                 fee=0.0,
-                signature=f"BRIDGE_UNLOCK:{clean_hash}",
+                signature=unlock_sig,
                 tx_type="bridge_unlock",
                 extra_data=extra_data
             )
@@ -5282,29 +5301,39 @@ class Blockchain:
         available_stakes = dict(self._confirmed_stakes_map)
         available_units = dict(self._confirmed_units_map)
 
-        # Collect already-confirmed bridge_unlock EVM hashes to prevent duplicate block inclusion
-        seen_bridge_evm_hashes = set()
+        # Collect already-confirmed bridge_unlock (evm_tx_hash, evm_log_index) pairs to prevent duplicate block inclusion
+        seen_bridge_evm_keys = set()
         if any(tx.tx_type == "bridge_unlock" for tx in self.pending_transactions):
             for _blk in self.chain:
                 for _ctx in _blk.transactions:
                     if _ctx.tx_type == "bridge_unlock" and isinstance(_ctx.extra_data, dict):
                         _eh = str(_ctx.extra_data.get("evm_tx_hash", "")).strip().lower()
                         if _eh:
-                            seen_bridge_evm_hashes.add(_eh)
+                            _li = _ctx.extra_data.get("evm_log_index")
+                            seen_bridge_evm_keys.add((_eh, int(_li) if _li is not None else None))
 
         valid_txs: List[Transaction] = []
         evict_hashes = set()
         for tx in self.pending_transactions:
             if tx.tx_type == "bridge_unlock":
                 amt_u = _to_units(tx.amount)
-                evm_h = str((tx.extra_data or {}).get("evm_tx_hash", "")).strip().lower() if isinstance(tx.extra_data, dict) else ""
-                if amt_u <= 0 or amt_u > bridge_vault_u or (evm_h and evm_h in seen_bridge_evm_hashes):
-                    logger.warning(f"[CONSENSUS GUARD] Evicting insolvent or duplicate bridge_unlock tx {tx.hash()[:10]} (evm={evm_h[:12]})")
+                ex_d = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+                evm_h = str(ex_d.get("evm_tx_hash", "")).strip().lower()
+                log_i = int(ex_d["evm_log_index"]) if ex_d.get("evm_log_index") is not None else None
+                is_dup = bool(
+                    evm_h and (
+                        (evm_h, log_i) in seen_bridge_evm_keys
+                        or (evm_h, None) in seen_bridge_evm_keys
+                        or (log_i is None and any(k[0] == evm_h for k in seen_bridge_evm_keys))
+                    )
+                )
+                if amt_u <= 0 or amt_u > bridge_vault_u or is_dup:
+                    logger.warning(f"[CONSENSUS GUARD] Evicting insolvent or duplicate bridge_unlock tx {tx.hash()[:10]} (evm={evm_h[:12]}, log={log_i})")
                     evict_hashes.add(tx.hash())
                     continue
                 bridge_vault_u -= amt_u
                 if evm_h:
-                    seen_bridge_evm_hashes.add(evm_h)
+                    seen_bridge_evm_keys.add((evm_h, log_i))
             elif tx.tx_type == "validator_unstake":
                 rec = normalize_bct_address(tx.receiver)
                 snd = normalize_bct_address(tx.sender)
@@ -6547,6 +6576,7 @@ class Blockchain:
         timestamp: Optional[float] = None,
         hashrate_hs: float = 0.0,
         client_ip: str = "",
+        require_auth_for_new: bool = False,
     ) -> dict:
         with self.lock:
             self._load_state()
@@ -6583,6 +6613,8 @@ class Blockchain:
             if existing and existing.get("owner_public_key"):
                 if not auth_ok or existing["owner_public_key"] != clean_pub:
                     raise PermissionError("This node_id is registered to another cryptographic ECDSA key!")
+            elif not existing and require_auth_for_new and not auth_ok:
+                raise PermissionError("Unknown node_id requires valid ECDSA authentication to register.")
 
             if not existing and len(self.nodes) >= 200:
                 removable = sorted(
@@ -6829,9 +6861,9 @@ class Blockchain:
         elif tx.tx_type == "bns_set_price" and tx.extra_data:
             name = tx.extra_data.get("name")
             price = float(tx.extra_data.get("price", 0.0))
-            owner_chk = normalize_bct_address(tx.extra_data.get("owner", tx.sender))
+            owner_chk = normalize_bct_address(tx.extra_data.get("owner") or tx.sender)
             if name and name in bns_records:
-                if owner_chk and bns_records[name].get("owner") != owner_chk:
+                if not owner_chk or bns_records[name].get("owner") != owner_chk:
                     return
                 bns_records[name]["sale_price"] = price
                 bns_records[name]["updated_at"] = tx.timestamp
@@ -6934,6 +6966,10 @@ class Blockchain:
             amount = float(tx.extra_data.get("amount", tx.amount))
             if name and name in bns_records:
                 rec = bns_records[name]
+                offers_map = rec.get("offers") if isinstance(rec.get("offers"), dict) else {}
+                target_off = offers_map.get(offer_id) if offer_id else None
+                if rec.get("owner") != seller or not isinstance(target_off, dict) or target_off.get("status") != "active":
+                    return
                 rec["owner"] = bidder
                 rec["sale_price"] = 0.0
                 rec["updated_at"] = tx.timestamp
@@ -6972,9 +7008,15 @@ class Blockchain:
             status = tx.extra_data.get("status", "cancelled")
             if name and name in bns_records:
                 rec = bns_records[name]
-                if "offers" in rec and isinstance(rec["offers"], dict) and offer_id in rec["offers"]:
-                    rec["offers"][offer_id]["status"] = status
-                    rec["offers"][offer_id]["resolved_at"] = tx.timestamp
+                offers_map = rec.get("offers") if isinstance(rec.get("offers"), dict) else {}
+                target_off = offers_map.get(offer_id) if offer_id else None
+                if not isinstance(target_off, dict) or target_off.get("status") != "active":
+                    return
+                off_bidder = normalize_bct_address(target_off.get("bidder", ""))
+                if actor not in (rec.get("owner"), off_bidder):
+                    return
+                target_off["status"] = status
+                target_off["resolved_at"] = tx.timestamp
                 rec["history"].append({
                     "action": f"offer_{status}",
                     "actor": actor,

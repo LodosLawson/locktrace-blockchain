@@ -139,6 +139,6 @@ fn locktrace_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(verify_human_challenge_pow, m)?)?;
     m.add_function(wrap_pyfunction!(verify_chain_links_batch, m)?)?;
     m.add_function(wrap_pyfunction!(is_native_rust_active, m)?)?;
-    m.add("__version__", "2.27.0")?;
+    m.add("__version__", "2.27.1")?;
     Ok(())
 }

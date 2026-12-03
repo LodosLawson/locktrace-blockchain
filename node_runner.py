@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.27.0)
+LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.27.1)
 ============================================================================================
 Run your own independent archival validator, Proof-of-Work miner (Rust Rayon / Multi-Worker CPU),
 and cryptographically verified decentralized Web Wallet on Linux, macOS, or Windows with
@@ -55,7 +55,7 @@ logger = logging.getLogger("LockTraceNode")
 
 DEFAULT_SEED = "https://www.locktrace.space"
 FALLBACK_SEED = "http://129.151.205.219"
-VERSION = "2.27.0"
+VERSION = "2.27.1"
 
 # ═════════════════════════════════════════════════════════════════════
 # HIGH-PERFORMANCE MINING ENGINE (OPENCL GPU & MULTI-WORKER CPU)
@@ -1121,17 +1121,17 @@ class LockTraceNode:
         )
         net_credit_types = (
             "transfer", "space_post", "space_royalty_transfer", "space_royalty_transfer_all",
-            "bns_register", "bns_buy",
+            "bns_register", "bns_buy", "bns_set_price", "bns_set_primary", "bns_offer", "bns_cancel_offer",
             "validator_stake", "validator_unstake",
             "avatar_mint", "avatar_equip",
             "room_create", "room_set_avatar", "room_transfer", "room_verify",
         )
 
         with self.chain_lock:
-            # v2.27.0: If synced from a verified state snapshot, seed baseline balance & nonce and replay only post-snapshot blocks
+            # v2.27.1: snapshot_height is inclusive (tip.index); replay strictly post-snapshot blocks (idx > snapshot_height)
             start_idx = 0
             if self.snapshot_height > 0 and self.snapshot_balances:
-                start_idx = int(self.snapshot_height)
+                start_idx = int(self.snapshot_height) + 1
                 if clean_addr in self.snapshot_balances:
                     units = int(self.snapshot_balances[clean_addr])
                     exists = True
@@ -1153,6 +1153,9 @@ class LockTraceNode:
                     sig_str = str(tx.get("signature", "") or "")
 
                     if tx_type == "wallet_burn":
+                        if receiver == clean_addr:
+                            exists = True
+                            units += amt_u
                         if sender == clean_addr:
                             exists = True
                             units = 0
@@ -1181,7 +1184,7 @@ class LockTraceNode:
                         elif tx_type == "bns_transfer":
                             if receiver == TREASURY_ADDRESS:
                                 units += (amt_u - fee_u)
-                        elif tx_type in ("space_like", "space_comment", "space_follow"):
+                        elif tx_type in ("space_like", "space_comment", "space_follow", "room_topic", "room_reply", "room_upvote"):
                             units += _to_units(extra.get("treasury_cut", 0.0))
                         else:
                             units += amt_u
@@ -1197,12 +1200,29 @@ class LockTraceNode:
                             units -= amt_u
                         if not (tx_type == "validator_unstake" and sig_str and not sig_str.startswith("UNSTAKE_RELEASE_")):
                             nonce += 1
-                    if tx_type in ("space_like", "space_comment") and extra.get("author") == clean_addr:
-                        exists = True
-                        units += _to_units(extra.get("author_cut", 0.0))
-                    elif tx_type == "space_follow" and extra.get("target") == clean_addr:
-                        exists = True
-                        units += _to_units(extra.get("creator_cut", 0.0))
+                    if tx_type in ("space_like", "space_comment"):
+                        roy_target = _normalize_bct_address(str(extra.get("royalty_recipient") or extra.get("author") or ""))
+                        if roy_target == clean_addr:
+                            exists = True
+                            units += _to_units(extra.get("author_cut", 0.0))
+                    elif tx_type == "space_follow":
+                        follow_target = _normalize_bct_address(str(extra.get("royalty_recipient") or extra.get("target") or ""))
+                        if follow_target == clean_addr:
+                            exists = True
+                            units += _to_units(extra.get("creator_cut", 0.0))
+                    elif tx_type in ("room_topic", "room_reply", "room_upvote"):
+                        rc_addr = _normalize_bct_address(str(extra.get("room_creator", "")))
+                        if rc_addr and rc_addr == clean_addr:
+                            exists = True
+                            units += _to_units(extra.get("room_creator_cut", 0.0))
+                        ta_addr = _normalize_bct_address(str(extra.get("topic_author", "")))
+                        if ta_addr and ta_addr == clean_addr:
+                            exists = True
+                            units += _to_units(extra.get("topic_author_cut", 0.0))
+                        au_addr = _normalize_bct_address(str(extra.get("author", "")))
+                        if au_addr and au_addr == clean_addr and tx_type == "room_upvote":
+                            exists = True
+                            units += _to_units(extra.get("author_cut", 0.0))
                     if clean_addr == TREASURY_ADDRESS and tx_type in fee_bearing and fee_u > 0:
                         units += fee_u
 
@@ -2131,7 +2151,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-4zUJKWr4t8eQDupxTmco2fdqS0xRtLFSjwT9XJe50h0=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-SaYgoxrXb1ELrnw3ksf1hvpcvSTxYUC6x7n8lygaIHE=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -2754,7 +2774,39 @@ class LockTraceNode:
                 pass
 
     # ── Local Archival Storage & Block Verification ───────────────
+    def _load_snapshot_state(self):
+        snap_file = os.path.join(self.data_dir, "snapshot_state.json")
+        if not os.path.exists(snap_file):
+            return
+        try:
+            with open(snap_file, "r", encoding="utf-8") as f:
+                st = json.load(f)
+            if isinstance(st, dict) and int(st.get("snapshot_height", 0)) > 0:
+                with self.chain_lock:
+                    self.snapshot_height = int(st["snapshot_height"])
+                    self.snapshot_state_root = str(st.get("snapshot_state_root", ""))
+                    self.snapshot_balances = {str(k): int(v) for k, v in (st.get("snapshot_balances") or {}).items()}
+                    self.snapshot_nonces = {str(k): int(v) for k, v in (st.get("snapshot_nonces") or {}).items()}
+        except Exception:
+            pass
+
+    def _persist_snapshot_state(self):
+        snap_file = os.path.join(self.data_dir, "snapshot_state.json")
+        tmp_file = f"{snap_file}.{os.getpid()}.{threading.get_ident()}.tmp"
+        with self._persist_lock:
+            with self.chain_lock:
+                payload = {
+                    "snapshot_height": int(self.snapshot_height),
+                    "snapshot_state_root": str(self.snapshot_state_root or ""),
+                    "snapshot_balances": dict(self.snapshot_balances),
+                    "snapshot_nonces": dict(self.snapshot_nonces),
+                }
+            with open(tmp_file, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+            os.replace(tmp_file, snap_file)
+
     def _load_local_chain(self):
+        self._load_snapshot_state()
         chain_file = os.path.join(self.data_dir, "archival_chain.json")
         if not os.path.exists(chain_file):
             return
@@ -3113,6 +3165,36 @@ class LockTraceNode:
         balances = snap.get("balances", {})
         wallets = snap.get("wallets", {})
         bns = snap.get("bns_records", snap.get("bns_domains", {}))
+        if not isinstance(balances, dict) or not isinstance(wallets, dict):
+            return False
+
+        # v2.27.1: Enforce finite non-negative balances & TOTAL_SUPPLY conservation
+        total_bal = 0.0
+        for _k, _v in balances.items():
+            try:
+                fv = float(_v)
+            except (TypeError, ValueError):
+                return False
+            if not math.isfinite(fv) or fv < 0:
+                print(" [WARN] State snapshot contains invalid/negative balance! Rejecting snapshot.")
+                return False
+            total_bal += fv
+        if total_bal > (TOTAL_SUPPLY + 1.0):
+            print(f" [WARN] State snapshot exceeds TOTAL_SUPPLY ({total_bal:.2f} > {TOTAL_SUPPLY})! Rejecting snapshot.")
+            return False
+
+        # Verify Release Authority ECDSA signature when present (fail closed on forged signature)
+        auth_sig = str(snap.get("authority_signature", "")).strip()
+        auth_pub = str(snap.get("authority_public_key", "")).strip()
+        snap_blk_hash = str(snap.get("snapshot_block_hash", "")).strip().lower()
+        if auth_sig or auth_pub:
+            if auth_pub.lower() != RELEASE_AUTHORITY_PUBKEY.lower():
+                print(" [WARN] State snapshot authority_public_key does not match RELEASE_AUTHORITY_PUBKEY! Rejecting.")
+                return False
+            snap_msg = f"LOCKTRACE_STATE_SNAPSHOT:{height}:{snap_blk_hash}:{declared_root}"
+            if not PureSecp256k1.verify_sha256(RELEASE_AUTHORITY_PUBKEY, snap_msg, auth_sig):
+                print(" [WARN] State snapshot ECDSA authority signature invalid! Rejecting.")
+                return False
 
         sorted_balances = sorted((k, round(float(v), 8)) for k, v in balances.items())
         sorted_wallets = sorted((k, int(w.get("nonce", 0))) for k, w in wallets.items() if isinstance(w, dict))
@@ -3141,19 +3223,15 @@ class LockTraceNode:
             # Sync rolling window of latest 1,000 blocks
             self.local_height = max(0, height - 1000)
 
-        print(f"\n [FAST SYNC v2.27.0] Verified Decentralized State Root @ Height #{height} ({declared_root[:12]}...). Baseline loaded ({len(self.snapshot_balances)} accounts).")
+        self._persist_snapshot_state()
+        print(f"\n [FAST SYNC v2.27.1] Verified Decentralized State Root @ Height #{height} ({declared_root[:12]}...). Baseline persisted ({len(self.snapshot_balances)} accounts).")
         return True
 
     def verify_own_integrity(self, manifest: Optional[dict] = None) -> tuple:
         """
-        v2.27.0: Cryptographically verifies this node_runner.py file against the Release Authority-signed
-        node_integrity.json manifest (SECP256k1 ECDSA + LF-normalized SHA-256).
+        v2.27.1: Cryptographically verifies this node_runner.py file against the Release Authority-signed
+        node_integrity.json manifest (SECP256k1 ECDSA + LF-normalized SHA-256 + version parity).
         """
-        release_pub = (
-            "5e3686d4e64119cc049dd966e57150a04db4160a335610c8740748ba618c0023"
-            "21a5882ed90bfd5597bc144a7c4926369aec9b89070d3d337819d6626c67a150"
-        )
-        release_addr = "BCT885bc383a03ebed0aa11cedfbfac0d52be3d4080"
         node_path = os.path.abspath(__file__)
         if manifest is None:
             local_manifest = os.path.join(os.path.dirname(node_path), "frontend", "node_integrity.json")
@@ -3167,29 +3245,11 @@ class LockTraceNode:
                 res = self.request("/node_integrity.json", timeout=6.0)
                 if isinstance(res, dict) and res.get("node_runner_sha256"):
                     manifest = res
-        if not isinstance(manifest, dict):
-            return False, "node_integrity.json manifest unavailable"
-
-        pub = str(manifest.get("authority_public_key", "")).strip()
-        sig = str(manifest.get("signature", "")).strip()
-        ver = str(manifest.get("version", "")).strip()
-        expected_sha = str(manifest.get("node_runner_sha256", "")).strip().lower()
-        if pub != release_pub or PureSecp256k1.public_key_to_address(pub) != release_addr:
-            return False, "Invalid Release Authority public key in node_integrity.json"
-
-        canonical_payload = f"LOCKTRACE_NODE_RELEASE:{ver}:{expected_sha}"
-        if not PureSecp256k1.verify_sha256(release_pub, canonical_payload, sig):
-            return False, "Invalid ECDSA Release Authority signature on node_integrity.json"
-
-        with open(node_path, "rb") as f:
-            actual_sha = hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
-        if actual_sha != expected_sha:
-            return False, f"node_runner.py SHA-256 mismatch (expected {expected_sha[:12]}..., got {actual_sha[:12]}...)"
-        return True, f"Official LockTrace Node v{ver} verified ({actual_sha[:12]}...)"
+        return verify_node_runner_manifest_standalone(node_path, manifest)
 
     def reorg_to_common_ancestor(self, max_rollback: int = 32) -> bool:
         """
-        v2.27.0: Fork-Choice / Reorg Recovery.
+        v2.27.1: Fork-Choice / Reorg Recovery.
         When a newly fetched block fails previous_hash linkage against our local tip, walks back up to
         max_rollback blocks against the seed chain to find the common ancestor, prunes orphaned blocks,
         and resets local_height for clean re-sync.
@@ -3223,13 +3283,17 @@ class LockTraceNode:
                 pruned += 1
             self.local_height = common_idx + 1
             self.integrity_ok = True
+            if self.snapshot_height > 0 and common_idx < self.snapshot_height:
+                self.snapshot_height = 0
+                self.snapshot_balances = {}
+                self.snapshot_nonces = {}
         if pruned > 0:
             self._persist_local_chain()
-            print(f" [REORG RECOVERY v2.27.0] Rolled back {pruned} orphaned block(s) to common ancestor #{common_idx}.")
+            print(f" [REORG RECOVERY v2.27.1] Rolled back {pruned} orphaned block(s) to common ancestor #{common_idx}.")
         return pruned > 0
 
     def sync_chain(self):
-        if self.sync_mode == "snapshot" and self.local_height == 0:
+        if self.sync_mode == "snapshot" and (self.local_height == 0 or (0 not in self.chain_by_index and self.snapshot_height == 0)):
             self.sync_state_snapshot()
         cursor = self.local_height
         reorg_attempted = False
@@ -3556,6 +3620,49 @@ class LockTraceNode:
             print("\n[INFO] LockTrace Decentralized Node stopped cleanly.")
 
 
+def verify_node_runner_manifest_standalone(node_path: str, manifest: Optional[dict] = None, seed_url: str = DEFAULT_SEED) -> tuple:
+    """Read-only zero-side-effect verifier for node_runner.py against Release Authority-signed node_integrity.json."""
+    if manifest is None:
+        local_manifest = os.path.join(os.path.dirname(os.path.abspath(node_path)), "frontend", "node_integrity.json")
+        if os.path.exists(local_manifest):
+            try:
+                with open(local_manifest, "r", encoding="utf-8") as f:
+                    manifest = json.load(f)
+            except Exception:
+                manifest = None
+        if manifest is None and seed_url:
+            try:
+                req = urllib.request.Request(
+                    f"{seed_url.rstrip('/')}/node_integrity.json",
+                    headers={"User-Agent": f"LockTraceNode/{VERSION}"},
+                )
+                with urllib.request.urlopen(req, timeout=6.0) as resp:
+                    manifest = json.loads(resp.read().decode("utf-8"))
+            except Exception:
+                manifest = None
+    if not isinstance(manifest, dict):
+        return False, "node_integrity.json manifest unavailable"
+
+    pub = str(manifest.get("authority_public_key", "")).strip()
+    sig = str(manifest.get("signature", "")).strip()
+    ver = str(manifest.get("version", "")).strip()
+    expected_sha = str(manifest.get("node_runner_sha256", "")).strip().lower()
+    if pub.lower() != RELEASE_AUTHORITY_PUBKEY.lower() or PureSecp256k1.public_key_to_address(pub) != RELEASE_AUTHORITY_ADDRESS:
+        return False, "Invalid Release Authority public key in node_integrity.json"
+    if ver and ver != VERSION:
+        return False, f"node_integrity.json version mismatch (manifest v{ver} != node v{VERSION})"
+
+    canonical_payload = f"LOCKTRACE_NODE_RELEASE:{ver}:{expected_sha}"
+    if not PureSecp256k1.verify_sha256(RELEASE_AUTHORITY_PUBKEY, canonical_payload, sig):
+        return False, "Invalid ECDSA Release Authority signature on node_integrity.json"
+
+    with open(node_path, "rb") as f:
+        actual_sha = hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
+    if actual_sha != expected_sha:
+        return False, f"node_runner.py SHA-256 mismatch (expected {expected_sha[:12]}..., got {actual_sha[:12]}...)"
+    return True, f"Official LockTrace Node v{ver} verified ({actual_sha[:12]}...)"
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="LockTrace Decentralized P2P Validator, PoW Miner & Verified Web Server")
     parser.add_argument("--name", default="", help="Custom display name for your node")
@@ -3578,6 +3685,16 @@ if __name__ == "__main__":
     parser.add_argument("--verify-integrity", action="store_true", help="Verify official node_runner.py SHA-256 & ECDSA Release Authority signature and exit")
     parser.add_argument("--dev", action="store_true", help="Development mode (bypasses frontend release signing check)")
     args = parser.parse_args()
+
+    # Read-only zero-side-effect integrity check (does not create ~/.locktrace or wallet files)
+    if getattr(args, "verify_integrity", False):
+        ok_n, msg_n = verify_node_runner_manifest_standalone(os.path.abspath(__file__), seed_url=args.seed)
+        if ok_n:
+            print(f"✅ [VERIFIED] {msg_n}")
+            sys.exit(0)
+        else:
+            print(f"⛔ [UNVERIFIED] {msg_n}")
+            sys.exit(1)
 
     if args.local:
         bind_host = "127.0.0.1"
@@ -3605,15 +3722,6 @@ if __name__ == "__main__":
         miner_engine=args.miner_engine,
         sync_mode=args.sync_mode,
     )
-
-    if getattr(args, "verify_integrity", False):
-        ok_n, msg_n = daemon.verify_own_integrity()
-        if ok_n:
-            print(f"✅ [VERIFIED] {msg_n}")
-            sys.exit(0)
-        else:
-            print(f"⛔ [UNVERIFIED] {msg_n}")
-            sys.exit(1)
 
     if args.verify_frontend:
         res = daemon.verify_frontend_integrity(allow_bootstrap=False)

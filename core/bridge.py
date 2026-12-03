@@ -405,16 +405,16 @@ class BridgeManager:
                     ON bridge_transactions (lower(tx_hash_evm), COALESCE(evm_log_index, 0))
                     WHERE direction = 'EVM_TO_L1' AND tx_hash_evm IS NOT NULL AND tx_hash_evm != '';
                 """)
-            except sqlite3.IntegrityError:
-                pass
+            except sqlite3.IntegrityError as ie:
+                logger.critical(f"Bridge DB unique index idx_bridge_unique_evm_claim_log could not be created (duplicate rows exist): {ie}")
             try:
                 conn.execute("""
                     CREATE UNIQUE INDEX IF NOT EXISTS idx_bridge_unique_l1_lock
                     ON bridge_transactions (lower(tx_hash_l1))
                     WHERE direction = 'L1_TO_EVM' AND tx_hash_l1 IS NOT NULL AND tx_hash_l1 != '';
                 """)
-            except sqlite3.IntegrityError:
-                pass
+            except sqlite3.IntegrityError as ie:
+                logger.critical(f"Bridge DB unique index idx_bridge_unique_l1_lock could not be created (duplicate rows exist): {ie}")
 
     def get_bridge_config(self) -> Dict[str, Any]:
         """Returns public parameters, active contracts, and limits for the bridge."""
@@ -498,39 +498,25 @@ class BridgeManager:
         tx_hash_evm = (tx_hash_evm or "").strip().lower()
         clean_log_idx = max(0, int(evm_log_index or 0))
 
-        # Deduplication check: if order with this (tx_hash_evm, evm_log_index) already exists, validate direction & owner match
-        if tx_hash_evm:
-            with self._get_connection() as conn:
-                existing = conn.execute(
-                    "SELECT * FROM bridge_transactions WHERE lower(tx_hash_evm) = lower(?) AND COALESCE(evm_log_index, 0) = ? LIMIT 1",
-                    (tx_hash_evm, clean_log_idx)
-                ).fetchone()
-                if existing:
-                    ex = dict(existing)
-                    if str(ex.get("direction", "")).upper() != direction:
-                        return {
-                            "success": False,
-                            "error": f"This EVM transaction hash already belongs to a {ex.get('direction')} order and cannot be used for {direction}."
-                        }
-                    if str(ex.get("bct_address", "")).lower() != clean_bct.lower():
-                        return {
-                            "success": False,
-                            "error": "This EVM transaction hash is already bound to a different LockTrace wallet."
-                        }
-                    return {"success": True, "data": ex}
+        # Atomic deduplication + INSERT inside a single SQLite transaction (prevents TOCTOU race)
+        def _validate_existing_evm(ex: dict) -> Dict[str, Any]:
+            if str(ex.get("direction", "")).upper() != direction:
+                return {
+                    "success": False,
+                    "error": f"This EVM transaction hash already belongs to a {ex.get('direction')} order and cannot be used for {direction}."
+                }
+            if str(ex.get("bct_address", "")).lower() != clean_bct.lower():
+                return {
+                    "success": False,
+                    "error": "This EVM transaction hash is already bound to a different LockTrace wallet."
+                }
+            return {"success": True, "data": ex}
 
-        if tx_hash_l1:
-            with self._get_connection() as conn:
-                existing = conn.execute(
-                    "SELECT * FROM bridge_transactions WHERE lower(tx_hash_l1) = lower(?) LIMIT 1",
-                    (tx_hash_l1,)
-                ).fetchone()
-                if existing:
-                    ex = dict(existing)
-                    if (str(ex.get("bct_address", "")).lower() != clean_bct.lower()
-                            or str(ex.get("evm_address", "")).lower() != clean_evm):
-                        return {"success": False, "error": "This Layer-1 lock transaction is already bound to a different bridge order."}
-                    return {"success": True, "data": ex}
+        def _validate_existing_l1(ex: dict) -> Dict[str, Any]:
+            if (str(ex.get("bct_address", "")).lower() != clean_bct.lower()
+                    or str(ex.get("evm_address", "")).lower() != clean_evm):
+                return {"success": False, "error": "This Layer-1 lock transaction is already bound to a different bridge order."}
+            return {"success": True, "data": ex}
 
         # Generate unique deterministic bridge identifier
         seed_str = f"{direction}:{clean_bct}:{clean_evm}:{amount_bct}:{clean_log_idx}:{now}:{os.urandom(8).hex()}"
@@ -541,18 +527,50 @@ class BridgeManager:
         else:
             status = "LOCKED" if tx_hash_l1 else "PENDING"
 
-        with self._get_connection() as conn:
-            conn.execute("""
-                INSERT INTO bridge_transactions (
-                    bridge_id, direction, status, bct_address, evm_address, chain,
-                    amount_bct, fee_bct, net_amount, tx_hash_l1, tx_hash_evm,
-                    created_at, updated_at, evm_log_index
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                bridge_id, direction, status, clean_bct, clean_evm, chain,
-                amount_bct, fee, net, tx_hash_l1 or None, tx_hash_evm or None,
-                now, now, clean_log_idx
-            ))
+        try:
+            with self._get_connection() as conn:
+                if tx_hash_evm:
+                    existing = conn.execute(
+                        "SELECT * FROM bridge_transactions WHERE lower(tx_hash_evm) = lower(?) AND COALESCE(evm_log_index, 0) = ? LIMIT 1",
+                        (tx_hash_evm, clean_log_idx)
+                    ).fetchone()
+                    if existing:
+                        return _validate_existing_evm(dict(existing))
+                if tx_hash_l1:
+                    existing = conn.execute(
+                        "SELECT * FROM bridge_transactions WHERE lower(tx_hash_l1) = lower(?) LIMIT 1",
+                        (tx_hash_l1,)
+                    ).fetchone()
+                    if existing:
+                        return _validate_existing_l1(dict(existing))
+                conn.execute("""
+                    INSERT INTO bridge_transactions (
+                        bridge_id, direction, status, bct_address, evm_address, chain,
+                        amount_bct, fee_bct, net_amount, tx_hash_l1, tx_hash_evm,
+                        created_at, updated_at, evm_log_index
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    bridge_id, direction, status, clean_bct, clean_evm, chain,
+                    amount_bct, fee, net, tx_hash_l1 or None, tx_hash_evm or None,
+                    now, now, clean_log_idx
+                ))
+        except sqlite3.IntegrityError:
+            with self._get_connection() as conn:
+                if tx_hash_evm:
+                    existing = conn.execute(
+                        "SELECT * FROM bridge_transactions WHERE lower(tx_hash_evm) = lower(?) AND COALESCE(evm_log_index, 0) = ? LIMIT 1",
+                        (tx_hash_evm, clean_log_idx)
+                    ).fetchone()
+                    if existing:
+                        return _validate_existing_evm(dict(existing))
+                if tx_hash_l1:
+                    existing = conn.execute(
+                        "SELECT * FROM bridge_transactions WHERE lower(tx_hash_l1) = lower(?) LIMIT 1",
+                        (tx_hash_l1,)
+                    ).fetchone()
+                    if existing:
+                        return _validate_existing_l1(dict(existing))
+            return {"success": False, "error": "Duplicate bridge transaction detected."}
 
         return {
             "success": True,
