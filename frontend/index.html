@@ -29,8 +29,19 @@
     }
     try {
       var _savedSimple = localStorage.getItem('locktrace_ui_simple_mode_v1');
-      if (_savedSimple === 'true' || _savedSimple === '1') {
+      var _isSimpleBoot = (_savedSimple === 'true' || _savedSimple === '1');
+      if (_isSimpleBoot) {
         document.documentElement.classList.add('bloctag-simple-mode');
+      }
+      var _savedTheme = localStorage.getItem('locktrace_simple_theme_v1');
+      if (_savedTheme === 'light') {
+        var _isMobBoot = window.innerWidth <= 1024;
+        document.documentElement.classList.remove('dark');
+        if (_isMobBoot) {
+          document.documentElement.classList.add(_isSimpleBoot ? 'bloctag-simple-light' : 'bloctag-pro-mobile-light');
+        } else {
+          document.documentElement.classList.add('bloctag-web-light');
+        }
       }
     } catch (_e) {}
     window.__bloctagPwaPrompt = null;
@@ -119,7 +130,7 @@
 
   <!-- Stitch Simplified Mobile UI Module (Modular Pro / Simple Mode) -->
   <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=2.26.0" />
-  <script src="/simple-mode/simple-mode.js?v=2.26.0" integrity="sha256-rKPSme6pPCmuwqOPNYooRGlB3IkzVGQhkD7UazPDcAU=" crossorigin="anonymous" defer></script>
+  <script src="/simple-mode/simple-mode.js?v=2.26.0" integrity="sha256-31w07CB0KBBnnF+g5oXbxDSZ/vX7vN674J0nxrNkneg=" crossorigin="anonymous" defer></script>
 
   <!-- Tailwind CSS & Exact Stitch Design Tokens -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -1010,6 +1021,11 @@
       opacity: 1;
       visibility: visible;
       transition: opacity 0.24s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.24s ease;
+    }
+
+    html:is(.bloctag-simple-light, .bloctag-pro-mobile-light, .bloctag-web-light) #bloctag-boot-splash {
+      background: #f7f9fb;
+      color: #191c1e;
     }
 
     html.app-boot-ready #bloctag-boot-splash {
@@ -7329,8 +7345,8 @@
                   services can be compromised by third-party malware. Always record your seed phrase offline on physical
                   media.</div>
                 <div>&bull; <strong>Verify Official URLs:</strong> Always ensure you are accessing <strong
-                    class="text-white">https://locktrace.space</strong> or <strong
-                    class="text-white">https://www.locktrace.space</strong> with a valid TLS certificate.</div>
+                    class="text-on-surface">https://locktrace.space</strong> or <strong
+                    class="text-on-surface">https://www.locktrace.space</strong> with a valid TLS certificate.</div>
                 <div>&bull; <strong>Market &amp; Liquidity Risks:</strong> Digital assets are subject to market
                   volatility. Cross-chain bridging and decentralized exchange liquidity operations may involve slippage
                   and network gas fees.</div>
@@ -7445,8 +7461,8 @@
               <div>
                 <strong class="text-emerald-400 font-semibold">80% Treasury Pool &amp; 20% Mining Reward Split:</strong>
                 When a <code class="text-on-surface font-mono">.bct</code> handle is registered, <strong
-                  class="text-white">80% of paid BCT</strong> returns directly to the Protocol Treasury Vault pool
-                (returned to Treasury pool, not burnt), while the remaining <strong class="text-white">20%</strong>
+                  class="text-on-surface">80% of paid BCT</strong> returns directly to the Protocol Treasury Vault pool
+                (returned to Treasury pool, not burnt), while the remaining <strong class="text-on-surface">20%</strong>
                 returns to active PoW miners and validator nodes.
               </div>
             </div>
@@ -9418,7 +9434,7 @@
           <input autocomplete="off" spellcheck="false"
             class="w-full bg-surface-container-low rounded-xl px-3.5 py-2.5 text-on-surface font-mono placeholder:text-outline/50 focus:outline-none focus:ring-1 focus:ring-secondary border border-outline-variant/15 text-xs"
             id="bnsTransferRecipientInput" placeholder="BCT... recipient address" type="text" />
-          <span class="text-[10px] text-on-surface-variant block">Network transfer fee: <strong class="text-white">0.50
+          <span class="text-[10px] text-on-surface-variant block">Network transfer fee: <strong class="text-on-surface">0.50
               BCT</strong> (80% Treasury locked, 20% miner reward).</span>
         </div>
 
@@ -14532,8 +14548,8 @@
       }
     }
 
-    function disconnectCurrentWallet() {
-      if (!confirm('Are you sure you want to disconnect this wallet?\n(You can restore your wallet anytime with your 12-word recovery phrase)')) {
+    function disconnectCurrentWallet(force = false) {
+      if (!force && !confirm('Are you sure you want to disconnect this wallet?\n(You can restore your wallet anytime with your 12-word recovery phrase)')) {
         return;
       }
       sessionUnlockedKeys = null;
@@ -16786,9 +16802,10 @@
           const isAnon = post.author_bns === 'anonymous' || post.author_bns === 'anon' || Boolean(post.is_anonymous);
           const displayAuthor = isAnon ? '🕵️ Anonim' : (post.author_bns ? '@' + post.author_bns : shortAddr(post.author));
           const initialLetter = isAnon ? '?' : (post.author_bns ? post.author_bns.charAt(0).toUpperCase() : (post.author ? post.author.slice(3, 4).toUpperCase() : 'U'));
-          const av = (!isAnon && post.author_avatar && typeof post.author_avatar.image_url === 'string' && post.author_avatar.image_url.startsWith('/avatars/') && !post.author_avatar.image_url.includes('..')) ? post.author_avatar : null;
+          const av = (!isAnon && post.author_avatar && typeof post.author_avatar.image_url === 'string' && /^\/avatars\/[a-zA-Z0-9_\/.-]+$/.test(post.author_avatar.image_url) && !post.author_avatar.image_url.includes('..')) ? post.author_avatar : null;
+          const safeAvBg = (av && /^#[0-9A-Fa-f]{6}$/.test(String(av.bg_color || ''))) ? String(av.bg_color) : '#10B981';
           const avHtml = av
-            ? `<div class="w-10 h-10 rounded-full overflow-hidden ring-2 ring-primary/40 shrink-0" style="background-color:${escapeHtml(av.bg_color || '#10B981')};"><img src="${escapeHtml(av.image_url)}" alt="avatar" class="w-full h-full object-contain p-0.5" loading="lazy" /></div>`
+            ? `<div class="w-10 h-10 rounded-full overflow-hidden ring-2 ring-primary/40 shrink-0" style="background-color:${safeAvBg};"><img src="${escapeHtml(av.image_url)}" alt="avatar" class="w-full h-full object-contain p-0.5" loading="lazy" /></div>`
             : `<div class="w-10 h-10 rounded-full bg-primary/20 text-primary font-bold flex items-center justify-center ring-2 ring-primary/30 shrink-0">${escapeHtml(initialLetter)}</div>`;
           const authorClick = (!isAnon && post.author) ? `onclick="event.stopPropagation(); openUserProfile('${sanitizeJsAttr(post.author)}')"` : '';
           const txShort = post.tx_hash ? String(post.tx_hash).slice(0, 10) + '...' : 'pending';
@@ -28078,7 +28095,7 @@
         if (ok) {
           closeWalletBurnModal();
           showToast('Cüzdan zincir üzerinde kalıcı olarak yakıldı ve kapatıldı!', 'local_fire_department');
-          if (typeof disconnectCurrentWallet === 'function') disconnectCurrentWallet();
+          if (typeof disconnectCurrentWallet === 'function') disconnectCurrentWallet(true);
         } else {
           showToast((body && body.message) || 'Cüzdan yakma işlemi başarısız.', 'error', true);
         }
@@ -28355,8 +28372,25 @@
         if (!priv || typeof LockTraceCrypto === 'undefined') return;
         const pub = acc.public_key || LockTraceCrypto.derivePublicKeyHex(priv);
         if (!pub) return;
+        const sanitizedPrefs = {
+          comments: prefs && prefs.comments !== false,
+          follows: prefs && prefs.follows !== false,
+          likes: prefs && prefs.likes !== false,
+          staking: Boolean(prefs && prefs.staking),
+          system: Boolean(prefs && prefs.system),
+          transfers: Boolean(prefs && prefs.transfers)
+        };
         const ts = Math.floor(Date.now() / 1000);
-        const msg = `LOCKTRACE_PUSH_PREFS:${acc.address}:${ts}`;
+        let msg = `LOCKTRACE_PUSH_PREFS:${acc.address}:${ts}`;
+        if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
+          const canonicalJson = JSON.stringify(sanitizedPrefs);
+          const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonicalJson));
+          const prefsHash = Array.from(new Uint8Array(digest))
+            .map((b) => b.toString(16).padStart(2, '0'))
+            .join('')
+            .slice(0, 16);
+          msg = `LOCKTRACE_PUSH_PREFS:${acc.address}:${prefsHash}:${ts}`;
+        }
         const sig = LockTraceCrypto.signEcdsaSha256(priv, msg);
         await apiFetch('/notifications/preferences', {
           method: 'POST',
@@ -28365,7 +28399,7 @@
             public_key: pub,
             timestamp: ts,
             signature: sig,
-            preferences: prefs
+            preferences: sanitizedPrefs
           })
         });
       } catch (_e) { }

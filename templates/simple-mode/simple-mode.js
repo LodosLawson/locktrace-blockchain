@@ -6350,9 +6350,12 @@
           await window.setPrimaryBnsHandle(cleanName);
         } else if (typeof window.apiFetch === 'function') {
           if (acc && acc.address) {
+            const authFields = (typeof window.buildSignedAuthPayload === 'function')
+              ? await window.buildSignedAuthPayload(`BNS_SET_PRIMARY:${cleanName}:${acc.address}`)
+              : {};
             await window.apiFetch('/bns/set-primary', {
               method: 'POST',
-              body: JSON.stringify({ name: cleanName, owner: acc.address })
+              body: JSON.stringify(Object.assign({ name: cleanName, owner: acc.address }, authFields))
             });
           }
         }
@@ -7198,10 +7201,11 @@
     _mobilePublicPreviewTab = cleanTab;
 
     closeMobileOnboardingGate();
-    applySimpleModeState(false, false);
     try {
       document.documentElement.classList.add('bloctag-mobile-public-preview');
     } catch (_e) { }
+    applySimpleModeState(false, false);
+    syncSimpleThemeClass();
 
     // Switch strictly to the whitelisted tab without mutating URL hash to non-public routes
     if (typeof window._origSwitchTab === 'function') {
@@ -8102,6 +8106,16 @@
         } else if (fromL && dx > 45 && simpleState.activeScreen === 'SCR-ROOMS') {
           navigateToSimpleScreen('SCR-SPC-03');
         }
+      }, { passive: true });
+    }
+
+    // Re-sync Day/Night theme classes on viewport breakpoint resize (mobile <-> desktop)
+    if (!window._simpleThemeResizeBound) {
+      window._simpleThemeResizeBound = true;
+      let _themeResizeTimer = null;
+      window.addEventListener('resize', () => {
+        if (_themeResizeTimer) clearTimeout(_themeResizeTimer);
+        _themeResizeTimer = setTimeout(syncSimpleThemeClass, 120);
       }, { passive: true });
     }
   }

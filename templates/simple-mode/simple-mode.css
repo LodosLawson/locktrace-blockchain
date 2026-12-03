@@ -455,8 +455,16 @@ html.bloctag-web-light .text-indigo-400 {
   border-color: rgba(187, 202, 191, 0.75) !important;
 }
 
-:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) :is(#notificationModal, #mobileMenuModal, .bg-black\/75, .bg-black\/80, .bg-black\/85) {
+:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) :is(#notificationModal, #mobileMenuModal, .bg-black\/70, .bg-black\/75, .bg-black\/80, .bg-black\/85) {
   background-color: rgba(25, 28, 30, 0.34) !important;
+}
+
+:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) ::-webkit-scrollbar-track {
+  background: #f2f4f6 !important;
+}
+
+:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) ::-webkit-scrollbar-thumb {
+  background: #c7d2cb !important;
 }
 
 :is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) :is(#walletViewUserBalance, #walletViewDexMarket, #walletDexLoader, .bg-\[\#181a1f\], .bg-\[\#1e2026\], .bg-\[\#121316\], .bg-\[\#121316\]\/70) {

@@ -558,11 +558,19 @@ class PushNotificationService:
                 if k in prefs_input:
                     sanitized[k] = bool(prefs_input[k])
 
-        # Support both prefs-bound signature and backward-compatible timestamp signature, with single-use replay protection
-        prefs_hash = hashlib.sha256(json.dumps(sanitized, sort_keys=True).encode("utf-8")).hexdigest()[:16]
-        auth_msg_bound = f"LOCKTRACE_PUSH_PREFS:{clean_addr}:{prefs_hash}:{int(ts)}"
+        # Support both prefs-bound signature (standard & JS compact JSON) and backward-compatible timestamp signature, with single-use replay protection
+        prefs_hash_std = hashlib.sha256(json.dumps(sanitized, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+        prefs_hash_compact = hashlib.sha256(
+            json.dumps(sanitized, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()[:16]
+        auth_msg_bound_std = f"LOCKTRACE_PUSH_PREFS:{clean_addr}:{prefs_hash_std}:{int(ts)}"
+        auth_msg_bound_compact = f"LOCKTRACE_PUSH_PREFS:{clean_addr}:{prefs_hash_compact}:{int(ts)}"
         auth_msg_legacy = f"LOCKTRACE_PUSH_PREFS:{clean_addr}:{int(ts)}"
-        if not (verify_signature(clean_pub, auth_msg_bound, clean_sig) or verify_signature(clean_pub, auth_msg_legacy, clean_sig)):
+        if not (
+            verify_signature(clean_pub, auth_msg_bound_compact, clean_sig)
+            or verify_signature(clean_pub, auth_msg_bound_std, clean_sig)
+            or verify_signature(clean_pub, auth_msg_legacy, clean_sig)
+        ):
             return False, "Invalid ECDSA signature.", dict(DEFAULT_PUSH_PREFS)
 
         norm_sig = clean_sig[2:].lower() if clean_sig.startswith(("0x", "0X")) else clean_sig.lower()

@@ -976,9 +976,16 @@ class Blockchain:
 
         # Anti-DDoS & Mempool Flood Shield: Per-wallet and global pending transaction quotas
         if len(self.pending_transactions) >= MAX_GLOBAL_MEMPOOL_SIZE:
-            # Check if mempool can accommodate priority RBF replacement
-            min_fee_val = min((float(getattr(t, "fee", 0.0) or 0.0) for t in self.pending_transactions), default=float("inf"))
-            if min_fee_val == float("inf"):
+            non_evictable_types = {
+                "wallet_burn", "validator_stake", "validator_unstake", "bridge_unlock",
+                "frontend_release", "reward", "mining_reward", "validator_reward", "observer_reward",
+            }
+            evictable_fees = [
+                float(getattr(t, "fee", 0.0) or 0.0)
+                for t in self.pending_transactions
+                if getattr(t, "tx_type", "") not in non_evictable_types
+            ]
+            if not evictable_fees:
                 return False, "Network mempool is temporarily at capacity under high load. Please retry in a few seconds."
         sender_pending_count = sum(1 for tx in self.pending_transactions if normalize_bct_address(tx.sender) == clean_addr)
         if sender_pending_count >= MAX_PENDING_TX_PER_WALLET:
@@ -1439,7 +1446,9 @@ class Blockchain:
                 extra_data=extra_data
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + fee, 8)
 
@@ -1536,7 +1545,9 @@ class Blockchain:
                 extra_data=extra_data
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + miner_fee, 8)
 
@@ -1667,7 +1678,9 @@ class Blockchain:
             if is_dup_comment:
                 return False, "This comment has already been submitted and is queued in the batch pool.", None
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + miner_fee, 8)
 
@@ -1780,7 +1793,9 @@ class Blockchain:
                 extra_data=extra_data
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + miner_fee, 8)
 
@@ -1938,7 +1953,9 @@ class Blockchain:
                 },
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + POST_ROYALTY_POOL_CUT, 8)
 
@@ -2148,7 +2165,9 @@ class Blockchain:
                 },
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + BULK_POOL_CUT, 8)
 
@@ -3063,7 +3082,9 @@ class Blockchain:
                 extra_data=extra_data
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + fee, 8)
 
@@ -3140,7 +3161,9 @@ class Blockchain:
                 extra_data=extra_data
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + miner_fee, 8)
 
@@ -3209,7 +3232,9 @@ class Blockchain:
                 tx_type="bns_set_price",
                 extra_data=extra_data
             )
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + action_fee, 8)
 
@@ -3290,7 +3315,9 @@ class Blockchain:
                 extra_data=extra_data
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + fee, 8)
 
@@ -3354,7 +3381,9 @@ class Blockchain:
                 tx_type="bns_set_primary",
                 extra_data=extra_data
             )
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + action_fee, 8)
 
@@ -3439,7 +3468,9 @@ class Blockchain:
                 tx_type="bns_offer",
                 extra_data=extra_data
             )
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + offer_fee, 8)
 
@@ -3528,7 +3559,9 @@ class Blockchain:
                 tx_type="bns_accept_offer",
                 extra_data=extra_data
             )
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + fee, 8)
 
@@ -3614,7 +3647,9 @@ class Blockchain:
                 tx_type="bns_cancel_offer",
                 extra_data=extra_data
             )
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + cancel_fee, 8)
 
@@ -6733,7 +6768,7 @@ class Blockchain:
     def _apply_tx_to_bns_maps(b_idx, status_lbl: str, tx: Transaction, bns_records: Dict[str, dict], bns_reverse: Dict[str, str]):
         if tx.tx_type == "bns_register" and tx.extra_data:
             name = tx.extra_data.get("name")
-            if not name:
+            if not name or name in bns_records:
                 return
             owner = normalize_bct_address(tx.extra_data.get("owner", tx.sender))
             tier = tx.extra_data.get("tier", "")
@@ -6766,6 +6801,8 @@ class Blockchain:
             to_addr = normalize_bct_address(tx.extra_data.get("to_address", tx.receiver))
             if name and name in bns_records:
                 rec = bns_records[name]
+                if rec.get("owner") != from_addr:
+                    return
                 rec["owner"] = to_addr
                 rec["sale_price"] = 0.0
                 rec["updated_at"] = tx.timestamp
@@ -6792,7 +6829,10 @@ class Blockchain:
         elif tx.tx_type == "bns_set_price" and tx.extra_data:
             name = tx.extra_data.get("name")
             price = float(tx.extra_data.get("price", 0.0))
+            owner_chk = normalize_bct_address(tx.extra_data.get("owner", tx.sender))
             if name and name in bns_records:
+                if owner_chk and bns_records[name].get("owner") != owner_chk:
+                    return
                 bns_records[name]["sale_price"] = price
                 bns_records[name]["updated_at"] = tx.timestamp
                 bns_records[name]["history"].append({
@@ -6809,6 +6849,8 @@ class Blockchain:
             price = float(tx.extra_data.get("price", tx.amount))
             if name and name in bns_records:
                 rec = bns_records[name]
+                if rec.get("owner") != seller:
+                    return
                 rec["owner"] = buyer
                 rec["sale_price"] = 0.0
                 rec["updated_at"] = tx.timestamp
@@ -7618,7 +7660,9 @@ class Blockchain:
                 extra_data=extra_data,
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + pricing["pool_cut"], 8)
 
@@ -7777,7 +7821,9 @@ class Blockchain:
                 },
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + pricing["pool_cut"], 8)
 
@@ -7887,7 +7933,9 @@ class Blockchain:
                 },
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + pricing["pool_cut"], 8)
 
@@ -8005,7 +8053,9 @@ class Blockchain:
                 },
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + pricing["pool_cut"], 8)
 
@@ -8137,7 +8187,9 @@ class Blockchain:
                 },
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + pricing["pool_cut"], 8)
 
@@ -8234,7 +8286,9 @@ class Blockchain:
                 },
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + pricing["pool_cut"], 8)
 
@@ -8834,7 +8888,9 @@ class Blockchain:
                 extra_data=extra_data,
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + pool_cut, 8)
 
@@ -8946,7 +9002,9 @@ class Blockchain:
                 },
             )
 
-            self.pending_transactions.append(tx)
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + pool_cut, 8)
 

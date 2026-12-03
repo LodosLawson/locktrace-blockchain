@@ -227,6 +227,10 @@ def check_wallet_cooldown(wallet: str, action: str) -> Optional[Tuple[bool, str,
             "space_royalty_transfer": "Telif hakkı devri",
             "space_royalty_transfer_all": "Toplu telif hakkı devri",
             "bns_register": "Alan adı kaydı",
+            "bns_set_primary": "Birincil alan adı değişikliği",
+            "bns_set_price": "Alan adı satış fiyatı güncelleme",
+            "bns_offer": "Alan adı teklifi",
+            "bns_cancel_offer": "Alan adı teklif iptali",
             "room_create": "Oda oluşturma",
             "room_set_avatar": "Oda avatarı mühürleme",
             "room_transfer": "Oda devretme",
@@ -511,7 +515,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-aDi7GgisEwMSVPwET66Hc5E36/ZipQWZ/wvMkzIzfJQ=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-hDhnX+/u/D0cD0juNe7n7F1FUD+ONIY3QwT1tGF0+tQ=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
+        "script-src 'self' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' 'sha256-iul0T6KrDqdVpPZa7ZaN4gaHCA1V5GjeB9EI7RJmGn0=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -2513,6 +2517,18 @@ def api_ping_node():
     ts_exact = str(raw_ts).strip() if ts_val is not None else None
     hashrate_hs = safe_float(data.get("hashrate_hs", 0.0), default=0.0) or 0.0
 
+    # Security: Prevent anonymous node ghost-registration via /nodes/ping.
+    # Unknown node_ids must either supply valid ECDSA credentials or register first via /api/v1/nodes/register.
+    with blockchain.lock:
+        blockchain._load_state(sweep_overdue=False)
+        known_node = node_id in blockchain.nodes
+    if not known_node and not (pub_key and sig and ts_exact):
+        return api_response(
+            False,
+            message="Unknown node_id. Please register via /api/v1/nodes/register with ECDSA authentication first.",
+            status=404,
+        )
+
     try:
         blockchain.register_or_ping_node(
             node_id=node_id,
@@ -4233,6 +4249,10 @@ def api_bns_market_list():
     if not auth_ok:
         return api_response(False, message=auth_err, status=auth_status)
 
+    cd_err = check_wallet_cooldown(owner, "bns_set_price")
+    if cd_err:
+        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
+
     success, message, result = blockchain.bns_set_price(
         name=name,
         owner=owner,
@@ -4324,6 +4344,10 @@ def api_bns_set_primary():
     if not auth_ok:
         return api_response(False, message=auth_err, status=auth_status)
 
+    cd_err = check_wallet_cooldown(owner, "bns_set_primary")
+    if cd_err:
+        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
+
     success, message, result = blockchain.bns_set_primary(
         name=name,
         owner=owner,
@@ -4371,6 +4395,10 @@ def api_bns_offer():
     )
     if not auth_ok:
         return api_response(False, message=auth_err, status=auth_status)
+
+    cd_err = check_wallet_cooldown(bidder, "bns_offer")
+    if cd_err:
+        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
 
     success, message, result = blockchain.bns_make_offer(
         name=norm,
@@ -4506,6 +4534,10 @@ def api_bns_offer_cancel():
     )
     if not auth_ok:
         return api_response(False, message=auth_err, status=auth_status)
+
+    cd_err = check_wallet_cooldown(actor, "bns_cancel_offer")
+    if cd_err:
+        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
 
     success, message, result = blockchain.bns_cancel_offer(
         name=norm,

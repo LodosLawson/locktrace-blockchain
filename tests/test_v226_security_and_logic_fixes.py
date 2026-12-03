@@ -258,6 +258,105 @@ class TestV226SecurityAndLogicFixes(unittest.TestCase):
         # Must reach ECDSA verification (not fail with "missing cryptographic authority signature")
         self.assertIn("invalid ecdsa", msg.lower())
 
+    def test_sec_bns_consensus_maps_block_duplicate_register_and_hijack(self):
+        """SEC-13: _apply_tx_to_bns_maps blocks duplicate bns_register overwrite and non-owner transfer/price/buy."""
+        w_owner = Wallet()
+        w_attacker = Wallet()
+        bns_records = {}
+        bns_reverse = {}
+
+        tx_reg1 = Transaction(
+            sender=w_owner.address, receiver="BCT_TREASURY", amount=5.0, tx_type="bns_register",
+            extra_data={"name": "alice.bct", "owner": w_owner.address, "tier": "standard", "cost": 5.0},
+        )
+        Blockchain._apply_tx_to_bns_maps(1, "confirmed", tx_reg1, bns_records, bns_reverse)
+        self.assertEqual(bns_records["alice.bct"]["owner"], w_owner.address)
+
+        # Duplicate register by attacker must be ignored
+        tx_reg2 = Transaction(
+            sender=w_attacker.address, receiver="BCT_TREASURY", amount=5.0, tx_type="bns_register",
+            extra_data={"name": "alice.bct", "owner": w_attacker.address, "tier": "standard", "cost": 5.0},
+        )
+        Blockchain._apply_tx_to_bns_maps(2, "confirmed", tx_reg2, bns_records, bns_reverse)
+        self.assertEqual(bns_records["alice.bct"]["owner"], w_owner.address)
+
+        # Non-owner transfer must be ignored
+        tx_xfer = Transaction(
+            sender=w_attacker.address, receiver=w_attacker.address, amount=0.0, tx_type="bns_transfer",
+            extra_data={"name": "alice.bct", "from_address": w_attacker.address, "to_address": w_attacker.address},
+        )
+        Blockchain._apply_tx_to_bns_maps(3, "confirmed", tx_xfer, bns_records, bns_reverse)
+        self.assertEqual(bns_records["alice.bct"]["owner"], w_owner.address)
+
+        # Non-owner set_price must be ignored
+        tx_price = Transaction(
+            sender=w_attacker.address, receiver="BCT_TREASURY", amount=0.0, tx_type="bns_set_price",
+            extra_data={"name": "alice.bct", "owner": w_attacker.address, "price": 1.0},
+        )
+        Blockchain._apply_tx_to_bns_maps(4, "confirmed", tx_price, bns_records, bns_reverse)
+        self.assertEqual(bns_records["alice.bct"]["sale_price"], 0.0)
+
+        # Non-owner seller in bns_buy must be ignored
+        tx_buy = Transaction(
+            sender=w_attacker.address, receiver=w_attacker.address, amount=1.0, tx_type="bns_buy",
+            extra_data={"name": "alice.bct", "buyer": w_attacker.address, "seller": w_attacker.address, "price": 1.0},
+        )
+        Blockchain._apply_tx_to_bns_maps(5, "confirmed", tx_buy, bns_records, bns_reverse)
+        self.assertEqual(bns_records["alice.bct"]["owner"], w_owner.address)
+
+    def test_sec_mempool_cap_enforced_on_zero_fee_social_tx(self):
+        """SEC-13: Zero-fee social/BNS methods route through _admit_or_evict_mempool and cannot exceed cap."""
+        from core.blockchain import MAX_GLOBAL_MEMPOOL_SIZE
+        w_actor = Wallet()
+        # Fill mempool to capacity with 0.01 fee transactions
+        self.bc.pending_transactions = [
+            Transaction(sender="BCT" + "1" * 40, receiver="BCT" + "2" * 40, amount=1.0, fee=0.01)
+            for _ in range(MAX_GLOBAL_MEMPOOL_SIZE)
+        ]
+        zero_fee_social_tx = Transaction(
+            sender=w_actor.address, receiver="BCT_TREASURY", amount=0.0, fee=0.0, tx_type="space_like"
+        )
+        ok, msg = self.bc._admit_or_evict_mempool(zero_fee_social_tx)
+        self.assertFalse(ok)
+        self.assertIn("capacity", msg.lower())
+        self.assertEqual(len(self.bc.pending_transactions), MAX_GLOBAL_MEMPOOL_SIZE)
+
+    def test_sec_push_preferences_compact_json_prefs_hash_binding(self):
+        """SEC-15: Push preferences accept JS compact-JSON prefs_hash signature and reject tampered preferences."""
+        import hashlib, json as _json, time as _time
+        ps = PushNotificationService(db_path=os.path.join(self.tmpdir.name, "push2.db"), vapid_key_dir=self.tmpdir.name)
+        w = Wallet()
+        prefs = {
+            "comments": True, "follows": False, "likes": True,
+            "staking": True, "system": False, "transfers": True,
+        }
+        compact_json = _json.dumps(prefs, sort_keys=True, separators=(",", ":"))
+        prefs_hash = hashlib.sha256(compact_json.encode("utf-8")).hexdigest()[:16]
+        ts = int(_time.time())
+        sig = w.sign(f"LOCKTRACE_PUSH_PREFS:{w.address}:{prefs_hash}:{ts}")
+
+        # Tampered preferences with bound signature must be rejected
+        tampered = dict(prefs, system=True)
+        ok_bad, msg_bad, _ = ps.set_preferences(w.address, w.get_public_key_hex(), tampered, ts, sig)
+        self.assertFalse(ok_bad)
+        self.assertIn("signature", msg_bad.lower())
+
+        # Exact matching preferences must succeed
+        ok_good, _, saved = ps.set_preferences(w.address, w.get_public_key_hex(), prefs, ts, sig)
+        self.assertTrue(ok_good)
+        self.assertEqual(saved["follows"], False)
+        self.assertEqual(saved["staking"], True)
+
+    def test_sec_ping_node_rejects_unknown_unauthenticated_node(self):
+        """SEC-14: POST /api/v1/nodes/ping rejects unknown unauthenticated node_id with 404."""
+        import server as srv
+        client = srv.app.test_client()
+        resp = client.post("/api/v1/nodes/ping", json={"node_id": "ghost-unregistered-node-xyz"})
+        self.assertEqual(resp.status_code, 404)
+        body = resp.get_json()
+        self.assertFalse(body.get("success", True))
+        self.assertIn("register", (body.get("message") or "").lower())
+
 
 if __name__ == "__main__":
     unittest.main()
