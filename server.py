@@ -337,9 +337,9 @@ def resolve_authenticated_action(data: dict, expected_address: str, canonical_pa
 
         for cand in candidates:
             if client_ts is not None:
-                cand_signed = f"{cand}:{client_ts}:{expected_nonce}" if expected_nonce is not None else f"{cand}:{client_ts}"
+                cand_signed = f"{cand}:{client_ts}:{expected_nonce}" if client_nonce is not None else f"{cand}:{client_ts}"
             else:
-                cand_signed = f"{cand}:{expected_nonce}" if expected_nonce is not None else cand
+                cand_signed = f"{cand}:{expected_nonce}" if client_nonce is not None or require_nonce else cand
             if verify_signature(pub_hex, cand_signed, client_sig):
                 signed_payload = cand_signed
                 verified_ok = True
@@ -511,7 +511,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-HSTvvZ+M65pdqjTYd/HHU6/oxgCf1qWIxLxFUjq8ClI=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-hDhnX+/u/D0cD0juNe7n7F1FUD+ONIY3QwT1tGF0+tQ=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
+        "script-src 'self' 'sha256-aDi7GgisEwMSVPwET66Hc5E36/ZipQWZ/wvMkzIzfJQ=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-hDhnX+/u/D0cD0juNe7n7F1FUD+ONIY3QwT1tGF0+tQ=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -1054,7 +1054,7 @@ def api_notifications_test_push():
         title="🔔 LockTrace Web Push Testi",
         body="Tebrikler! Apple APNs / Google Push üzerinden kilit ekranınıza başarıyla ulaştı. Kriptografik doğrulama aktif.",
         url="/#cuzdanim",
-        category="system"
+        category="test"
     )
     return api_response(True, message=f"Test push dispatched to {len(subs)} registered device(s).", data={"device_count": len(subs)})
 
@@ -1572,20 +1572,23 @@ def api_create_wallet():
             if public_key_to_address(client_pubkey) != client_address:
                 return api_response(False, message="Public key does not match wallet address.", status=400)
 
-            # Anti-Sybil Welcome Bonus Cap: Users can create unlimited wallets,
-            # but free 1.00 BCT Treasury bonus is limited to 1 per IP every 24 hours (and 0 for Tor exits).
+            # Anti-Sybil Welcome Bonus Cap: Atomically reserve IP slot inside lock BEFORE register_wallet() (prevents TOCTOU race)
             max_bonus_24h = max(0, int(getattr(Config, "WELCOME_BONUS_MAX_PER_IP_24H", 1)))
+            now_reserve = time.time()
             with _HUMAN_CHALLENGE_LOCK:
+                if len(_WALLET_BONUS_IP_HISTORY) > 20000:
+                    _WALLET_BONUS_IP_HISTORY.clear()
+                if len(_WALLET_CREATE_IP_HISTORY) > 20000:
+                    _WALLET_CREATE_IP_HISTORY.clear()
                 bonus_recent = _prune_ip_window(_WALLET_BONUS_IP_HISTORY, ip, 86400.0)
                 allow_bonus = (len(bonus_recent) < max_bonus_24h) and (not _is_tor_exit_ip(ip))
+                if allow_bonus:
+                    _WALLET_BONUS_IP_HISTORY.setdefault(ip, []).append(now_reserve)
 
             success, message = blockchain.register_wallet(client_address, client_pubkey, grant_welcome_bonus=allow_bonus)
             if success:
-                now_ts = time.time()
                 with _HUMAN_CHALLENGE_LOCK:
-                    _WALLET_CREATE_IP_HISTORY.setdefault(ip, []).append(now_ts)
-                    if allow_bonus:
-                        _WALLET_BONUS_IP_HISTORY.setdefault(ip, []).append(now_ts)
+                    _WALLET_CREATE_IP_HISTORY.setdefault(ip, []).append(time.time())
                 final_msg = message if allow_bonus else "Wallet registered! Free 1.00 BCT welcome bonus is limited to 1 per IP every 24h to prevent abuse."
                 logger.info(f"Non-Custodial Account Registered: {client_address} (ip={ip}, bonus={allow_bonus})")
                 return api_response(True, message=final_msg, data={
@@ -1595,6 +1598,11 @@ def api_create_wallet():
                     "nonce": blockchain.get_account_nonce(client_address),
                     "welcome_bonus_granted": allow_bonus,
                 }, status=201)
+            if allow_bonus:
+                with _HUMAN_CHALLENGE_LOCK:
+                    arr = _WALLET_BONUS_IP_HISTORY.get(ip)
+                    if arr and now_reserve in arr:
+                        arr.remove(now_reserve)
             return api_response(False, message=message, status=400)
 
         # Custodial server-side key generation is strictly disabled for security (LT-SEC-01)
@@ -2126,7 +2134,9 @@ def api_explorer_block(query):
                 "is_slashed": True
             }
         else:
-            for _n_id, n in blockchain.nodes.items():
+            with blockchain.lock:
+                nodes_snap = list(blockchain.nodes.values())
+            for n in nodes_snap:
                 if miner_addr and (n.get("miner_address") == miner_addr or n.get("endpoint") == miner_addr or n.get("node_id") == miner_addr):
                     node_meta = {
                         "node_id": n.get("node_id"),
@@ -2400,7 +2410,11 @@ def api_get_nodes():
         "total_nodes": len(nodes),
         "online_nodes": online_count,
         "verified_nodes": verified_count,
-        "reward_model": {"proposer_share": 0.70, "validator_pool_share": 0.30},
+        "reward_model": {
+            "proposer_share": round(getattr(Config, "REWARD_PROPOSER_PERCENT", 50) / 100.0, 2),
+            "validator_pool_share": round(getattr(Config, "REWARD_VALIDATOR_POOL_PERCENT", 40) / 100.0, 2),
+            "observer_pool_share": round(getattr(Config, "REWARD_OBSERVER_POOL_PERCENT", 10) / 100.0, 2),
+        },
         "nodes": nodes,
     })
 
@@ -4276,6 +4290,8 @@ def api_bns_market_buy():
         signature=signature,
         public_key=pub_key,
         signed_payload=signed_payload,
+        expected_price=sale_price,
+        expected_seller=seller,
     )
     if not success:
         return api_response(False, message=message, status=400)
@@ -4830,7 +4846,7 @@ def api_bridge_relayer():
     return api_response(True, data=get_relayer_public_status(force_refresh=force))
 
 
-def _verify_l1_bridge_lock_tx(tx_hash_l1: str, expected_sender: str, expected_amount: float) -> Tuple[bool, str]:
+def _verify_l1_bridge_lock_tx(tx_hash_l1: str, expected_sender: str, expected_amount: float, allow_mempool: bool = False) -> Tuple[bool, str]:
     """
     Cryptographically verifies that a LockTrace Layer-1 transaction genuinely transferred
     `expected_amount` BCT from `expected_sender` to `BRIDGE_VAULT_ADDRESS`.
@@ -4844,7 +4860,11 @@ def _verify_l1_bridge_lock_tx(tx_hash_l1: str, expected_sender: str, expected_am
     if not tx_obj:
         return False, "Layer-1 lock transaction not found on LockTrace blockchain or mempool."
 
-    if str(tx_obj.get("status", "")).lower() != "confirmed" or tx_obj.get("block_index") is None:
+    tx_status = str(tx_obj.get("status", "")).lower()
+    if allow_mempool:
+        if tx_status not in ("confirmed", "mempool"):
+            return False, "Layer-1 lock transaction status is invalid."
+    elif tx_status != "confirmed" or tx_obj.get("block_index") is None:
         return False, "Layer-1 lock transaction is still unconfirmed in mempool. Please wait for block confirmation."
 
     if str(tx_obj.get("tx_type", "")) != "transfer":
@@ -4893,9 +4913,11 @@ def api_bridge_create_order():
         return api_response(False, message=auth_err or "Wallet signature required to create bridge orders.", status=auth_status)
 
     if direction == "L1_TO_EVM" and tx_hash_l1:
-        ok_lock, lock_err = _verify_l1_bridge_lock_tx(tx_hash_l1, bct_address, amount_bct)
+        ok_lock, lock_err = _verify_l1_bridge_lock_tx(tx_hash_l1, bct_address, amount_bct, allow_mempool=True)
         if not ok_lock:
             return api_response(False, message=lock_err, status=400)
+    elif direction == "EVM_TO_L1" and tx_hash_evm:
+        return api_response(False, message="EVM burn claims must be submitted via /api/v1/bridge/claim_burn for on-chain Base verification.", status=400)
 
     result = bridge_manager.create_bridge_order(
         direction=direction,
@@ -5110,11 +5132,15 @@ def api_bridge_claim_burn():
             if event_data.get("network_error") and _require_admin_api_key():
                 logger.warning(f"Bridge unlock granted via ADMIN_API_KEY override for {evm_tx_hash}")
             elif is_transient_bridge_error(v_msg) or "confirmation" in v_msg.lower() or event_data.get("confirmations") is not None:
-                # Only persist PENDING order when the Base receipt itself was found and matches recipient/amount
+                # Only persist PENDING order when the Base BurnedToBridge log itself was decoded & verified
                 bridge_id = ""
-                if event_data.get("confirmations") is not None:
-                    verified_rec = normalize_bct_address(str(event_data.get("recipient") or bct_address))
-                    verified_amt = float(event_data.get("amount_bct") or amount_bct)
+                if (
+                    event_data.get("confirmations") is not None
+                    and event_data.get("recipient")
+                    and event_data.get("amount_bct")
+                ):
+                    verified_rec = normalize_bct_address(str(event_data["recipient"]))
+                    verified_amt = float(event_data["amount_bct"])
                     verified_snd = str(event_data.get("sender") or safe_sender).strip().lower()
                     order_res = bridge_manager.create_bridge_order(
                         direction="EVM_TO_L1",
@@ -5187,9 +5213,13 @@ def api_bridge_claim_burn():
                         conn.execute("UPDATE bridge_transactions SET status = 'FAILED', error_message = ?, updated_at = ? WHERE bridge_id = ?", (msg, time.time(), bridge_id))
                 return api_response(False, message=msg, status=400)
 
-        # 4. Mark bridge order as completed in bridge database
+        # 4. Mark bridge order as completed in bridge database (including L1 unlock tx hash)
         if bridge_id:
-            bridge_manager.complete_bridge(bridge_id, tx_hash_evm=evm_tx_hash)
+            bridge_manager.complete_bridge(
+                bridge_id,
+                tx_hash_evm=evm_tx_hash,
+                tx_hash_l1=(tx_data or {}).get("tx_hash", ""),
+            )
 
         logger.info(f"Cross-Chain Bridge EVM->L1 Unlock Successful: {amount_bct} BCT to {bct_address} (EVM Tx: {evm_tx_hash})")
         return api_response(True, data={

@@ -48,7 +48,7 @@ if (fs.existsSync(envPath)) {
         } else {
           val = val.split("#")[0].trim();
         }
-        if (key && !process.env[key]) {
+        if (key && key.startsWith("THIRDWEB_") && !process.env[key]) {
           process.env[key] = val;
         }
       }
@@ -70,12 +70,14 @@ function resolveChain(chainIdentifier) {
   if (str === "optimism" || str === "10") return optimism;
   if (str === "bsc" || str === "56") return bsc;
 
-  // Numeric chain ID fallback
-  const num = parseInt(str, 10);
-  if (!isNaN(num) && num > 0) {
-    return defineChain(num);
+  // Strict numeric chain ID fallback
+  if (/^\d+$/.test(str)) {
+    const num = Number(str);
+    if (Number.isSafeInteger(num) && num > 0) {
+      return defineChain(num);
+    }
   }
-  return baseSepolia;
+  throw new Error(`Unsupported chain identifier: ${chainIdentifier}`);
 }
 
 // Initialize Thirdweb Client with secret key
@@ -221,6 +223,7 @@ export async function getTransactionStatus(transactionId) {
   const executionResult = await Engine.getTransactionStatus({
     client,
     transactionId: transactionId.trim(),
+    ...(process.env.THIRDWEB_ENGINE_URL ? { engineUrl: process.env.THIRDWEB_ENGINE_URL } : {}),
   });
   return executionResult;
 }
@@ -233,11 +236,13 @@ export async function waitForTransactionHash(transactionId) {
     throw new Error("Invalid transaction ID format");
   }
   const client = getClient();
-  const txHash = await Engine.waitForTransactionHash({
+  const res = await Engine.waitForTransactionHash({
     client,
     transactionId: transactionId.trim(),
+    ...(process.env.THIRDWEB_ENGINE_URL ? { engineUrl: process.env.THIRDWEB_ENGINE_URL } : {}),
   });
-  return txHash;
+  // Extract strictly the hex string so SDK client (containing secretKey) is NEVER serialized to stdout
+  return typeof res === "string" ? res : (res?.transactionHash || "");
 }
 
 /**

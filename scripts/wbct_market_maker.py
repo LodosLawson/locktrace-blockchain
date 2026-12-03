@@ -506,7 +506,8 @@ class LiveOnChainExecutor:
             param0 = encode(["address", "uint256", "bool"], [self.config["USDC_ADDRESS"], amount_in, True])
             exact_input_params = (self.pool_key, True, amount_in, min_wbct_out, 0, b"")
             param1 = encode(["((address,address,uint24,int24,address),bool,uint128,uint128,uint256,bytes)"], [exact_input_params])
-            param2 = encode(["address", "address", "uint256"], [self.config["WBCT_ADDRESS"], recipient, min_wbct_out])
+            # ActionConstants.OPEN_DELTA (0) sweeps full settled output; slippage is enforced by amountOutMinimum in param1
+            param2 = encode(["address", "address", "uint256"], [self.config["WBCT_ADDRESS"], recipient, 0])
         else:
             amount_in = max(1, int((wbct_dec * Decimal(10**18)).to_integral_value()))
             expected_usdc_out = wbct_dec * unit_price_dec
@@ -514,7 +515,8 @@ class LiveOnChainExecutor:
             param0 = encode(["address", "uint256", "bool"], [self.config["WBCT_ADDRESS"], amount_in, True])
             exact_input_params = (self.pool_key, False, amount_in, min_usdc_out, 0, b"")
             param1 = encode(["((address,address,uint24,int24,address),bool,uint128,uint128,uint256,bytes)"], [exact_input_params])
-            param2 = encode(["address", "address", "uint256"], [self.config["USDC_ADDRESS"], recipient, min_usdc_out])
+            # ActionConstants.OPEN_DELTA (0) sweeps full settled output; slippage is enforced by amountOutMinimum in param1
+            param2 = encode(["address", "address", "uint256"], [self.config["USDC_ADDRESS"], recipient, 0])
 
         actions = bytes.fromhex("0b060e")
         v4_swap_input = encode(["bytes", "bytes[]"], [actions, [param0, param1, param2]])
@@ -614,21 +616,34 @@ class LiveOnChainExecutor:
                 "maxPriorityFeePerGas": priority_fee,
                 "chainId": self.config["CHAIN_ID"],
             }
+            # Pre-flight simulation prevents broadcasting reverting swaps & burning ETH gas
+            try:
+                est_gas = self.w3.eth.estimate_gas({
+                    "from": address,
+                    "to": self.config["UNIVERSAL_ROUTER"],
+                    "data": calldata,
+                })
+                tx["gas"] = min(400000, max(120000, int(est_gas * 1.25)))
+            except Exception as sim_err:
+                logger.warning(f"[PRE-FLIGHT REVERT] {name} swap simulation failed; skipping broadcast: {str(sim_err)[:140]}")
+                return False
             signed = account.sign_transaction(tx)
             tx_hash = self.w3.eth.send_raw_transaction(signed.raw_transaction)
+            raw_hex = tx_hash.hex()
+            tx_hex = raw_hex if raw_hex.startswith("0x") else f"0x{raw_hex}"
             logger.info(
                 f"[ON-CHAIN SWAP SENT] >>> {name} ({address[:6]}...{address[-4:]}) | "
                 f"Parça {slice_info['slice_no']}/{slice_info['slice_total']} | "
-                f"{action} ({wbct_amount:.2f} wBCT / ${usd_amount:.4f}) | Tx: 0x{tx_hash.hex()}"
+                f"{action} ({wbct_amount:.2f} wBCT / ${usd_amount:.4f}) | Tx: {tx_hex}"
             )
             rc = self.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=45)
             if rc.get("status") == 1:
                 self.daily_tx_count += 1
                 logger.info(
-                    f"[AMM POOL SWAP SUCCESS] Block: {rc['blockNumber']} | Gas: {rc['gasUsed']} | Tx: 0x{tx_hash.hex()}"
+                    f"[AMM POOL SWAP SUCCESS] Block: {rc['blockNumber']} | Gas: {rc['gasUsed']} | Tx: {tx_hex}"
                 )
                 return True
-            logger.error(f"[AMM POOL SWAP REVERTED] Tx status 0: 0x{tx_hash.hex()}")
+            logger.error(f"[AMM POOL SWAP REVERTED] Tx status 0: {tx_hex}")
             return False
         except Exception as e:
             # Private key asla loglanmaz

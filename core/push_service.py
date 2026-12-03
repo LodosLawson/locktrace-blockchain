@@ -61,6 +61,10 @@ def is_safe_push_endpoint(endpoint: str) -> bool:
         parsed = urlparse(endpoint.strip())
         if parsed.scheme.lower() != "https" or not parsed.netloc:
             return False
+        if parsed.username or parsed.password:
+            return False
+        if parsed.port not in (None, 443):
+            return False
         hostname = (parsed.hostname or "").lower()
         if not hostname:
             return False
@@ -120,13 +124,13 @@ def normalize_push_category(raw_category: str) -> str:
     c = str(raw_category or "system").strip().lower()
     if c in ("like", "likes", "space_like", "room_upvote"):
         return "likes"
-    if c in ("comment", "comments", "space_comment", "room_reply", "mention", "mentions"):
+    if c in ("comment", "comments", "space", "space_comment", "room_reply", "room_topic", "mention", "mentions"):
         return "comments"
     if c in ("follow", "follows", "space_follow", "transfer_proposal", "asset_transfer", "request", "requests"):
         return "follows"
     if c in ("staking", "stake", "reward", "rewards", "validator_reward", "observer_reward", "mining_reward", "attestation_reward"):
         return "staking"
-    if c in ("transfer", "transfers", "tips", "bns", "bns_buy", "bridge"):
+    if c in ("transfer", "transfers", "tips", "bns", "bns_buy", "bns_offer", "bridge"):
         return "transfers"
     if c == "test":
         return "test"
@@ -139,17 +143,29 @@ class PushNotificationService:
         self.lock = threading.RLock()
         self._last_push_sent: Dict[Tuple[str, str], float] = {}
         self._used_push_sigs: Dict[str, float] = {}
-        
+
         # Locate VAPID key
         self.vapid_dir = vapid_key_dir or os.path.expanduser("~/.locktrace")
         os.makedirs(self.vapid_dir, exist_ok=True)
         self.vapid_key_path = os.path.join(self.vapid_dir, "vapid_private.pem")
-        
+
         self.vapid_obj = None
         self.vapid_public_b64 = ""
         self._executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="LockTracePush")
         self._init_vapid_keys()
         self._init_db()
+
+    def _consume_push_sig(self, clean_sig: str) -> bool:
+        """Single-use signature replay guard (360s TTL) across subscribe/unsubscribe/preferences."""
+        norm_sig = clean_sig[2:].lower() if clean_sig.startswith(("0x", "0X")) else clean_sig.lower()
+        now_t = time.time()
+        with self.lock:
+            if len(self._used_push_sigs) > 5000:
+                self._used_push_sigs = {k: v for k, v in self._used_push_sigs.items() if v > now_t}
+            if norm_sig in self._used_push_sigs and self._used_push_sigs[norm_sig] > now_t:
+                return False
+            self._used_push_sigs[norm_sig] = now_t + 360.0
+            return True
 
     def _init_db(self):
         """Create push_subscriptions and push_preferences tables with indices in SQLite WAL."""
@@ -285,6 +301,8 @@ class PushNotificationService:
 
         if not verify_signature(clean_pub, auth_msg, clean_sig):
             return False, "Cryptographic SECP256k1 signature verification failed!"
+        if not self._consume_push_sig(clean_sig):
+            return False, "Replay push subscription signature rejected."
 
         # 5. Commit to database with FIFO device capping (max 5 devices per wallet)
         with self.lock:
@@ -404,6 +422,8 @@ class PushNotificationService:
             auth_msg = f"LOCKTRACE_PUSH_UNSUB:{clean_addr}:{ep_hash}:{int(ts)}"
             if not verify_signature(clean_pub, auth_msg, clean_sig):
                 return False, "Invalid ECDSA unsubscribe signature."
+            if not self._consume_push_sig(clean_sig):
+                return False, "Replay push unsubscribe signature rejected."
             sig_verified = True
 
         if not sig_verified and not clean_auth:
@@ -638,7 +658,6 @@ class PushNotificationService:
 
     def _dispatch_push_worker(self, subscriptions: List[Dict[str, Any]], payload: Dict[str, Any]):
         """Worker executing RFC 8291 payload encryption and HTTP POST to push gateways."""
-        claims = {"sub": DEFAULT_VAPID_CLAIM}
         data_str = json.dumps(payload)
 
         for sub in subscriptions:
@@ -647,11 +666,12 @@ class PushNotificationService:
                 logger.warning(f"Skipping dispatch to disallowed push endpoint (SSRF blocked): {endpoint}")
                 continue
             try:
+                # Fresh vapid_claims per recipient prevents pywebpush in-place 'aud' mutation across FCM/APNs
                 webpush(
                     subscription_info=sub,
                     data=data_str,
                     vapid_private_key=self.vapid_key_path,
-                    vapid_claims=claims,
+                    vapid_claims={"sub": DEFAULT_VAPID_CLAIM},
                     timeout=8
                 )
             except WebPushException as ex:

@@ -204,7 +204,8 @@ class SQLiteStorage:
                 conn.execute("INSERT INTO meta (key, value) VALUES ('state_revision', '0');")
             conn.execute("COMMIT;")
         except Exception:
-            conn.execute("ROLLBACK;")
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
             raise
         finally:
             conn.close()
@@ -294,6 +295,30 @@ class SQLiteStorage:
                         json.dumps(tx_list, ensure_ascii=False),
                     ),
                 )
+                for tx in tx_list:
+                    if not isinstance(tx, dict):
+                        continue
+                    tx_h = str(tx.get("tx_hash") or "").strip()
+                    if not tx_h:
+                        continue
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO tx_lookup (
+                            tx_hash, block_index, sender, recipient, amount, fee, tx_type, timestamp, extra_json
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        """,
+                        (
+                            tx_h,
+                            int(b_data["index"]),
+                            str(tx.get("sender", "")),
+                            str(tx.get("receiver", tx.get("recipient", ""))),
+                            float(tx.get("amount", 0.0)),
+                            float(tx.get("fee", 0.0)),
+                            str(tx.get("tx_type", "transfer")),
+                            float(tx.get("timestamp", 0.0)),
+                            json.dumps(tx.get("extra_data") or {}, ensure_ascii=False),
+                        ),
+                    )
 
             for addr, w_info in wallets.items():
                 if not isinstance(w_info, dict):
@@ -332,7 +357,8 @@ class SQLiteStorage:
             conn.execute("COMMIT;")
             return True
         except Exception:
-            conn.execute("ROLLBACK;")
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
             raise
         finally:
             conn.close()
@@ -416,6 +442,13 @@ class SQLiteStorage:
             except Exception:
                 pending_asset_transfers = {}
 
+            slashed_validators: Dict[str, dict] = {}
+            for sr in conn.execute("SELECT miner_address, data_json FROM slashed_validators;").fetchall():
+                try:
+                    slashed_validators[sr["miner_address"]] = json.loads(sr["data_json"])
+                except Exception:
+                    slashed_validators[sr["miner_address"]] = {"slashed": True}
+
             conn.execute("COMMIT;")
             return revision, {
                 "chain": chain_dicts,
@@ -424,6 +457,7 @@ class SQLiteStorage:
                 "finalized_height": finalized_height,
                 "observer_pending_units": obs_pending_units,
                 "pending_asset_transfers": pending_asset_transfers,
+                "slashed_validators": slashed_validators,
                 "wallets": wallets,
                 "nodes": nodes,
                 "total_transactions": int(meta.get("total_transactions", "0")),
@@ -533,6 +567,13 @@ class SQLiteStorage:
             except Exception:
                 pending_asset_transfers = {}
 
+            slashed_validators: Dict[str, dict] = {}
+            for sr in conn.execute("SELECT miner_address, data_json FROM slashed_validators;").fetchall():
+                try:
+                    slashed_validators[sr["miner_address"]] = json.loads(sr["data_json"])
+                except Exception:
+                    slashed_validators[sr["miner_address"]] = {"slashed": True}
+
             conn.execute("COMMIT;")
             in_tx = False
             return revision, {
@@ -542,6 +583,7 @@ class SQLiteStorage:
                 "finalized_height": finalized_height,
                 "observer_pending_units": obs_pending_units,
                 "pending_asset_transfers": pending_asset_transfers,
+                "slashed_validators": slashed_validators,
                 "wallets": wallets,
                 "nodes": nodes,
                 "total_transactions": int(meta.get("total_transactions", "0")),
@@ -660,11 +702,7 @@ class SQLiteStorage:
                     ),
                 )
 
-            existing_ids = {r["node_id"] for r in conn.execute("SELECT node_id FROM nodes;").fetchall()}
-            removed_ids = existing_ids - set(nodes.keys())
-            for rid in removed_ids:
-                conn.execute("DELETE FROM nodes WHERE node_id = ?;", (rid,))
-
+            # Upsert nodes without wiping peers registered concurrently on other workers via save_nodes_only()
             for nid, n_info in nodes.items():
                 conn.execute(
                     """
@@ -703,7 +741,8 @@ class SQLiteStorage:
             conn.execute("COMMIT;")
             return next_rev
         except Exception:
-            conn.execute("ROLLBACK;")
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
             raise
         finally:
             conn.close()
@@ -713,11 +752,7 @@ class SQLiteStorage:
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE;")
-            existing_ids = {r["node_id"] for r in conn.execute("SELECT node_id FROM nodes;").fetchall()}
-            removed_ids = existing_ids - set(nodes.keys())
-            for rid in removed_ids:
-                conn.execute("DELETE FROM nodes WHERE node_id = ?;", (rid,))
-
+            # Upsert nodes without wiping peers registered concurrently on other workers via save_nodes_only()
             for nid, n_info in nodes.items():
                 conn.execute(
                     """
@@ -732,7 +767,8 @@ class SQLiteStorage:
                 )
             conn.execute("COMMIT;")
         except Exception:
-            conn.execute("ROLLBACK;")
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
             raise
         finally:
             conn.close()
@@ -785,7 +821,8 @@ class SQLiteStorage:
             conn.execute("COMMIT;")
             return inserted, int(cnt_row["cnt"]) if cnt_row else 0
         except Exception:
-            conn.execute("ROLLBACK;")
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
             raise
         finally:
             conn.close()
@@ -806,7 +843,8 @@ class SQLiteStorage:
             conn.execute("COMMIT;")
             return prev
         except Exception:
-            conn.execute("ROLLBACK;")
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
             raise
         finally:
             conn.close()
@@ -814,11 +852,19 @@ class SQLiteStorage:
     def save_slashed_validator(self, miner_address: str, info: dict) -> None:
         conn = self._connect()
         try:
-            with conn:
-                conn.execute(
-                    "INSERT OR REPLACE INTO slashed_validators (miner_address, data_json) VALUES (?, ?);",
-                    (str(miner_address), json.dumps(info)),
-                )
+            conn.execute("BEGIN IMMEDIATE;")
+            conn.execute(
+                "INSERT OR REPLACE INTO slashed_validators (miner_address, data_json) VALUES (?, ?);",
+                (str(miner_address), json.dumps(info)),
+            )
+            rev_row = conn.execute("SELECT value FROM meta WHERE key = 'state_revision';").fetchone()
+            next_rev = (int(rev_row["value"]) if rev_row else 0) + 1
+            conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('state_revision', ?);", (str(next_rev),))
+            conn.execute("COMMIT;")
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+            raise
         finally:
             conn.close()
 

@@ -84,8 +84,8 @@ def verify_local_frontend() -> bool:
         print(f"   Mevcut SHA-256   : {actual_index_sha}")
         return False
 
-    if expected_sw_sha and actual_sw_sha and actual_sw_sha != expected_sw_sha:
-        print("⛔ UYARI: Service Worker (sw.js) dosyası değiştirilmiş veya manipüle edilmiş! Çalıştırılamaz.")
+    if expected_sw_sha and actual_sw_sha != expected_sw_sha:
+        print("⛔ UYARI: Service Worker (sw.js) dosyası eksik, değiştirilmiş veya manipüle edilmiş! Çalıştırılamaz.")
         return False
 
     print("✅ [DOĞRULANDI] LockTrace Frontend SHA-256 Checksum & ECDSA İmzası Geçerli!")

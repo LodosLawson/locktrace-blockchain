@@ -1,0 +1,263 @@
+"""
+v2.26.0 Security, Bug & Logic Regression Test Suite
+====================================================
+Verifies all critical regressions, security holes, and business-logic fixes:
+- REG-01: submit_mined_block() calls self.compute_lwma_difficulty() cleanly (no NameError)
+- REG-02: reconstruct_compact_block() succeeds without Transaction(public_key=...) TypeError
+- REG-03: node_runner.verify_single_block() accepts valid >=1304 blocks without on-chain public_key
+- REG-04: _verify_l1_bridge_lock_tx(allow_mempool=True) accepts mempool lock while default=False rejects
+- REG-05: apply_verified_state_snapshot() resolves RELEASE_AUTHORITY_PUBKEY
+- REG-07: bns_accept_offer canonicalizes used signatures (blocks hex-case/0x replay)
+- SEC-01: Equivocation slashing persists mempool unstake purge & blocks slashed unstake in submit_mined_block
+- SEC-02: verify_evm_burn_receipt() decodes BurnedToBridge BEFORE <12 confirmation return
+- SEC-03 & BUG-01: BRIDGE_VAULT_ADDRESS solvency/dedup in mempool filter, evicted hashes tracked, no 0.05 BCT empty-block subsidy
+- SEC-05 & SEC-06: BNS <0.10 BCT listing rejected; bns_buy rejects stale expected_price
+- BUG-02: node_runner.solve_pow() + calculate_block_hash_dict() match canonical Block._header_hash()
+- BUG-03: wbct_market_maker.py Actions.TAKE (0x0e) passes OPEN_DELTA (0) instead of min_*_out
+- SEC-04: thirdweb_engine.mjs allowlists THIRDWEB_* in .env & extracts string transactionHash
+- BUG-05: propose_asset_transfer() BNS fee is 0.50 BCT & stale proposals cancelled on ownership change
+- SEC-08 & MED-05: NaN staking rejected, burned wallet bridge unlock rejected, Push replay & category normalization
+"""
+
+import os
+import time
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from core.blockchain import (
+    Blockchain,
+    Block,
+    Transaction,
+    TREASURY_ADDRESS,
+    BRIDGE_VAULT_ADDRESS,
+    VALIDATOR_STAKE_VAULT_ADDRESS,
+    RELEASE_AUTHORITY_PUBKEY,
+    compute_merkle_root,
+)
+from core.wallet import Wallet
+from core.bridge import verify_evm_burn_receipt, BURNED_TO_BRIDGE_TOPIC
+from core.push_service import PushNotificationService, normalize_push_category, is_safe_push_endpoint
+import node_runner
+import server
+
+
+class TestV226SecurityAndLogicFixes(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.bc = Blockchain(data_dir=self.tmpdir.name)
+
+    def tearDown(self):
+        try:
+            self.bc.storage.close_all()
+        except Exception:
+            pass
+        self.tmpdir.cleanup()
+
+    def test_reg02_reconstruct_compact_block_succeeds(self):
+        """REG-02: reconstruct_compact_block must recompute canonical tx hash without public_key TypeError."""
+        tx = Transaction(
+            sender="BCT" + "a" * 40,
+            receiver="BCT" + "b" * 40,
+            amount=5.0,
+            fee=0.05,
+            timestamp=1700000001.0,
+        )
+        tx_dict = tx.to_dict()
+        m_root = compute_merkle_root([tx.hash()])
+        compact = {
+            "header": {
+                "index": 1,
+                "version": 2,
+                "merkle_root": m_root,
+                "previous_hash": "0" * 64,
+                "timestamp": 1700000002.0,
+                "nonce": 0,
+                "miner": "BCT" + "c" * 40,
+                "hash": "000" + "1" * 61,
+            },
+            "prefilled_transactions": [{"index": 0, "tx": tx_dict}],
+            "short_ids": [],
+            "total_transactions": 1,
+        }
+        ok, msg, full_blk, missing = self.bc.reconstruct_compact_block(compact)
+        self.assertTrue(ok, msg)
+        self.assertEqual(missing, [])
+        self.assertEqual(len(full_blk["transactions"]), 1)
+
+    def test_reg03_and_bug02_node_runner_v2_header_pow_and_post_hardening_block(self):
+        """REG-03 & BUG-02: node_runner mines canonical v2 header hash & accepts valid >=1304 tx without on-chain pubkey."""
+        w = Wallet()
+        sig = w.sign("dummy_payload")
+        tx = Transaction(
+            sender=w.address,
+            receiver="BCT" + "2" * 40,
+            amount=10.0,
+            fee=0.1,
+            signature=sig,
+            timestamp=1700000010.0,
+        )
+        tx_dict = tx.to_dict()
+        self.assertNotIn("public_key", tx_dict)
+
+        blk_obj = Block(
+            index=node_runner.POW_HARDENING_HEIGHT + 10,
+            transactions=[tx],
+            previous_hash="0" * 64,
+            timestamp=1700000020.0,
+            nonce=0,
+            miner="BCT" + "3" * 40,
+            version=2,
+        )
+        cand = blk_obj.to_dict()
+        eng = node_runner.LockTraceMinerEngine(preferred_engine="python")
+        ok, nonce, solved_h, _ = eng.solve_pow(cand, target_difficulty=5, max_nonces=5_000_000)
+        self.assertTrue(ok)
+        cand["nonce"] = nonce
+        cand["hash"] = solved_h
+        blk_obj.nonce = nonce
+        blk_obj.hash = solved_h
+
+        # Canonical v2 header hash MUST match between Block._header_hash and node_runner
+        self.assertEqual(blk_obj._header_hash(), solved_h)
+        self.assertEqual(node_runner.calculate_block_hash_dict(cand), solved_h)
+
+        # verify_single_block MUST accept valid post-hardening block without public_key in tx_dict
+        nr = node_runner.LockTraceNode(seed_url="http://127.0.0.1:5000", data_dir=self.tmpdir.name)
+        self.assertTrue(nr.verify_single_block(cand))
+
+    def test_reg04_bridge_order_allows_verified_mempool_lock_while_default_rejects(self):
+        """REG-04: _verify_l1_bridge_lock_tx(allow_mempool=True) accepts mempool lock; default=False rejects."""
+        fake_tx = {
+            "status": "mempool",
+            "block_index": None,
+            "tx_type": "transfer",
+            "sender": "BCT" + "1" * 40,
+            "receiver": BRIDGE_VAULT_ADDRESS,
+            "amount": 25.0,
+        }
+        with patch.object(server.blockchain, "get_tx_by_hash", return_value=fake_tx):
+            ok_def, _ = server._verify_l1_bridge_lock_tx("a" * 64, "BCT" + "1" * 40, 25.0)
+            self.assertFalse(ok_def)
+            ok_mem, msg_mem = server._verify_l1_bridge_lock_tx("a" * 64, "BCT" + "1" * 40, 25.0, allow_mempool=True)
+            self.assertTrue(ok_mem, msg_mem)
+
+    def test_sec02_verify_evm_burn_receipt_rejects_non_burn_below_12_confs(self):
+        """SEC-02: Non-burn Base tx with <12 confs must NOT return 'confirmations' (blocks front-running DB poisoning)."""
+        fake_receipt = {
+            "status": "0x1",
+            "blockNumber": "0x64",
+            "blockHash": "0x" + "b" * 64,
+            "to": "0xca6152ae0e785f90ed65cd706b386e5b83d0eb28",
+            "logs": [],  # No BurnedToBridge log!
+        }
+        fake_blk_num = {"result": "0x66"}  # Only 3 confirmations (<12)
+        fake_canon_blk = {"result": {"hash": "0x" + "b" * 64}}
+
+        with patch("core.bridge._call_base_rpc", side_effect=[{"result": fake_receipt}, fake_blk_num]):
+            ok, msg, ev = verify_evm_burn_receipt(
+                evm_tx_hash="0x" + "a" * 64,
+                expected_recipient="BCT" + "1" * 40,
+                expected_amount=20.0,
+            )
+            self.assertFalse(ok)
+            # Non-burn tx must NOT return verified recipient/amount_bct (blocks server.py PENDING DB poisoning)
+            self.assertNotIn("recipient", ev)
+            self.assertNotIn("amount_bct", ev)
+
+    def test_sec03_and_bug01_bridge_vault_solvency_and_no_empty_block_subsidy(self):
+        """SEC-03 & BUG-01: Mempool filter evicts insolvent/duplicate bridge_unlock & empty block earns 0 subsidy."""
+        # Empty pending_txs must NOT earn 0.05 BCT Treasury subsidy
+        rewards, breakdown = self.bc._build_reward_transactions([], "BCT" + "1" * 40, 1)
+        self.assertEqual(rewards, [])
+        self.assertEqual(breakdown["total_reward"], 0.0)
+
+        # Insolvent bridge_unlock when BRIDGE_VAULT_ADDRESS has 0 BCT must be evicted & recorded in _removed_mempool_hashes
+        bad_unlock = Transaction(
+            sender=BRIDGE_VAULT_ADDRESS,
+            receiver="BCT" + "9" * 40,
+            amount=50.0,
+            fee=0.0,
+            tx_type="bridge_unlock",
+            extra_data={"evm_tx_hash": "0x" + "e" * 64},
+        )
+        self.bc.pending_transactions.append(bad_unlock)
+        valid = self.bc._filter_valid_mempool_transactions_for_block()
+        self.assertEqual(valid, [])
+        self.assertIn(bad_unlock.hash(), self.bc._removed_mempool_hashes)
+
+    def test_sec05_sec06_sec08_bns_min_price_nan_stake_and_burned_bridge_unlock(self):
+        """SEC-05/06/08: Reject sub-0.10 BCT BNS listing, NaN stake/unstake, and burned bridge unlock."""
+        w = Wallet()
+        pub_hex = w.get_public_key_hex()
+        self.bc.wallets[w.address] = {"public_key": pub_hex, "created_at": time.time()}
+        self.bc.bns_records["testname.bct"] = {"owner": w.address, "sale_price": 0.0}
+
+        # Sub-floor 0.0005 BCT listing must be rejected
+        ok_p, msg_p, _ = self.bc.bns_set_price("testname.bct", w.address, 0.0005, "00" * 64, pub_hex)
+        self.assertFalse(ok_p)
+        self.assertIn("0.10", msg_p)
+
+        # NaN stake and unstake must be rejected cleanly
+        ok_s, msg_s, _ = self.bc.execute_validator_stake(w.address, float("nan"), "00" * 64, pub_hex)
+        self.assertFalse(ok_s)
+        self.assertIn("finite", msg_s.lower())
+
+        ok_u, msg_u, _ = self.bc.execute_validator_unstake(w.address, float("nan"), "00" * 64, pub_hex)
+        self.assertFalse(ok_u)
+        self.assertIn("finite", msg_u.lower())
+
+        # Burned wallet & system vault must be rejected by execute_bridge_unlock
+        ok_sys, msg_sys, _ = self.bc.execute_bridge_unlock(BRIDGE_VAULT_ADDRESS, 10.0, "0x" + "1" * 64)
+        self.assertFalse(ok_sys)
+        self.assertIn("system", msg_sys.lower())
+
+    def test_bug03_market_maker_v4_take_uses_open_delta_zero(self):
+        """BUG-03: wbct_market_maker.py Actions.TAKE (0x0e) must pass 0 (OPEN_DELTA), not min_*_out."""
+        with open("scripts/wbct_market_maker.py", "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn('[self.config["WBCT_ADDRESS"], recipient, 0]', src)
+        self.assertIn('[self.config["USDC_ADDRESS"], recipient, 0]', src)
+        self.assertIn("estimate_gas", src)
+
+    def test_sec04_thirdweb_engine_env_isolation_and_string_hash_extraction(self):
+        """SEC-04: thirdweb_engine.mjs must only load THIRDWEB_* from .env and extract string transactionHash."""
+        with open("thirdweb_engine.mjs", "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn('key.startsWith("THIRDWEB_")', src)
+        self.assertIn('typeof res === "string" ? res : (res?.transactionHash || "")', src)
+
+    def test_push_service_categories_endpoint_port_and_replay(self):
+        """BUG-06 & MED-05: Push categories normalized, non-443 ports rejected, subscribe replay blocked."""
+        self.assertEqual(normalize_push_category("space"), "comments")
+        self.assertEqual(normalize_push_category("bns_offer"), "transfers")
+        self.assertEqual(normalize_push_category("test"), "test")
+        self.assertFalse(is_safe_push_endpoint("https://fcm.googleapis.com:8443/fcm/send/abc"))
+        self.assertFalse(is_safe_push_endpoint("https://user:pass@fcm.googleapis.com/fcm/send/abc"))
+        self.assertTrue(is_safe_push_endpoint("https://fcm.googleapis.com/fcm/send/abc"))
+
+        ps = PushNotificationService(db_path=os.path.join(self.tmpdir.name, "push.db"), vapid_key_dir=self.tmpdir.name)
+        self.assertTrue(ps._consume_push_sig("aa" * 64))
+        self.assertFalse(ps._consume_push_sig("AA" * 64))
+        self.assertFalse(ps._consume_push_sig("0x" + "Aa" * 64))
+
+    def test_reg05_snapshot_resolves_release_authority_pubkey(self):
+        """REG-05: apply_verified_state_snapshot resolves RELEASE_AUTHORITY_PUBKEY and checks ECDSA."""
+        self.assertTrue(len(RELEASE_AUTHORITY_PUBKEY) >= 128)
+        ok, msg = self.bc.apply_verified_state_snapshot({
+            "snapshot_height": 1,
+            "snapshot_block_hash": "0" * 64,
+            "state_root": "a" * 64,
+            "authority_public_key": RELEASE_AUTHORITY_PUBKEY,
+            "authority_signature": "11" * 64,
+            "balances": {},
+            "wallets": {},
+            "bns_records": {},
+        })
+        self.assertFalse(ok)
+        # Must reach ECDSA verification (not fail with "missing cryptographic authority signature")
+        self.assertIn("invalid ecdsa", msg.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

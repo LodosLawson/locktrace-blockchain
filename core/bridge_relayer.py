@@ -176,7 +176,7 @@ class BridgeRelayer:
             return {
                 "relayer_address": self.account.address,
                 "eth_balance": float(bal_eth),
-                "is_authorized": bool(is_auth or (self.account.address.lower() == owner.lower())),
+                "is_authorized": bool(is_auth),
                 "contract_owner": owner,
                 "contract_address": WBCT_CONTRACT,
                 "connected": self.w3.is_connected()
@@ -255,7 +255,8 @@ class BridgeRelayer:
                 self._mark_failed(bridge_id, "Invalid or non-positive bridge lock amount.")
                 continue
 
-            amt_wei = int((net_amt_dec * Decimal(10 ** 18)).to_integral_value())
+            from decimal import ROUND_DOWN as _RD
+            amt_wei = int((net_amt_dec * Decimal(10 ** 18)).to_integral_value(rounding=_RD))
             if amt_wei <= 0:
                 logger.error(f"Bridge {bridge_id}: amt_wei <= 0 after 18-decimal conversion. Marking FAILED.")
                 self._mark_failed(bridge_id, "Invalid or zero wei amount after conversion.")
@@ -279,7 +280,7 @@ class BridgeRelayer:
                 check_conn.row_factory = sqlite3.Row
                 tx_row = check_conn.execute(
                     "SELECT block_index, recipient, amount, fee, tx_type FROM tx_lookup WHERE tx_hash = ?",
-                    (l1_hash,)
+                    (clean_l1,)
                 ).fetchone()
                 if not tx_row:
                     age = time.time() - float(r["created_at"] or 0)
@@ -310,7 +311,8 @@ class BridgeRelayer:
                         "(Proof-of-Reserve invariant protection)."
                     )
                     net_amt_dec = actual_vault_credit
-                    amt_wei = int((net_amt_dec * Decimal(10 ** 18)).to_integral_value())
+                    from decimal import ROUND_DOWN as _RD
+            amt_wei = int((net_amt_dec * Decimal(10 ** 18)).to_integral_value(rounding=_RD))
 
                 l1_b_idx = tx_row["block_index"]
                 att_c = check_conn.execute("SELECT COUNT(*) AS c FROM block_attestations WHERE block_index = ?", (l1_b_idx,)).fetchone()["c"]
@@ -348,12 +350,14 @@ class BridgeRelayer:
             tx_evm = self._mint_on_base(evm_dest, amt_wei, l1_hash)
 
             if tx_evm:
-                if tx_evm == "ALREADY_PROCESSED_ON_CHAIN":
+                if tx_evm == "ATTESTED_AWAITING_QUORUM":
+                    self._set_status(bridge_id, "ATTESTED", "Attested by relayer; awaiting M-of-N quorum completion.")
+                elif tx_evm == "ALREADY_PROCESSED_ON_CHAIN":
                     self._mark_completed(bridge_id, "PREVIOUSLY_MINTED_ON_BASE")
                 else:
                     self._mark_completed(bridge_id, tx_evm)
-                processed += 1
-                logger.info(f"Bridge {bridge_id} SUCCESS! Base Tx: {tx_evm}")
+                    processed += 1
+                    logger.info(f"Bridge {bridge_id} SUCCESS! Base Tx: {tx_evm}")
 
         return processed
 
@@ -414,6 +418,13 @@ class BridgeRelayer:
             # Wait for receipt
             receipt = self.w3.eth.wait_for_transaction_receipt(raw_hash, timeout=30)
             if receipt["status"] == 1:
+                # Verify M-of-N quorum completion: only treat as minted if processedL1Transactions is now True
+                try:
+                    if not self.contract.functions.processedL1Transactions(clean_l1_hash).call():
+                        logger.info(f"Base Tx {tx_hash_hex} attested L1 tx {clean_l1_hash[:12]} (awaiting M-of-N quorum).")
+                        return "ATTESTED_AWAITING_QUORUM"
+                except Exception:
+                    pass
                 return tx_hash_hex
             else:
                 logger.error(f"Base transaction failed or reverted: {tx_hash_hex}")
@@ -562,9 +573,9 @@ class BridgeRelayer:
                 )
                 import urllib.error
                 try:
-                    with urllib.request.urlopen(req, timeout=10) as resp:
+                    with urllib.request.urlopen(req, timeout=35) as resp:
                         resp_json = json.loads(resp.read().decode("utf-8"))
-                        if resp_json.get("success"):
+                        if resp_json.get("success") or (resp_json.get("data") or {}).get("already_unlocked") is True:
                             self._mark_completed(bridge_id, evm_hash)
                             processed += 1
                             logger.info(f"Bridge {bridge_id} EVM->L1 unlock SUCCESS: {amt} BCT to {bct_dest}")
@@ -594,13 +605,13 @@ class BridgeRelayer:
                         pass
                     if "daha önce" in msg or "already" in msg:
                         self._mark_completed(bridge_id, evm_hash)
-                    elif http_err.code in (400, 422):
+                    elif http_err.code in (400, 403, 422):
                         # AUD18-02: Do NOT mark FAILED if transaction is waiting for EVM confirmations or temporary network/reorg state
                         is_pending_conf = is_transient_bridge_error(msg)
                         if is_pending_conf:
                             logger.info(f"Bridge {bridge_id}: EVM tx {evm_hash[:16]} awaiting required confirmations ({msg[:120]}). Deferring.")
                         else:
-                            # AUD17B-04: Mark genuinely unrecoverable HTTP 400/422 requests as FAILED to prevent queue blockage
+                            # Mark genuinely unrecoverable HTTP 400/403 (e.g. burned wallet)/422 requests as FAILED to prevent queue blockage
                             self._mark_failed(bridge_id, f"HTTP_{http_err.code}: {msg[:200]}")
                     time.sleep(1.0)
                 except Exception as e:

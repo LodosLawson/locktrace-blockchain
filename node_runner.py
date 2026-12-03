@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.25.0)
+LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.26.0)
 ============================================================================================
 Run your own independent archival validator, Proof-of-Work miner (Rust Rayon / Multi-Worker CPU),
 and cryptographically verified decentralized Web Wallet on Linux, macOS, or Windows with
@@ -55,7 +55,7 @@ logger = logging.getLogger("LockTraceNode")
 
 DEFAULT_SEED = "https://www.locktrace.space"
 FALLBACK_SEED = "http://129.151.205.219"
-VERSION = "2.25.0"
+VERSION = "2.26.0"
 
 # ═════════════════════════════════════════════════════════════════════
 # HIGH-PERFORMANCE MINING ENGINE (OPENCL GPU & MULTI-WORKER CPU)
@@ -188,7 +188,20 @@ class LockTraceMinerEngine:
         except Exception:
             return False, 0, "", 0.0
 
-        dummy = dict(block_candidate)
+        # Build canonical v2 header-only payload for PoW (matches core/blockchain.py Block._header_hash)
+        ver = int(block_candidate.get("version", 2))
+        if ver >= 2:
+            dummy = {
+                "version": ver,
+                "index": int(block_candidate["index"]),
+                "merkle_root": str(block_candidate["merkle_root"]),
+                "previous_hash": str(block_candidate["previous_hash"]),
+                "timestamp": block_candidate["timestamp"],
+                "miner": str(block_candidate.get("miner") or ""),
+                "nonce": 0,
+            }
+        else:
+            dummy = dict(block_candidate)
         sentinel = f"__LOCKTRACE_NONCE_{secrets.token_hex(16)}__"
         dummy["nonce"] = sentinel
         serialized = json.dumps(dummy, sort_keys=True)
@@ -569,7 +582,7 @@ def calculate_block_hash_dict(blk: dict) -> str:
             "nonce": int(blk["nonce"]),
         }
         h_header = hashlib.sha256(json.dumps(header_payload, sort_keys=True).encode("utf-8")).hexdigest()
-        if not stored_hash or h_header == stored_hash:
+        if not stored_hash or h_header == stored_hash or int(blk["index"]) > 884:
             return h_header
         payload = {
             "index": int(blk["index"]),
@@ -637,11 +650,11 @@ class LockTraceNode:
         open_browser: bool = False,
         dev_mode: bool = False,
         miner_engine: str = "auto",
-        sync_mode: str = "snapshot",
+        sync_mode: str = "full",
     ):
         self.dev_mode = bool(dev_mode)
         self.miner_engine_type = str(miner_engine or "auto").lower()
-        self.sync_mode = str(sync_mode or "snapshot").lower()
+        self.sync_mode = str(sync_mode or "full").lower()
         self.miner_engine = LockTraceMinerEngine(preferred_engine=self.miner_engine_type, device_id=0)
         self.miner_engine_info = self.miner_engine.get_engine_info()
         self.snapshot_height = 0
@@ -655,6 +668,8 @@ class LockTraceNode:
         self.location = location or "Decentralized"
         self.role = role or "Community Validator Peer"
         self.host = host
+        self.server_mode = str(host or "").strip() not in ("127.0.0.1", "localhost", "::1")
+        self._persist_lock = threading.Lock()
         self.port = int(port)
         self.public_endpoint = public_endpoint.rstrip("/") if public_endpoint else ""
         self.enable_web = bool(enable_web)
@@ -2093,7 +2108,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-HSTvvZ+M65pdqjTYd/HHU6/oxgCf1qWIxLxFUjq8ClI=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-hDhnX+/u/D0cD0juNe7n7F1FUD+ONIY3QwT1tGF0+tQ=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-aDi7GgisEwMSVPwET66Hc5E36/ZipQWZ/wvMkzIzfJQ=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-hDhnX+/u/D0cD0juNe7n7F1FUD+ONIY3QwT1tGF0+tQ=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -2730,12 +2745,13 @@ class LockTraceNode:
 
     def _persist_local_chain(self):
         chain_file = os.path.join(self.data_dir, "archival_chain.json")
-        tmp_file = chain_file + ".tmp"
-        with self.chain_lock:
-            ordered = [self.chain_by_index[k] for k in sorted(self.chain_by_index.keys())]
-        with open(tmp_file, "w", encoding="utf-8") as f:
-            json.dump(ordered, f)
-        os.replace(tmp_file, chain_file)
+        tmp_file = f"{chain_file}.{os.getpid()}.{threading.get_ident()}.tmp"
+        with self._persist_lock:
+            with self.chain_lock:
+                ordered = [self.chain_by_index[k] for k in sorted(self.chain_by_index.keys())]
+            with open(tmp_file, "w", encoding="utf-8") as f:
+                json.dump(ordered, f)
+            os.replace(tmp_file, chain_file)
 
     def verify_single_block(self, blk: dict, base_difficulty: int = 3) -> bool:
         if not isinstance(blk, dict):
@@ -2864,8 +2880,6 @@ class LockTraceNode:
                     if s_val <= 0 or s_val > (PureSecp256k1.N // 2):
                         return False
                     pub_hex = str(t.get("public_key", "") or (t.get("extra_data") or {}).get("public_key", "")).strip()
-                    if b_idx >= POW_HARDENING_HEIGHT and not pub_hex:
-                        return False
                     if pub_hex:
                         derived = PureSecp256k1.public_key_to_address(pub_hex)
                         if not derived or derived != _normalize_bct_address(str(t.get("sender", ""))):

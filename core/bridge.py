@@ -117,8 +117,55 @@ def verify_evm_burn_receipt(
         latest_block = int(b_data.get("result", "0x0"), 16)
         confs = (latest_block - rb_int + 1) if latest_block >= rb_int else 0
         min_confs = int(os.environ.get("MIN_EVM_CONFIRMATIONS", "12"))
+
+        # Helper to decode matching BurnedToBridge log from receipt (used both pre-finality and post-finality)
+        def _decode_burn_log(canon_hash_val: str = "") -> Optional[dict]:
+            from decimal import ROUND_DOWN as _RD
+            for log in (receipt.get("logs") or []):
+                log_addr = str(log.get("address") or "").lower()
+                if log_addr != target_contract:
+                    continue
+                topics = log.get("topics") or []
+                if len(topics) >= 2 and str(topics[0]).lower() == BURNED_TO_BRIDGE_TOPIC.lower():
+                    try:
+                        sender_addr = "0x" + str(topics[1])[-40:].lower()
+                        raw_data = str(log.get("data") or "")
+                        if raw_data.startswith("0x"):
+                            raw_data = raw_data[2:]
+                        data_bytes = bytes.fromhex(raw_data)
+                        amount_wei = int.from_bytes(data_bytes[0:32], "big")
+                        str_offset = int.from_bytes(data_bytes[32:64], "big")
+                        str_len = int.from_bytes(data_bytes[str_offset:str_offset + 32], "big")
+                        recip_bytes = data_bytes[str_offset + 32:str_offset + 32 + str_len]
+                        recip_str = recip_bytes.decode("utf-8", errors="replace").strip()
+
+                        def _to_canonical_bct(addr: str) -> str:
+                            s = (addr or "").strip()
+                            if s.upper().startswith("BCT") and len(s) == 43:
+                                return "BCT" + s[3:].lower()
+                            return s
+
+                        canon_recip = _to_canonical_bct(recip_str)
+                        canon_expected = _to_canonical_bct(clean_recipient)
+                        expected_wei = int((Decimal(str(expected_amount)) * Decimal(10 ** 18)).to_integral_value(rounding=_RD))
+                        if canon_recip == canon_expected and abs(amount_wei - expected_wei) <= 10 ** 10:
+                            return {
+                                "sender": sender_addr,
+                                "amount_bct": float((Decimal(amount_wei) / Decimal(10 ** 18)).quantize(Decimal("0.00000001"), rounding=_RD)),
+                                "recipient": canon_recip,
+                                "block_number": receipt.get("blockNumber"),
+                                "block_hash": canon_hash_val or receipt_block_hash,
+                                "confirmations": confs,
+                                "required": min_confs,
+                            }
+                    except Exception as ex:
+                        logger.debug(f"Failed decoding burn log: {ex}")
+            return None
+
         if confs < min_confs:
-            return False, f"EVM transaction has {confs} confirmation(s); at least {min_confs} required for reorg security.", {"confirmations": confs, "required": min_confs}
+            pre_ev = _decode_burn_log()
+            meta = pre_ev if pre_ev else {"confirmations": confs, "required": min_confs}
+            return False, f"EVM transaction has {confs} confirmation(s); at least {min_confs} required for reorg security.", meta
 
         # 2c. Verify receipt.blockHash matches the canonical Base block at receipt_block height
         canon_blk_res = _call_base_rpc(
@@ -137,59 +184,7 @@ def verify_evm_burn_receipt(
         logger.warning(f"Could not verify confirmation depth: {e}")
         return False, "Could not verify Base EVM confirmation depth; reorg guard failed.", {"network_error": True}
 
-    # 3. Find BurnedToBridge event in logs
-    logs = receipt.get("logs") or []
-    matched_event = None
-
-    for log in logs:
-        log_addr = str(log.get("address") or "").lower()
-        if log_addr != target_contract:
-            continue
-
-        topics = log.get("topics") or []
-        if len(topics) >= 2 and str(topics[0]).lower() == BURNED_TO_BRIDGE_TOPIC.lower():
-            try:
-                sender_addr = "0x" + str(topics[1])[-40:].lower()
-                raw_data = str(log.get("data") or "")
-                if raw_data.startswith("0x"):
-                    raw_data = raw_data[2:]
-                data_bytes = bytes.fromhex(raw_data)
-
-                # Decode amount (first 32 bytes)
-                amount_wei = int.from_bytes(data_bytes[0:32], "big")
-                amount_bct = float(Decimal(amount_wei) / Decimal(10 ** 18))
-
-                # Decode locktraceRecipient (dynamic string)
-                str_offset = int.from_bytes(data_bytes[32:64], "big")
-                str_len = int.from_bytes(data_bytes[str_offset:str_offset + 32], "big")
-                recip_bytes = data_bytes[str_offset + 32:str_offset + 32 + str_len]
-                recip_str = recip_bytes.decode("utf-8", errors="replace").strip()
-
-                # LT-SOL-02: Canonical address normalization (BCT prefix + lowercase hex)
-                def _to_canonical_bct(addr: str) -> str:
-                    s = (addr or "").strip()
-                    if s.upper().startswith("BCT") and len(s) == 43:
-                        return "BCT" + s[3:].lower()
-                    return s
-
-                canon_recip = _to_canonical_bct(recip_str)
-                canon_expected = _to_canonical_bct(clean_recipient)
-                expected_wei = int((Decimal(str(expected_amount)) * Decimal(10 ** 18)).to_integral_value())
-
-                # Allow up to 10^10 wei (1e-8 BCT = 1 L1 atomic unit) tolerance against IEEE-754 float serialization drift
-                if canon_recip == canon_expected and abs(amount_wei - expected_wei) <= 10 ** 10:
-                    matched_event = {
-                        "sender": sender_addr,
-                        "amount_bct": float((Decimal(amount_wei) / Decimal(10 ** 18)).quantize(Decimal("0.00000001"))),
-                        "recipient": canon_recip,
-                        "block_number": receipt.get("blockNumber"),
-                        "block_hash": canonical_hash,
-                        "confirmations": confs,
-                    }
-                    break
-            except Exception as ex:
-                logger.debug(f"Failed decoding burn log: {ex}")
-
+    matched_event = _decode_burn_log(canonical_hash)
     if not matched_event:
         return False, (
             "Valid wBCT BurnedToBridge event matching recipient or amount was not found in transaction receipt."
@@ -394,8 +389,12 @@ class BridgeManager:
         if chain not in SUPPORTED_CHAINS:
             chain = "base"
 
-        fee = round(amount_bct * BRIDGE_FEE_RATE, 8)
-        net = round(amount_bct - fee, 8)
+        if direction == "EVM_TO_L1":
+            fee = 0.0
+            net = round(amount_bct, 8)
+        else:
+            fee = round(amount_bct * BRIDGE_FEE_RATE, 8)
+            net = round(amount_bct - fee, 8)
         now = time.time()
 
         tx_hash_l1 = (tx_hash_l1 or "").strip().lower()
@@ -509,7 +508,7 @@ class BridgeManager:
 
         return {"success": True, "bridge_id": bridge_id, "status": "LOCKED"}
 
-    def complete_bridge(self, bridge_id: str, tx_hash_evm: str = "") -> Dict[str, Any]:
+    def complete_bridge(self, bridge_id: str, tx_hash_evm: str = "", tx_hash_l1: str = "") -> Dict[str, Any]:
         """Finalizes bridge order after wBCT mint or unlock."""
         with self._get_connection() as conn:
             row = conn.execute("SELECT * FROM bridge_transactions WHERE bridge_id = ?", (bridge_id,)).fetchone()
@@ -518,9 +517,12 @@ class BridgeManager:
 
             conn.execute("""
                 UPDATE bridge_transactions
-                SET status = 'COMPLETED', tx_hash_evm = coalesce(?, tx_hash_evm), updated_at = ?
+                SET status = 'COMPLETED',
+                    tx_hash_evm = coalesce(?, tx_hash_evm),
+                    tx_hash_l1 = coalesce(?, tx_hash_l1),
+                    updated_at = ?
                 WHERE bridge_id = ?
-            """, (tx_hash_evm or None, time.time(), bridge_id))
+            """, (tx_hash_evm or None, tx_hash_l1 or None, time.time(), bridge_id))
 
         return {"success": True, "bridge_id": bridge_id, "status": "COMPLETED"}
 

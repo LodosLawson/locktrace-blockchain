@@ -121,7 +121,8 @@ class ThirdwebService:
                     return {"success": False, "error": "Thirdweb engine operation failed"}
 
             try:
-                parsed_out = json.loads(stdout)
+                safe_stdout = _mask_text(stdout, known_secrets)
+                parsed_out = json.loads(safe_stdout)
                 if not isinstance(parsed_out, dict):
                     return {"success": False, "error": "Unexpected Thirdweb engine response format"}
                 return parsed_out

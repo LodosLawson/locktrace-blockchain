@@ -846,3 +846,18 @@ LockTrace v2.8.9 sürümü ile çözülen 8 kritik bulgu ve optimizasyon:
 3. **Stitch Gece/Gündüz (Day/Night) Tema Paketi & Frontend XSS Koruması:**
    - **Web, Pro Mobil ve Simple Mode** genelinde eksiksiz Stitch Gece/Gündüz teması (masaüstü üst çubuk anahtarı, Pro Mod Tercihler/PWA tema seçici, Simple Mode çerçeve/header/alt-nav kontrast düzeltmeleri, toast bildirimleri, bildirim çekmecesi ve modallar için tam Gündüz/Gece uyumu) eklendi.
    - `onclick` içi `esc()`/`escapeHtml()` noktaları `sanitizeJsAttr()` ile değiştirildi; BaseScan URL, `/avatars/` ve `#RRGGBB` renk doğrulamaları eklendi; `nginx_ssl.conf` `server_tokens off` + HSTS `preload` ile sertleştirildi; **58/58 yerel güvenlik ve konsensüs testi** başarıyla geçti.
+
+## 🛡️ 48. BlocTag / LockTrace v2.26.0: Detaylı Güvenlik, Bug, Regresyon & İş Mantığı Çözüm Paketi
+
+1. **Çekirdek Konsensüs, Slashing & Depolama (`core/blockchain.py`, `core/storage.py`):**
+   - `submit_mined_block()` LWMA çağrısı (`self.compute_lwma_difficulty`), `reconstruct_compact_block()` `Transaction` imzası, `apply_verified_state_snapshot()` yetkili anahtar sabiti (`RELEASE_AUTHORITY_PUBKEY`) ve `bns_accept_offer` `_canonical_sig()` düzeltildi.
+   - Equivocation slashing atlaması kapatıldı (silinen `validator_unstake` hash'leri kalıcı siliniyor, `submit_mined_block` slashed unstake'i reddediyor, `slashed_validators` çoklu işçide senkronize ediliyor).
+   - Zombi mempool kayıtları ve boş blok `0.05 BCT` Hazine sübvansiyon sızıntısı giderildi; `BRIDGE_VAULT_ADDRESS` bakiye/çift-açım kontrolü, BNS `0.10 BCT` taban fiyatı, `bns_buy` fiyat TOCTOU kilidi, `0.50 BCT` BNS teklif ücreti + satışta eski teklif iptali, `NaN` stake/unstake ve yakılmış cüzdan köprü açım reddi ile `tx_lookup` göç doldurma ve güvenli `ROLLBACK` eklendi.
+2. **Köprü, Relayer, Uniswap V4 Market Maker & Thirdweb (`core/bridge*.py`, `scripts/wbct_market_maker.py`, `thirdweb_engine.mjs`):**
+   - `/api/v1/bridge/order` mempool L1 kilit işlemlerini (`allow_mempool=True`) kabul edip fonların sahipsiz kalmasını önlüyor; `verify_evm_burn_receipt()` `<12` onayda dahi `BurnedToBridge` logunu doğrulayarak front-running DB zehirlenmesini engelliyor; `BridgeRelayer` M-of-N quorum (`ATTESTED_AWAITING_QUORUM`) ve `HTTP 403` kuyruk korumasıyla güncellendi.
+   - `wbct_market_maker.py` Uniswap V4 `Actions.TAKE (0x0e)` `OPEN_DELTA (0)` düzeltmesiyle `CurrencyNotSettled` revert'ü giderildi ve `estimate_gas` ön-simülasyonu eklendi.
+   - `thirdweb_engine.mjs` `.env` izolasyonu (`THIRDWEB_*`) ve `waitForTransactionHash` string dönüşüyle `THIRDWEB_SECRET_KEY` sızıntısı kapatıldı.
+3. **P2P Node, Web Push, Frontend XSS & Stitch Gündüz/Gece Teması (`node_runner.py`, `server.py`, `core/push_service.py`, `frontend/`, `templates/`):**
+   - `node_runner.py` v2 başlık-bazlı PoW madenciliği, `>= 1304` blok kabulü, `self.server_mode`, `_persist_lock` ve `full` varsayılan senkronizasyonu düzeltildi.
+   - Frontend `sanitizeJsAttr` regresyonları (Rooms renkleri, RPC seçici/silme, Space `#`/`$`/Türkçe etiketler), Web Push test/tercih imzalama (`derivePublicKeyHex`/`signEcdsaSha256`/`currentAccount`) ve backend push kategorileri/replay/VAPID mutasyonu düzeltildi.
+   - İstemci bütünlük doğrulamasında `sigValid` zorunluluğu, Stitch Gündüz Modu kontrast düzeltmeleri (`web3TxConfirmCard`, `dark` sınıfı, dil uyumlu tema etiketleri), Simple Mode "All" `%1` ücret rezervi ve `sign_frontend.py` eksik `sw.js` koruması uygulandı. **68/68 yerel test** başarıyla geçti (`docs/HATA_COZUM_RAPORU_v2.26.0.md`).

@@ -40,7 +40,7 @@ if os.path.exists(env_path):
 
 class Config:
     # ── Protokol & Versiyon ───────────────────────────
-    PROTOCOL_VERSION = "2.25.0"
+    PROTOCOL_VERSION = "2.26.0"
     NETWORK_NAME = os.environ.get("BCT_NETWORK", "mainnet")
 
     # ── Anti-Stall & Resilience Parameters (v2.5.0) ───
@@ -147,7 +147,8 @@ class Config:
         "room_transfer": 10,    # Oda Devretme: 10 saniye
         "room_topic": 10,       # Mevzu Açma: 10 saniye
         "room_reply": 5,        # Mevzu Yanıtı: 5 saniye
-        "room_upvote": 0        # Mevzu Oylama: Anlık (0s) - Çift oy & IP limitleri devrede
+        "room_upvote": 0,       # Mevzu Oylama: Anlık (0s) - Çift oy & IP limitleri devrede
+        "avatar_mint": 3        # Avatar Mint: 3 saniye
     }
 
     # ── Cross-Chain Bridge Güvenliği ──────────────────

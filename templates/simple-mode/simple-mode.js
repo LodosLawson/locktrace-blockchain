@@ -2097,21 +2097,25 @@
       document.documentElement.classList.toggle('bloctag-simple-light', isSimpleLight);
       document.documentElement.classList.toggle('bloctag-pro-mobile-light', isProMobileLight);
       document.documentElement.classList.toggle('bloctag-web-light', isWebLight);
+      document.documentElement.classList.toggle('dark', !anyLight);
       const themeMeta = document.querySelector('meta[name="theme-color"]');
       if (themeMeta) {
         themeMeta.setAttribute('content', anyLight ? '#f7f9fb' : '#131315');
       }
+      const isTrTheme = (typeof getSimpleLang === 'function' ? getSimpleLang() : 'tr') === 'tr';
       // Sync Desktop Web Header Night/Day Toggle Button
       const deskIcon = document.getElementById('desktopThemeToggleIcon');
       if (deskIcon) deskIcon.textContent = wantLight ? 'light_mode' : 'dark_mode';
       const deskLbl = document.getElementById('desktopThemeToggleLabel');
-      if (deskLbl) deskLbl.textContent = wantLight ? 'Gündüz' : 'Gece';
+      if (deskLbl) deskLbl.textContent = wantLight ? (isTrTheme ? 'Gündüz' : 'Day') : (isTrTheme ? 'Gece' : 'Night');
       // Sync Pro Mode Preferences & PWA Night/Day pill UI
       const proIcon = document.getElementById('proMobileThemeIcon');
       if (proIcon) proIcon.textContent = wantLight ? 'light_mode' : 'dark_mode';
       const proSub = document.getElementById('proMobileThemeSub');
       if (proSub) {
-        proSub.textContent = wantLight ? 'Gündüz Modu • Stitch Beyaz Tema' : 'Gece Modu • Varsayılan Koyu Tema';
+        proSub.textContent = wantLight
+          ? (isTrTheme ? 'Gündüz Modu • Stitch Beyaz Tema' : 'Day Mode • Stitch Light Theme')
+          : (isTrTheme ? 'Gece Modu • Varsayılan Koyu Tema' : 'Night Mode • Default Dark Theme');
       }
       document.querySelectorAll('[data-pro-theme-opt]').forEach((btn) => {
         const opt = btn.getAttribute('data-pro-theme-opt');
@@ -4393,7 +4397,7 @@
             <span class="material-symbols-outlined notranslate text-[18px]" translate="no">search</span>
           </div>
           <input type="text"
-            value="${escAttr(simpleState.followSearch || '')}"
+            value="${esc(simpleState.followSearch || '')}"
             oninput="window.BlocTagSimpleMode.onFollowSearchInput(this.value)"
             placeholder="${t('search_users_placeholder', 'Search username or address...')}"
             class="w-full h-11 pl-10 pr-9 rounded-xl bg-surface-container text-on-surface placeholder:text-outline text-xs focus:outline-none focus:bg-surface-container-high transition-colors shadow-inner" />
@@ -5332,7 +5336,11 @@
       const bal = acc ? Number(acc.balance || 0) : 0;
       const inp = document.getElementById('simple-send-amount');
       if (inp) {
-        const val = Math.max(0, bal * Number(pct || 0));
+        const p = Number(pct || 0);
+        // Reserve 1% sender-paid protocol fee (min 0.001 BCT) when tapping "All" (100%)
+        const val = p >= 1
+          ? Math.max(0, Math.floor(Math.min(bal - 0.001, bal / 1.01) * 10000) / 10000)
+          : Math.max(0, bal * p);
         inp.value = val > 0 ? val.toFixed(4).replace(/\.?0+$/, '') : '0';
         updateSimpleSendPreview();
       }

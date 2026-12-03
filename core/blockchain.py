@@ -705,7 +705,7 @@ class Blockchain:
                 if fee_u > 0:
                     units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + fee_u
                 if tx.signature:
-                    used_sigs.add(tx.signature.strip())
+                    used_sigs.add(_canonical_sig(tx.signature))
             return
 
         is_sender_pays_transfer = (
@@ -891,6 +891,12 @@ class Blockchain:
                     if norm_snd:
                         burned.add(norm_snd)
             if len(clean_pending) != len(self.pending_transactions):
+                clean_set = {t.hash() for t in clean_pending}
+                if hasattr(self, "_removed_mempool_hashes"):
+                    for old_tx in self.pending_transactions:
+                        oh = old_tx.hash()
+                        if oh not in clean_set:
+                            self._removed_mempool_hashes.append(oh)
                 self.pending_transactions = clean_pending
             self._unit_balances_map = units_map
             self._sender_nonce_map = sender_nonces
@@ -2299,7 +2305,7 @@ class Blockchain:
                     return False, f"You do not own the .bct handle '{norm}'.", None
                 clean_aid = norm
                 asset_label = f"@{norm}"
-                fee_bct = 1.00
+                fee_bct = float(getattr(Config, "BNS_TRANSFER_FEE", 0.50))
             elif atype == "room":
                 rid = clean_aid.upper()
                 room = self.rooms.get(rid)
@@ -2335,6 +2341,14 @@ class Blockchain:
                 clean_aid = f"ALL:{clean_from}"
                 asset_label = f"Toplu Telif Devri ({elig_cnt} paylaşım)"
                 fee_bct = POST_ROYALTY_BULK_FEE
+
+            # Auto-cancel stale pending proposals whose from_address no longer owns the asset
+            for _pid, _p in list(self.pending_asset_transfers.items()):
+                if _p.get("status") == "pending" and _p.get("asset_type") == atype and _p.get("asset_id") == clean_aid:
+                    if normalize_bct_address(_p.get("from_address", "")) != clean_from:
+                        _p["status"] = "cancelled"
+                        _p["cancel_reason"] = "ownership_changed"
+                        _p["updated_at"] = time.time()
 
             # Prevent duplicate pending proposal for the same asset
             dup = any(
@@ -3165,6 +3179,8 @@ class Blockchain:
                 return False, "Invalid listing price.", None
             if not math.isfinite(raw_price) or raw_price < 0 or raw_price > TOTAL_SUPPLY:
                 return False, "Listing price must be a finite non-negative amount.", None
+            if 0 < raw_price < 0.10:
+                return False, "Minimum listing price is 0.10 BCT (or 0 to unlist).", None
             price = max(0.0, round(raw_price, 4))
             action_cost = float(getattr(Config, "BNS_SET_PRICE_FEE", 0.05))
             action_fee = round(action_cost * 0.5, 8)
@@ -3206,8 +3222,19 @@ class Blockchain:
             msg = f"'{norm}' listed on marketplace for {price} BCT! (Fee: {action_cost:.2f} BCT)" if price > 0 else f"'{norm}' unlisted from marketplace. (Fee: {action_cost:.2f} BCT)"
             return True, msg, {"name": norm, "owner": clean_owner, "sale_price": price, "fee": action_cost}
 
+    def _invalidate_asset_proposals(self, asset_type: str, asset_id: str, reason: str = "ownership_changed"):
+        """Cancel any open pending 2-step transfer proposals for an asset after ownership changes."""
+        now_t = time.time()
+        for p in self.pending_asset_transfers.values():
+            if p.get("status") == "pending" and p.get("asset_type") == asset_type and p.get("asset_id") == asset_id:
+                p["status"] = "cancelled"
+                p["cancel_reason"] = reason
+                p["updated_at"] = now_t
+
     def bns_buy(self, name: str, buyer: str, signature: str = "",
-                public_key: str = "", signed_payload: str = "") -> Tuple[bool, str, Optional[dict]]:
+                public_key: str = "", signed_payload: str = "",
+                expected_price: Optional[float] = None,
+                expected_seller: Optional[str] = None) -> Tuple[bool, str, Optional[dict]]:
         with self.lock:
             self._load_state()
             clean_buyer = normalize_bct_address(buyer)
@@ -3221,6 +3248,10 @@ class Blockchain:
 
             if sale_price <= 0:
                 return False, f"'{norm}' is not currently listed for sale.", None
+            if expected_price is not None and abs(float(sale_price) - float(expected_price)) > 1e-8:
+                return False, f"Listing price changed concurrently (expected {expected_price}, current {sale_price}). Please retry.", None
+            if expected_seller is not None and normalize_bct_address(seller) != normalize_bct_address(expected_seller):
+                return False, "Domain owner changed concurrently. Please retry.", None
             if clean_buyer == seller:
                 return False, "You already own this name.", None
             if self.is_wallet_burned(seller):
@@ -3235,8 +3266,8 @@ class Blockchain:
             if not sig_ok:
                 return False, sig_msg, None
 
-            # Standard 1% network trade fee (minimum 0.001 BCT fee)
-            fee = max(0.001, round(sale_price * 0.01, 8))
+            # Standard 1% network trade fee (minimum 0.001 BCT fee, clamped <= sale_price)
+            fee = min(sale_price, max(0.001, round(sale_price * 0.01, 8)))
             net_amount = round(sale_price - fee, 8)
 
             extra_data = {
@@ -3263,6 +3294,7 @@ class Blockchain:
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + fee, 8)
 
+            self._invalidate_asset_proposals("bns", norm, reason="sold_on_marketplace")
             block = self._seal_or_queue_mempool()
             self._load_in_memory_bns_index()
 
@@ -4284,10 +4316,13 @@ class Blockchain:
                 return False, "Permanently burned wallets cannot stake collateral.", None
 
             try:
-                amt = round(float(amount_bct), 8)
+                raw_amt = float(amount_bct)
             except (ValueError, TypeError):
                 return False, "Invalid stake amount.", None
 
+            if not math.isfinite(raw_amt) or raw_amt <= 0:
+                return False, "Stake amount must be a finite positive number.", None
+            amt = round(raw_amt, 8)
             if amt <= 0:
                 return False, "Stake amount must be greater than zero.", None
 
@@ -4374,10 +4409,13 @@ class Blockchain:
                 return False, "Permanently burned wallets cannot unstake collateral.", None
 
             try:
-                amt = round(float(amount_bct), 8)
+                raw_amt = float(amount_bct)
             except (ValueError, TypeError):
                 return False, "Invalid unstake amount.", None
 
+            if not math.isfinite(raw_amt) or raw_amt <= 0:
+                return False, "Unstake amount must be a finite positive number.", None
+            amt = round(raw_amt, 8)
             if amt <= 0:
                 return False, "Unstake amount must be greater than zero.", None
 
@@ -4480,6 +4518,10 @@ class Blockchain:
             clean_recipient = normalize_bct_address(recipient_address)
             if not is_valid_bct_address(clean_recipient):
                 return False, f"Invalid recipient BCT address: '{clean_recipient}'", None
+            if clean_recipient.upper() in (TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, "GENESIS_VAULT", "GENESIS"):
+                return False, "Cannot unlock bridge funds to a system vault address.", None
+            if self.is_wallet_burned(clean_recipient):
+                return False, "Cannot unlock bridge funds to a permanently burned wallet.", None
 
             clean_hash = (evm_tx_hash or "").strip().lower()
             if not clean_hash:
@@ -4962,7 +5004,7 @@ class Blockchain:
         ]
         senders = {normalize_bct_address(tx.sender) for tx in genuine_txs if tx.sender}
         receivers = {normalize_bct_address(tx.receiver) for tx in genuine_txs if tx.receiver}
-        is_self_loop_only = bool(pending_txs) and (len(genuine_txs) == 0 or (len(senders) <= 1 and len(receivers) <= 1 and senders == receivers))
+        is_self_loop_only = (len(genuine_txs) == 0) or (len(senders) <= 1 and len(receivers) <= 1 and senders == receivers)
 
         transfer_fees_u = sum(_to_units(tx.fee) for tx in pending_txs if tx.tx_type in ("transfer", "bns_buy", "bns_accept_offer"))
         space_and_bns_fees_u = sum(
@@ -5201,13 +5243,34 @@ class Blockchain:
         """
         self._ensure_ledger_index()
         vault_u = int(self._confirmed_units_map.get(VALIDATOR_STAKE_VAULT_ADDRESS, 0))
+        bridge_vault_u = int(self._confirmed_units_map.get(BRIDGE_VAULT_ADDRESS, 0))
         available_stakes = dict(self._confirmed_stakes_map)
         available_units = dict(self._confirmed_units_map)
+
+        # Collect already-confirmed bridge_unlock EVM hashes to prevent duplicate block inclusion
+        seen_bridge_evm_hashes = set()
+        if any(tx.tx_type == "bridge_unlock" for tx in self.pending_transactions):
+            for _blk in self.chain:
+                for _ctx in _blk.transactions:
+                    if _ctx.tx_type == "bridge_unlock" and isinstance(_ctx.extra_data, dict):
+                        _eh = str(_ctx.extra_data.get("evm_tx_hash", "")).strip().lower()
+                        if _eh:
+                            seen_bridge_evm_hashes.add(_eh)
 
         valid_txs: List[Transaction] = []
         evict_hashes = set()
         for tx in self.pending_transactions:
-            if tx.tx_type == "validator_unstake":
+            if tx.tx_type == "bridge_unlock":
+                amt_u = _to_units(tx.amount)
+                evm_h = str((tx.extra_data or {}).get("evm_tx_hash", "")).strip().lower() if isinstance(tx.extra_data, dict) else ""
+                if amt_u <= 0 or amt_u > bridge_vault_u or (evm_h and evm_h in seen_bridge_evm_hashes):
+                    logger.warning(f"[CONSENSUS GUARD] Evicting insolvent or duplicate bridge_unlock tx {tx.hash()[:10]} (evm={evm_h[:12]})")
+                    evict_hashes.add(tx.hash())
+                    continue
+                bridge_vault_u -= amt_u
+                if evm_h:
+                    seen_bridge_evm_hashes.add(evm_h)
+            elif tx.tx_type == "validator_unstake":
                 rec = normalize_bct_address(tx.receiver)
                 snd = normalize_bct_address(tx.sender)
                 amt_u = _to_units(tx.amount)
@@ -5246,9 +5309,17 @@ class Blockchain:
                         evict_hashes.add(tx.hash())
                         continue
                     available_units[snd] -= debit_u
+                    # Credit receiver for standard transfers so valid intra-batch spend chains succeed
+                    if tx.tx_type == "transfer":
+                        rec_norm = normalize_bct_address(tx.receiver)
+                        if rec_norm:
+                            credit_u = amt_u if is_sender_pays else max(0, amt_u - _to_units(tx.fee))
+                            available_units[rec_norm] = available_units.get(rec_norm, 0) + credit_u
             valid_txs.append(tx)
 
         if evict_hashes:
+            if hasattr(self, "_removed_mempool_hashes"):
+                self._removed_mempool_hashes.extend(evict_hashes)
             self.pending_transactions = [t for t in self.pending_transactions if t.hash() not in evict_hashes]
 
         return valid_txs
@@ -5273,6 +5344,10 @@ class Blockchain:
                 expected_idx = len(self.chain)
                 expected_prev = self.chain[-1].hash if self.chain else "0" * 64
                 packaged_user_txs = self._filter_valid_mempool_transactions_for_block()
+                if require_pending and not packaged_user_txs:
+                    if getattr(self, "_removed_mempool_hashes", None):
+                        self._save_state()
+                    return None
                 packaged_user_hashes = {tx.hash() for tx in packaged_user_txs}
                 block_txs = list(packaged_user_txs)
                 reward_txs, breakdown = self._build_reward_transactions(block_txs, clean_miner, expected_idx)
@@ -5562,8 +5637,8 @@ class Blockchain:
                     rec = normalize_bct_address(m_tx.receiver)
                     snd = normalize_bct_address(m_tx.sender)
                     amt_u = _to_units(m_tx.amount)
-                    if snd != VALIDATOR_STAKE_VAULT_ADDRESS or not rec:
-                        return False, "Block contains malformed validator_unstake transaction!", None
+                    if snd != VALIDATOR_STAKE_VAULT_ADDRESS or not rec or rec in self.slashed_validators:
+                        return False, "Block contains malformed or slashed validator_unstake transaction!", None
                     staked_u = stakes_check.get(rec, 0)
                     if amt_u <= 0 or amt_u > staked_u or amt_u > vault_u_check:
                         return False, f"Block contains invalid validator_unstake: {rec} exceeds confirmed stake or vault balance!", None
@@ -5613,7 +5688,7 @@ class Blockchain:
                 version=submitted_ver,
                 merkle_root=expected_merkle,
             )
-            diff = compute_lwma_difficulty(self.chain, self.difficulty, now_ts=submitted_ts)
+            diff = self.compute_lwma_difficulty(self.chain, now_ts=submitted_ts)
             target_prefix = "0" * diff
             if candidate_block.hash != submitted_hash or not candidate_block.hash.startswith(target_prefix):
                 return False, f"Invalid Proof-of-Work hash! ({diff} leading zeroes required)", None
@@ -5726,11 +5801,19 @@ class Blockchain:
                 }
                 self.slashed_validators[clean_miner] = slash_info
                 storage.save_slashed_validator(clean_miner, slash_info)
-                # Purge any pending unstake transactions from the slashed validator immediately
-                self.pending_transactions = [
-                    t for t in self.pending_transactions
-                    if not (t.tx_type == "validator_unstake" and normalize_bct_address(t.receiver) == clean_miner)
-                ]
+                # Purge any pending unstake transactions from the slashed validator immediately & persist deletion
+                kept_pending = []
+                purged_hashes = []
+                for t in self.pending_transactions:
+                    if t.tx_type == "validator_unstake" and normalize_bct_address(t.receiver) == clean_miner:
+                        purged_hashes.append(t.hash())
+                    else:
+                        kept_pending.append(t)
+                if purged_hashes:
+                    self.pending_transactions = kept_pending
+                    if hasattr(self, "_removed_mempool_hashes"):
+                        self._removed_mempool_hashes.extend(purged_hashes)
+                    self._save_state()
                 return False, f"Equivocation detected on block #{block_index}! Validator stake has been slashed.", None
             if clean_miner in self.slashed_validators:
                 return False, "Validator has been slashed for equivocation.", None
@@ -6469,7 +6552,11 @@ class Blockchain:
             if not existing and len(self.nodes) >= 200:
                 removable = sorted(
                     ((nid, n) for nid, n in self.nodes.items() if not n.get("is_genesis")),
-                    key=lambda item: item[1].get("last_seen", 0)
+                    key=lambda item: (
+                        bool(item[1].get("is_staked_validator")),
+                        bool(item[1].get("auth_verified")),
+                        float(item[1].get("last_seen", 0) or 0),
+                    )
                 )
                 for nid, _ in removable[:max(1, len(self.nodes) - 199)]:
                     self.nodes.pop(nid, None)
@@ -9073,6 +9160,8 @@ class Blockchain:
                         self.observer_pending_units = dict(d_state["observer_pending_units"])
                     if isinstance(d_state.get("pending_asset_transfers"), dict):
                         self.pending_asset_transfers = dict(d_state["pending_asset_transfers"])
+                    if isinstance(d_state.get("slashed_validators"), dict):
+                        self.slashed_validators.update(d_state["slashed_validators"])
                     for b in self.chain[-10:]:
                         if b.index in att_counts:
                             b.attestations_count = att_counts[b.index]
@@ -9136,6 +9225,8 @@ class Blockchain:
                 self.observer_pending_units = dict(state["observer_pending_units"])
             if isinstance(state.get("pending_asset_transfers"), dict):
                 self.pending_asset_transfers = dict(state["pending_asset_transfers"])
+            if isinstance(state.get("slashed_validators"), dict):
+                self.slashed_validators.update(state["slashed_validators"])
             if self.finalized_height > 0:
                 for b in self.chain:
                     if b.index <= self.finalized_height:
@@ -9238,15 +9329,19 @@ class Blockchain:
 
         def _recompute_tx_dict_hash(td: dict) -> str:
             try:
+                amt = float(td.get("amount", 0.0))
+                fee = float(td.get("fee", 0.0))
+                ts = float(td.get("timestamp", 0.0))
+                if not (math.isfinite(amt) and math.isfinite(fee) and math.isfinite(ts)):
+                    return ""
                 tx_obj = Transaction(
                     sender=str(td.get("sender", "")),
                     receiver=str(td.get("receiver", td.get("recipient", ""))),
-                    amount=float(td.get("amount", 0.0)),
-                    fee=float(td.get("fee", 0.0)),
+                    amount=amt,
+                    fee=fee,
                     tx_type=str(td.get("tx_type", "transfer")),
                     signature=str(td.get("signature", "")),
-                    public_key=str(td.get("public_key", "")),
-                    timestamp=float(td.get("timestamp", 0.0)),
+                    timestamp=ts,
                     extra_data=td.get("extra_data") if isinstance(td.get("extra_data"), dict) else {},
                 )
                 return tx_obj.hash()
@@ -9390,7 +9485,7 @@ class Blockchain:
                 from config import Config
                 auth_pub = str(snapshot_data.get("authority_public_key", "") or "").strip()
                 auth_sig = str(snapshot_data.get("authority_signature", "") or "").strip()
-                expected_auth_pub = str(getattr(Config, "RELEASE_AUTHORITY_PUBLIC_KEY", "") or "").strip()
+                expected_auth_pub = str(getattr(Config, "RELEASE_AUTHORITY_PUBLIC_KEY", "") or RELEASE_AUTHORITY_PUBKEY).strip()
                 if not expected_auth_pub or not auth_pub or not auth_sig:
                     return False, "Snapshot rejected: missing cryptographic authority signature."
                 if auth_pub.lower() != expected_auth_pub.lower():
