@@ -348,6 +348,33 @@ class TestV227ResilienceAndParity(unittest.TestCase):
         self.assertIn("#wallet-switcher-modal", sm_css)
         self.assertIn("-webkit-touch-callout: none", sm_css)
 
+    def test_v2272_relayer_reconciles_attested_orders_to_completed(self):
+        """v2.27.2: _reconcile_attested_orders flips ATTESTED orders to COMPLETED & clears error_message once Base processedL1Transactions is True."""
+        bm = BridgeManager(db_path=self.db_path)
+        w = Wallet()
+        res = bm.create_bridge_order(
+            direction="L1_TO_EVM", bct_address=w.address, evm_address="0x" + "44" * 20,
+            amount_bct=25.0, tx_hash_l1="ab" * 32,
+        )
+        bid = res["data"]["bridge_id"]
+        relayer = BridgeRelayer(db_path=self.db_path, key_path="", chain_db_path=self.db_path)
+        relayer._mark_minting(bid, "0x" + "99" * 32)
+        relayer._set_status(bid, "ATTESTED", "Attested by relayer; awaiting M-of-N quorum completion.")
+
+        fake_contract = MagicMock()
+        fake_contract.functions.processedL1Transactions.return_value.call.return_value = True
+        relayer.w3 = MagicMock()
+        relayer.contract = fake_contract
+
+        count = relayer._reconcile_attested_orders()
+        self.assertEqual(count, 1)
+        conn = sqlite3.connect(self.db_path)
+        row = conn.execute("SELECT status, tx_hash_evm, error_message FROM bridge_transactions WHERE bridge_id = ?", (bid,)).fetchone()
+        conn.close()
+        self.assertEqual(row[0], "COMPLETED")
+        self.assertEqual(row[1], "0x" + "99" * 32)
+        self.assertIsNone(row[2])
+
 
 if __name__ == "__main__":
     unittest.main()

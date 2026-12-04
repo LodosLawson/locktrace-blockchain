@@ -210,6 +210,7 @@ class BridgeRelayer:
 
         self._ensure_bridge_schema()
         self._reconcile_minting_orders()
+        self._reconcile_attested_orders()
         self._recheck_stalled_locks()
 
         conn = sqlite3.connect(self.db_path, timeout=30.0)
@@ -439,13 +440,14 @@ class BridgeRelayer:
             # Wait for receipt
             receipt = self.w3.eth.wait_for_transaction_receipt(raw_hash, timeout=30)
             if receipt["status"] == 1:
-                # Verify M-of-N quorum completion: fail closed on RPC error (keep MINTING for reconciliation next cycle)
+                # Verify M-of-N quorum completion pinned to receipt blockNumber (prevents lagging RPC load-balancer false ATTESTED)
+                blk_id = receipt.get("blockNumber", "latest")
                 try:
-                    if not self.contract.functions.processedL1Transactions(clean_l1_hash).call():
+                    if not self.contract.functions.processedL1Transactions(clean_l1_hash).call(block_identifier=blk_id):
                         logger.info(f"Base Tx {tx_hash_hex} attested L1 tx {clean_l1_hash[:12]} (awaiting M-of-N quorum).")
                         return "ATTESTED_AWAITING_QUORUM"
                 except Exception as q_err:
-                    logger.warning(f"Quorum check RPC error for {tx_hash_hex}; keeping MINTING for next cycle reconciliation: {q_err}")
+                    logger.warning(f"Quorum check RPC error for {tx_hash_hex} at block {blk_id}; keeping MINTING for next cycle reconciliation: {q_err}")
                     return "KEEP_MINTING"
                 return tx_hash_hex
             else:
@@ -600,6 +602,38 @@ class BridgeRelayer:
             except Exception as ex:
                 logger.warning(f"Failed reconciling MINTING order {bid}: {ex}")
 
+    def _reconcile_attested_orders(self) -> int:
+        """v2.27.2: Re-checks ATTESTED orders against Base contract and flips them to COMPLETED once quorum/RPC catches up."""
+        if not self.w3 or not self.contract or not os.path.exists(self.db_path):
+            return 0
+        conn = sqlite3.connect(self.db_path, timeout=30.0)
+        conn.row_factory = sqlite3.Row
+        try:
+            rows = conn.execute(
+                "SELECT bridge_id, tx_hash_l1, tx_hash_evm FROM bridge_transactions "
+                "WHERE status = 'ATTESTED' AND direction = 'L1_TO_EVM' AND tx_hash_l1 IS NOT NULL "
+                "ORDER BY updated_at ASC LIMIT 25"
+            ).fetchall()
+        finally:
+            conn.close()
+
+        completed = 0
+        for r in rows:
+            bid = r["bridge_id"]
+            raw_l1 = str(r["tx_hash_l1"] or "").strip().lower()
+            clean_l1 = raw_l1[2:] if raw_l1.startswith("0x") else raw_l1
+            tx_evm = str(r["tx_hash_evm"] or "").strip()
+            if not clean_l1:
+                continue
+            try:
+                if bool(self.contract.functions.processedL1Transactions(clean_l1).call()):
+                    self._mark_completed(bid, tx_evm or "PREVIOUSLY_MINTED_ON_BASE")
+                    completed += 1
+                    logger.info(f"Bridge {bid}: ATTESTED order verified processed on Base -> marked COMPLETED ({tx_evm[:16]}).")
+            except Exception as ex:
+                logger.debug(f"Deferring ATTESTED reconciliation for {bid}: {ex}")
+        return completed
+
     def scan_and_enqueue_base_burns(self, max_blocks_per_cycle: int = 2000) -> int:
         """
         v2.27.0: Autonomous Base Mainnet eth_getLogs scanner for BurnedToBridge events.
@@ -739,7 +773,7 @@ class BridgeRelayer:
                 else:
                     conn.execute("""
                         UPDATE bridge_transactions
-                        SET status = 'COMPLETED', tx_hash_evm = ?, updated_at = ?
+                        SET status = 'COMPLETED', tx_hash_evm = ?, error_message = NULL, updated_at = ?
                         WHERE bridge_id = ?
                     """, (tx_hash_evm, time.time(), bridge_id))
         finally:
