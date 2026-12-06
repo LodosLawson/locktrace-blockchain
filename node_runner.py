@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.31.0)
+LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.32.0)
 ============================================================================================
 Run your own independent archival validator, Proof-of-Work miner (Rust Rayon / Multi-Worker CPU),
 and cryptographically verified decentralized Web Wallet on Linux, macOS, or Windows with
@@ -55,7 +55,7 @@ logger = logging.getLogger("LockTraceNode")
 
 DEFAULT_SEED = "https://www.locktrace.space"
 FALLBACK_SEED = "http://129.151.205.219"
-VERSION = "2.31.0"
+VERSION = "2.32.0"
 
 # ═════════════════════════════════════════════════════════════════════
 # HIGH-PERFORMANCE MINING ENGINE (OPENCL GPU & MULTI-WORKER CPU)
@@ -2198,7 +2198,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-OAu51cVCnuT4YRpmANgbmrdKLXLveKsXqdl4oEZTKIc=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-/dgdW00S1M1R1kFLLf/XLhgwgo0MAf7Z+qFhWD8BOuI=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -2962,8 +2962,8 @@ class LockTraceNode:
         system_tx_types = {
             "genesis", "reward", "mining_reward", "validator_reward",
             "observer_reward", "attestation_reward", "bridge_unlock",
-            "bridge_vault_deposit", "validator_unstake", "frontend_release",
-            "fiat_buy", "treasury_buy", "faucet"
+            "bridge_vault_deposit", "validator_unstake", "validator_slash",
+            "frontend_release", "fiat_buy", "treasury_buy", "faucet"
         }
         deprecated_system_types = {"fiat_buy", "treasury_buy", "faucet"}
         reward_total_u = 0
@@ -3023,6 +3023,36 @@ class LockTraceNode:
                 if is_v3 and ttype == "frontend_release":
                     if not verify_frontend_manifest_standalone(extra)[0]:
                         return False
+                elif is_v3 and ttype == "validator_slash":
+                    s_addr = _normalize_bct_address(str(extra.get("slashed_validator", "")))
+                    s_pub = str(extra.get("public_key", "") or "").strip()
+                    ev_a = extra.get("evidence_a") if isinstance(extra.get("evidence_a"), dict) else None
+                    ev_b = extra.get("evidence_b") if isinstance(extra.get("evidence_b"), dict) else None
+                    try:
+                        s_bidx = int(extra.get("block_index", -1))
+                    except (TypeError, ValueError):
+                        return False
+                    if (
+                        str(t.get("sender", "")) != VALIDATOR_STAKE_VAULT_ADDRESS
+                        or str(t.get("receiver", "")) != TREASURY_ADDRESS
+                        or not s_addr or not s_pub or s_bidx < 0 or not ev_a or not ev_b
+                    ):
+                        return False
+                    if PureSecp256k1.public_key_to_address(s_pub) != s_addr:
+                        return False
+                    ha = str(ev_a.get("block_hash", "") or "").strip().lower()
+                    hb = str(ev_b.get("block_hash", "") or "").strip().lower()
+                    if not ha or not hb or ha == hb:
+                        return False
+                    for ev in (ev_a, ev_b):
+                        enid = str(ev.get("node_id", "") or "").strip()
+                        eh = str(ev.get("block_hash", "") or "").strip().lower()
+                        ets = str(ev.get("timestamp", "") or "").strip()
+                        esig = str(ev.get("signature", "") or "").strip()
+                        if not enid or not eh or not ets or not esig:
+                            return False
+                        if not PureSecp256k1.verify_sha256(s_pub, f"ATTEST:{enid}:{s_bidx}:{eh}:{ets}", esig):
+                            return False
                 elif is_v3 and ttype == "bridge_unlock":
                     evm_h = str(extra.get("evm_tx_hash", "")).strip().lower()
                     if str(t.get("sender", "")) != BRIDGE_VAULT_ADDRESS or not evm_h.startswith("0x") or len(evm_h) != 66:
@@ -3030,7 +3060,7 @@ class LockTraceNode:
                     if from_gossip:
                         # Untrusted P2P gossip cannot unilaterally forge bridge_unlock blocks; must sync from canonical chain
                         return False
-                elif (b_idx >= 800 and ttype not in system_tx_types) or (is_v3 and ttype == "validator_unstake"):
+                elif (b_idx >= 800 and ttype not in system_tx_types) or (is_v3 and ttype in ("validator_unstake", "bns_expire_offer")):
                     sig_hex = str(t.get("signature", "")).strip()
                     if sig_hex.lower().startswith("0x"):
                         sig_hex = sig_hex[2:]
@@ -3046,9 +3076,12 @@ class LockTraceNode:
                         seen_block_sigs.add(sig_low)
                     pub_hex = str(t.get("public_key", "") or extra.get("public_key", "")).strip()
                     signed_pl = extra.get("signed_payload")
-                    expected_signer = _normalize_bct_address(
-                        str(t.get("receiver", "")) if ttype == "validator_unstake" else str(t.get("sender", ""))
-                    )
+                    if ttype == "validator_unstake":
+                        expected_signer = _normalize_bct_address(str(t.get("receiver", "")))
+                    elif ttype == "bns_expire_offer":
+                        expected_signer = _normalize_bct_address(str(extra.get("actor", "")))
+                    else:
+                        expected_signer = _normalize_bct_address(str(t.get("sender", "")))
                     if is_v3:
                         if ttype == "validator_unstake" and str(t.get("sender", "")) != VALIDATOR_STAKE_VAULT_ADDRESS:
                             return False

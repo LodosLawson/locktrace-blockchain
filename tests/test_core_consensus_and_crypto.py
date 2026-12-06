@@ -343,15 +343,17 @@ class TestCoreConsensusAndCrypto(unittest.TestCase):
         ok_o, msg_o, off_res = self.bc.bns_make_offer("betaname.bct", bidder.address, 5.0, bidder.sign(off_p), bidder.get_public_key_hex(), signed_payload=off_p)
         self.assertTrue(ok_o, msg_o)
         bid_after_offer = self.bc.verify_and_recalc_balance(bidder.address)
-        self.assertAlmostEqual(bid_before - bid_after_offer, Config.BNS_OFFER_FEE, places=6)
+        # v2.32.0: escrowed offer locks 5.0 BCT in BNS_ESCROW_VAULT + charges BNS_OFFER_FEE (0.05 BCT)
+        self.assertAlmostEqual(bid_before - bid_after_offer, 5.0 + Config.BNS_OFFER_FEE, places=6)
 
-        # 3. bns_cancel_offer charges Config.BNS_CANCEL_OFFER_FEE (0.01 BCT)
+        # 3. bns_cancel_offer refunds 5.0 BCT escrow and charges Config.BNS_CANCEL_OFFER_FEE (0.01 BCT)
         oid = off_res["offer_id"]
         can_p = f"BNS_CANCEL_OFFER:betaname.bct:{bidder.address}:{oid}"
         ok_c, msg_c, _ = self.bc.bns_cancel_offer("betaname.bct", bidder.address, oid, bidder.sign(can_p), bidder.get_public_key_hex(), signed_payload=can_p)
         self.assertTrue(ok_c, msg_c)
         bid_after_cancel = self.bc.verify_and_recalc_balance(bidder.address)
-        self.assertAlmostEqual(bid_after_offer - bid_after_cancel, Config.BNS_CANCEL_OFFER_FEE, places=6)
+        self.assertAlmostEqual(bid_after_cancel - bid_after_offer, 5.0 - Config.BNS_CANCEL_OFFER_FEE, places=6)
+        self.assertAlmostEqual(bid_before - bid_after_cancel, Config.BNS_OFFER_FEE + Config.BNS_CANCEL_OFFER_FEE, places=6)
 
         # 4. RBF mempool eviction must NEVER evict 0-fee wallet_burn even when mempool is full
         self.bc.pending_transactions = [

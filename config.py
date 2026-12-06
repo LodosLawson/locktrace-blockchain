@@ -41,7 +41,7 @@ if os.path.exists(env_path):
 
 class Config:
     # ── Protokol & Versiyon ───────────────────────────
-    PROTOCOL_VERSION = "2.31.0"
+    PROTOCOL_VERSION = "2.32.0"
     NETWORK_NAME = os.environ.get("BCT_NETWORK", "mainnet")
 
     # ── Anti-Stall & Resilience Parameters (v2.5.0) ───
@@ -108,6 +108,9 @@ class Config:
     BNS_SET_PRICE_FEE = 0.05    # Pazar yeri satış fiyatı güncelleme / listeleme ücreti (%50 Hazine, %50 Miner/Validator)
     BNS_OFFER_FEE = 0.05        # .bct teklif verme anti-spam ücreti (%50 Hazine, %50 Miner/Validator)
     BNS_CANCEL_OFFER_FEE = 0.01 # .bct teklif iptal/red anti-spam ücreti (%50 Hazine, %50 Miner/Validator)
+    BNS_OFFER_DEFAULT_TTL_SECONDS = 7 * 24 * 3600  # 7 gün varsayılan emanetli teklif geçerlilik süresi
+    BNS_OFFER_MIN_TTL_SECONDS = 3600               # 1 saat minimum teklif süresi
+    BNS_OFFER_MAX_TTL_SECONDS = 30 * 24 * 3600     # 30 gün maksimum teklif süresi
 
     # ── Konsensüs & Blok Ödülü Dağılımı (3 Kademeli Model) ──
     REWARD_MINER_PERCENT = 50       # %50 PoW bloğunu bulan madenciye (Proposer)
@@ -130,6 +133,7 @@ class Config:
     INITIAL_DIFFICULTY = 3          # Başlangıç (Genesis / blok < 1304) PoW zorluğu (hex sıfır sayısı)
     POW_HARDENING_HEIGHT = 1304     # v2.21.0: Sertleştirilmiş PoW zorluk tabanının aktifleştiği blok yüksekliği
     V3_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V3_CONSENSUS_HEIGHT", "1500"))  # v2.30.0: Block v3 signature-committed Merkle & strict ECDSA activation height
+    V4_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V4_CONSENSUS_HEIGHT", "1500"))  # v2.32.0: Deterministic on-chain validator rewards & on-chain slashing activation height
     HARDENED_BASE_DIFFICULTY = 5    # Blok >= 1304 için taban PoW zorluğu (~1.05M hash / blok)
     HARDENED_MIN_DIFFICULTY = 4     # Blok >= 1304 için acil durum (stall) dahil asla düşülmeyen minimum zorluk (~65.5K hash)
     MAX_DIFFICULTY = 8              # LWMA dinamik zorluk tavanı (~4.3B hash)

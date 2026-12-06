@@ -78,6 +78,7 @@ TOTAL_SUPPLY = 1_000_000_000_000.0       # 1 Trillion BCT
 TREASURY_ADDRESS = "BCT_HAZINE_0000000000000000000000000000000000000000"
 BRIDGE_VAULT_ADDRESS = "BCT_BRIDGE_VAULT_000000000000000000000000000000000"
 VALIDATOR_STAKE_VAULT_ADDRESS = "BCT_STAKE_VAULT_00000000000000000000000000000000"
+BNS_ESCROW_VAULT_ADDRESS = "BCT_BNS_ESCROW_0000000000000000000000000000000"
 
 # Developer Verified Lost-Key Test Wallets (Non-spendable / Permanently Locked / Effective Burn)
 BURN_ADDRESS = "BCT0000000000000000000000000000000000000000"
@@ -121,6 +122,7 @@ TARGET_BLOCK_TIME = getattr(Config, "TARGET_BLOCK_TIME", 20.0)                 #
 LWMA_WINDOW = getattr(Config, "LWMA_WINDOW", 20)                              # 20 blocks window for difficulty adjustment
 POW_HARDENING_HEIGHT = int(getattr(Config, "POW_HARDENING_HEIGHT", 1304))     # v2.21.0 fork-safe PoW hardening activation block
 V3_CONSENSUS_HEIGHT = int(getattr(Config, "V3_CONSENSUS_HEIGHT", 1500))       # v2.30.0 Block v3 signature-committed Merkle & strict ECDSA activation height
+V4_CONSENSUS_HEIGHT = int(getattr(Config, "V4_CONSENSUS_HEIGHT", 1500))       # v2.32.0 Deterministic on-chain validator rewards & slashing activation height
 HARDENED_BASE_DIFFICULTY = int(getattr(Config, "HARDENED_BASE_DIFFICULTY", 5))
 HARDENED_MIN_DIFFICULTY = int(getattr(Config, "HARDENED_MIN_DIFFICULTY", 4))
 MAX_DIFFICULTY = int(getattr(Config, "MAX_DIFFICULTY", 8))
@@ -179,7 +181,7 @@ def is_valid_bct_address(addr: str) -> bool:
         return False
     clean = addr.strip()
     clean_upper = clean.upper()
-    if clean_upper in (TREASURY_ADDRESS, "GENESIS_VAULT", BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS):
+    if clean_upper in (TREASURY_ADDRESS, "GENESIS_VAULT", BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, BNS_ESCROW_VAULT_ADDRESS):
         return True
     return clean_upper.startswith("BCT") and len(clean) == 43 and all(c in "0123456789abcdefABCDEF" for c in clean[3:])
 
@@ -570,6 +572,8 @@ class Blockchain:
         self._burned_wallets_set: set = set()
         self._confirmed_stakes_map: Dict[str, int] = {}
         self._confirmed_stake_timestamps: Dict[str, float] = {}
+        self._confirmed_slashed_validators: set = set()
+        self._attestation_proofs: Dict[Tuple[str, int], dict] = {}
         self._confirmed_blocks_mined_map: Dict[str, int] = {}
         self._confirmed_rewards_earned_map: Dict[str, int] = {}
         self._confirmed_bridge_unlock_keys: set = set()
@@ -713,10 +717,66 @@ class Blockchain:
         ttype = tx.tx_type
         extra = tx.extra_data
 
+        def _apply_escrow_refunds(refunds_list):
+            if not isinstance(refunds_list, list):
+                return
+            for r_item in refunds_list:
+                if not isinstance(r_item, dict):
+                    continue
+                r_u = _to_units(r_item.get("amount", 0.0))
+                if r_u <= 0:
+                    continue
+                r_bidder = normalize_bct_address(r_item.get("bidder", ""))
+                eff_r = (
+                    TREASURY_ADDRESS
+                    if (not r_bidder or (burned_wallets is not None and r_bidder in burned_wallets))
+                    else r_bidder
+                )
+                units_map[BNS_ESCROW_VAULT_ADDRESS] = units_map.get(BNS_ESCROW_VAULT_ADDRESS, 0) - r_u
+                units_map[eff_r] = units_map.get(eff_r, 0) + r_u
+
+        if ttype == "bns_offer" and isinstance(extra, dict) and extra.get("escrowed"):
+            offer_cost_u = _to_units(extra.get("offer_fee", getattr(Config, "BNS_OFFER_FEE", 0.05)))
+            if snd:
+                sender_nonces[snd] = sender_nonces.get(snd, 0) + 1
+                tx_counts[snd] = tx_counts.get(snd, 0) + 1
+                units_map[snd] = units_map.get(snd, 0) - (amt_u + offer_cost_u)
+            if rec:
+                tx_counts[rec] = tx_counts.get(rec, 0) + 1
+                units_map[rec] = units_map.get(rec, 0) + amt_u
+            if offer_cost_u > 0:
+                units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + offer_cost_u
+            if tx.signature:
+                used_sigs.add(_canonical_sig(tx.signature))
+            return
+
+        if ttype == "bns_expire_offer":
+            eff_rec = (
+                TREASURY_ADDRESS
+                if (not rec or (burned_wallets is not None and rec in burned_wallets))
+                else rec
+            )
+            if snd:
+                tx_counts[snd] = tx_counts.get(snd, 0) + 1
+                units_map[snd] = units_map.get(snd, 0) - amt_u
+            if eff_rec:
+                tx_counts[eff_rec] = tx_counts.get(eff_rec, 0) + 1
+                units_map[eff_rec] = units_map.get(eff_rec, 0) + amt_u
+            actor_addr = normalize_bct_address((extra or {}).get("actor", "")) if isinstance(extra, dict) else ""
+            if actor_addr:
+                sender_nonces[actor_addr] = sender_nonces.get(actor_addr, 0) + 1
+            if tx.signature:
+                used_sigs.add(_canonical_sig(tx.signature))
+            return
+
         if ttype == "bns_accept_offer":
             if extra and extra.get("seller") and snd == normalize_bct_address(extra.get("seller")):
                 # Canonical bns_accept_offer: sender is the signing seller (clean_owner), receiver is bidder
-                if rec:
+                if extra.get("escrowed"):
+                    units_map[BNS_ESCROW_VAULT_ADDRESS] = units_map.get(BNS_ESCROW_VAULT_ADDRESS, 0) - amt_u
+                    if rec:
+                        tx_counts[rec] = tx_counts.get(rec, 0) + 1
+                elif rec:
                     tx_counts[rec] = tx_counts.get(rec, 0) + 1
                     units_map[rec] = units_map.get(rec, 0) - amt_u
                 if snd:
@@ -725,6 +785,7 @@ class Blockchain:
                     units_map[snd] = units_map.get(snd, 0) + (amt_u - fee_u)
                 if fee_u > 0:
                     units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + fee_u
+                _apply_escrow_refunds(extra.get("escrow_refunds"))
                 if tx.signature:
                     used_sigs.add(_canonical_sig(tx.signature))
             return
@@ -799,6 +860,21 @@ class Blockchain:
         if ttype in fee_bearing_types and fee_u > 0:
             units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + fee_u
 
+        if isinstance(extra, dict):
+            if ttype == "bns_cancel_offer" and extra.get("escrowed"):
+                r_u = _to_units(extra.get("refund_amount", 0.0))
+                if r_u > 0:
+                    r_bid = normalize_bct_address(extra.get("refund_bidder", ""))
+                    eff_bid = (
+                        TREASURY_ADDRESS
+                        if (not r_bid or (burned_wallets is not None and r_bid in burned_wallets))
+                        else r_bid
+                    )
+                    units_map[BNS_ESCROW_VAULT_ADDRESS] = units_map.get(BNS_ESCROW_VAULT_ADDRESS, 0) - r_u
+                    units_map[eff_bid] = units_map.get(eff_bid, 0) + r_u
+            elif ttype in ("bns_buy", "bns_transfer") and extra.get("escrow_refunds"):
+                _apply_escrow_refunds(extra.get("escrow_refunds"))
+
         if tx.signature:
             used_sigs.add(_canonical_sig(tx.signature))
 
@@ -834,6 +910,7 @@ class Blockchain:
                 self._confirmed_burned_wallets = set(self._snapshot_base.get("burned_wallets", ()))
                 self._confirmed_stakes_map = dict(self._snapshot_base.get("stakes", {}))
                 self._confirmed_stake_timestamps = dict(self._snapshot_base.get("stake_timestamps", {}))
+                self._confirmed_slashed_validators = set(self._snapshot_base.get("slashed_validators", ()))
                 self._confirmed_bridge_unlock_keys = set(self._snapshot_base.get("bridge_unlock_keys", ()))
             else:
                 self._confirmed_units_map = {}
@@ -843,6 +920,7 @@ class Blockchain:
                 self._confirmed_burned_wallets = set()
                 self._confirmed_stakes_map = {}
                 self._confirmed_stake_timestamps = {}
+                self._confirmed_slashed_validators = set()
                 self._confirmed_bridge_unlock_keys = set()
             self._confirmed_tx_counts_map = {}
             self._confirmed_blocks_mined_map = {}
@@ -877,6 +955,13 @@ class Blockchain:
                         self._confirmed_stakes_map[norm_rec] = new_stk
                         if new_stk == 0 and hasattr(self, "_confirmed_stake_timestamps"):
                             self._confirmed_stake_timestamps.pop(norm_rec, None)
+                    elif tx.tx_type == "validator_slash" and isinstance(tx.extra_data, dict):
+                        slashed_addr = normalize_bct_address(tx.extra_data.get("slashed_validator", ""))
+                        if slashed_addr and self.verify_slash_evidence(tx)[0]:
+                            self._confirmed_slashed_validators.add(slashed_addr)
+                            self._confirmed_stakes_map[slashed_addr] = 0
+                            if hasattr(self, "_confirmed_stake_timestamps"):
+                                self._confirmed_stake_timestamps.pop(slashed_addr, None)
                     elif tx.tx_type in ("mining_reward", "validator_reward", "attestation_reward", "observer_reward") and norm_rec:
                         self._confirmed_rewards_earned_map[norm_rec] = self._confirmed_rewards_earned_map.get(norm_rec, 0) + _to_units(tx.amount)
                     elif tx.tx_type == "wallet_burn" and norm_snd:
@@ -1366,8 +1451,8 @@ class Blockchain:
             if clean_sender.upper() in (TREASURY_ADDRESS, "GENESIS_VAULT", "GENESIS"):
                 return False, "Reserved system address cannot initiate standard transfers", None
 
-            if clean_receiver.upper() in (TREASURY_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, "GENESIS_VAULT", "GENESIS"):
-                return False, "Direct transfers to system vault addresses are disabled. Use /api/v1/validator/stake for staking.", None
+            if clean_receiver.upper() in (TREASURY_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, BNS_ESCROW_VAULT_ADDRESS, "GENESIS_VAULT", "GENESIS"):
+                return False, "Direct transfers to system vault addresses are disabled. Use dedicated protocol endpoints.", None
 
             if not is_valid_bct_address(clean_sender):
                 return False, f"Invalid sender address format: '{raw_sender}'", None
@@ -3271,6 +3356,11 @@ class Blockchain:
 
             miner_fee = round(transfer_fee * 0.20, 8)
             treasury_cut = round(transfer_fee * 0.80, 8)
+            escrow_refunds = [
+                {"offer_id": oid, "bidder": normalize_bct_address(off.get("bidder", "")), "amount": float(off.get("amount", 0.0))}
+                for oid, off in (rec.get("offers") or {}).items()
+                if isinstance(off, dict) and off.get("status") == "active" and off.get("escrowed") and not off.get("escrow_released") and float(off.get("amount", 0.0)) > 0
+            ]
 
             extra_data = {
                 "name": norm,
@@ -3280,6 +3370,8 @@ class Blockchain:
                 "treasury_cut": treasury_cut,
                 "action": "transfer"
             }
+            if escrow_refunds:
+                extra_data["escrow_refunds"] = escrow_refunds
 
             tx = Transaction(
                 sender=clean_from,
@@ -3424,6 +3516,11 @@ class Blockchain:
             # Standard 1% network trade fee (minimum 0.001 BCT fee, clamped <= sale_price)
             fee = min(sale_price, max(0.001, round(sale_price * 0.01, 8)))
             net_amount = round(sale_price - fee, 8)
+            escrow_refunds = [
+                {"offer_id": oid, "bidder": normalize_bct_address(off.get("bidder", "")), "amount": float(off.get("amount", 0.0))}
+                for oid, off in (rec.get("offers") or {}).items()
+                if isinstance(off, dict) and off.get("status") == "active" and off.get("escrowed") and not off.get("escrow_released") and float(off.get("amount", 0.0)) > 0
+            ]
 
             extra_data = {
                 "name": norm,
@@ -3434,6 +3531,8 @@ class Blockchain:
                 "net_amount": net_amount,
                 "action": "buy"
             }
+            if escrow_refunds:
+                extra_data["escrow_refunds"] = escrow_refunds
 
             tx = Transaction(
                 sender=clean_buyer,
@@ -3527,11 +3626,13 @@ class Blockchain:
             return True, msg, {"name": norm, "owner": clean_owner, "fee": action_cost, "tx_hash": tx.hash()}
 
     def bns_make_offer(self, name: str, bidder: str, amount_bct: float,
-                       signature: str = "", public_key: str = "", signed_payload: str = "") -> Tuple[bool, str, Optional[dict]]:
+                       signature: str = "", public_key: str = "", signed_payload: str = "",
+                       ttl_seconds: Optional[int] = None) -> Tuple[bool, str, Optional[dict]]:
         """
-        Creates an on-chain offer/bid for any registered .bct handle.
+        Creates an escrowed, time-bounded on-chain offer/bid for any registered .bct handle.
+        Locks bidder's offer amount in BNS_ESCROW_VAULT_ADDRESS until accepted, cancelled,
+        superseded, or expired.
         Bidder signs: BNS_OFFER:{name}:{bidder}:{amount}
-        Validates non-custodial signature, wallet address, and sufficient balance.
         """
         with self.lock:
             self._load_state()
@@ -3559,6 +3660,24 @@ class Blockchain:
                 return False, "Offer amount must be at least 0.10 BCT.", None
             amount = round(raw_amt, 4)
 
+            min_ttl = int(getattr(Config, "BNS_OFFER_MIN_TTL_SECONDS", 3600))
+            max_ttl = int(getattr(Config, "BNS_OFFER_MAX_TTL_SECONDS", 30 * 24 * 3600))
+            default_ttl = int(getattr(Config, "BNS_OFFER_DEFAULT_TTL_SECONDS", 7 * 24 * 3600))
+            ttl_val = default_ttl if ttl_seconds is None else int(ttl_seconds)
+            if ttl_val < min_ttl or ttl_val > max_ttl:
+                return False, f"Offer TTL must be between {min_ttl} and {max_ttl} seconds.", None
+
+            # Reject duplicate active escrowed offer by same bidder on same domain (must cancel first to recover escrow)
+            for _prev_o in (rec.get("offers") or {}).values():
+                if (
+                    isinstance(_prev_o, dict)
+                    and _prev_o.get("bidder") == clean_bidder
+                    and _prev_o.get("status") == "active"
+                    and _prev_o.get("escrowed")
+                    and not _prev_o.get("escrow_released")
+                ):
+                    return False, f"You already have an active escrowed offer on '@{norm}'. Cancel or reclaim it first before placing a new offer.", None
+
             # Sybil / Offer Spam Protection: Max 15 active offers across all domains per bidder wallet
             active_bidder_offers = sum(
                 1 for r in self.bns_records.values()
@@ -3579,22 +3698,30 @@ class Blockchain:
             if bal < (amount + offer_cost):
                 return False, f"Insufficient balance! Offer ({amount:.2f} BCT) + fee ({offer_cost:.2f} BCT) exceeds balance ({bal:.4f} BCT).", None
 
+            now_ts = time.time()
+            expires_at = round(now_ts + ttl_val, 3)
             offer_id = f"bno_{secrets.token_hex(6)}"
             extra_data = {
                 "name": norm,
                 "bidder": clean_bidder,
                 "owner": owner,
                 "amount": amount,
+                "offer_fee": offer_cost,
+                "fee": offer_fee,
                 "offer_id": offer_id,
+                "escrowed": True,
+                "expires_at": expires_at,
+                "ttl_seconds": ttl_val,
                 "action": "offer"
             }
 
             tx = Transaction(
                 sender=clean_bidder,
-                receiver=TREASURY_ADDRESS,
-                amount=offer_cost,
+                receiver=BNS_ESCROW_VAULT_ADDRESS,
+                amount=amount,
                 fee=offer_fee,
                 signature=signature,
+                timestamp=now_ts,
                 tx_type="bns_offer",
                 extra_data=extra_data
             )
@@ -3607,6 +3734,7 @@ class Blockchain:
             block = self._seal_or_queue_mempool()
             self._load_in_memory_bns_index()
             self.balances[clean_bidder] = self.verify_and_recalc_balance(clean_bidder)
+            self.balances[BNS_ESCROW_VAULT_ADDRESS] = self.verify_and_recalc_balance(BNS_ESCROW_VAULT_ADDRESS)
             self.balances[TREASURY_ADDRESS] = self.verify_and_recalc_balance(TREASURY_ADDRESS)
             self._save_state()
 
@@ -3616,18 +3744,22 @@ class Blockchain:
                 "bidder": clean_bidder,
                 "owner": owner,
                 "amount": amount,
+                "escrowed": True,
+                "expires_at": expires_at,
+                "ttl_seconds": ttl_val,
                 "timestamp": tx.timestamp,
                 "tx_hash": tx.hash(),
                 "status": "active"
             }
-            return True, f"Offer of {amount:.2f} BCT successfully placed for '@{norm}'!", offer_obj
+            return True, f"Escrowed offer of {amount:.2f} BCT successfully placed for '@{norm}'!", offer_obj
 
     def bns_accept_offer(self, name: str, owner: str, offer_id: str,
                          signature: str = "", public_key: str = "", signed_payload: str = "") -> Tuple[bool, str, Optional[dict]]:
         """
-        Domain owner accepts a specific active offer on their .bct handle.
+        Domain owner accepts a specific active, non-expired offer on their .bct handle.
         Owner signs: BNS_ACCEPT_OFFER:{name}:{owner}:{offer_id}:{bidder}:{amount}
-        Transfers domain ownership to bidder, transfers funds to owner (1% protocol fee).
+        For escrowed offers, releases locked BCT from BNS_ESCROW_VAULT_ADDRESS (zero unapproved
+        balance pull from bidder) and atomically refunds all competing escrowed offers.
         """
         with self.lock:
             self._load_state()
@@ -3648,8 +3780,13 @@ class Blockchain:
             if target_offer.get("status") != "active":
                 return False, f"Offer is {target_offer.get('status')} and cannot be accepted.", None
 
+            expires_at = target_offer.get("expires_at")
+            if expires_at is not None and time.time() > float(expires_at):
+                return False, "Offer has expired and can no longer be accepted.", None
+
             bidder = normalize_bct_address(target_offer.get("bidder", ""))
             amount = float(target_offer.get("amount", 0.0))
+            is_escrowed = bool(target_offer.get("escrowed"))
             if bidder == clean_owner:
                 return False, "Cannot accept an offer from your own address.", None
             if self.is_wallet_burned(bidder):
@@ -3660,10 +3797,23 @@ class Blockchain:
             if not sig_ok:
                 return False, sig_msg, None
 
-            # Verify bidder still has sufficient balance
-            bidder_bal = self.verify_and_recalc_balance(bidder)
-            if bidder_bal < amount:
-                return False, f"Bidder no longer has sufficient funds ({bidder_bal:.4f} BCT available). Offer cannot be accepted.", None
+            # Collect competing active escrowed offers on this handle for atomic refund
+            escrow_refunds = [
+                {"offer_id": oid, "bidder": normalize_bct_address(off.get("bidder", "")), "amount": float(off.get("amount", 0.0))}
+                for oid, off in offers.items()
+                if oid != offer_id and isinstance(off, dict) and off.get("status") == "active" and off.get("escrowed") and not off.get("escrow_released") and float(off.get("amount", 0.0)) > 0
+            ]
+            refund_total = sum(r["amount"] for r in escrow_refunds)
+
+            if is_escrowed:
+                escrow_bal = self.verify_and_recalc_balance(BNS_ESCROW_VAULT_ADDRESS)
+                if escrow_bal + 1e-8 < (amount + refund_total):
+                    return False, "Escrow vault balance insufficient to settle offer.", None
+            else:
+                # Legacy pre-v2.32.0 non-escrowed offer fallback
+                bidder_bal = self.verify_and_recalc_balance(bidder)
+                if bidder_bal < amount:
+                    return False, f"Bidder no longer has sufficient funds ({bidder_bal:.4f} BCT available). Offer cannot be accepted.", None
 
             # Standard 1% network trade fee (minimum 0.001 BCT floor matching bns_buy)
             fee = max(0.001, round(amount * 0.01, 8))
@@ -3677,8 +3827,13 @@ class Blockchain:
                 "fee": fee,
                 "net_amount": net_amount,
                 "offer_id": offer_id,
+                "escrowed": is_escrowed,
                 "action": "accept_offer"
             }
+            if expires_at is not None:
+                extra_data["expires_at"] = float(expires_at)
+            if escrow_refunds:
+                extra_data["escrow_refunds"] = escrow_refunds
 
             tx = Transaction(
                 sender=clean_owner,
@@ -3700,6 +3855,7 @@ class Blockchain:
 
             self.balances[bidder] = self.verify_and_recalc_balance(bidder)
             self.balances[clean_owner] = self.verify_and_recalc_balance(clean_owner)
+            self.balances[BNS_ESCROW_VAULT_ADDRESS] = self.verify_and_recalc_balance(BNS_ESCROW_VAULT_ADDRESS)
             self.balances[TREASURY_ADDRESS] = self.verify_and_recalc_balance(TREASURY_ADDRESS)
             self._save_state()
 
@@ -3711,6 +3867,8 @@ class Blockchain:
                 "seller_received": net_amount,
                 "fee": fee,
                 "offer_id": offer_id,
+                "escrowed": is_escrowed,
+                "escrow_refunds_count": len(escrow_refunds),
                 "tx_hash": tx.hash(),
                 "block_index": block.index if block else "Mempool"
             }
@@ -3719,7 +3877,7 @@ class Blockchain:
     def bns_cancel_offer(self, name: str, actor: str, offer_id: str,
                          signature: str = "", public_key: str = "", signed_payload: str = "") -> Tuple[bool, str, Optional[dict]]:
         """
-        Cancels or rejects an active offer.
+        Cancels or rejects an active offer and refunds escrowed BCT to the bidder.
         Can be executed by bidder (cancellation) or domain owner (rejection).
         Caller signs: BNS_CANCEL_OFFER:{name}:{actor}:{offer_id}
         """
@@ -3736,7 +3894,9 @@ class Blockchain:
                 return False, "Offer not found.", None
 
             target_offer = dict(offers[offer_id])
-            if target_offer.get("status") != "active":
+            is_escrowed = bool(target_offer.get("escrowed"))
+            escrow_released = bool(target_offer.get("escrow_released"))
+            if target_offer.get("status") != "active" and not (is_escrowed and not escrow_released):
                 return False, f"Offer is already {target_offer.get('status')}.", None
 
             owner = rec.get("owner", "")
@@ -3756,7 +3916,9 @@ class Blockchain:
             if not sig_ok:
                 return False, sig_msg, None
 
-            new_status = "cancelled" if clean_actor == bidder else "rejected"
+            expires_at = target_offer.get("expires_at")
+            is_expired = bool(expires_at is not None and time.time() > float(expires_at))
+            new_status = "expired" if is_expired else ("cancelled" if clean_actor == bidder else "rejected")
             target_offer["status"] = new_status
             target_offer["resolved_at"] = time.time()
 
@@ -3767,6 +3929,13 @@ class Blockchain:
                 "status": new_status,
                 "action": "cancel_offer"
             }
+            if is_escrowed and not escrow_released:
+                refund_amt = float(target_offer.get("amount", 0.0))
+                extra_data["escrowed"] = True
+                extra_data["refund_bidder"] = bidder
+                extra_data["refund_amount"] = refund_amt
+                extra_data["escrow_released"] = True
+                target_offer["escrow_released"] = True
 
             tx = Transaction(
                 sender=clean_actor,
@@ -3786,11 +3955,89 @@ class Blockchain:
             self._seal_or_queue_mempool()
             self._load_in_memory_bns_index()
             self.balances[clean_actor] = self.verify_and_recalc_balance(clean_actor)
+            if is_escrowed:
+                self.balances[bidder] = self.verify_and_recalc_balance(bidder)
+                self.balances[BNS_ESCROW_VAULT_ADDRESS] = self.verify_and_recalc_balance(BNS_ESCROW_VAULT_ADDRESS)
             self.balances[TREASURY_ADDRESS] = self.verify_and_recalc_balance(TREASURY_ADDRESS)
             self._save_state()
 
-            label = "cancelled" if clean_actor == bidder else "rejected"
-            return True, f"Offer on '@{norm}' has been {label}.", target_offer
+            return True, f"Offer on '@{norm}' has been {new_status}.", target_offer
+
+    def bns_expire_offer(self, name: str, actor: str, offer_id: str,
+                         signature: str = "", public_key: str = "", signed_payload: str = "") -> Tuple[bool, str, Optional[dict]]:
+        """
+        Zero-fee reclaim of escrowed BCT from an expired BNS offer.
+        Callable by bidder or domain owner once expires_at has elapsed.
+        Caller signs: BNS_EXPIRE_OFFER:{name}:{actor}:{offer_id}
+        """
+        with self.lock:
+            self._load_state()
+            clean_actor = normalize_bct_address(actor)
+            norm = self._normalize_bns_name(name)
+            if norm not in self.bns_records:
+                return False, f"'{norm}' is not registered.", None
+
+            rec = self.bns_records[norm]
+            offers = rec.get("offers", {})
+            if not isinstance(offers, dict) or offer_id not in offers:
+                return False, "Offer not found.", None
+
+            target_offer = dict(offers[offer_id])
+            if not target_offer.get("escrowed") or target_offer.get("escrow_released"):
+                return False, "Offer has no unreleased escrow to reclaim.", None
+
+            expires_at = target_offer.get("expires_at")
+            if expires_at is None or time.time() <= float(expires_at):
+                return False, "Offer has not expired yet.", None
+
+            owner = rec.get("owner", "")
+            bidder = normalize_bct_address(target_offer.get("bidder", ""))
+            if clean_actor not in (bidder, owner):
+                return False, "Only the bidder or domain owner can reclaim an expired offer.", None
+
+            expected_payload = signed_payload or f"BNS_EXPIRE_OFFER:{norm}:{clean_actor}:{offer_id}"
+            sig_ok, sig_msg = self._verify_actor_signature(clean_actor, expected_payload, signature, public_key)
+            if not sig_ok:
+                return False, sig_msg, None
+
+            refund_amt = float(target_offer.get("amount", 0.0))
+            escrow_bal = self.verify_and_recalc_balance(BNS_ESCROW_VAULT_ADDRESS)
+            if refund_amt <= 0 or escrow_bal + 1e-8 < refund_amt:
+                return False, "Escrow vault balance insufficient for refund.", None
+
+            extra_data = {
+                "name": norm,
+                "offer_id": offer_id,
+                "actor": clean_actor,
+                "bidder": bidder,
+                "amount": refund_amt,
+                "escrowed": True,
+                "action": "expire_offer"
+            }
+            tx = Transaction(
+                sender=BNS_ESCROW_VAULT_ADDRESS,
+                receiver=TREASURY_ADDRESS if self.is_wallet_burned(bidder) else bidder,
+                amount=refund_amt,
+                fee=0.0,
+                signature=signature,
+                tx_type="bns_expire_offer",
+                extra_data=extra_data
+            )
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
+            self.total_transactions += 1
+
+            self._seal_or_queue_mempool()
+            self._load_in_memory_bns_index()
+            self.balances[bidder] = self.verify_and_recalc_balance(bidder)
+            self.balances[BNS_ESCROW_VAULT_ADDRESS] = self.verify_and_recalc_balance(BNS_ESCROW_VAULT_ADDRESS)
+            self._save_state()
+
+            target_offer["status"] = "expired"
+            target_offer["escrow_released"] = True
+            target_offer["resolved_at"] = tx.timestamp
+            return True, f"Expired offer on '@{norm}' refunded ({refund_amt:.2f} BCT returned to bidder).", target_offer
 
     def bns_get_offers(self, name: str = "", address: str = "") -> dict:
         """Retrieves offers filtered by domain name or wallet address (sent & received)."""
@@ -4893,6 +5140,7 @@ class Blockchain:
         excludes = {normalize_bct_address(a) for a in (exclude_addrs or set()) if a}
         excludes.add(TREASURY_ADDRESS)
         excludes.add(VALIDATOR_STAKE_VAULT_ADDRESS)
+        excludes.add(BNS_ESCROW_VAULT_ADDRESS)
         for s in self.slashed_validators:
             excludes.add(normalize_bct_address(s))
 
@@ -5150,19 +5398,36 @@ class Blockchain:
           the 50% proposer portion remains unminted in Treasury.
         """
         clean_miner = normalize_bct_address(miner_address) if miner_address else ""
-        is_miner_eligible = bool(
-            clean_miner
-            and is_valid_bct_address(clean_miner)
-            and clean_miner != TREASURY_ADDRESS
-            and clean_miner not in self.slashed_validators
-            and not self.is_wallet_burned(clean_miner)
-        )
+        # v2.32.0 (Audit #4): Deterministic On-Chain Consensus Mode for blocks >= V4_CONSENSUS_HEIGHT.
+        # Rewards depend strictly on confirmed on-chain state (ZERO reads of off-chain self.nodes or in-memory observer_pending_units).
+        is_v4_deterministic = int(block_index) >= int(getattr(Config, "V4_CONSENSUS_HEIGHT", V4_CONSENSUS_HEIGHT))
+        self._ensure_ledger_index()
+        if is_v4_deterministic:
+            onchain_slashed = set(self._confirmed_slashed_validators) | {
+                normalize_bct_address(a) for a in getattr(Config, "SLASHED_MALICIOUS_VALIDATORS", [])
+            }
+            slashed_set = onchain_slashed
+            is_miner_eligible = bool(
+                clean_miner
+                and is_valid_bct_address(clean_miner)
+                and clean_miner not in (TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, BNS_ESCROW_VAULT_ADDRESS)
+                and clean_miner not in onchain_slashed
+                and clean_miner not in self._confirmed_burned_wallets
+            )
+        else:
+            slashed_set = set(normalize_bct_address(a) for a in self.slashed_validators) | set(self._confirmed_slashed_validators)
+            is_miner_eligible = bool(
+                clean_miner
+                and is_valid_bct_address(clean_miner)
+                and clean_miner != TREASURY_ADDRESS
+                and clean_miner not in slashed_set
+                and not self.is_wallet_burned(clean_miner)
+            )
 
         # Anti-Self-Loop & Zero-Fee Farming Guard: If block only contains self-transfers, slashed validators,
         # or zero-fee system/staking transactions (frontend_release, welcome reward, stake/unstake, 0-fee bridge lock),
         # zero the Treasury subsidy so blocks without fee-paying user activity never drain Treasury!
-        slashed_set = set(normalize_bct_address(a) for a in self.slashed_validators)
-        non_subsidy_types = {"frontend_release", "reward", "validator_stake", "validator_unstake"}
+        non_subsidy_types = {"frontend_release", "reward", "validator_stake", "validator_unstake", "validator_slash", "bns_expire_offer"}
         genuine_txs = [
             tx for tx in pending_txs
             if (not clean_miner or (normalize_bct_address(tx.sender) != clean_miner and normalize_bct_address(tx.receiver) != clean_miner))
@@ -5196,20 +5461,44 @@ class Blockchain:
             return [], {"total_reward": 0.0, "proposer_reward": 0.0, "validator_pool_reward": 0.0, "validators_rewarded": [], "observer_pool_reward": 0.0, "observers_rewarded": []}
 
         det_ts = round(float(fixed_timestamp if fixed_timestamp is not None else time.time()), 3)
-        validators = self.get_eligible_validators(exclude_miner=clean_miner, block_index=block_index, now=det_ts)
-        active_validator_addrs = {normalize_bct_address(v["miner_address"]) for v in validators}
-        if clean_miner and self.is_active_validator(clean_miner):
-            active_validator_addrs.add(clean_miner)
-
-        # 3-Tier Staking & Observer Quorum: Query passive observer stakers (100 - 100,000 BCT)
-        # Active validators' excess stake above 1,000 BCT also participates pro-rata in the 10% Observer pool!
-        observers = self.get_eligible_observers(active_validator_addrs=active_validator_addrs)
+        if is_v4_deterministic:
+            # Purely chain-derived active validator set: top 10 non-slashed, non-burned addresses with >= MIN_VALIDATOR_STAKE
+            min_val_u = _to_units(MIN_VALIDATOR_STAKE)
+            sys_vaults = {TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, BNS_ESCROW_VAULT_ADDRESS}
+            det_val_rows = [
+                (normalize_bct_address(addr), int(stk_u))
+                for addr, stk_u in self._confirmed_stakes_map.items()
+                if int(stk_u) >= min_val_u
+                and normalize_bct_address(addr) not in sys_vaults
+                and normalize_bct_address(addr) != clean_miner
+                and normalize_bct_address(addr) not in slashed_set
+                and normalize_bct_address(addr) not in self._confirmed_burned_wallets
+            ]
+            det_val_rows.sort(key=lambda x: (-x[1], x[0]))
+            det_val_rows = det_val_rows[:10]
+            validators = [
+                {"node_id": v_addr, "miner_address": v_addr, "staked_units": v_stk_u}
+                for v_addr, v_stk_u in det_val_rows
+            ]
+            active_validator_addrs = {v["miner_address"] for v in validators}
+            if clean_miner and int(self._confirmed_stakes_map.get(clean_miner, 0)) >= min_val_u and clean_miner not in slashed_set:
+                active_validator_addrs.add(clean_miner)
+            observers = self.get_eligible_observers(
+                active_validator_addrs=active_validator_addrs,
+                exclude_addrs=slashed_set,
+            )[:25]
+        else:
+            validators = self.get_eligible_validators(exclude_miner=clean_miner, block_index=block_index, now=det_ts)
+            active_validator_addrs = {normalize_bct_address(v["miner_address"]) for v in validators}
+            if clean_miner and self.is_active_validator(clean_miner):
+                active_validator_addrs.add(clean_miner)
+            observers = self.get_eligible_observers(active_validator_addrs=active_validator_addrs)
 
         reward_txs: List[Transaction] = []
         validators_breakdown: List[dict] = []
         observers_breakdown: List[dict] = []
 
-        # Tier 3: 10% Observer Stakers Pool (Threshold-Batched Payouts >= 0.25 BCT to eliminate dust tx bloat)
+        # Tier 3: 10% Observer Stakers Pool
         actual_obs_total_u = 0
         reserved_obs_u = 0
         next_observer_pending = dict(self.observer_pending_units)
@@ -5219,15 +5508,13 @@ class Blockchain:
             obs_pool_u = (total_pool_u * 10) // 100
             total_obs_stake_u = sum(stk_u for _, stk_u in observers)
             if total_obs_stake_u > 0:
-                reserved_obs_u = obs_pool_u
-                avail_treasury_u = max(0, treasury_units - total_pool_u)
-                for o_addr, o_stake_u in observers:
-                    o_cut_u = (obs_pool_u * o_stake_u) // total_obs_stake_u
-                    if o_cut_u <= 0:
-                        continue
-                    accrued_u = int(next_observer_pending.get(o_addr, 0)) + o_cut_u
-                    if accrued_u >= obs_threshold_u and (avail_treasury_u + obs_pool_u) >= accrued_u:
-                        obs_amt = float(Decimal(accrued_u) / Decimal(ATOMIC_UNIT))
+                if is_v4_deterministic:
+                    # 100% deterministic stateless pro-rata distribution directly from confirmed stake map (zero off-chain pending map)
+                    for o_addr, o_stake_u in observers:
+                        o_cut_u = (obs_pool_u * o_stake_u) // total_obs_stake_u
+                        if o_cut_u <= 0:
+                            continue
+                        obs_amt = float(Decimal(o_cut_u) / Decimal(ATOMIC_UNIT))
                         reward_txs.append(
                             Transaction(
                                 sender=TREASURY_ADDRESS,
@@ -5240,16 +5527,45 @@ class Blockchain:
                                 extra_data={
                                     "staked_bct": float(Decimal(o_stake_u) / Decimal(ATOMIC_UNIT)),
                                     "proposer": clean_miner or "Genesis-Validator",
-                                    "batched_threshold_bct": obs_threshold_bct,
+                                    "deterministic_v4": True,
                                 },
                             )
                         )
-                        actual_obs_total_u += accrued_u
-                        avail_treasury_u = max(0, avail_treasury_u - max(0, accrued_u - o_cut_u))
-                        next_observer_pending.pop(o_addr, None)
+                        actual_obs_total_u += o_cut_u
                         observers_breakdown.append({"address": o_addr, "reward": obs_amt})
-                    else:
-                        next_observer_pending[o_addr] = accrued_u
+                    reserved_obs_u = actual_obs_total_u
+                else:
+                    reserved_obs_u = obs_pool_u
+                    avail_treasury_u = max(0, treasury_units - total_pool_u)
+                    for o_addr, o_stake_u in observers:
+                        o_cut_u = (obs_pool_u * o_stake_u) // total_obs_stake_u
+                        if o_cut_u <= 0:
+                            continue
+                        accrued_u = int(next_observer_pending.get(o_addr, 0)) + o_cut_u
+                        if accrued_u >= obs_threshold_u and (avail_treasury_u + obs_pool_u) >= accrued_u:
+                            obs_amt = float(Decimal(accrued_u) / Decimal(ATOMIC_UNIT))
+                            reward_txs.append(
+                                Transaction(
+                                    sender=TREASURY_ADDRESS,
+                                    receiver=o_addr,
+                                    amount=obs_amt,
+                                    fee=0.0,
+                                    signature=f"observer_stake_reward_block_{block_index}_{o_addr}",
+                                    timestamp=det_ts,
+                                    tx_type="observer_reward",
+                                    extra_data={
+                                        "staked_bct": float(Decimal(o_stake_u) / Decimal(ATOMIC_UNIT)),
+                                        "proposer": clean_miner or "Genesis-Validator",
+                                        "batched_threshold_bct": obs_threshold_bct,
+                                    },
+                                )
+                            )
+                            actual_obs_total_u += accrued_u
+                            avail_treasury_u = max(0, avail_treasury_u - max(0, accrued_u - o_cut_u))
+                            next_observer_pending.pop(o_addr, None)
+                            observers_breakdown.append({"address": o_addr, "reward": obs_amt})
+                        else:
+                            next_observer_pending[o_addr] = accrued_u
 
         # Tier 2: 40% Active Attesting Validator Quorum Pool (Equally split among online attested nodes)
         actual_val_total_u = 0
@@ -5462,10 +5778,21 @@ class Blockchain:
         - Automatically evicts invalid transactions from self.pending_transactions.
         """
         self._ensure_ledger_index()
+        self._load_in_memory_bns_index()
         vault_u = int(self._confirmed_units_map.get(VALIDATOR_STAKE_VAULT_ADDRESS, 0))
         bridge_vault_u = int(self._confirmed_units_map.get(BRIDGE_VAULT_ADDRESS, 0))
+        escrow_vault_u = int(self._confirmed_units_map.get(BNS_ESCROW_VAULT_ADDRESS, 0))
         available_stakes = dict(self._confirmed_stakes_map)
         available_units = dict(self._confirmed_units_map)
+
+        has_bns_txs = any(tx.tx_type.startswith("bns_") for tx in self.pending_transactions)
+        sim_bns = None
+        sim_bns_rev = None
+        if has_bns_txs:
+            import copy
+            sim_bns = copy.deepcopy(self._confirmed_bns_records)
+            sim_bns_rev = dict(self._confirmed_bns_reverse)
+        now_filter_ts = time.time()
 
         # Collect already-confirmed bridge_unlock (evm_tx_hash, evm_log_index) pairs to prevent duplicate block inclusion
         seen_bridge_evm_keys = set()
@@ -5517,14 +5844,68 @@ class Blockchain:
                     continue
                 available_stakes[rec] -= amt_u
                 vault_u -= amt_u
-            elif tx.tx_type == "bns_accept_offer":
-                bidder_addr = normalize_bct_address(tx.receiver)
-                amt_u = _to_units(tx.amount)
-                if not bidder_addr or amt_u <= 0 or available_units.get(bidder_addr, 0) < amt_u:
-                    logger.warning(f"[CONSENSUS GUARD] Evicting insolvent bns_accept_offer for bidder {bidder_addr}")
-                    evict_hashes.add(tx.hash())
-                    continue
-                available_units[bidder_addr] -= amt_u
+            elif tx.tx_type.startswith("bns_"):
+                if sim_bns is not None:
+                    bns_ok, bns_err = self._validate_bns_tx_transition(tx, sim_bns, now_filter_ts)
+                    if not bns_ok:
+                        logger.warning(f"[CONSENSUS GUARD] Evicting invalid {tx.tx_type} tx {tx.hash()[:10]}: {bns_err}")
+                        evict_hashes.add(tx.hash())
+                        continue
+                ex_b = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+                refund_sum_u = sum(_to_units(r.get("amount", 0.0)) for r in (ex_b.get("escrow_refunds") or []) if isinstance(r, dict))
+                if tx.tx_type == "bns_offer" and ex_b.get("escrowed"):
+                    snd = normalize_bct_address(tx.sender)
+                    amt_u = _to_units(tx.amount)
+                    offer_cost_u = _to_units(ex_b.get("offer_fee", getattr(Config, "BNS_OFFER_FEE", 0.05)))
+                    if not snd or amt_u <= 0 or available_units.get(snd, 0) < (amt_u + offer_cost_u):
+                        evict_hashes.add(tx.hash())
+                        continue
+                    available_units[snd] -= (amt_u + offer_cost_u)
+                    escrow_vault_u += amt_u
+                elif tx.tx_type == "bns_accept_offer":
+                    amt_u = _to_units(tx.amount)
+                    if ex_b.get("escrowed"):
+                        need_u = amt_u + refund_sum_u
+                        if amt_u <= 0 or escrow_vault_u < need_u:
+                            logger.warning(f"[CONSENSUS GUARD] Evicting insolvent escrowed bns_accept_offer {tx.hash()[:10]}")
+                            evict_hashes.add(tx.hash())
+                            continue
+                        escrow_vault_u -= need_u
+                    else:
+                        bidder_addr = normalize_bct_address(tx.receiver)
+                        if not bidder_addr or amt_u <= 0 or available_units.get(bidder_addr, 0) < amt_u or escrow_vault_u < refund_sum_u:
+                            logger.warning(f"[CONSENSUS GUARD] Evicting insolvent bns_accept_offer for bidder {bidder_addr}")
+                            evict_hashes.add(tx.hash())
+                            continue
+                        available_units[bidder_addr] -= amt_u
+                        escrow_vault_u -= refund_sum_u
+                elif tx.tx_type == "bns_expire_offer":
+                    amt_u = _to_units(tx.amount)
+                    if amt_u <= 0 or escrow_vault_u < amt_u:
+                        evict_hashes.add(tx.hash())
+                        continue
+                    escrow_vault_u -= amt_u
+                elif tx.tx_type == "bns_cancel_offer":
+                    snd = normalize_bct_address(tx.sender)
+                    amt_u = _to_units(tx.amount)
+                    ref_u = _to_units(ex_b.get("refund_amount", 0.0)) if ex_b.get("escrowed") else 0
+                    if (snd and available_units.get(snd, 0) < amt_u) or escrow_vault_u < ref_u:
+                        evict_hashes.add(tx.hash())
+                        continue
+                    if snd:
+                        available_units[snd] -= amt_u
+                    escrow_vault_u -= ref_u
+                else:
+                    snd = normalize_bct_address(tx.sender)
+                    amt_u = _to_units(tx.amount)
+                    if (snd and amt_u > 0 and available_units.get(snd, 0) < amt_u) or escrow_vault_u < refund_sum_u:
+                        evict_hashes.add(tx.hash())
+                        continue
+                    if snd and amt_u > 0:
+                        available_units[snd] -= amt_u
+                    escrow_vault_u -= refund_sum_u
+                if sim_bns is not None:
+                    self._apply_tx_to_bns_maps("mempool", "mempool", tx, sim_bns, sim_bns_rev)
             elif tx.amount > 0:
                 snd = normalize_bct_address(tx.sender)
                 amt_u = _to_units(tx.amount)
@@ -5534,7 +5915,7 @@ class Blockchain:
                     and tx.extra_data.get("fee_mode") == "sender_pays"
                 )
                 debit_u = amt_u + (_to_units(tx.fee) if is_sender_pays else 0)
-                if snd and snd not in ("GENESIS_VAULT", "GENESIS", TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS):
+                if snd and snd not in ("GENESIS_VAULT", "GENESIS", TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, BNS_ESCROW_VAULT_ADDRESS):
                     if available_units.get(snd, 0) < debit_u:
                         evict_hashes.add(tx.hash())
                         continue
@@ -5860,11 +6241,19 @@ class Blockchain:
             if not matched_user_txs:
                 return False, "Block must contain at least 1 valid mempool transaction.", None
 
-            # Strict Solvency Guard: Validate that validator_unstake & bns_accept_offer do not exceed confirmed balances
+            # Strict Solvency & Atomic BNS Transition Guard
             self._ensure_ledger_index()
+            self._load_in_memory_bns_index()
             vault_u_check = int(self._confirmed_units_map.get(VALIDATOR_STAKE_VAULT_ADDRESS, 0))
+            escrow_u_check = int(self._confirmed_units_map.get(BNS_ESCROW_VAULT_ADDRESS, 0))
             stakes_check = dict(self._confirmed_stakes_map)
             units_check = dict(self._confirmed_units_map)
+            sim_bns_sub = None
+            sim_bns_rev_sub = None
+            if any(t.tx_type.startswith("bns_") for t in matched_user_txs):
+                import copy
+                sim_bns_sub = copy.deepcopy(self._confirmed_bns_records)
+                sim_bns_rev_sub = dict(self._confirmed_bns_reverse)
             for m_tx in matched_user_txs:
                 if m_tx.tx_type == "validator_unstake":
                     rec = normalize_bct_address(m_tx.receiver)
@@ -5877,19 +6266,64 @@ class Blockchain:
                         return False, f"Block contains invalid validator_unstake: {rec} exceeds confirmed stake or vault balance!", None
                     stakes_check[rec] -= amt_u
                     vault_u_check -= amt_u
-                elif m_tx.tx_type == "bns_accept_offer":
-                    bidder_addr = normalize_bct_address(m_tx.receiver)
-                    amt_u = _to_units(m_tx.amount)
-                    if not bidder_addr or amt_u <= 0 or units_check.get(bidder_addr, 0) < amt_u:
-                        return False, f"Block contains insolvent bns_accept_offer for bidder {bidder_addr}!", None
-                    units_check[bidder_addr] -= amt_u
+                elif m_tx.tx_type.startswith("bns_"):
+                    if sim_bns_sub is not None:
+                        b_ok, b_err = self._validate_bns_tx_transition(m_tx, sim_bns_sub, submitted_ts)
+                        if not b_ok:
+                            return False, f"Block contains invalid {m_tx.tx_type} state transition: {b_err}", None
+                    ex_b = m_tx.extra_data if isinstance(m_tx.extra_data, dict) else {}
+                    ref_sum_u = sum(_to_units(r.get("amount", 0.0)) for r in (ex_b.get("escrow_refunds") or []) if isinstance(r, dict))
+                    if m_tx.tx_type == "bns_offer" and ex_b.get("escrowed"):
+                        snd = normalize_bct_address(m_tx.sender)
+                        amt_u = _to_units(m_tx.amount)
+                        cost_u = _to_units(ex_b.get("offer_fee", getattr(Config, "BNS_OFFER_FEE", 0.05)))
+                        if not snd or amt_u <= 0 or units_check.get(snd, 0) < (amt_u + cost_u):
+                            return False, f"Block contains insolvent escrowed bns_offer from {snd}!", None
+                        units_check[snd] -= (amt_u + cost_u)
+                        escrow_u_check += amt_u
+                    elif m_tx.tx_type == "bns_accept_offer":
+                        amt_u = _to_units(m_tx.amount)
+                        if ex_b.get("escrowed"):
+                            if amt_u <= 0 or escrow_u_check < (amt_u + ref_sum_u):
+                                return False, "Block contains insolvent escrowed bns_accept_offer!", None
+                            escrow_u_check -= (amt_u + ref_sum_u)
+                        else:
+                            bidder_addr = normalize_bct_address(m_tx.receiver)
+                            if not bidder_addr or amt_u <= 0 or units_check.get(bidder_addr, 0) < amt_u or escrow_u_check < ref_sum_u:
+                                return False, f"Block contains insolvent bns_accept_offer for bidder {bidder_addr}!", None
+                            units_check[bidder_addr] -= amt_u
+                            escrow_u_check -= ref_sum_u
+                    elif m_tx.tx_type == "bns_expire_offer":
+                        amt_u = _to_units(m_tx.amount)
+                        if amt_u <= 0 or escrow_u_check < amt_u:
+                            return False, "Block contains insolvent bns_expire_offer!", None
+                        escrow_u_check -= amt_u
+                    elif m_tx.tx_type == "bns_cancel_offer":
+                        snd = normalize_bct_address(m_tx.sender)
+                        amt_u = _to_units(m_tx.amount)
+                        ref_u = _to_units(ex_b.get("refund_amount", 0.0)) if ex_b.get("escrowed") else 0
+                        if (snd and units_check.get(snd, 0) < amt_u) or escrow_u_check < ref_u:
+                            return False, "Block contains insolvent bns_cancel_offer!", None
+                        if snd:
+                            units_check[snd] -= amt_u
+                        escrow_u_check -= ref_u
+                    else:
+                        snd = normalize_bct_address(m_tx.sender)
+                        amt_u = _to_units(m_tx.amount)
+                        if (snd and amt_u > 0 and units_check.get(snd, 0) < amt_u) or escrow_u_check < ref_sum_u:
+                            return False, f"Block contains insolvent {m_tx.tx_type}!", None
+                        if snd and amt_u > 0:
+                            units_check[snd] -= amt_u
+                        escrow_u_check -= ref_sum_u
+                    if sim_bns_sub is not None:
+                        self._apply_tx_to_bns_maps(expected_idx, "confirmed", m_tx, sim_bns_sub, sim_bns_rev_sub)
                 elif m_tx.amount > 0:
                     snd = normalize_bct_address(m_tx.sender)
                     amt_u = _to_units(m_tx.amount)
                     extra = m_tx.extra_data if isinstance(m_tx.extra_data, dict) else {}
                     is_sender_pays = (m_tx.tx_type == "transfer" and extra.get("fee_mode") == "sender_pays")
                     debit_u = amt_u + (_to_units(m_tx.fee) if is_sender_pays else 0)
-                    if snd and snd not in ("GENESIS_VAULT", "GENESIS", TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS):
+                    if snd and snd not in ("GENESIS_VAULT", "GENESIS", TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, BNS_ESCROW_VAULT_ADDRESS):
                         if units_check.get(snd, 0) < debit_u:
                             return False, f"Block contains insolvent transaction from {snd}!", None
                         units_check[snd] -= debit_u
@@ -5972,6 +6406,135 @@ class Blockchain:
                 "timestamp": candidate_block.timestamp,
             }
 
+    @staticmethod
+    def verify_slash_evidence(tx: Transaction) -> Tuple[bool, str]:
+        """
+        Deterministically verifies an on-chain `validator_slash` fraud-proof transaction.
+        Requires two distinct block hashes at the same `block_index`, both cryptographically
+        signed by the accused validator's SECP256k1 key (`ATTEST:{node_id}:{block_index}:{block_hash}:{timestamp}`).
+        """
+        if tx.tx_type != "validator_slash":
+            return False, "Not a validator_slash transaction."
+        if normalize_bct_address(tx.sender) != VALIDATOR_STAKE_VAULT_ADDRESS or normalize_bct_address(tx.receiver) != TREASURY_ADDRESS:
+            return False, "Invalid slash vault/treasury routing."
+        ex = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+        slashed_addr = normalize_bct_address(ex.get("slashed_validator", ""))
+        pub = str(ex.get("public_key", "") or "").strip()
+        try:
+            b_idx = int(ex.get("block_index", -1))
+        except (TypeError, ValueError):
+            return False, "Invalid slash block_index."
+        ev_a = ex.get("evidence_a")
+        ev_b = ex.get("evidence_b")
+        if not slashed_addr or not pub or b_idx < 0 or not isinstance(ev_a, dict) or not isinstance(ev_b, dict):
+            return False, "Incomplete slash evidence payload."
+        try:
+            if public_key_to_address(pub) != slashed_addr:
+                return False, "Slash public key does not match accused validator address."
+        except Exception:
+            return False, "Invalid slash public key."
+        ha = str(ev_a.get("block_hash", "") or "").strip().lower()
+        hb = str(ev_b.get("block_hash", "") or "").strip().lower()
+        if not ha or not hb or ha == hb:
+            return False, "Equivocation requires two distinct block hashes at the same height."
+        for label, ev in (("evidence_a", ev_a), ("evidence_b", ev_b)):
+            nid = str(ev.get("node_id", "") or "").strip()
+            eh = str(ev.get("block_hash", "") or "").strip().lower()
+            ets = str(ev.get("timestamp", "") or "").strip()
+            esig = str(ev.get("signature", "") or "").strip()
+            if not nid or not eh or not ets or not esig:
+                return False, f"Missing fields in {label}."
+            msg = f"ATTEST:{nid}:{b_idx}:{eh}:{ets}"
+            if not verify_signature(pub, msg, esig):
+                return False, f"Invalid ECDSA signature in {label}."
+        return True, "Valid equivocation proof."
+
+    def submit_slash_evidence(
+        self,
+        slashed_validator: str,
+        public_key: str,
+        block_index: int,
+        evidence_a: dict,
+        evidence_b: dict,
+    ) -> Tuple[bool, str, Optional[dict]]:
+        """
+        Permissionless on-chain equivocation fraud-proof submission (Audit #4).
+        Anyone who observes a validator double-attesting two distinct block hashes at the
+        same height can submit both signed attestations to slash the validator on-chain
+        and confiscate their locked stake to TREASURY_ADDRESS.
+        """
+        with self.lock:
+            self._load_state()
+            self._ensure_ledger_index()
+            clean_val = normalize_bct_address(slashed_validator)
+            if not is_valid_bct_address(clean_val):
+                return False, "Invalid validator address.", None
+            if clean_val in self._confirmed_slashed_validators:
+                return False, f"Validator {clean_val} is already slashed on-chain.", None
+
+            staked_u = int(self._confirmed_stakes_map.get(clean_val, 0))
+            vault_u = int(self._confirmed_units_map.get(VALIDATOR_STAKE_VAULT_ADDRESS, 0))
+            confiscate_u = min(staked_u, max(0, vault_u))
+            confiscate_bct = float(Decimal(confiscate_u) / Decimal(ATOMIC_UNIT))
+
+            ha = str((evidence_a or {}).get("block_hash", "") or "").strip().lower()
+            hb = str((evidence_b or {}).get("block_hash", "") or "").strip().lower()
+            h_pair = sorted([ha, hb])
+            sig_id = f"slash_evidence_{clean_val}_{int(block_index)}_{h_pair[0][:12]}_{h_pair[1][:12]}"
+            extra_data = {
+                "slashed_validator": clean_val,
+                "public_key": str(public_key or "").strip(),
+                "block_index": int(block_index),
+                "evidence_a": dict(evidence_a or {}),
+                "evidence_b": dict(evidence_b or {}),
+                "slashed_amount": confiscate_bct,
+                "action": "validator_slash",
+            }
+            tx = Transaction(
+                sender=VALIDATOR_STAKE_VAULT_ADDRESS,
+                receiver=TREASURY_ADDRESS,
+                amount=confiscate_bct,
+                fee=0.0,
+                signature=sig_id,
+                tx_type="validator_slash",
+                extra_data=extra_data,
+            )
+            ok_ev, err_ev = self.verify_slash_evidence(tx)
+            if not ok_ev:
+                return False, err_ev, None
+
+            admitted, admit_msg = self._admit_or_evict_mempool(tx)
+            if not admitted:
+                return False, admit_msg, None
+            self.total_transactions += 1
+            slash_info = {
+                "block_index": int(block_index),
+                "hash_a": ha,
+                "hash_b": hb,
+                "timestamp": time.time(),
+                "slashed": True,
+                "onchain_tx_hash": tx.hash(),
+            }
+            self.slashed_validators[clean_val] = slash_info
+            self._get_storage().save_slashed_validator(clean_val, slash_info)
+            # Purge any pending unstake by the slashed validator
+            kept = []
+            for t in self.pending_transactions:
+                if t.tx_type == "validator_unstake" and normalize_bct_address(t.receiver) == clean_val:
+                    if hasattr(self, "_removed_mempool_hashes"):
+                        self._removed_mempool_hashes.append(t.hash())
+                else:
+                    kept.append(t)
+            self.pending_transactions = kept
+            self._seal_or_queue_mempool()
+            self._save_state()
+            return True, f"On-chain slash proof submitted for {clean_val} ({confiscate_bct:.4f} BCT confiscated to Treasury).", {
+                "slashed_validator": clean_val,
+                "slashed_amount": confiscate_bct,
+                "tx_hash": tx.hash(),
+                "block_index": int(block_index),
+            }
+
     def attest_block(
         self,
         node_id: str,
@@ -6049,7 +6612,35 @@ class Blockchain:
                     self.pending_transactions = kept_pending
                     if hasattr(self, "_removed_mempool_hashes"):
                         self._removed_mempool_hashes.extend(purged_hashes)
-                    self._save_state()
+                # v2.32.0: If prior signed attestation proof is available, automatically enqueue on-chain validator_slash tx!
+                prior_ev = self._attestation_proofs.get((clean_miner, block_index))
+                cur_ev = {"node_id": clean_id, "block_hash": clean_hash, "timestamp": ts_str, "signature": signature}
+                if prior_ev and prior_ev.get("block_hash") != clean_hash:
+                    self._ensure_ledger_index()
+                    staked_u = int(self._confirmed_stakes_map.get(clean_miner, 0))
+                    vault_u = int(self._confirmed_units_map.get(VALIDATOR_STAKE_VAULT_ADDRESS, 0))
+                    confiscate_bct = float(Decimal(min(staked_u, max(0, vault_u))) / Decimal(ATOMIC_UNIT))
+                    h_pair = sorted([str(prior_ev.get("block_hash", "")), clean_hash])
+                    slash_tx = Transaction(
+                        sender=VALIDATOR_STAKE_VAULT_ADDRESS,
+                        receiver=TREASURY_ADDRESS,
+                        amount=confiscate_bct,
+                        fee=0.0,
+                        signature=f"slash_evidence_{clean_miner}_{block_index}_{h_pair[0][:12]}_{h_pair[1][:12]}",
+                        tx_type="validator_slash",
+                        extra_data={
+                            "slashed_validator": clean_miner,
+                            "public_key": clean_pub,
+                            "block_index": block_index,
+                            "evidence_a": dict(prior_ev),
+                            "evidence_b": cur_ev,
+                            "slashed_amount": confiscate_bct,
+                            "action": "validator_slash",
+                        },
+                    )
+                    if self.verify_slash_evidence(slash_tx)[0]:
+                        self._admit_or_evict_mempool(slash_tx)
+                self._save_state()
 
             # Equivocation Detection vs Honest Reorg Protection:
             # 1) If validator submits a non-canonical hash:
@@ -6086,6 +6677,12 @@ class Blockchain:
                 signature=signature,
                 timestamp=float(timestamp),
             )
+            self._attestation_proofs[(clean_miner, block_index)] = {
+                "node_id": clean_id,
+                "block_hash": clean_hash,
+                "timestamp": ts_str,
+                "signature": signature,
+            }
             target_block.attestations_count = total_att
 
             # Post-Block Finality Checkpoint (Option A: 2/3 Quorum Finality; minimum 2 distinct validators to prevent solo-finality)
@@ -6425,6 +7022,7 @@ class Blockchain:
             all_addrs.add(TREASURY_ADDRESS)
             all_addrs.add(BRIDGE_VAULT_ADDRESS)
             all_addrs.add(VALIDATOR_STAKE_VAULT_ADDRESS)
+            all_addrs.add(BNS_ESCROW_VAULT_ADDRESS)
 
             tx_counts = self._tx_counts_map
             validator_addrs = {n.get("miner_address") for n in self.nodes.values() if n.get("miner_address")}
@@ -6458,6 +7056,9 @@ class Blockchain:
                 elif clean_addr == VALIDATOR_STAKE_VAULT_ADDRESS:
                     tag = "Validator Staking Vault (PoS Kilitli Teminat)"
                     tag_type = "stake_vault"
+                elif clean_addr == BNS_ESCROW_VAULT_ADDRESS:
+                    tag = "BNS Offer Escrow Vault (Kilitli Teklif Emaneti)"
+                    tag_type = "bns_escrow_vault"
                 elif clean_addr in validator_addrs:
                     tag = "Validator / Mining Node"
                     tag_type = "validator"
@@ -6472,7 +7073,7 @@ class Blockchain:
                     "tag": tag,
                     "tag_type": tag_type,
                     "tx_count": tx_counts.get(clean_addr, 0),
-                    "is_contract": clean_addr in (TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS),
+                    "is_contract": clean_addr in (TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, BNS_ESCROW_VAULT_ADDRESS),
                     "created_at": self.wallets.get(clean_addr, {}).get("created_at", 0)
                 })
 
@@ -6637,12 +7238,12 @@ class Blockchain:
                     self._chain_valid_cache = (len(self.chain), tip_hash, False)
                     return False
 
-                # v3 Consensus: verify ECDSA signatures & reward ceilings on all blocks >= V3_CONSENSUS_HEIGHT
+                # v3/v4 Consensus: verify ECDSA signatures, on-chain slash proofs & reward ceilings
                 if is_v3_block:
                     v3_sys_types = {
                         "genesis", "reward", "mining_reward", "validator_reward",
                         "observer_reward", "attestation_reward", "bridge_unlock",
-                        "bridge_vault_deposit", "frontend_release",
+                        "bridge_vault_deposit", "frontend_release", "validator_slash",
                     }
                     rew_u = 0
                     obs_cnt = 0
@@ -6655,13 +7256,22 @@ class Blockchain:
                             rew_u += _to_units(tx.amount)
                             if tx.tx_type == "observer_reward":
                                 obs_cnt += 1
+                        elif tx.tx_type == "validator_slash":
+                            if not self.verify_slash_evidence(tx)[0]:
+                                self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                                return False
                         else:
                             fee_u_tot += _to_units(tx.fee)
-                            if tx.tx_type == "validator_unstake" or tx.tx_type not in v3_sys_types:
+                            if tx.tx_type in ("validator_unstake", "bns_expire_offer") or tx.tx_type not in v3_sys_types:
                                 ex = tx.extra_data if isinstance(tx.extra_data, dict) else {}
                                 pub_h = str(ex.get("public_key", "") or "").strip()
                                 signed_pl = ex.get("signed_payload")
-                                expected_signer = normalize_bct_address(tx.receiver if tx.tx_type == "validator_unstake" else tx.sender)
+                                if tx.tx_type == "validator_unstake":
+                                    expected_signer = normalize_bct_address(tx.receiver)
+                                elif tx.tx_type == "bns_expire_offer":
+                                    expected_signer = normalize_bct_address(ex.get("actor", ""))
+                                else:
+                                    expected_signer = normalize_bct_address(tx.sender)
                                 if (
                                     not pub_h
                                     or not signed_pl
@@ -7053,6 +7663,114 @@ class Blockchain:
             }
 
     @staticmethod
+    def _validate_bns_tx_transition(tx: Transaction, bns_records: Dict[str, dict], now_ts: float) -> Tuple[bool, str]:
+        """
+        Atomic BNS state-transition precondition guard (Audit #12):
+        Ensures a BNS transaction can NEVER enter a block and move funds unless its
+        corresponding BNS state mutation is valid against the current BNS state.
+        """
+        ex = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+        ttype = tx.tx_type
+        name = ex.get("name")
+        if not name:
+            return False, "Missing BNS handle name"
+
+        if ttype == "bns_register":
+            if name in bns_records:
+                return False, f"Handle '{name}' already registered"
+            return True, ""
+
+        if name not in bns_records:
+            return False, f"Handle '{name}' is not registered"
+        rec = bns_records[name]
+        cur_owner = normalize_bct_address(rec.get("owner", ""))
+        offers_map = rec.get("offers") if isinstance(rec.get("offers"), dict) else {}
+
+        if ttype == "bns_transfer":
+            from_addr = normalize_bct_address(ex.get("from_address", tx.sender))
+            if cur_owner != from_addr:
+                return False, f"Sender {from_addr} is not current owner of '{name}'"
+            return True, ""
+        elif ttype == "bns_set_price":
+            owner_chk = normalize_bct_address(ex.get("owner") or tx.sender)
+            if not owner_chk or cur_owner != owner_chk:
+                return False, f"Actor {owner_chk} is not current owner of '{name}'"
+            return True, ""
+        elif ttype == "bns_buy":
+            seller = normalize_bct_address(ex.get("seller", tx.receiver))
+            price = float(ex.get("price", tx.amount))
+            sale_price = float(rec.get("sale_price", 0.0))
+            if cur_owner != seller:
+                return False, f"Seller {seller} is no longer owner of '{name}'"
+            if sale_price <= 0 or price + 1e-6 < sale_price:
+                return False, f"Handle '{name}' not listed or price mismatch ({price} < {sale_price})"
+            return True, ""
+        elif ttype == "bns_set_primary":
+            owner_chk = normalize_bct_address(ex.get("owner", tx.sender))
+            if cur_owner != owner_chk:
+                return False, f"Actor {owner_chk} is not owner of '{name}'"
+            return True, ""
+        elif ttype == "bns_offer":
+            bidder = normalize_bct_address(ex.get("bidder", tx.sender))
+            if bidder == cur_owner:
+                return False, "Owner cannot bid on own handle"
+            if ex.get("escrowed"):
+                for _oid, _po in offers_map.items():
+                    if (
+                        isinstance(_po, dict)
+                        and normalize_bct_address(_po.get("bidder", "")) == bidder
+                        and _po.get("status") == "active"
+                        and _po.get("escrowed")
+                        and not _po.get("escrow_released")
+                    ):
+                        return False, f"Bidder {bidder} already has an active escrowed offer on '{name}'"
+            return True, ""
+        elif ttype == "bns_accept_offer":
+            offer_id = ex.get("offer_id")
+            seller = normalize_bct_address(ex.get("seller", tx.sender))
+            bidder = normalize_bct_address(ex.get("bidder", tx.receiver))
+            amount = float(ex.get("amount", tx.amount))
+            target_off = offers_map.get(offer_id) if offer_id else None
+            if cur_owner != seller:
+                return False, f"Seller {seller} is not owner of '{name}'"
+            if not isinstance(target_off, dict) or target_off.get("status") != "active":
+                return False, f"Offer '{offer_id}' is not active"
+            if normalize_bct_address(target_off.get("bidder", "")) != bidder:
+                return False, "Offer bidder mismatch"
+            if abs(float(target_off.get("amount", 0.0)) - amount) > 1e-6:
+                return False, "Offer amount mismatch"
+            exp_at = target_off.get("expires_at")
+            if exp_at is not None and now_ts > float(exp_at):
+                return False, "Offer has expired"
+            return True, ""
+        elif ttype == "bns_cancel_offer":
+            offer_id = ex.get("offer_id")
+            actor = normalize_bct_address(ex.get("actor", tx.sender))
+            target_off = offers_map.get(offer_id) if offer_id else None
+            if not isinstance(target_off, dict):
+                return False, f"Offer '{offer_id}' not found"
+            if target_off.get("status") != "active" and not (target_off.get("escrowed") and not target_off.get("escrow_released")):
+                return False, f"Offer '{offer_id}' already resolved"
+            off_bidder = normalize_bct_address(target_off.get("bidder", ""))
+            if actor not in (cur_owner, off_bidder):
+                return False, "Actor not authorized to cancel/reject offer"
+            return True, ""
+        elif ttype == "bns_expire_offer":
+            offer_id = ex.get("offer_id")
+            actor = normalize_bct_address(ex.get("actor", ""))
+            target_off = offers_map.get(offer_id) if offer_id else None
+            if not isinstance(target_off, dict) or not target_off.get("escrowed") or target_off.get("escrow_released"):
+                return False, f"Offer '{offer_id}' has no unreleased escrow"
+            off_bidder = normalize_bct_address(target_off.get("bidder", ""))
+            if actor not in (cur_owner, off_bidder):
+                return False, "Actor not authorized to expire offer"
+            exp_at = target_off.get("expires_at")
+            if exp_at is None or now_ts <= float(exp_at):
+                return False, "Offer has not expired yet"
+            return True, ""
+        return True, ""
+
+    @staticmethod
     def _apply_tx_to_bns_maps(b_idx, status_lbl: str, tx: Transaction, bns_records: Dict[str, dict], bns_reverse: Dict[str, str]):
         if tx.tx_type == "bns_register" and tx.extra_data:
             name = tx.extra_data.get("name")
@@ -7094,10 +7812,15 @@ class Blockchain:
                 rec["owner"] = to_addr
                 rec["sale_price"] = 0.0
                 rec["updated_at"] = tx.timestamp
+                refunded_oids = {
+                    r.get("offer_id") for r in (tx.extra_data.get("escrow_refunds") or []) if isinstance(r, dict)
+                }
                 for _oid, _off in (rec.get("offers") or {}).items():
                     if isinstance(_off, dict) and _off.get("status") == "active":
                         _off["status"] = "superseded"
                         _off["resolved_at"] = tx.timestamp
+                        if _oid in refunded_oids:
+                            _off["escrow_released"] = True
                 rec["history"].append({
                     "action": "transferred",
                     "from": from_addr,
@@ -7142,10 +7865,15 @@ class Blockchain:
                 rec["owner"] = buyer
                 rec["sale_price"] = 0.0
                 rec["updated_at"] = tx.timestamp
+                refunded_oids = {
+                    r.get("offer_id") for r in (tx.extra_data.get("escrow_refunds") or []) if isinstance(r, dict)
+                }
                 for _oid, _off in (rec.get("offers") or {}).items():
                     if isinstance(_off, dict) and _off.get("status") == "active":
                         _off["status"] = "superseded"
                         _off["resolved_at"] = tx.timestamp
+                        if _oid in refunded_oids:
+                            _off["escrow_released"] = True
                 rec["history"].append({
                     "action": "purchased",
                     "buyer": buyer,
@@ -7199,6 +7927,10 @@ class Blockchain:
                         "bidder": bidder,
                         "owner": owner,
                         "amount": amount,
+                        "escrowed": bool(tx.extra_data.get("escrowed")),
+                        "escrow_released": False,
+                        "expires_at": tx.extra_data.get("expires_at"),
+                        "ttl_seconds": tx.extra_data.get("ttl_seconds"),
                         "timestamp": tx.timestamp,
                         "tx_hash": tx.hash(),
                         "status": "active"
@@ -7230,13 +7962,20 @@ class Blockchain:
                 rec["sale_price"] = 0.0
                 rec["updated_at"] = tx.timestamp
                 if "offers" in rec and isinstance(rec["offers"], dict):
+                    refunded_oids = {
+                        r.get("offer_id") for r in (tx.extra_data.get("escrow_refunds") or []) if isinstance(r, dict)
+                    }
                     if offer_id in rec["offers"]:
                         rec["offers"][offer_id]["status"] = "accepted"
                         rec["offers"][offer_id]["resolved_at"] = tx.timestamp
+                        if rec["offers"][offer_id].get("escrowed"):
+                            rec["offers"][offer_id]["escrow_released"] = True
                     for _oid, _off in rec["offers"].items():
                         if _oid != offer_id and isinstance(_off, dict) and _off.get("status") == "active":
                             _off["status"] = "superseded"
                             _off["resolved_at"] = tx.timestamp
+                            if _oid in refunded_oids:
+                                _off["escrow_released"] = True
                 rec["history"].append({
                     "action": "offer_accepted",
                     "bidder": bidder,
@@ -7266,15 +8005,40 @@ class Blockchain:
                 rec = bns_records[name]
                 offers_map = rec.get("offers") if isinstance(rec.get("offers"), dict) else {}
                 target_off = offers_map.get(offer_id) if offer_id else None
-                if not isinstance(target_off, dict) or target_off.get("status") != "active":
+                if not isinstance(target_off, dict):
+                    return
+                if target_off.get("status") != "active" and not (target_off.get("escrowed") and not target_off.get("escrow_released")):
                     return
                 off_bidder = normalize_bct_address(target_off.get("bidder", ""))
                 if actor not in (rec.get("owner"), off_bidder):
                     return
                 target_off["status"] = status
                 target_off["resolved_at"] = tx.timestamp
+                if tx.extra_data.get("escrowed") or target_off.get("escrowed"):
+                    target_off["escrow_released"] = True
                 rec["history"].append({
                     "action": f"offer_{status}",
+                    "actor": actor,
+                    "offer_id": offer_id,
+                    "timestamp": tx.timestamp,
+                    "tx_hash": tx.hash(),
+                    "block": b_idx
+                })
+        elif tx.tx_type == "bns_expire_offer" and tx.extra_data:
+            name = tx.extra_data.get("name")
+            offer_id = tx.extra_data.get("offer_id")
+            actor = normalize_bct_address(tx.extra_data.get("actor", ""))
+            if name and name in bns_records:
+                rec = bns_records[name]
+                offers_map = rec.get("offers") if isinstance(rec.get("offers"), dict) else {}
+                target_off = offers_map.get(offer_id) if offer_id else None
+                if not isinstance(target_off, dict) or not target_off.get("escrowed") or target_off.get("escrow_released"):
+                    return
+                target_off["status"] = "expired"
+                target_off["escrow_released"] = True
+                target_off["resolved_at"] = tx.timestamp
+                rec["history"].append({
+                    "action": "offer_expired",
                     "actor": actor,
                     "offer_id": offer_id,
                     "timestamp": tx.timestamp,
@@ -9831,6 +10595,7 @@ class Blockchain:
                 },
                 "burned_wallets": sorted(self._confirmed_burned_wallets),
                 "rewarded_wallets": sorted(self._confirmed_rewarded_wallets),
+                "slashed_validators": sorted(self._confirmed_slashed_validators),
                 "bridge_unlock_keys": sorted(
                     f"{h}:{'' if li is None else li}" for (h, li) in self._confirmed_bridge_unlock_keys
                 ),
@@ -9935,6 +10700,11 @@ class Blockchain:
                 na = normalize_bct_address(str(a))
                 if na:
                     merged_rewarded.add(na)
+            merged_slashed = set(self._confirmed_slashed_validators)
+            for a in (snapshot_data.get("slashed_validators") or []):
+                na = normalize_bct_address(str(a))
+                if na:
+                    merged_slashed.add(na)
             merged_stakes = dict(self._confirmed_stakes_map)
             for a, u in (snapshot_data.get("stakes") or {}).items():
                 na = normalize_bct_address(str(a))
@@ -9971,6 +10741,7 @@ class Blockchain:
                 "stake_timestamps": dict(merged_stake_ts),
                 "burned_wallets": set(merged_burned),
                 "rewarded_wallets": set(merged_rewarded),
+                "slashed_validators": set(merged_slashed),
                 "bridge_unlock_keys": set(merged_bridge_keys),
                 "chain_len": len(self.chain),
             }
@@ -9986,6 +10757,7 @@ class Blockchain:
             self._confirmed_stake_timestamps = dict(merged_stake_ts)
             self._confirmed_burned_wallets = set(merged_burned)
             self._confirmed_rewarded_wallets = set(merged_rewarded)
+            self._confirmed_slashed_validators = set(merged_slashed)
             self._confirmed_bridge_unlock_keys = set(merged_bridge_keys)
             self._confirmed_indexed_len = len(self.chain)
             self._confirmed_indexed_tip = tip_hash

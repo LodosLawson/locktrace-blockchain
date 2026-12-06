@@ -537,7 +537,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-OAu51cVCnuT4YRpmANgbmrdKLXLveKsXqdl4oEZTKIc=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-/dgdW00S1M1R1kFLLf/XLhgwgo0MAf7Z+qFhWD8BOuI=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -4397,6 +4397,33 @@ def api_bns_set_primary():
     return api_response(True, message=message, data=result, status=200)
 
 
+@app.route("/api/v1/validators/slash-evidence", methods=["POST"])
+def api_submit_slash_evidence():
+    """
+    Permissionless on-chain equivocation fraud-proof endpoint (v2.32.0 / Audit #4).
+    Accepts two conflicting signed attestations by the same validator at the same block height,
+    verifies both ECDSA signatures, and enqueues an on-chain validator_slash transaction.
+    """
+    if not check_rate_limit("slash_evidence", limit=15, window_seconds=60):
+        return api_response(False, message="Too many slash evidence submissions.", status=429)
+    data = request.get_json(silent=True) or {}
+    slashed_val = str(data.get("slashed_validator", "") or "").strip()
+    pub_key = str(data.get("public_key", "") or "").strip()
+    try:
+        b_idx = int(data.get("block_index", -1))
+    except (TypeError, ValueError):
+        return api_response(False, message="Invalid block_index.", status=400)
+    ev_a = data.get("evidence_a")
+    ev_b = data.get("evidence_b")
+    if not slashed_val or not pub_key or b_idx < 0 or not isinstance(ev_a, dict) or not isinstance(ev_b, dict):
+        return api_response(False, message="Fields 'slashed_validator', 'public_key', 'block_index', 'evidence_a', and 'evidence_b' are required.", status=400)
+
+    ok, msg, res = blockchain.submit_slash_evidence(slashed_val, pub_key, b_idx, ev_a, ev_b)
+    if not ok:
+        return api_response(False, message=msg, status=400)
+    return api_response(True, message=msg, data=res, status=201)
+
+
 @app.route("/api/v1/bns/offer", methods=["POST"])
 def api_bns_offer():
     """
@@ -4435,6 +4462,14 @@ def api_bns_offer():
     if cd_err:
         return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
 
+    ttl_raw = data.get("ttl_seconds")
+    ttl_seconds = None
+    if ttl_raw is not None and str(ttl_raw).strip() != "":
+        try:
+            ttl_seconds = int(ttl_raw)
+        except (ValueError, TypeError):
+            return api_response(False, message="Field 'ttl_seconds' must be an integer.", status=400)
+
     success, message, result = blockchain.bns_make_offer(
         name=norm,
         bidder=bidder,
@@ -4442,6 +4477,7 @@ def api_bns_offer():
         signature=signature,
         public_key=pub_key,
         signed_payload=signed_payload,
+        ttl_seconds=ttl_seconds,
     )
     if not success:
         return api_response(False, message=message, status=400)
@@ -4599,6 +4635,50 @@ def api_bns_offer_cancel():
             logger.debug(f"Push dispatch error on bns reject: {_p_err}")
 
     logger.info(f"BNS Offer Cancelled/Rejected: '{norm}' offer {offer_id} by {actor[:8]}...")
+    return api_response(True, message=message, data=result, status=200)
+
+
+@app.route("/api/v1/bns/offer/expire", methods=["POST"])
+def api_bns_offer_expire():
+    """
+    Reclaims escrowed BCT from an expired BNS offer (zero protocol fee).
+    Callable by bidder or domain owner once expires_at has elapsed.
+    Signed by actor: BNS_EXPIRE_OFFER:{name}:{actor}:{offer_id}
+    """
+    if not check_rate_limit("bns_offer_expire", limit=20, window_seconds=60):
+        return api_response(False, message="Too many requests. Please wait a moment.", status=429)
+
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name", "") or "").strip()
+    actor = str(data.get("actor", "") or "").strip()
+    offer_id = str(data.get("offer_id", "") or "").strip()
+
+    if not name or not actor or not offer_id:
+        return api_response(False, message="Fields 'name', 'actor', and 'offer_id' are required.", status=400)
+
+    norm = blockchain._normalize_bns_name(name)
+    canonical_variants = [
+        f"BNS_EXPIRE_OFFER:{norm}:{actor}:{offer_id}",
+        f"BNS_EXPIRE_OFFER:{name}:{actor}:{offer_id}",
+    ]
+    auth_ok, auth_status, auth_err, signature, pub_key, signed_payload = resolve_authenticated_action(
+        data, actor, canonical_variants
+    )
+    if not auth_ok:
+        return api_response(False, message=auth_err, status=auth_status)
+
+    success, message, result = blockchain.bns_expire_offer(
+        name=norm,
+        actor=actor,
+        offer_id=offer_id,
+        signature=signature,
+        public_key=pub_key,
+        signed_payload=signed_payload,
+    )
+    if not success:
+        return api_response(False, message=message, status=400)
+
+    logger.info(f"BNS Offer Expired & Refunded: '{norm}' offer {offer_id} by {actor[:8]}...")
     return api_response(True, message=message, data=result, status=200)
 
 

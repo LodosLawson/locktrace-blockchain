@@ -870,3 +870,14 @@ LockTrace v2.8.9 sürümü ile çözülen 8 kritik bulgu ve optimizasyon:
 2. **Tarayıcı Cüzdan Kasası Kriptografik Yükseltmesi (`frontend/index.html`):**
    - **PIN Kasası:** `PBKDF2-SHA256` iterasyon sayısı `100,000` → `600,000` (`v: 2`, OWASP 2023+ standardı) seviyesine yükseltildi; eski `100k` kasalar ilk başarılı PIN açılışında sessizce `600k` sürümüne yükseltiliyor.
    - **PIN'siz Cihaz Kasası (`v4`):** Özel SHA-256 CTR XOR + `localStorage` `locktrace_device_entropy` yapısı, `IndexedDB` (`locktrace_keystore_v4`) içinde saklanan **WebCrypto `non-extractable` 256-bit `AES-GCM` `CryptoKey`** ile değiştirildi; eski `v2`/`v3` kasalar otomatik `v4:` formatına taşınıp `locktrace_device_entropy` siliniyor.
+
+## 🛡️ 50. BlocTag / LockTrace v2.32.0: Faz 3B-2 Sıfır Satır İçi Event (`script-src-attr 'none'`) & Faz 3C BNS Emanet / Deterministik Konsensüs
+
+1. **Faz 3B-2 — Sıfır Satır İçi Event & Katı CSP (`frontend/index.html`, `frontend/simple-mode/simple-mode.js`, `scripts/sync_csp.py`):**
+   - Toplam **868** satır içi HTML event niteliği (`675` `index.html` + `193` `simple-mode.js`) `eval`'siz merkezi event delegation (`LockTraceEventDelegator`, `data-lt-*`) yapısına taşındı ve tüm CSP başlıkları **`script-src-attr 'none'`** olarak sertleştirildi.
+2. **Faz 3C (#12) — BNS Teklif Emaneti (Escrow), Son Kullanma Süresi & Atomik Geçişler (`core/blockchain.py`, `server.py`):**
+   - `BNS_ESCROW_VAULT_ADDRESS` ile teklif tutarı `bns_make_offer` anında emanete kilitleniyor; kabul anında teklif sahibinin cüzdanından habersiz bakiye çekilmiyor.
+   - Tekliflere 7 gün varsayılan geçerlilik süresi (`1 saat – 30 gün`), süresi dolan tekliflerin reddi, ücretsiz `bns_expire_offer` (`/api/v1/bns/offer/expire`) iadesi, `bns_accept_offer`/`bns_buy`/`bns_transfer` sırasında rakip tekliflerin atomik iadesi ve `_validate_bns_tx_transition()` ön-doğrulaması eklendi.
+3. **Faz 3C (#4) — Deterministik Zincir İçi Validatör Ödülleri & Slashing (`V4_CONSENSUS_HEIGHT = 1500`):**
+   - `V4_CONSENSUS_HEIGHT = 1500` itibarıyla validatör ve gözlemci ödülleri yalnızca zincir içi kesinleşmiş stake/slashing durumundan hesaplanıyor (zincir dışı `self.nodes` ve bellek içi `observer_pending_units` bağımlılığı kaldırıldı).
+   - Çift-imza kanıtlı, izinsiz (permissionless) zincir içi `validator_slash` işlemi (`POST /api/v1/validators/slash-evidence`, `verify_slash_evidence`) eklendi.

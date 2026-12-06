@@ -92,12 +92,11 @@ class TestV231FrontendTailwindAndVault(unittest.TestCase):
 
     def test_protocol_version_parity_231(self):
         from config import Config
-        self.assertEqual(Config.PROTOCOL_VERSION, "2.31.0")
         pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
-        self.assertEqual(pkg["version"], "2.31.0")
+        self.assertEqual(Config.PROTOCOL_VERSION, pkg["version"])
         self.assertIn("build:css", pkg["scripts"])
         cargo = (ROOT / "crates" / "locktrace_core" / "Cargo.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "2.31.0"', cargo)
+        self.assertIn(f'version = "{Config.PROTOCOL_VERSION}"', cargo)
 
     def test_server_serves_tailwind_css_and_clean_csp_header(self):
         import server

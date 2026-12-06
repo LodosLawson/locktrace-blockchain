@@ -671,6 +671,16 @@ MIT License. Built for decentralization, transparency, and sovereign peer-to-pee
   - **Stitch Night/Day Theme across Web, Pro Mobile & Simple Mode:** Full Day/Light & Night/Dark Stitch theme engine with desktop top-bar toggle, Pro Mode Preferences & PWA settings toggle, Simple Mode frame/header/glass-solid bottom nav contrast overrides, and Day/Night adaptation for toast popups, notification drawer, and modals.
   - Replaced inline `onclick` `esc()`/`escapeHtml()` sinks with `sanitizeJsAttr()`, validated `basescan_tx_url` (`https://basescan.org/tx/0x...`), `/avatars/` image paths, and `#RRGGBB` hex colors, added `server_tokens off` + HSTS `preload` in `nginx_ssl.conf`, synced pinned CSP/SRI hashes, and verified **58/58 automated local security & consensus tests passing**.
 
+### v2.32.0 Release: Phase 3B-2 Zero Inline Events (`script-src-attr 'none'`) & Phase 3C BNS Escrow / Deterministic Consensus
+
+- **Phase 3B-2 — Zero Inline Event Handlers & Strict CSP (`frontend/index.html`, `frontend/simple-mode/simple-mode.js`, `scripts/sync_csp.py`):**
+  - Eliminated all **868** inline HTML event attributes (`675` in `frontend/index.html` + `193` in `frontend/simple-mode/simple-mode.js`) in favor of a zero-`eval` centralized event delegation registry (`LockTraceEventDelegator`, `data-lt-*`), and hardened CSP across Nginx, Flask, Netlify, and `node_runner.py` to **`script-src-attr 'none'`**.
+- **Phase 3C (#12) — BNS Offer Escrow, Expiration TTL & Atomic Transitions (`core/blockchain.py`, `server.py`, `config.py`):**
+  - Added dedicated `BNS_ESCROW_VAULT_ADDRESS` locking bidder funds on `bns_make_offer` (zero unapproved balance pull on accept), bounded expiration TTL (default 7 days, 1h–30d), automatic atomic refunds of competing/superseded escrowed offers on `bns_accept_offer` / `bns_buy` / `bns_transfer`, zero-fee `bns_expire_offer` (`/api/v1/bns/offer/expire`) reclaim, and `_validate_bns_tx_transition()` pre-validation in both mempool filtering and block submission so funds never move without a valid BNS state transition.
+- **Phase 3C (#4) — Deterministic On-Chain Rewards & Slashing (`V4_CONSENSUS_HEIGHT = 1500`):**
+  - Activated 100% chain-derived validator & observer reward calculation at `V4_CONSENSUS_HEIGHT = 1500` (zero dependency on off-chain `self.nodes` heartbeats or in-memory `observer_pending_units`).
+  - Added permissionless on-chain cryptographic equivocation slashing (`validator_slash`, `POST /api/v1/validators/slash-evidence`, `verify_slash_evidence`) with dual-signature verification in `core/blockchain.py` and `node_runner.py`.
+
 ### v2.31.0 Release: Phase 3B-1 Frontend Supply-Chain Removal & Browser Vault Crypto Hardening
 
 - **Zero External Tailwind CDN (`tailwind.config.js`, `frontend/vendor/tailwind.min.css`, `scripts/sync_csp.py`, `frontend/sw.js`):**
