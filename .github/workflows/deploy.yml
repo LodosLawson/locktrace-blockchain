@@ -28,6 +28,9 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install deploy verification dependencies
+        run: python -m pip install --quiet ecdsa cryptography
+
       - name: Run SSOT & CSP parity checks
         run: |
           python scripts/sync_docs.py
