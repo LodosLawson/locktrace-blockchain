@@ -1,4 +1,4 @@
-const CACHE_NAME = 'locktrace-pwa-v124';
+const CACHE_NAME = 'locktrace-pwa-v125';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
