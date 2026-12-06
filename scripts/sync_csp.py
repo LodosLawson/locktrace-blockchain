@@ -68,7 +68,7 @@ def inline_hashes(path):
 
 def build_directive(hashes):
     ext = f" {EXTERNAL_SCRIPT_HOSTS}" if EXTERNAL_SCRIPT_HOSTS.strip() else ""
-    return "script-src 'self' " + " ".join(hashes) + f"{ext}; script-src-attr 'unsafe-inline';"
+    return "script-src 'self' " + " ".join(hashes) + f"{ext}; script-src-attr 'none';"
 
 
 def sync_simple_mode_sri(check: bool) -> bool:
@@ -153,7 +153,7 @@ def main():
     for rel in TARGETS:
         path = os.path.join(ROOT, rel)
         raw = open(path, encoding="utf-8", newline="").read()
-        s = raw.replace(" script-src-attr 'unsafe-inline';", "")
+        s = raw.replace(" script-src-attr 'unsafe-inline';", "").replace(" script-src-attr 'none';", "")
         new, n = re.subn(r"script-src\s[^;\"]*;", lambda _m: directive, s)
         if n == 0:
             print(f"[!] no script-src found in {rel}")

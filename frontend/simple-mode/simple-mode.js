@@ -238,7 +238,7 @@
             <span class="text-[10.5px] text-on-surface-variant truncate">${subText}</span>
           </div>
         </div>
-        <button type="button" onclick="window.handleGuestSharedEscape()"
+        <button type="button" data-lt-click="sm_click_05b9d11a79"
           class="h-10 px-6 rounded-full bg-primary hover:brightness-105 text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg shadow-primary/25 cursor-pointer active:scale-95 transition-all shrink-0 whitespace-nowrap">
           <span class="material-symbols-outlined notranslate text-[17px]" translate="no">${isMobileGuest ? 'download' : 'login'}</span>
           <span>${btnLabel}</span>
@@ -262,7 +262,7 @@
       <span class="text-[11px] font-semibold text-on-surface pl-1.5 whitespace-nowrap">
         ${isTr ? 'Paylaşılan İçerik • BlocTag' : 'Shared Content • BlocTag'}
       </span>
-      <button type="button" onclick="window.handleGuestSharedEscape()"
+      <button type="button" data-lt-click="sm_click_05b9d11a79"
         class="px-3 py-1.5 rounded-full bg-primary text-on-primary text-[11px] font-bold flex items-center gap-1 cursor-pointer active:scale-95 transition-transform whitespace-nowrap">
         <span class="material-symbols-outlined notranslate text-[14px]" translate="no">${isMobileGuest ? 'download' : 'home'}</span>
         <span>${isMobileGuest ? (isTr ? 'Uygulamayı Kur' : 'Install App') : (isTr ? 'Ana Sayfa' : 'Home')}</span>
@@ -636,7 +636,7 @@
       : 'Tam protokol araçlarına erişmek için <strong class="text-primary">Pro Mod</strong> arayüzüne geçmek istediğinizden emin misiniz?';
 
     modal.innerHTML = `
-      <div class="w-full max-w-[360px] rounded-3xl bg-surface-container border border-outline-variant/25 shadow-2xl p-5 flex flex-col gap-4 animate-fade-in" onclick="event.stopPropagation()">
+      <div class="w-full max-w-[360px] rounded-3xl bg-surface-container border border-outline-variant/25 shadow-2xl p-5 flex flex-col gap-4 animate-fade-in" data-lt-click="sm_click_e5a1ed0fd3">
         <div class="flex items-center gap-3">
           <div class="w-11 h-11 rounded-2xl bg-primary/15 border border-primary/30 text-primary flex items-center justify-center shrink-0">
             <span class="material-symbols-outlined notranslate text-[24px]" translate="no">bolt</span>
@@ -650,11 +650,11 @@
           ${descHtml}
         </p>
         <div class="grid grid-cols-2 gap-2.5 pt-1">
-          <button type="button" onclick="window.BlocTagSimpleMode.cancelProSwitch()"
+          <button type="button" data-lt-click="sm_click_0408891110"
             class="h-11 rounded-2xl bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold transition-all active:scale-95 cursor-pointer">
             Vazgeç
           </button>
-          <button type="button" onclick="window.BlocTagSimpleMode.confirmProSwitch()"
+          <button type="button" data-lt-click="sm_click_01b4c9316d"
             class="h-11 rounded-2xl bg-primary text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 hover:brightness-95 transition-all active:scale-95 shadow-sm cursor-pointer">
             <span class="material-symbols-outlined notranslate text-[16px]" translate="no">bolt</span>
             <span>Pro Moda Geç</span>
@@ -1990,7 +1990,7 @@
     const current = getActiveLanguageCode();
 
     modal.innerHTML = `
-      <div class="w-full max-w-[420px] rounded-t-3xl sm:rounded-3xl bg-surface-container border border-outline-variant/25 shadow-2xl p-5 flex flex-col gap-3.5 animate-slide-up sm:animate-fade-in" onclick="event.stopPropagation()">
+      <div class="w-full max-w-[420px] rounded-t-3xl sm:rounded-3xl bg-surface-container border border-outline-variant/25 shadow-2xl p-5 flex flex-col gap-3.5 animate-slide-up sm:animate-fade-in" data-lt-click="sm_click_e5a1ed0fd3">
         <!-- Header -->
         <div class="flex items-center justify-between pb-1 border-b border-outline-variant/10">
           <div class="flex items-center gap-2.5">
@@ -2002,7 +2002,7 @@
               <p class="text-[11px] text-on-surface-variant">${t('lang_modal_sub', 'Choose your application language')}</p>
             </div>
           </div>
-          <button type="button" onclick="window.BlocTagSimpleMode.closeLanguageModal()"
+          <button type="button" data-lt-click="sm_click_a92fc4f699"
             class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface flex items-center justify-center active:scale-95 transition-all cursor-pointer">
             <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
           </button>
@@ -2013,7 +2013,7 @@
           ${SIMPLE_LANGUAGES.map(item => {
       const isSelected = item.code === current;
       return `
-              <button type="button" onclick="window.BlocTagSimpleMode.selectLanguage('${item.code}')"
+              <button type="button" data-lt-click="sm_click_8fe5b97ed7" data-lt-a0="${item.code}"
                 class="w-full p-3 rounded-2xl flex items-center justify-between transition-all active:scale-[0.98] cursor-pointer ${isSelected ? 'bg-primary/15 border border-primary/30 text-on-surface ring-1 ring-primary/40' : 'bg-surface-container-low hover:bg-surface-container-high border border-outline-variant/15 text-on-surface'}">
                 <div class="flex items-center gap-3">
                   <span class="text-2xl notranslate leading-none" translate="no">${item.flag}</span>
@@ -2493,7 +2493,7 @@
         <div class="h-14 px-4 flex items-center justify-between gap-2">
           <div class="flex items-center gap-2.5 min-w-0">
             ${showBack ? `
-              <button type="button" aria-label="${t('common_back', 'Back')}" onclick="window.BlocTagSimpleMode.back()"
+              <button type="button" aria-label="${t('common_back', 'Back')}" data-lt-click="sm_click_5a4215fc81"
                 class="w-9 h-9 -ml-1.5 rounded-full flex items-center justify-center text-on-surface hover:text-primary active:scale-95 transition-all cursor-pointer">
                 <span class="material-symbols-outlined notranslate text-[21px]" translate="no">arrow_back_ios_new</span>
               </button>
@@ -2507,7 +2507,7 @@
             ${rightActionHtml}
 
             <!-- Notification Bell Icon -->
-            <button type="button" onclick="window.BlocTagSimpleMode.go('SCR-NTF-06')"
+            <button type="button" data-lt-click="sm_click_47b8bded29"
               title="${t('top_notifications', 'Notifications')}" aria-label="${t('top_notifications', 'Notifications')}"
               class="relative w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface-variant hover:text-primary flex items-center justify-center active:scale-90 transition-all cursor-pointer shrink-0">
               <span class="material-symbols-outlined notranslate text-[18px]" translate="no">notifications</span>
@@ -2516,7 +2516,7 @@
 
             <!-- Profile Avatar Pill (Shown on non-profile screens) -->
             ${(simpleState.activeScreen !== 'SCR-PRF-05' && simpleState.activeScreen !== 'SCR-PRF-FOLLOW' && simpleState.activeScreen !== 'SCR-PRF-FOLLOWERS' && simpleState.activeScreen !== 'SCR-PRF-FOLLOWING') ? `
-              <button type="button" onclick="window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: '' })"
+              <button type="button" data-lt-click="sm_click_8a7f5ee5fb"
                 title="${t('top_my_profile', 'My Profile')}"
                 class="w-8 h-8 rounded-full bg-primary text-on-primary flex items-center justify-center font-mono font-bold text-xs shadow-sm active:scale-95 transition-transform cursor-pointer shrink-0">
                 ${avatarChar ? esc(avatarChar) : '<span class="material-symbols-outlined notranslate text-[17px]" translate="no">person</span>'}
@@ -2544,14 +2544,14 @@
       <nav class="simple-bottom-nav" aria-label="Simple Mode Navigation">
         <div class="flex justify-around items-center h-[52px] px-1">
           <!-- 1. Space -->
-          <button type="button" onclick="window.BlocTagSimpleMode.go('SCR-SPC-03')"
+          <button type="button" data-lt-click="sm_click_baca43ba23"
             class="flex flex-col items-center justify-center gap-0.5 flex-1 h-full transition-colors cursor-pointer ${isSpace ? 'text-emerald-400 font-semibold' : 'text-on-surface-variant hover:text-on-surface'}">
             <span class="material-symbols-outlined notranslate text-[22px] leading-none ${isSpace ? 'text-emerald-400' : ''}" translate="no">tag</span>
             <span class="font-label-sm text-[10px] leading-none">${t('nav_space', 'Space')}</span>
           </button>
 
           <!-- 2. Wallet -->
-          <button type="button" onclick="window.BlocTagSimpleMode.openWalletTab()"
+          <button type="button" data-lt-click="sm_click_7f088c75e6"
             class="flex flex-col items-center justify-center gap-0.5 flex-1 h-full transition-colors cursor-pointer ${isWallet ? 'text-emerald-400 font-semibold' : 'text-on-surface-variant hover:text-on-surface'}">
             <span class="material-symbols-outlined notranslate text-[22px] leading-none ${isWallet ? 'text-emerald-400' : ''}" translate="no">account_balance_wallet</span>
             <span class="font-label-sm text-[10px] leading-none">${t('nav_wallet', 'Wallet')}</span>
@@ -2559,14 +2559,14 @@
 
           <!-- Center: Protocol Rooms (Uniform Icon Size, Green Icon Only When Active) -->
           <button type="button" aria-label="Protocol Rooms" title="Protocol Rooms"
-            onclick="window.BlocTagSimpleMode.go('SCR-ROOMS')"
+            data-lt-click="sm_click_37cbd3b5ae"
             class="flex flex-col items-center justify-center gap-0.5 flex-1 h-full transition-colors active:scale-95 cursor-pointer ${isRooms ? 'text-emerald-400 font-semibold' : 'text-on-surface-variant hover:text-on-surface'}">
             <span class="material-symbols-outlined notranslate text-[22px] leading-none ${isRooms ? 'text-emerald-400' : ''}" translate="no">meeting_room</span>
             <span class="font-label-sm text-[10px] leading-none">Rooms</span>
           </button>
 
           <!-- 3. Profile (Tap: Profile | Long-Press: Multi-Wallet Switcher up to 10 wallets) -->
-          <button type="button" data-wallet-switcher-trigger="true" onclick="window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: '' })"
+          <button type="button" data-wallet-switcher-trigger="true" data-lt-click="sm_click_8a7f5ee5fb"
             title="${t('nav_profile_hold_hint', 'Profile (Hold to switch wallet)')}"
             class="relative flex flex-col items-center justify-center gap-0.5 flex-1 h-full transition-colors cursor-pointer ${isProfile ? 'text-emerald-400 font-semibold' : 'text-on-surface-variant hover:text-on-surface'}">
             <span class="relative inline-flex items-center justify-center">
@@ -2577,7 +2577,7 @@
           </button>
 
           <!-- 4. Menu -->
-          <button type="button" onclick="window.BlocTagSimpleMode.go('SCR-MNU-07')"
+          <button type="button" data-lt-click="sm_click_8985404596"
             class="flex flex-col items-center justify-center gap-0.5 flex-1 h-full transition-colors cursor-pointer ${isMenu ? 'text-emerald-400 font-semibold' : 'text-on-surface-variant hover:text-on-surface'}">
             <span class="material-symbols-outlined notranslate text-[22px] leading-none ${isMenu ? 'text-emerald-400' : ''}" translate="no">widgets</span>
             <span class="font-label-sm text-[10px] leading-none font-semibold">${t('nav_menu', 'Menu')}</span>
@@ -2640,7 +2640,7 @@
           </div>
 
           <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-surface-container hover:bg-surface-container-high transition-colors cursor-pointer"
-               onclick="window.BlocTagSimpleMode.requestProMode('bns')">
+               data-lt-click="sm_click_a1d3ae5957">
             <div class="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center text-secondary shrink-0">
               <span class="material-symbols-outlined notranslate text-[20px]" style="font-variation-settings: 'FILL' 1;" translate="no">alternate_email</span>
             </div>
@@ -2656,7 +2656,7 @@
           </div>
 
           <div class="flex items-start gap-3.5 p-3.5 rounded-2xl bg-surface-container hover:bg-surface-container-high transition-colors cursor-pointer"
-               onclick="window.BlocTagSimpleMode.go('SCR-SPC-03')">
+               data-lt-click="sm_click_baca43ba23">
             <div class="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center text-primary-fixed shrink-0">
               <span class="material-symbols-outlined notranslate text-[20px]" style="font-variation-settings: 'FILL' 1;" translate="no">groups</span>
             </div>
@@ -2686,14 +2686,14 @@
                 <span class="material-symbols-outlined notranslate text-primary text-[16px]" translate="no">vpn_key</span>
                 <span>${t('onb_import_title', 'Restore with 12 Words or Private Key')}</span>
               </span>
-              <button type="button" onclick="window.BlocTagSimpleMode.toggleImport(false)" class="text-on-surface-variant hover:text-on-surface">
+              <button type="button" data-lt-click="sm_click_e9580323a7" class="text-on-surface-variant hover:text-on-surface">
                 <span class="material-symbols-outlined notranslate text-[16px]" translate="no">close</span>
               </button>
             </div>
             <textarea id="simpleImportInput" rows="3"
               placeholder="${t('onb_import_ph', 'Enter your 12 recovery words or 64-char private key...')}"
               class="w-full bg-surface-container rounded-xl p-3 text-xs font-mono text-on-surface placeholder:text-outline/60 border border-outline-variant/20 focus:border-primary focus:outline-none resize-none"></textarea>
-            <button type="button" onclick="window.BlocTagSimpleMode.submitImport()"
+            <button type="button" data-lt-click="sm_click_3d31010853"
               class="w-full h-11 rounded-full bg-primary text-on-primary text-xs font-semibold flex items-center justify-center gap-1.5 shadow-md active:scale-98 transition-all cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[17px]" translate="no">login</span>
               <span>${t('onb_import_btn', 'Restore Wallet & Connect')}</span>
@@ -2703,13 +2703,13 @@
 
         <!-- Action CTA Area -->
         <div class="flex flex-col gap-2.5 w-full mt-auto">
-          <button type="button" onclick="window.BlocTagSimpleMode.startCreateWallet()"
+          <button type="button" data-lt-click="sm_click_14008fea79"
             class="w-full h-[50px] rounded-full bg-primary-container text-on-primary-container text-sm font-semibold flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all cursor-pointer">
             <span>${t('onb_create_btn', 'Create Wallet (+1.00 BCT Bonus)')}</span>
             <span class="material-symbols-outlined notranslate text-[18px]" translate="no">arrow_forward</span>
           </button>
 
-          <button type="button" onclick="window.BlocTagSimpleMode.toggleImport()"
+          <button type="button" data-lt-click="sm_click_a446cd2f4a"
             class="w-full h-[50px] rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface text-sm font-medium flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer">
             <span class="material-symbols-outlined notranslate text-[18px] text-primary" translate="no">wallet</span>
             <span>${acc ? (t('onb_existing_btn', 'Connect with Existing Wallet') + ' (' + esc(getDisplayHandleOrAddr(acc.address, myHandle)) + ')') : t('onb_existing_btn', 'Connect with Existing Wallet')}</span>
@@ -2776,12 +2776,12 @@
             <!-- Quick Copy & Refresh Action Bar -->
             <div class="flex items-center justify-between pt-1">
               <div class="flex items-center gap-1.5">
-                <button type="button" onclick="window.BlocTagSimpleMode.copySeed()"
+                <button type="button" data-lt-click="sm_click_e6e3d63a23"
                   class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-surface-container-highest hover:bg-surface-bright text-on-surface active:scale-95 transition-all cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[16px] text-primary" id="simple-copy-seed-icon" translate="no">content_copy</span>
                   <span class="text-xs font-medium" id="simple-copy-seed-text">${t('seed_copy_btn', 'Copy Words')}</span>
                 </button>
-                <button type="button" onclick="window.BlocTagSimpleMode.refreshSeed()" title="${t('seed_refresh_title', 'Generate New Words')}"
+                <button type="button" data-lt-click="sm_click_3f784e7068" title="${t('seed_refresh_title', 'Generate New Words')}"
                   class="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface flex items-center justify-center active:scale-95 transition-all cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[16px]" translate="no">refresh</span>
                 </button>
@@ -2806,7 +2806,7 @@
 
           <!-- Custom Animated Switch Confirmation -->
           <div class="flex items-center justify-between p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/15 select-none cursor-pointer"
-               onclick="window.BlocTagSimpleMode.toggleSeedSaved()">
+               data-lt-click="sm_click_b5c0ec201e">
             <div class="flex flex-col pr-3">
               <span class="text-xs font-semibold text-on-surface">${t('seed_saved_label', 'I have safely saved my recovery words')}</span>
               <span class="text-[11px] text-on-surface-variant/80">${t('seed_saved_sub', 'Without recovery words I cannot access my wallet')}</span>
@@ -2822,7 +2822,7 @@
           <div class="pt-1 flex flex-col gap-2">
             <button type="button" id="simple-finalize-wallet-btn"
               ${isSaved ? '' : 'disabled'}
-              onclick="window.BlocTagSimpleMode.finalizeCreateWallet()"
+              data-lt-click="sm_click_1fcd8ead1b"
               class="w-full h-[52px] rounded-full text-sm font-semibold flex items-center justify-center gap-2 transition-all duration-200 ${isSaved ? 'bg-primary text-on-primary shadow-md active:scale-[0.98] hover:brightness-95 cursor-pointer' : 'bg-surface-container-highest text-on-surface/40 cursor-not-allowed'}">
               <span>${t('seed_launch_btn', "Launch Wallet & Go to Space (+1.00 BCT)")}</span>
               <span class="material-symbols-outlined notranslate text-[20px]" translate="no">arrow_forward</span>
@@ -2864,7 +2864,7 @@
     });
 
     const addressPillHtml = `
-      <button type="button" onclick="if(typeof copyCurrentAddress==='function') copyCurrentAddress();"
+      <button type="button" data-lt-click="sm_click_cfb882a614"
         class="flex items-center gap-1 bg-surface-container px-2.5 py-1 rounded-full text-on-surface hover:bg-surface-container-high transition-colors text-xs font-mono cursor-pointer max-w-[132px]">
         <span class="truncate">${esc(myHandle ? '@' + myHandle : shortAddress)}</span>
         <span class="material-symbols-outlined notranslate text-[14px] text-on-surface-variant shrink-0" translate="no">content_copy</span>
@@ -2878,7 +2878,7 @@
         <div class="flex flex-col items-center justify-center pt-4 pb-5 text-center">
           <div class="flex items-center gap-1.5 mb-1">
             <span class="text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider">${t('wlt_net_worth', 'Net Portfolio Value')}</span>
-            <button type="button" onclick="if(typeof toggleBalanceVisibility==='function'){ toggleBalanceVisibility(); window.BlocTagSimpleMode.refresh(); }"
+            <button type="button" data-lt-click="sm_click_0c78cecb28"
               class="text-on-surface-variant hover:text-on-surface flex items-center cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[15px]" translate="no">${hidden ? 'visibility_off' : 'visibility'}</span>
             </button>
@@ -2896,12 +2896,12 @@
 
         <!-- Primary 2-Button Action Row (Gönder & Al) -->
         <div class="grid grid-cols-2 gap-2.5 mb-6">
-          <button type="button" onclick="window.BlocTagSimpleMode.go('SCR-WLT-SEND')"
+          <button type="button" data-lt-click="sm_click_9d4290cda5"
             class="flex items-center justify-center gap-2 h-[50px] bg-primary-container text-on-primary-container rounded-full text-sm font-semibold active:scale-[0.98] transition-all shadow-sm cursor-pointer">
             <span class="material-symbols-outlined notranslate text-[20px]" translate="no">arrow_upward</span>
             <span>${t('wlt_send_btn', 'Send')}</span>
           </button>
-          <button type="button" onclick="if(typeof openReceiveModal==='function') openReceiveModal();"
+          <button type="button" data-lt-click="sm_click_1fe16ea0d6"
             class="flex items-center justify-center gap-2 h-[50px] bg-surface-container-high hover:bg-surface-bright text-on-surface rounded-full text-sm font-semibold active:scale-[0.98] transition-all cursor-pointer">
             <span class="material-symbols-outlined notranslate text-[20px]" translate="no">arrow_downward</span>
             <span>${t('wlt_receive_btn', 'Receive (QR)')}</span>
@@ -2910,17 +2910,17 @@
 
         <!-- Quick Utility Chips (PIN Vault, Yeni Cüzdan, BNS) -->
         <div class="grid grid-cols-3 gap-2 mb-5">
-          <button type="button" onclick="if(typeof openWalletVaultModal==='function') openWalletVaultModal();"
+          <button type="button" data-lt-click="sm_click_5f41412450"
             class="p-2.5 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 flex flex-col items-center gap-1 text-center transition-colors cursor-pointer">
             <span class="material-symbols-outlined notranslate text-primary text-[18px]" translate="no">shield_lock</span>
             <span class="text-[11px] font-medium text-on-surface">${t('wlt_vault_btn', 'PIN Vault')}</span>
           </button>
-          <button type="button" onclick="window.BlocTagSimpleMode.go('SCR-ONB-01')"
+          <button type="button" data-lt-click="sm_click_ffed5ff1e8"
             class="p-2.5 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 flex flex-col items-center gap-1 text-center transition-colors cursor-pointer">
             <span class="material-symbols-outlined notranslate text-secondary text-[18px]" translate="no">add_circle</span>
             <span class="text-[11px] font-medium text-on-surface">${t('wlt_switch_wallet', 'Switch Wallet')}</span>
           </button>
-          <button type="button" onclick="if(typeof openNetworkSecurityModal==='function') openNetworkSecurityModal();"
+          <button type="button" data-lt-click="sm_click_091d1a11b1"
             class="p-2.5 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 flex flex-col items-center gap-1 text-center transition-colors cursor-pointer">
             <span class="material-symbols-outlined notranslate text-emerald-400 text-[18px]" translate="no">verified_user</span>
             <span class="text-[11px] font-medium text-on-surface">${t('wlt_audit_btn', 'Network Security')}</span>
@@ -2934,7 +2934,7 @@
         <div class="flex flex-col w-full">
           <div class="flex items-center justify-between mb-3">
             <h2 class="text-base font-semibold text-on-surface">${t('wlt_txs_title', 'Transaction History')}</h2>
-            <button type="button" onclick="if(typeof refreshCurrentAccountBalance==='function') refreshCurrentAccountBalance(); if(typeof refreshPersonalTransactions==='function') refreshPersonalTransactions().then(()=>window.BlocTagSimpleMode.refresh());"
+            <button type="button" data-lt-click="sm_click_f5cad1995b"
               class="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors cursor-pointer" title="Refresh">
               <span class="material-symbols-outlined notranslate text-[18px]" translate="no">sync</span>
             </button>
@@ -2942,15 +2942,15 @@
 
           <!-- Filter Pills (All, Incoming, Outgoing) -->
           <div class="flex items-center gap-1 p-1 bg-surface-container-low rounded-full mb-3.5">
-            <button type="button" onclick="window.BlocTagSimpleMode.setTxFilter('all')"
+            <button type="button" data-lt-click="sm_click_eae959a064"
               class="flex-1 py-1.5 px-3 rounded-full text-center text-xs transition-all cursor-pointer ${simpleState.txFilter === 'all' ? 'bg-surface-container-high text-on-surface font-semibold shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
               ${t('wlt_filter_all', 'All')}
             </button>
-            <button type="button" onclick="window.BlocTagSimpleMode.setTxFilter('incoming')"
+            <button type="button" data-lt-click="sm_click_8a1a4e61ca"
               class="flex-1 py-1.5 px-3 rounded-full text-center text-xs transition-all cursor-pointer ${simpleState.txFilter === 'incoming' ? 'bg-surface-container-high text-on-surface font-semibold shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
               ${t('wlt_filter_in', 'Incoming')}
             </button>
-            <button type="button" onclick="window.BlocTagSimpleMode.setTxFilter('outgoing')"
+            <button type="button" data-lt-click="sm_click_fe6188b3c0"
               class="flex-1 py-1.5 px-3 rounded-full text-center text-xs transition-all cursor-pointer ${simpleState.txFilter === 'outgoing' ? 'bg-surface-container-high text-on-surface font-semibold shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
               ${t('wlt_filter_out', 'Outgoing')}
             </button>
@@ -2972,7 +2972,7 @@
       const txHashAttr = escAttr(tx.tx_hash || tx.hash || '');
 
       return `
-                <div onclick="window.BlocTagSimpleMode.openTxByHash('${txHashAttr}')"
+                <div data-lt-click="sm_click_1417a5df0e" data-lt-a0="${txHashAttr}"
                   class="flex items-center justify-between p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer">
                   <div class="flex items-center gap-3 min-w-0">
                     <div class="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center shrink-0 ${esc(meta.iconColor)}">
@@ -3054,7 +3054,7 @@
             <span class="text-2xl font-bold text-outline">BCT</span>
             <input id="simple-send-amount" type="text" inputmode="decimal" placeholder="0"
               value="${esc(preAmt)}"
-              oninput="window.BlocTagSimpleMode.updateSendPreview()"
+              data-lt-input="sm_input_4cd52853c6"
               class="bg-transparent text-[38px] leading-[42px] font-bold text-on-surface text-center focus:outline-none w-52 caret-primary tracking-tight font-mono" />
           </div>
           <div class="flex items-center gap-1 mt-1.5 text-on-surface-variant text-xs font-mono">
@@ -3065,13 +3065,13 @@
             ${t('send_min_limit_notice', 'Minimum Layer-1 transfer is 3.00 BCT (temporary anti-spam limit; will be adjusted in the future).')}
           </div>
           <div class="grid grid-cols-4 gap-2 w-full max-w-xs mt-5">
-            <button type="button" onclick="window.BlocTagSimpleMode.setSendPct(0.25)"
+            <button type="button" data-lt-click="sm_click_d6393da4f7"
               class="py-2 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-medium active:scale-95 transition-all cursor-pointer">%25</button>
-            <button type="button" onclick="window.BlocTagSimpleMode.setSendPct(0.50)"
+            <button type="button" data-lt-click="sm_click_dd8013e66f"
               class="py-2 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-medium active:scale-95 transition-all cursor-pointer">%50</button>
-            <button type="button" onclick="window.BlocTagSimpleMode.setSendPct(0.75)"
+            <button type="button" data-lt-click="sm_click_6f12d02ee2"
               class="py-2 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-medium active:scale-95 transition-all cursor-pointer">%75</button>
-            <button type="button" onclick="window.BlocTagSimpleMode.setSendPct(1.00)"
+            <button type="button" data-lt-click="sm_click_4549f9ba24"
               class="py-2 rounded-full bg-surface-container-highest text-primary text-xs font-semibold active:scale-95 transition-all cursor-pointer">${t('send_pct_all', 'All')}</button>
           </div>
         </section>
@@ -3086,12 +3086,12 @@
               placeholder="${t('send_recipient_ph', 'BCT... or user.bct')}"
               class="bg-transparent flex-1 text-xs font-mono text-on-surface placeholder:text-outline/60 focus:outline-none min-w-0" />
             <div class="flex items-center gap-1.5 shrink-0 ml-2">
-              <button type="button" onclick="window.BlocTagSimpleMode.pasteRecipient()"
+              <button type="button" data-lt-click="sm_click_9be8e8358d"
                 class="flex items-center gap-1 bg-surface-container-highest px-2.5 py-1 rounded-full text-on-surface text-[11px] font-medium hover:brightness-110 active:scale-95 transition-all cursor-pointer">
                 <span class="material-symbols-outlined notranslate text-[13px]" translate="no">content_paste</span>
                 <span>${t('send_paste', 'Paste')}</span>
               </button>
-              <button type="button" onclick="if(typeof openQrScannerModal==='function') openQrScannerModal();"
+              <button type="button" data-lt-click="sm_click_ad06aae649"
                 class="w-8 h-8 rounded-full bg-surface-container-highest flex items-center justify-center text-on-surface hover:brightness-110 active:scale-95 transition-all cursor-pointer" title="Scan QR">
                 <span class="material-symbols-outlined notranslate text-[17px]" translate="no">qr_code_scanner</span>
               </button>
@@ -3114,7 +3114,7 @@
 
         <!-- Submit Button -->
         <div class="flex flex-col gap-2 mt-auto">
-          <button type="button" id="simple-send-submit-btn" onclick="window.BlocTagSimpleMode.executeSend()"
+          <button type="button" id="simple-send-submit-btn" data-lt-click="sm_click_fb1b2cad3f"
             class="w-full h-[52px] rounded-full bg-primary text-on-primary text-base font-semibold flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition-transform cursor-pointer">
             <span>${t('send_submit_btn', 'Continue and Sign')}</span>
             <span class="material-symbols-outlined notranslate text-[20px]" translate="no">arrow_forward</span>
@@ -3230,7 +3230,7 @@
             </div>
             <h3 class="text-xs font-bold text-on-surface truncate mt-0.5">${isTr ? 'Hayvanlar Koleksiyonu • 0.10 BCT' : 'Animals Collection • From 0.10 BCT'}</h3>
           </div>
-          <button type="button" onclick="window.BlocTagSimpleMode.openAvatarStudio()"
+          <button type="button" data-lt-click="sm_click_280a6b61ad"
             class="px-3 py-1.5 rounded-full bg-primary text-on-primary text-[11px] font-bold flex items-center gap-1 shrink-0 shadow-xs active:scale-95 transition-transform cursor-pointer">
             <span class="material-symbols-outlined notranslate text-[14px]" translate="no">palette</span>
             <span>${isTr ? 'Stüdyo' : 'Studio'}</span>
@@ -3238,7 +3238,7 @@
         </div>
         <div class="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
           ${showcaseItems.map(item => `
-            <button type="button" onclick="window.BlocTagSimpleMode.openAvatarStudio('${item.id}')"
+            <button type="button" data-lt-click="sm_click_62a735e4e5" data-lt-a0="${item.id}"
               class="shrink-0 w-16 p-1.5 rounded-xl bg-surface-container/90 border border-outline-variant/15 hover:border-primary/45 flex flex-col items-center gap-1 active:scale-95 transition-all cursor-pointer">
               <div class="w-10 h-10 rounded-full overflow-hidden ring-1 ring-surface shadow-xs" style="background-color:${item.bg};">
                 <img src="${item.img}" alt="${esc(item.name)}" decoding="async" loading="lazy" class="w-full h-full object-contain p-0.5 select-none pointer-events-none" />
@@ -3286,12 +3286,12 @@
       <section class="simple-reel-slide w-full h-full min-h-full max-h-full snap-start snap-always flex flex-col items-center justify-center px-3 pt-2.5 pb-[76px] relative shrink-0 select-none" data-post-index="${index}">
         <!-- Centered Card (Fixed Viewport • Safe Clearance Above Floating Compose Button) -->
         <article class="w-full max-w-[430px] flex-1 max-h-[500px] rounded-3xl bg-surface-container-low border border-outline-variant/15 shadow-2xl p-5 flex flex-col justify-between relative overflow-hidden"
-                 onclick="window.BlocTagSimpleMode.go('SCR-SPC-04', { postId: '${pid}' })">
+                 data-lt-click="sm_click_f9de8287d0" data-lt-a0="${pid}">
 
           <!-- Top Author Cluster -->
           <div class="flex items-center justify-between gap-2 shrink-0 pb-3 border-b border-outline-variant/10">
             <div class="flex items-center gap-2.5 min-w-0 cursor-pointer"
-                 onclick="event.stopPropagation(); window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: '${profileTargetAttr}' })">
+                 data-lt-click="sm_click_6b6fb47ca2" data-lt-a0="${profileTargetAttr}">
               <div class="w-10 h-10 rounded-full bg-surface-container-high overflow-hidden flex items-center justify-center text-primary font-bold font-mono text-sm shrink-0 ring-1 ring-primary/25">
                 ${authorAvatarHtml}
               </div>
@@ -3314,7 +3314,7 @@
                 ${index + 1}/${total}
               </span>
               <button type="button" aria-label="${t('space_share_btn', 'Share')}"
-                onclick="event.stopPropagation(); if(typeof openPostShareModal==='function') openPostShareModal('${pid}', event);"
+                data-lt-click="sm_click_c3de2f07a4" data-lt-a0="${pid}"
                 class="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface cursor-pointer">
                 <span class="material-symbols-outlined notranslate text-[18px]" translate="no">more_horiz</span>
               </button>
@@ -3342,7 +3342,7 @@
               <!-- Like Button -->
               <button type="button"
                 data-simple-like-btn="${pid}"
-                onclick="event.stopPropagation(); window.BlocTagSimpleMode.likePost('${pid}', event)"
+                data-lt-click="sm_click_7ec0b282da" data-lt-a0="${pid}"
                 class="flex items-center gap-1 min-h-[36px] py-1.5 px-2.5 rounded-full hover:bg-surface-container active:scale-90 transition-all group cursor-pointer ${isLiked ? 'text-rose-500 font-bold bg-rose-500/10' : 'text-on-surface-variant hover:text-rose-400'}">
                 <span class="material-symbols-outlined notranslate text-[20px] group-hover:scale-125 transition-transform"
                   ${isLiked ? 'style="font-variation-settings: \'FILL\' 1;"' : ''} translate="no">favorite</span>
@@ -3351,7 +3351,7 @@
 
               <!-- Comment Button -->
               <button type="button"
-                onclick="event.stopPropagation(); window.BlocTagSimpleMode.go('SCR-SPC-04', { postId: '${pid}' })"
+                data-lt-click="sm_click_3f2327996b" data-lt-a0="${pid}"
                 class="flex items-center gap-1 min-h-[36px] py-1.5 px-2.5 rounded-full hover:bg-surface-container active:scale-90 text-on-surface-variant hover:text-primary transition-all group cursor-pointer">
                 <span class="material-symbols-outlined notranslate text-[20px] group-hover:scale-110 transition-transform" translate="no">chat_bubble</span>
                 <span class="text-xs font-mono tabular-nums">${commentsCount}</span>
@@ -3359,7 +3359,7 @@
 
               <!-- Tip Button -->
               <button type="button"
-                onclick="event.stopPropagation(); window.BlocTagSimpleMode.tipAuthor('${escAttr(authorAddr)}')"
+                data-lt-click="sm_click_347b3d1313" data-lt-a0="${escAttr(authorAddr)}"
                 class="w-8 h-8 rounded-full bg-primary/15 text-primary hover:bg-primary hover:text-on-primary transition-all flex items-center justify-center active:scale-90 cursor-pointer"
                 title="${t('space_tip', 'Tip')}">
                 <span class="material-symbols-outlined notranslate text-[16px]" translate="no">volunteer_activism</span>
@@ -3370,7 +3370,7 @@
 
         <!-- Subtle Animated Swipe-Up Indicator (TikTok style) -->
         <div class="flex items-center justify-center gap-1 text-[11px] text-outline/80 font-medium animate-pulse mt-2 cursor-pointer"
-             onclick="window.BlocTagSimpleMode.reelNext()">
+             data-lt-click="sm_click_23b8c4cd8e">
           <span class="material-symbols-outlined notranslate text-[16px]" translate="no">keyboard_arrow_up</span>
           <span>${index < total - 1 ? t('swipe_up_hint', 'Swipe up for next') : t('feed_reached_end', 'You are all caught up')}</span>
         </div>
@@ -3443,7 +3443,7 @@
           <!-- Minimal Sub-Header Strip -->
           <div class="flex items-center justify-between px-4 py-2 shrink-0 border-b border-outline-variant/10 bg-surface/90 backdrop-blur-md z-10">
             <div class="flex items-center gap-2.5 min-w-0 cursor-pointer"
-                 onclick="window.BlocTagSimpleMode.go('${acc ? 'SCR-PRF-05' : 'SCR-ONB-01'}', { profileTarget: '' })">
+                 data-lt-click="sm_click_8641005565" data-lt-a0="${acc ? 'SCR-PRF-05' : 'SCR-ONB-01'}">
               <div class="relative shrink-0">
                 <div class="w-9 h-9 rounded-full bg-surface-container-high flex items-center justify-center overflow-hidden">
                   ${myMiniAvatarHtml}
@@ -3464,7 +3464,7 @@
             <div class="flex items-center gap-1.5 shrink-0">
               <!-- Feed Filter Pill (All / Following) -->
               <button type="button"
-                onclick="window.BlocTagSimpleMode.setFeedFilter('${simpleState.feedFilter === 'following' ? 'all' : 'following'}')"
+                data-lt-click="sm_click_5b2b1750fd" data-lt-a0="${simpleState.feedFilter === 'following' ? 'all' : 'following'}"
                 class="px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer flex items-center gap-1 ${simpleState.feedFilter === 'following' ? 'bg-primary text-on-primary' : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'}">
                 <span class="material-symbols-outlined notranslate text-[13px]" translate="no">${simpleState.feedFilter === 'following' ? 'verified' : 'public'}</span>
                 <span>${simpleState.feedFilter === 'following' ? t('space_filter_following', 'Following') : t('space_filter_all', 'All')}</span>
@@ -3473,7 +3473,7 @@
               <!-- Protocol Rooms (Icon Only) -->
               <button type="button" aria-label="Protocol Rooms"
                 title="Protocol Rooms"
-                onclick="window.BlocTagSimpleMode.go('SCR-ROOMS')"
+                data-lt-click="sm_click_37cbd3b5ae"
                 class="w-9 h-9 rounded-full bg-surface-container-low flex items-center justify-center text-primary hover:bg-primary/15 transition-colors active:scale-95 cursor-pointer">
                 <span class="material-symbols-outlined notranslate text-[20px]" translate="no">forum</span>
               </button>
@@ -3481,13 +3481,13 @@
               <!-- Toggle between TikTok/Reels Snap and Classic List View -->
               <button type="button" aria-label="${t('feed_layout_list', 'Switch to List View')}"
                 title="${t('feed_layout_list', 'Switch to List View')}"
-                onclick="window.BlocTagSimpleMode.toggleFeedLayout()"
+                data-lt-click="sm_click_92519508dc"
                 class="w-9 h-9 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors active:scale-95 cursor-pointer">
                 <span class="material-symbols-outlined notranslate text-[20px]" translate="no">view_agenda</span>
               </button>
 
               <!-- Search Toggle -->
-              <button type="button" aria-label="${t('space_search_btn', 'Search')}" onclick="window.BlocTagSimpleMode.toggleSearch()"
+              <button type="button" aria-label="${t('space_search_btn', 'Search')}" data-lt-click="sm_click_328f69fb50"
                 class="w-9 h-9 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors active:scale-95 cursor-pointer">
                 <span class="material-symbols-outlined notranslate text-[20px]" translate="no">search</span>
               </button>
@@ -3499,7 +3499,7 @@
               <div class="flex items-center bg-surface-container-low rounded-full px-3.5 py-1.5 border border-outline-variant/25">
                 <span class="material-symbols-outlined notranslate text-[17px] text-outline mr-2" translate="no">search</span>
                 <input id="simple-space-search-input" type="search" value="${esc(simpleState.searchQuery)}"
-                  oninput="window.BlocTagSimpleMode.setSearchQuery(this.value)"
+                  data-lt-input="sm_input_e9cb18675a"
                   placeholder="${t('space_search_ph', 'Search posts, #tags or @users...')}"
                   class="w-full bg-transparent text-xs text-on-surface placeholder:text-outline focus:outline-none" />
               </div>
@@ -3518,7 +3518,7 @@
 
           <!-- Floating Action Button (+ Post Compose) -->
           <div class="fixed z-40" style="bottom: calc(var(--simple-bottom-nav-h, 64px) + 12px); right: max(16px, calc(50% - 224px));">
-            <button type="button" onclick="window.BlocTagSimpleMode.focusComposer()"
+            <button type="button" data-lt-click="sm_click_eb1ac6ff59"
               class="h-10 px-4 rounded-full bg-primary text-on-primary text-xs font-semibold flex items-center gap-1.5 shadow-[0_8px_20px_rgba(16,185,129,0.35)] hover:scale-105 active:scale-95 transition-all cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[17px]" translate="no">edit</span>
               <span>${t('space_compose_fab', 'Post')}</span>
@@ -3534,7 +3534,7 @@
         <!-- Community Space Sub-Header & Live Status (Exact Stitch SCR-SPC-03) -->
         <div class="flex items-center justify-between py-2">
           <div class="flex items-center gap-2.5 min-w-0 cursor-pointer"
-               onclick="window.BlocTagSimpleMode.go('${acc ? 'SCR-PRF-05' : 'SCR-ONB-01'}', { profileTarget: '' })">
+               data-lt-click="sm_click_8641005565" data-lt-a0="${acc ? 'SCR-PRF-05' : 'SCR-ONB-01'}">
             <div class="relative shrink-0">
               <div class="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center overflow-hidden">
                 ${myMiniAvatarHtml}
@@ -3556,17 +3556,17 @@
           <div class="flex items-center gap-1.5 shrink-0">
             <button type="button" aria-label="Protocol Rooms"
               title="Protocol Rooms"
-              onclick="window.BlocTagSimpleMode.go('SCR-ROOMS')"
+              data-lt-click="sm_click_37cbd3b5ae"
               class="w-9 h-9 rounded-full bg-surface-container-low flex items-center justify-center text-primary hover:bg-primary/15 transition-colors active:scale-95 cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[20px]" translate="no">forum</span>
             </button>
             <button type="button" aria-label="${t('feed_layout_snap', 'Switch to TikTok / Reels View')}"
               title="${t('feed_layout_snap', 'Switch to TikTok / Reels View')}"
-              onclick="window.BlocTagSimpleMode.toggleFeedLayout()"
+              data-lt-click="sm_click_92519508dc"
               class="w-9 h-9 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors active:scale-95 cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[20px]" translate="no">movie</span>
             </button>
-            <button type="button" aria-label="${t('space_search_btn', 'Search')}" onclick="window.BlocTagSimpleMode.toggleSearch()"
+            <button type="button" aria-label="${t('space_search_btn', 'Search')}" data-lt-click="sm_click_328f69fb50"
               class="w-9 h-9 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors active:scale-95 cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[20px]" translate="no">search</span>
             </button>
@@ -3577,7 +3577,7 @@
           <div class="mb-2.5 flex items-center bg-surface-container-low rounded-full px-3.5 py-2 border border-outline-variant/25">
             <span class="material-symbols-outlined notranslate text-[17px] text-outline mr-2" translate="no">search</span>
             <input id="simple-space-search-input" type="search" value="${esc(simpleState.searchQuery)}"
-              oninput="window.BlocTagSimpleMode.setSearchQuery(this.value)"
+              data-lt-input="sm_input_e9cb18675a"
               placeholder="${t('space_search_ph', 'Search posts, #tags or @users...')}"
               class="w-full bg-transparent text-xs text-on-surface placeholder:text-outline focus:outline-none" />
           </div>
@@ -3595,20 +3595,20 @@
                 class="w-full bg-transparent text-sm text-on-surface placeholder:text-outline resize-none focus:outline-none leading-relaxed"></textarea>
               <div class="flex items-center justify-between pt-1.5 border-t border-outline-variant/10">
                 <div class="flex items-center gap-1 text-on-surface-variant">
-                  <button type="button" onclick="window.BlocTagSimpleMode.insertComposerTag('$BCT ')"
+                  <button type="button" data-lt-click="sm_click_383ff42016"
                     class="px-2 py-1 rounded-full hover:bg-surface-container-high text-primary font-mono text-[11px] font-semibold transition-colors active:scale-95 cursor-pointer">
                     $BCT
                   </button>
-                  <button type="button" onclick="window.BlocTagSimpleMode.insertComposerTag('🔥 ')"
+                  <button type="button" data-lt-click="sm_click_89abe1055a"
                     class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-surface-container-high hover:text-primary transition-colors active:scale-95 cursor-pointer">
                     <span class="material-symbols-outlined notranslate text-[18px]" translate="no">sentiment_satisfied</span>
                   </button>
-                  <button type="button" onclick="window.BlocTagSimpleMode.insertComposerTag('@')"
+                  <button type="button" data-lt-click="sm_click_2facea41fb"
                     class="w-8 h-8 rounded-full flex items-center justify-center hover:bg-surface-container-high hover:text-primary transition-colors active:scale-95 cursor-pointer">
                     <span class="material-symbols-outlined notranslate text-[18px]" translate="no">alternate_email</span>
                   </button>
                 </div>
-                <button type="button" id="simple-post-submit-btn" onclick="window.BlocTagSimpleMode.submitPost()"
+                <button type="button" id="simple-post-submit-btn" data-lt-click="sm_click_a85973bd4b"
                   class="h-9 px-4 bg-primary text-on-primary text-xs rounded-full flex items-center justify-center font-semibold hover:brightness-95 active:scale-95 transition-all shadow-sm cursor-pointer">
                   ${t('space_publish', 'Publish')}
                 </button>
@@ -3619,11 +3619,11 @@
 
         <!-- Segmented Feed Switcher (All / Verified & Following) -->
         <div class="flex p-1 bg-surface-container-low rounded-full mt-3 border border-outline-variant/10">
-          <button type="button" onclick="window.BlocTagSimpleMode.setFeedFilter('all')"
+          <button type="button" data-lt-click="sm_click_30f8ec97ea"
             class="flex-1 text-center rounded-full text-xs font-medium transition-all py-1.5 cursor-pointer ${simpleState.feedFilter === 'all' ? 'bg-surface-container text-on-surface font-semibold shadow-xs' : 'text-on-surface-variant hover:text-on-surface'}">
             ${t('space_filter_all', 'All')}
           </button>
-          <button type="button" onclick="window.BlocTagSimpleMode.setFeedFilter('following')"
+          <button type="button" data-lt-click="sm_click_26f793f824"
             class="flex-1 text-center rounded-full text-xs font-medium transition-all py-1.5 cursor-pointer ${simpleState.feedFilter === 'following' ? 'bg-surface-container text-on-surface font-semibold shadow-xs' : 'text-on-surface-variant hover:text-on-surface'}">
             ${t('space_filter_following', 'Verified & Following')}
           </button>
@@ -3641,7 +3641,7 @@
 
         <!-- Floating Action Button (+ Post) -->
         <div class="fixed z-40" style="bottom: calc(var(--simple-bottom-nav-h, 64px) + 14px); right: max(16px, calc(50% - 224px));">
-          <button type="button" onclick="window.BlocTagSimpleMode.focusComposer()"
+          <button type="button" data-lt-click="sm_click_eb1ac6ff59"
             class="h-11 px-4 rounded-full bg-primary text-on-primary text-xs font-semibold flex items-center gap-1.5 shadow-[0_8px_20px_rgba(16,185,129,0.35)] hover:scale-105 active:scale-95 transition-all cursor-pointer">
             <span class="material-symbols-outlined notranslate text-[18px]" translate="no">edit</span>
             <span>${t('space_compose_fab', 'Post')}</span>
@@ -3685,11 +3685,11 @@
     );
 
     return `
-      <article onclick="window.BlocTagSimpleMode.go('SCR-SPC-04', { postId: '${pid}' })"
+      <article data-lt-click="sm_click_f9de8287d0" data-lt-a0="${pid}"
         class="simple-post-card bg-surface-container-low rounded-2xl shadow-sm transition-all hover:bg-surface-container p-3.5 border border-outline-variant/10 cursor-pointer">
         <div class="flex items-center justify-between gap-2 min-w-0">
           <div class="flex items-center gap-2.5 min-w-0 flex-1"
-               onclick="event.stopPropagation(); window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: '${profileTargetAttr}' })">
+               data-lt-click="sm_click_6b6fb47ca2" data-lt-a0="${profileTargetAttr}">
             <div class="w-10 h-10 rounded-full bg-surface-container-high overflow-hidden flex items-center justify-center text-primary shrink-0">
               ${postAvatarHtml}
             </div>
@@ -3703,12 +3703,12 @@
           </div>
           <div class="flex items-center gap-0.5 shrink-0">
             <button type="button" aria-label="Detaylar" title="Detaylar &amp; Geçmiş Yolculuğu"
-              onclick="event.stopPropagation(); if(typeof window.openPostJourneyModal==='function') window.openPostJourneyModal('${pid}', event);"
+              data-lt-click="sm_click_da68bae668" data-lt-a0="${pid}"
               class="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:text-sky-400 cursor-pointer shrink-0">
               <span class="material-symbols-outlined notranslate text-[18px]" translate="no">history</span>
             </button>
             <button type="button" aria-label="${t('space_share_btn', 'Share')}"
-              onclick="event.stopPropagation(); if(typeof openPostShareModal==='function') openPostShareModal('${pid}', event);"
+              data-lt-click="sm_click_c3de2f07a4" data-lt-a0="${pid}"
               class="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface cursor-pointer shrink-0">
               <span class="material-symbols-outlined notranslate text-[18px]" translate="no">more_horiz</span>
             </button>
@@ -3723,21 +3723,21 @@
           <div class="flex items-center gap-2">
             <button type="button"
               data-simple-like-btn="${pid}"
-              onclick="event.stopPropagation(); window.BlocTagSimpleMode.likePost('${pid}', event)"
+              data-lt-click="sm_click_7ec0b282da" data-lt-a0="${pid}"
               class="flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-full hover:bg-surface-container active:scale-90 transition-all group cursor-pointer ${isLiked ? 'text-rose-500 font-semibold bg-rose-500/10' : 'hover:text-rose-400'}">
               <span class="material-symbols-outlined notranslate text-[19px] group-hover:scale-110 transition-transform"
                 ${isLiked ? 'style="font-variation-settings: \'FILL\' 1;"' : ''} translate="no">favorite</span>
               <span class="text-xs font-mono tabular-nums" data-like-count="${pid}">${likesCount}</span>
             </button>
             <button type="button"
-              onclick="event.stopPropagation(); window.BlocTagSimpleMode.go('SCR-SPC-04', { postId: '${pid}' })"
+              data-lt-click="sm_click_3f2327996b" data-lt-a0="${pid}"
               class="flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-full hover:bg-surface-container hover:text-primary active:scale-90 transition-all cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[19px]" translate="no">chat_bubble</span>
               <span class="text-xs font-mono tabular-nums">${commentsCount}</span>
             </button>
           </div>
           <button type="button"
-            onclick="event.stopPropagation(); window.BlocTagSimpleMode.tipAuthor('${escAttr(authorAddr)}')"
+            data-lt-click="sm_click_347b3d1313" data-lt-a0="${escAttr(authorAddr)}"
             class="px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-primary hover:text-on-primary text-primary transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer">
             <span class="material-symbols-outlined notranslate text-[15px]" translate="no">volunteer_activism</span>
             <span class="text-[11px] font-semibold">${t('space_tip', 'Tip')}</span>
@@ -3758,7 +3758,7 @@
         ${renderTopBar(t('top_post_detail', 'Post Details'), true)}
         <main class="flex-1 flex flex-col items-center justify-center p-6 text-center simple-screen-animate">
           <p class="text-xs text-on-surface-variant mb-3">${t('post_not_found', 'Post not found or loading.')}</p>
-          <button type="button" onclick="window.BlocTagSimpleMode.go('SCR-SPC-03')"
+          <button type="button" data-lt-click="sm_click_baca43ba23"
             class="px-4 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold cursor-pointer">
             ${t('post_back_to_feed', 'Return to Space Feed')}
           </button>
@@ -3787,7 +3787,7 @@
         <section class="simple-post-card bg-surface-container rounded-2xl flex flex-col shadow-sm p-4 gap-3 border border-outline-variant/15">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-2.5 min-w-0 cursor-pointer"
-                 onclick="window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: '${profileTargetAttr}' })">
+                 data-lt-click="sm_click_b5d175a577" data-lt-a0="${profileTargetAttr}">
               <div class="w-11 h-11 rounded-full bg-surface-container-high overflow-hidden flex items-center justify-center text-primary shrink-0">
                 ${renderAvatarCircleHtml(post.author_avatar, '<span class="material-symbols-outlined notranslate text-[24px]" translate="no">person</span>')}
               </div>
@@ -3800,13 +3800,13 @@
               </div>
             </div>
             <div class="flex items-center gap-1 shrink-0">
-              <button type="button" onclick="if(typeof window.openPostJourneyModal==='function') window.openPostJourneyModal('${pid}', event);"
+              <button type="button" data-lt-click="sm_click_2376ddf990" data-lt-a0="${pid}"
                 title="Detaylar &amp; Geçmiş Yolculuğu"
                 class="h-9 px-2.5 flex items-center justify-center gap-1 rounded-full bg-sky-500/12 text-sky-400 hover:bg-sky-500/20 text-[11px] font-semibold cursor-pointer">
                 <span class="material-symbols-outlined notranslate text-[17px]" translate="no">history</span>
                 <span>Detaylar</span>
               </button>
-              <button type="button" onclick="if(typeof openPostShareModal==='function') openPostShareModal('${pid}', event);"
+              <button type="button" data-lt-click="sm_click_295478418f" data-lt-a0="${pid}"
                 class="w-9 h-9 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface cursor-pointer">
                 <span class="material-symbols-outlined notranslate text-[20px]" translate="no">ios_share</span>
               </button>
@@ -3856,29 +3856,29 @@
           html += `<div class="px-3 py-1.5 rounded-xl bg-sky-500/10 border border-sky-500/25 text-[11px] text-sky-300 font-mono flex items-center gap-1.5"><span class="material-symbols-outlined notranslate text-[15px]" translate="no">currency_exchange</span><span>Telif Sahibi: ${esc(rLbl)}</span></div>`;
         }
         if (isRoyaltyMine) {
-          html += `<button type="button" onclick="if(typeof window.openPostRoyaltyTransferModal==='function') window.openPostRoyaltyTransferModal('${pid}', event);" class="w-full py-2 px-3 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"><span class="material-symbols-outlined notranslate text-[16px]" translate="no">currency_exchange</span><span>Telif Hakkını Devret (${remY}/3 hak · 0.50 BCT)</span></button>`;
+          html += `<button type="button" data-lt-click="sm_click_25adefbbdc" data-lt-a0="${pid}" class="w-full py-2 px-3 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"><span class="material-symbols-outlined notranslate text-[16px]" translate="no">currency_exchange</span><span>Telif Hakkını Devret (${remY}/3 hak · 0.50 BCT)</span></button>`;
         }
         return html;
       })()}
 
           <!-- 4-Action Cluster -->
           <div class="grid grid-cols-4 gap-1.5 pt-1">
-            <button type="button" data-simple-like-btn="${pid}" onclick="window.BlocTagSimpleMode.likePost('${pid}', event)"
+            <button type="button" data-simple-like-btn="${pid}" data-lt-click="sm_click_13cbb99aa2" data-lt-a0="${pid}"
               class="flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest transition-all active:scale-95 cursor-pointer ${isLiked ? 'text-rose-500 font-semibold ring-1 ring-rose-500/30' : 'text-on-surface-variant hover:text-rose-400'}">
               <span class="material-symbols-outlined notranslate text-[19px]" ${isLiked ? 'style="font-variation-settings: \'FILL\' 1;"' : ''} translate="no">favorite</span>
               <span class="text-[10.5px]">${t('space_like', 'Like')}</span>
             </button>
-            <button type="button" onclick="document.getElementById('simple-comment-input')?.focus()"
+            <button type="button" data-lt-click="sm_click_e01f742395"
               class="flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface-variant hover:text-primary transition-all active:scale-95 cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[19px]" translate="no">chat_bubble</span>
               <span class="text-[10.5px]">${t('space_reply', 'Comment')}</span>
             </button>
-            <button type="button" onclick="if(typeof openPostShareModal==='function') openPostShareModal('${pid}', event);"
+            <button type="button" data-lt-click="sm_click_295478418f" data-lt-a0="${pid}"
               class="flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface-variant hover:text-primary transition-all active:scale-95 cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[19px]" translate="no">repeat</span>
               <span class="text-[10.5px]">${t('space_share', 'Share')}</span>
             </button>
-            <button type="button" onclick="window.BlocTagSimpleMode.tipAuthor('${escAttr(authorAddr)}')"
+            <button type="button" data-lt-click="sm_click_db37822b2a" data-lt-a0="${escAttr(authorAddr)}"
               class="flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-primary transition-all active:scale-95 cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[19px]" style="font-variation-settings: 'FILL' 1;" translate="no">payments</span>
               <span class="text-[10.5px] font-semibold">${t('space_tip', 'Tip')}</span>
@@ -3911,7 +3911,7 @@
               <article class="simple-post-card bg-surface-container rounded-2xl px-3.5 py-3 flex flex-col gap-1.5 border border-outline-variant/10">
                 <div class="flex items-center justify-between gap-2 min-w-0">
                   <div class="flex items-center gap-2 min-w-0 cursor-pointer flex-1"
-                       onclick="window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: '${escAttr(cBns || cAddr)}' })">
+                       data-lt-click="sm_click_b5d175a577" data-lt-a0="${escAttr(cBns || cAddr)}">
                     <div class="w-8 h-8 rounded-full bg-surface-container-high flex items-center justify-center text-secondary shrink-0">
                       <span class="material-symbols-outlined notranslate text-[17px]" translate="no">person</span>
                     </div>
@@ -3921,7 +3921,7 @@
                       <span class="text-[11px] text-on-surface-variant shrink-0">· ${esc(cTime)}</span>
                     </div>
                   </div>
-                  <button type="button" onclick="window.BlocTagSimpleMode.tipAuthor('${escAttr(cAddr)}')"
+                  <button type="button" data-lt-click="sm_click_db37822b2a" data-lt-a0="${escAttr(cAddr)}"
                     class="text-[11px] text-primary hover:underline font-medium cursor-pointer shrink-0">${t('space_tip', 'Tip')}</button>
                 </div>
                 <div class="simple-post-body text-xs text-on-surface pl-10">
@@ -3935,7 +3935,7 @@
         <!-- Sticky Bottom Reply Bar (Above bottom nav) -->
         <div class="fixed left-1/2 -translate-x-1/2 w-full max-w-[480px] z-50 bg-surface-dim/95 backdrop-blur-xl px-4 py-2.5 border-t border-outline-variant/15" style="bottom: var(--simple-bottom-nav-h, 60px);">
           <form class="flex items-center gap-2 bg-surface-container rounded-full p-1.5 shadow-md border border-outline-variant/20"
-                onsubmit="event.preventDefault(); window.BlocTagSimpleMode.submitComment('${pid}');">
+                data-lt-submit="sm_submit_e90574f04e" data-lt-a0="${pid}">
             <div class="w-8 h-8 rounded-full bg-surface-container-high ml-1 flex items-center justify-center text-primary shrink-0">
               <span class="material-symbols-outlined notranslate text-[17px]" translate="no">person</span>
             </div>
@@ -4022,7 +4022,7 @@
     const maxWalletsCap = (typeof window.MAX_SAVED_WALLETS === 'number') ? window.MAX_SAVED_WALLETS : 10;
     const profileSwitchBtnHtml = isMyProfile ? `
       <button type="button" data-wallet-switcher-trigger="true"
-        onclick="if(typeof window.openWalletSwitcherModal==='function') window.openWalletSwitcherModal();"
+        data-lt-click="sm_click_d6f644ea11"
         title="${t('switch_wallet_btn', 'Switch Wallet')}"
         class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high hover:bg-primary/15 text-on-surface hover:text-primary border border-outline-variant/25 text-[11px] font-mono font-semibold transition-colors active:scale-95 cursor-pointer">
         <span class="material-symbols-outlined notranslate text-[15px]" translate="no">switch_account</span>
@@ -4054,8 +4054,8 @@
         return `
                 <div class="relative shrink-0 ${(pData?.avatar || isMyProfile) ? 'cursor-pointer group' : ''}"
                      ${zoomKey
-            ? `onclick="window.BlocTagSimpleMode.openAvatarLightboxByKey('${zoomKey}', ${isMyProfile ? 'true' : 'false'})"`
-            : (isMyProfile ? 'onclick="window.BlocTagSimpleMode.openAvatarStudio()"' : '')}>
+            ? `data-lt-click="sm_click_4019836dce" data-lt-a0="${zoomKey}" data-lt-a1="${isMyProfile ? 'true' : 'false'}"`
+            : (isMyProfile ? 'data-lt-click="sm_click_280a6b61ad"' : '')}>
                   <div class="w-20 h-20 rounded-full p-1 bg-surface shadow-xl ring-2 ring-surface ${(pData?.avatar || isMyProfile) ? 'group-hover:ring-primary/50 transition-all' : ''}">
                     <div class="w-full h-full rounded-full overflow-hidden bg-surface-container-high flex items-center justify-center text-primary font-mono font-bold text-2xl">
                       ${renderAvatarCircleHtml(
@@ -4065,7 +4065,7 @@
                     </div>
                   </div>
                   ${isMyProfile ? `
-                    <button type="button" onclick="event.stopPropagation(); window.BlocTagSimpleMode.openAvatarStudio();"
+                    <button type="button" data-lt-click="sm_click_430e6a1a9d"
                       class="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-primary text-on-primary shadow-md ring-2 ring-surface flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
                       title="${t('avatar_studio_title', 'Avatar Studio')}">
                       <span class="material-symbols-outlined notranslate text-[15px]" translate="no">photo_camera</span>
@@ -4081,18 +4081,18 @@
 
             <!-- Profile Action Buttons -->
             <div class="flex items-center gap-1.5 pb-1 flex-wrap justify-end">
-              <button type="button" onclick="window.BlocTagSimpleMode.shareSimpleProfile('${escAttr(resolvedBns || resolvedAddress)}')"
+              <button type="button" data-lt-click="sm_click_bcaa898498" data-lt-a0="${escAttr(resolvedBns || resolvedAddress)}"
                 title="${t('space_share_btn', 'Share')}"
                 class="w-8.5 h-8.5 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface hover:text-primary text-xs font-medium transition-all active:scale-95 flex items-center justify-center cursor-pointer">
                 <span class="material-symbols-outlined notranslate text-[16px]" translate="no">ios_share</span>
               </button>
               ${isMyProfile ? `
-                <button type="button" onclick="window.BlocTagSimpleMode.openAvatarStudio()"
+                <button type="button" data-lt-click="sm_click_280a6b61ad"
                   class="h-8.5 px-3 rounded-full bg-primary/15 hover:bg-primary/25 text-primary text-xs font-semibold transition-all active:scale-95 flex items-center gap-1 cursor-pointer border border-primary/25">
                   <span class="material-symbols-outlined notranslate text-[15px]" translate="no">palette</span>
                   <span>${t('profile_avatar_btn', 'Avatar')}</span>
                 </button>
-                <button type="button" onclick="if(typeof window.openAccountControlCenter==='function') window.openAccountControlCenter();"
+                <button type="button" data-lt-click="sm_click_357cab4a73"
                   class="h-8.5 px-3 rounded-full bg-primary/15 hover:bg-primary/25 text-primary border border-primary/35 text-xs font-semibold transition-all active:scale-95 flex items-center gap-1 cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[15px]" translate="no">manage_accounts</span>
                   <span>${t('profile_your_account_btn', 'Your Account')}</span>
@@ -4101,21 +4101,21 @@
                 <!-- Follow Button (For Other Profiles) -->
                 ${amIFollowing ? `
                   <button type="button" id="simple-profile-follow-btn"
-                    onclick="window.BlocTagSimpleMode.followProfileAuthor('${escAttr(resolvedAddress)}', '${escAttr(resolvedBns)}', this)"
+                    data-lt-click="sm_click_27ec823057" data-lt-a0="${escAttr(resolvedAddress)}" data-lt-a1="${escAttr(resolvedBns)}"
                     class="h-8.5 px-3 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface text-xs font-medium flex items-center gap-1 transition-all active:scale-95 shadow-xs cursor-pointer">
                     <span class="material-symbols-outlined notranslate text-[15px] text-primary" translate="no">check</span>
                     <span>${t('btn_following', 'Following')}</span>
                   </button>
                 ` : `
                   <button type="button" id="simple-profile-follow-btn"
-                    onclick="window.BlocTagSimpleMode.followProfileAuthor('${escAttr(resolvedAddress)}', '${escAttr(resolvedBns)}', this)"
+                    data-lt-click="sm_click_27ec823057" data-lt-a0="${escAttr(resolvedAddress)}" data-lt-a1="${escAttr(resolvedBns)}"
                     class="h-8.5 px-3 rounded-full bg-primary text-on-primary text-xs font-bold transition-all active:scale-95 flex items-center gap-1 shadow-sm cursor-pointer hover:brightness-95">
                     <span class="material-symbols-outlined notranslate text-[15px]" translate="no">person_add</span>
                     <span>${t('profile_follow_btn', 'Follow')}</span>
                   </button>
                 `}
 
-                <button type="button" onclick="window.BlocTagSimpleMode.tipAuthor('${escAttr(resolvedAddress)}')"
+                <button type="button" data-lt-click="sm_click_db37822b2a" data-lt-a0="${escAttr(resolvedAddress)}"
                   class="h-8.5 px-2.5 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-medium transition-all active:scale-95 flex items-center gap-1 cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[15px] text-primary" translate="no">volunteer_activism</span>
                   <span>${t('profile_tip_btn', 'Tip')}</span>
@@ -4136,7 +4136,7 @@
             <!-- Handle & Status Badge -->
             <div class="flex items-center gap-2 mt-1.5 flex-wrap">
               ${resolvedBns ? `
-                <button type="button" onclick="if(typeof copyText==='function') copyText('@${escAttr(resolvedBns.replace(/^@/, ''))}', 'Identity copied!');"
+                <button type="button" data-lt-click="sm_click_a254467969" data-lt-a0="${escAttr(resolvedBns.replace(/^@/, ''))}"
                   class="group flex items-center gap-1 text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer">
                   <span class="text-xs text-primary font-mono font-medium">@${esc(resolvedBns.replace(/^@/, ''))}</span>
                   <span class="material-symbols-outlined notranslate text-[14px] text-outline group-hover:text-primary" translate="no">content_copy</span>
@@ -4157,7 +4157,7 @@
 
             <!-- Compact Wallet Strip -->
             <div class="mt-2.5 flex items-center gap-2 flex-wrap">
-              <button type="button" onclick="if(typeof copyText==='function') copyText('${escAttr(resolvedAddress)}', 'Wallet address copied!');"
+              <button type="button" data-lt-click="sm_click_0b3a5808ed" data-lt-a0="${escAttr(resolvedAddress)}"
                 class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container-low hover:bg-surface-container text-on-surface-variant transition-all active:scale-95 cursor-pointer border border-outline-variant/15">
                 <span class="material-symbols-outlined notranslate text-[15px] text-primary" translate="no">account_balance_wallet</span>
                 <span class="text-xs tracking-wider font-mono">${esc(shortWallet)}</span>
@@ -4185,7 +4185,7 @@
         const clean = String(h).replace(/^@/, '');
         const isCurrent = clean.toLowerCase() === (resolvedBns || '').toLowerCase().replace(/^@/, '');
         return `
-                        <button type="button" onclick="window.BlocTagSimpleMode.setPrimaryHandle('${escAttr(clean)}')"
+                        <button type="button" data-lt-click="sm_click_0daac3e359" data-lt-a0="${escAttr(clean)}"
                           class="px-2.5 py-1 rounded-full text-[11px] font-mono font-medium transition-all cursor-pointer flex items-center gap-1 active:scale-95 ${isCurrent ? 'bg-primary text-on-primary font-bold shadow-xs ring-1 ring-primary' : 'bg-surface-container text-on-surface hover:bg-surface-container-high border border-outline-variant/20'}">
                           ${isCurrent ? '<span class="material-symbols-outlined notranslate text-[12px]" translate="no">check</span>' : ''}
                           <span>@${esc(clean)}</span>
@@ -4199,7 +4199,7 @@
                     <p class="text-[11px] text-on-surface-variant leading-relaxed">
                       ${t('profile_bns_none', "You haven't claimed a .bct domain yet. Use a memorable name instead of your wallet address.")}
                     </p>
-                    <button type="button" onclick="if(typeof openBnsRegisterModal==='function') openBnsRegisterModal(); else window.BlocTagSimpleMode.requestProMode('bns');"
+                    <button type="button" data-lt-click="sm_click_bf534c5cbd"
                       class="px-3 py-1 rounded-full bg-primary/15 hover:bg-primary/25 border border-primary/30 text-primary text-[11px] font-semibold shrink-0 cursor-pointer active:scale-95 transition-all">
                       ${t('profile_bns_claim', 'Get Name')}
                     </button>
@@ -4224,13 +4224,13 @@
                 <span class="text-[10.5px] text-on-surface-variant mt-0.5">${t('profile_stat_likes', 'Likes')}</span>
               </div>
               <div class="flex flex-col items-center justify-center py-2 px-1 rounded-xl bg-surface-container-low border border-outline-variant/10 text-center cursor-pointer group active:scale-95 transition-transform"
-                   onclick="window.BlocTagSimpleMode.openFollowersList('${escAttr(resolvedAddress)}', 'followers')"
+                   data-lt-click="sm_click_b191f9cd7b" data-lt-a0="${escAttr(resolvedAddress)}"
                    title="${t('profile_view_followers', 'View Followers')}">
                 <span class="font-bold text-emerald-400 font-mono text-sm group-hover:underline" id="simple-profile-followers-count">${followersCount}</span>
                 <span class="text-[10.5px] text-on-surface-variant group-hover:text-emerald-400 transition-colors mt-0.5">${t('profile_stat_followers', 'Followers')}</span>
               </div>
               <div class="flex flex-col items-center justify-center py-2 px-1 rounded-xl bg-surface-container-low border border-outline-variant/10 text-center cursor-pointer group active:scale-95 transition-transform"
-                   onclick="window.BlocTagSimpleMode.openFollowersList('${escAttr(resolvedAddress)}', 'following')"
+                   data-lt-click="sm_click_3cce66153b" data-lt-a0="${escAttr(resolvedAddress)}"
                    title="${t('profile_view_following', 'View Following')}">
                 <span class="font-bold text-on-surface font-mono text-sm group-hover:underline" id="simple-profile-following-count">${followingCount}</span>
                 <span class="text-[10.5px] text-on-surface-variant group-hover:text-on-surface transition-colors mt-0.5">${t('profile_stat_following', 'Following')}</span>
@@ -4258,11 +4258,11 @@
         <!-- Space Minimal Segmented Nav -->
         <div class="px-5 mt-4">
           <div class="w-full flex items-center justify-between bg-surface-container-lowest rounded-full p-1 border border-outline-variant/15">
-            <button type="button" onclick="window.BlocTagSimpleMode.setProfileTab('posts')"
+            <button type="button" data-lt-click="sm_click_b19bb80ec8"
               class="flex-1 py-1.5 text-center rounded-full text-xs transition-all cursor-pointer ${simpleState.profileTab === 'posts' ? 'bg-surface-container text-primary font-semibold shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
               ${t('profile_tab_posts', 'Posts')}
             </button>
-            <button type="button" onclick="window.BlocTagSimpleMode.setProfileTab('likes')"
+            <button type="button" data-lt-click="sm_click_7bed19df29"
               class="flex-1 py-1.5 text-center rounded-full text-xs transition-all cursor-pointer ${simpleState.profileTab === 'likes' ? 'bg-surface-container text-primary font-semibold shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
               ${t('profile_tab_popular', 'Popular')}
             </button>
@@ -4395,12 +4395,12 @@
 
         <!-- Segmented Control Pill Bar (Interactive Stitch Tab Switching) -->
         <div class="w-full p-1 rounded-full bg-surface-container-lowest flex items-center gap-1 mt-2.5 border border-outline-variant/15 shadow-sm">
-          <button type="button" onclick="window.BlocTagSimpleMode.setFollowTab('followers')"
+          <button type="button" data-lt-click="sm_click_d167fc24b5"
             class="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-full transition-all duration-200 cursor-pointer ${currentTab === 'followers' ? 'bg-surface-container-high text-primary font-bold shadow-xs' : 'text-on-surface-variant hover:text-on-surface'}">
             <span class="text-xs ${currentTab === 'followers' ? 'text-primary font-bold' : ''}">${t('profile_stat_followers', 'Followers')}</span>
             <span class="px-2 py-0.5 rounded-full ${currentTab === 'followers' ? 'bg-primary/15 text-primary font-bold' : 'bg-surface-container text-on-surface-variant'} text-[10px] font-mono">${followersList.length}</span>
           </button>
-          <button type="button" onclick="window.BlocTagSimpleMode.setFollowTab('following')"
+          <button type="button" data-lt-click="sm_click_d543c3c6bc"
             class="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-full transition-all duration-200 cursor-pointer ${currentTab === 'following' ? 'bg-surface-container-high text-primary font-bold shadow-xs' : 'text-on-surface-variant hover:text-on-surface'}">
             <span class="text-xs ${currentTab === 'following' ? 'text-primary font-bold' : ''}">${t('profile_stat_following', 'Following')}</span>
             <span class="px-2 py-0.5 rounded-full ${currentTab === 'following' ? 'bg-primary/15 text-primary font-bold' : 'bg-surface-container text-on-surface-variant'} text-[10px] font-mono">${followingList.length}</span>
@@ -4414,11 +4414,11 @@
           </div>
           <input type="text"
             value="${esc(simpleState.followSearch || '')}"
-            oninput="window.BlocTagSimpleMode.onFollowSearchInput(this.value)"
+            data-lt-input="sm_input_490ad87eaa"
             placeholder="${t('search_users_placeholder', 'Search username or address...')}"
             class="w-full h-11 pl-10 pr-9 rounded-xl bg-surface-container text-on-surface placeholder:text-outline text-xs focus:outline-none focus:bg-surface-container-high transition-colors shadow-inner" />
           ${(simpleState.followSearch || '').length > 0 ? `
-            <button type="button" onclick="window.BlocTagSimpleMode.clearFollowSearch()"
+            <button type="button" data-lt-click="sm_click_a31b510cf1"
               class="absolute inset-y-0 right-0 pr-3 flex items-center text-outline hover:text-on-surface cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[17px]" translate="no">cancel</span>
             </button>
@@ -4427,18 +4427,18 @@
 
         <!-- Quick Pill Filter Carousel -->
         <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-2 mt-1 -mx-1 px-1">
-          <button type="button" onclick="window.BlocTagSimpleMode.setFollowFilter('all')"
+          <button type="button" data-lt-click="sm_click_bc2881000c"
             class="shrink-0 px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1 transition-all cursor-pointer ${currentFilter === 'all' ? 'bg-surface-container-high text-primary font-semibold shadow-xs' : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'}">
             <span>${t('filter_all', 'All')}</span>
             <span class="text-[10px] opacity-75 font-mono">(${activeList.length})</span>
           </button>
-          <button type="button" onclick="window.BlocTagSimpleMode.setFollowFilter('mutual')"
+          <button type="button" data-lt-click="sm_click_b18a293176"
             class="shrink-0 px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1 transition-all cursor-pointer ${currentFilter === 'mutual' ? 'bg-surface-container-high text-primary font-semibold shadow-xs' : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'}">
             <span class="material-symbols-outlined notranslate text-[14px]" translate="no">swap_horiz</span>
             <span>${t('filter_mutual', 'Mutual')}</span>
             <span class="text-[10px] opacity-75 font-mono">(${mutualCount})</span>
           </button>
-          <button type="button" onclick="window.BlocTagSimpleMode.setFollowFilter('verified')"
+          <button type="button" data-lt-click="sm_click_f644cdcaff"
             class="shrink-0 px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1 transition-all cursor-pointer ${currentFilter === 'verified' ? 'bg-surface-container-high text-primary font-semibold shadow-xs' : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'}">
             <span class="material-symbols-outlined notranslate text-[14px] text-primary" style="font-variation-settings: 'FILL' 1;" translate="no">verified</span>
             <span>${t('filter_verified', 'Verified')}</span>
@@ -4476,12 +4476,12 @@
           : (currentTab === 'following' ? t('following_empty_desc', 'Explore creators on Space and follow them to see their latest updates.') : t('followers_empty_desc', 'Share your thoughts on Space to build your on-chain audience.'))}
               </p>
               ${searchQuery ? `
-                <button type="button" onclick="window.BlocTagSimpleMode.clearFollowSearch(); window.BlocTagSimpleMode.setFollowFilter('all');"
+                <button type="button" data-lt-click="sm_click_1546418577"
                   class="mt-3 px-3.5 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-variant text-primary text-xs font-semibold transition-all cursor-pointer">
                   Reset
                 </button>
               ` : `
-                <button type="button" onclick="window.BlocTagSimpleMode.go('SCR-SPC-03')"
+                <button type="button" data-lt-click="sm_click_baca43ba23"
                   class="mt-4 px-4 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow-xs active:scale-95 transition-all cursor-pointer">
                   ${t('nav_space', 'Go to Space')}
                 </button>
@@ -4490,7 +4490,7 @@
           ` : filteredList.map(u => `
             <div class="flex items-center justify-between p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container transition-colors group">
               <div class="flex items-center gap-3 min-w-0 pr-2 cursor-pointer flex-1"
-                onclick="window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: '${escAttr(u.bns_name || u.address)}' })">
+                data-lt-click="sm_click_b5d175a577" data-lt-a0="${escAttr(u.bns_name || u.address)}">
                 <div class="relative shrink-0 w-11 h-11 rounded-full bg-surface-container-highest flex items-center justify-center font-bold text-sm text-primary ring-1 ring-primary/20">
                   ${renderAvatarCircleHtml(
             u.avatar,
@@ -4511,19 +4511,19 @@
               ${u.is_self ? `
                 <span class="shrink-0 px-3 py-1 rounded-full bg-surface-container-high text-on-surface-variant text-[11px] font-semibold">${t('user_self_tag', 'You')}</span>
               ` : (u.is_following ? `
-                <button type="button" onclick="window.BlocTagSimpleMode.followProfileAuthor('${escAttr(u.address)}', '${escAttr(u.bns_name)}', this)"
+                <button type="button" data-lt-click="sm_click_27ec823057" data-lt-a0="${escAttr(u.address)}" data-lt-a1="${escAttr(u.bns_name)}"
                   class="shrink-0 h-8.5 px-3 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface text-xs font-medium flex items-center gap-1 transition-all active:scale-95 shadow-xs cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[15px] text-primary" translate="no">check</span>
                   <span>${t('btn_following', 'Following')}</span>
                 </button>
               ` : (u.follows_you ? `
-                <button type="button" onclick="window.BlocTagSimpleMode.followProfileAuthor('${escAttr(u.address)}', '${escAttr(u.bns_name)}', this)"
+                <button type="button" data-lt-click="sm_click_27ec823057" data-lt-a0="${escAttr(u.address)}" data-lt-a1="${escAttr(u.bns_name)}"
                   class="shrink-0 h-8.5 px-3 rounded-full bg-primary hover:bg-primary-fixed text-on-primary text-xs font-semibold flex items-center gap-1 transition-all active:scale-95 shadow-xs cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[15px]" translate="no">add</span>
                   <span>${t('follow_back', 'Follow Back')}</span>
                 </button>
               ` : `
-                <button type="button" onclick="window.BlocTagSimpleMode.followProfileAuthor('${escAttr(u.address)}', '${escAttr(u.bns_name)}', this)"
+                <button type="button" data-lt-click="sm_click_27ec823057" data-lt-a0="${escAttr(u.address)}" data-lt-a1="${escAttr(u.bns_name)}"
                   class="shrink-0 h-8.5 px-3 rounded-full bg-primary hover:bg-primary-fixed text-on-primary text-xs font-semibold flex items-center gap-1 transition-all active:scale-95 shadow-xs cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[15px]" translate="no">add</span>
                   <span>${t('btn_follow', 'Follow')}</span>
@@ -4559,7 +4559,7 @@
       { key: 'transfers', label: 'Transfer', icon: 'arrow_downward', on: prefs.transfers },
       { key: 'system', label: 'Oda/Sistem', icon: 'tune', on: prefs.system }
     ].map(p => `
-      <button type="button" onclick="if(typeof window.toggleNotificationCategoryPref==='function'){window.toggleNotificationCategoryPref('${p.key}');}"
+      <button type="button" data-lt-click="sm_click_528a9a2750" data-lt-a0="${p.key}"
         class="px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-all active:scale-95 ${p.on ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-surface-container border-outline-variant/20 text-on-surface-variant opacity-75'}">
         <span class="material-symbols-outlined notranslate text-[14px]" translate="no">${p.icon}</span>
         <span>${p.label}</span>
@@ -4579,17 +4579,17 @@
             </span>
           </div>
           <div class="flex items-center gap-1.5">
-            <button type="button" onclick="if(typeof window.pollNotifications==='function'){window.pollNotifications().then(()=>{window.BlocTagSimpleMode.refresh(true);});}else{window.BlocTagSimpleMode.refresh(true);}"
+            <button type="button" data-lt-click="sm_click_905c3cec97"
               title="Yenile"
               class="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-primary flex items-center justify-center active:scale-95 transition-all cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[17px]" translate="no">refresh</span>
             </button>
-            <button type="button" onclick="if(typeof window.openAccountControlCenter==='function') window.openAccountControlCenter();"
+            <button type="button" data-lt-click="sm_click_357cab4a73"
               title="Bildirim Ayarları"
               class="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-primary flex items-center justify-center active:scale-95 transition-all cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[17px]" translate="no">tune</span>
             </button>
-            <button type="button" onclick="window.BlocTagSimpleMode.markAllNotifsRead()"
+            <button type="button" data-lt-click="sm_click_0200bc0933"
               class="flex items-center gap-1 px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface text-xs active:scale-95 transition-all cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[16px]" translate="no">done_all</span>
               <span>${t('notif_mark_all', 'Mark All Read')}</span>
@@ -4613,22 +4613,22 @@
 
         <!-- Filter Chips -->
         <div class="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 mb-3">
-          <button type="button" onclick="window.BlocTagSimpleMode.setNotifFilter('all')"
+          <button type="button" data-lt-click="sm_click_a6424d0ee2"
             class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap transition-colors cursor-pointer ${simpleState.notifFilter === 'all' ? 'bg-surface-container-high text-on-surface font-semibold' : 'bg-surface-container text-on-surface-variant'}">
             <span>${t('notif_all', 'All')}</span>
             <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
           </button>
-          <button type="button" onclick="window.BlocTagSimpleMode.setNotifFilter('tips')"
+          <button type="button" data-lt-click="sm_click_471331981f"
             class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap transition-colors cursor-pointer ${simpleState.notifFilter === 'tips' ? 'bg-surface-container-high text-on-surface font-semibold' : 'bg-surface-container text-on-surface-variant'}">
             <span class="material-symbols-outlined notranslate text-[15px] text-primary" translate="no">volunteer_activism</span>
             <span>${t('notif_tips', 'Transfers & Tips')}</span>
           </button>
-          <button type="button" onclick="window.BlocTagSimpleMode.setNotifFilter('mentions')"
+          <button type="button" data-lt-click="sm_click_28e5cf3200"
             class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap transition-colors cursor-pointer ${simpleState.notifFilter === 'mentions' ? 'bg-surface-container-high text-on-surface font-semibold' : 'bg-surface-container text-on-surface-variant'}">
             <span class="material-symbols-outlined notranslate text-[15px]" translate="no">chat_bubble</span>
             <span>${t('notif_mentions', 'Space & Replies')}</span>
           </button>
-          <button type="button" onclick="window.BlocTagSimpleMode.setNotifFilter('system')"
+          <button type="button" data-lt-click="sm_click_6d5c1671b2"
             class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap transition-colors cursor-pointer ${simpleState.notifFilter === 'system' ? 'bg-surface-container-high text-on-surface font-semibold' : 'bg-surface-container text-on-surface-variant'}">
             <span class="material-symbols-outlined notranslate text-[15px] text-secondary" translate="no">verified_user</span>
             <span>${t('notif_system', 'System')}</span>
@@ -4695,7 +4695,7 @@
         <div class="bg-surface-container-low rounded-2xl p-4 border border-outline-variant/15 shadow-sm mb-3.5">
           <div class="flex items-center gap-3">
             <div class="w-12 h-12 rounded-full bg-primary/20 text-primary flex items-center justify-center font-mono font-bold text-base shrink-0 overflow-hidden ring-1 ring-primary/25 cursor-pointer hover:ring-2 hover:ring-primary/60 transition-all"
-                 onclick="${menuZoomKey ? `window.BlocTagSimpleMode.openAvatarLightboxByKey('${menuZoomKey}', true)` : `window.BlocTagSimpleMode.openAvatarStudio()`}">
+                 data-lt-click="sm_menu_avatar" data-lt-a0="${menuZoomKey || ''}">
               ${renderAvatarCircleHtml(
       menuAvatarObj,
       myHandle ? esc(myHandle[0].toUpperCase()) : '<span class="material-symbols-outlined notranslate text-[24px]" translate="no">person</span>'
@@ -4711,12 +4711,12 @@
             </div>
           </div>
           <div class="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-outline-variant/10">
-            <button type="button" onclick="window.BlocTagSimpleMode.go('SCR-WLT-HOME')"
+            <button type="button" data-lt-click="sm_click_cc1c5658b8"
               class="h-9 rounded-xl bg-surface-container hover:bg-surface-container-high text-xs font-semibold text-on-surface flex items-center justify-center gap-1.5 transition-colors cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[16px] text-primary" translate="no">account_balance_wallet</span>
               <span>${t('menu_wallet', 'My Wallet')}</span>
             </button>
-            <button type="button" onclick="window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: '' })"
+            <button type="button" data-lt-click="sm_click_8a7f5ee5fb"
               class="h-9 rounded-xl bg-surface-container hover:bg-surface-container-high text-xs font-semibold text-on-surface flex items-center justify-center gap-1.5 transition-colors cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[16px] text-primary" translate="no">person</span>
               <span>${t('menu_profile', 'My Profile')}</span>
@@ -4739,7 +4739,7 @@
                 <span class="text-[10px] text-on-surface-variant">${t('menu_pro_desc', 'Network Explorer, Nodes, and Developer Tools')}</span>
               </div>
             </div>
-            <button type="button" onclick="window.BlocTagSimpleMode.requestProMode()"
+            <button type="button" data-lt-click="sm_click_db52b1379f"
               class="px-3 py-1.5 rounded-full bg-primary text-on-primary text-[11px] font-bold hover:brightness-95 active:scale-95 transition-all shadow-sm shrink-0 cursor-pointer">
               ${t('menu_pro_switch', 'Switch Mode')}
             </button>
@@ -4751,7 +4751,7 @@
           <span class="text-[11px] font-mono uppercase font-bold text-on-surface-variant/70 px-1">${t('menu_services', 'Operations & Services')}</span>
 
           <!-- Send Crypto -->
-          <button type="button" onclick="window.BlocTagSimpleMode.go('SCR-WLT-SEND')"
+          <button type="button" data-lt-click="sm_click_9d4290cda5"
             class="w-full p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 flex items-center justify-between text-left transition-all active:scale-[0.99] cursor-pointer">
             <div class="flex items-center gap-3">
               <div class="w-8 h-8 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
@@ -4766,7 +4766,7 @@
           </button>
 
           <!-- BNS Name (.bct) -->
-          <button type="button" onclick="window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: '' })"
+          <button type="button" data-lt-click="sm_click_8a7f5ee5fb"
             class="w-full p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 flex items-center justify-between text-left transition-all active:scale-[0.99] cursor-pointer">
             <div class="flex items-center gap-3">
               <div class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
@@ -4781,7 +4781,7 @@
           </button>
 
           <!-- Backup / Seed Phrase -->
-          <button type="button" onclick="window.BlocTagSimpleMode.go('SCR-WLT-02')"
+          <button type="button" data-lt-click="sm_click_79ed2e8fb2"
             class="w-full p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 flex items-center justify-between text-left transition-all active:scale-[0.99] cursor-pointer">
             <div class="flex items-center gap-3">
               <div class="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
@@ -4796,7 +4796,7 @@
           </button>
 
           <!-- Permanent Wallet Burn / Self-Destruct -->
-          <button type="button" onclick="if(typeof openWalletBurnModal==='function') openWalletBurnModal();"
+          <button type="button" data-lt-click="sm_click_91859fb635"
             class="w-full p-3 rounded-2xl bg-error/10 hover:bg-error/15 border border-error/30 flex items-center justify-between text-left transition-all active:scale-[0.99] cursor-pointer">
             <div class="flex items-center gap-3">
               <div class="w-8 h-8 rounded-xl bg-error/20 text-error flex items-center justify-center shrink-0">
@@ -4811,7 +4811,7 @@
           </button>
 
           <!-- Notifications -->
-          <button type="button" onclick="window.BlocTagSimpleMode.go('SCR-NTF-06')"
+          <button type="button" data-lt-click="sm_click_47b8bded29"
             class="w-full p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 flex items-center justify-between text-left transition-all active:scale-[0.99] cursor-pointer">
             <div class="flex items-center gap-3">
               <div class="w-8 h-8 rounded-xl bg-secondary/15 text-secondary flex items-center justify-center shrink-0">
@@ -4842,12 +4842,12 @@
                   </div>
                 </div>
                 <div class="flex items-center p-0.5 rounded-full bg-surface-container border border-outline-variant/25 shrink-0">
-                  <button type="button" onclick="window.BlocTagSimpleMode.setSimpleTheme('dark')"
+                  <button type="button" data-lt-click="sm_click_6f1251918f"
                     class="h-7 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${!isLight ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
                     <span class="material-symbols-outlined notranslate text-[14px]" translate="no">dark_mode</span>
                     <span>${isTr ? 'Gece' : 'Night'}</span>
                   </button>
-                  <button type="button" onclick="window.BlocTagSimpleMode.setSimpleTheme('light')"
+                  <button type="button" data-lt-click="sm_click_3897036c85"
                     class="h-7 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${isLight ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
                     <span class="material-symbols-outlined notranslate text-[14px]" translate="no">light_mode</span>
                     <span>${isTr ? 'Gündüz' : 'Day'}</span>
@@ -4858,7 +4858,7 @@
           })()}
 
           <!-- Language Selector -->
-          <button type="button" onclick="window.BlocTagSimpleMode.openLanguageModal()"
+          <button type="button" data-lt-click="sm_click_dfd0a03c13"
             class="w-full p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 flex items-center justify-between text-left transition-all active:scale-[0.99] cursor-pointer">
             <div class="flex items-center gap-3">
               <div class="w-8 h-8 rounded-xl bg-surface-container text-on-surface flex items-center justify-center shrink-0">
@@ -5449,7 +5449,7 @@
               <span class="material-symbols-outlined notranslate text-primary text-[20px]" translate="no">edit_square</span>
               <span class="text-sm font-semibold text-on-surface">${t('space_compose_title', 'New Post')}</span>
             </div>
-            <button type="button" onclick="window.BlocTagSimpleMode.closeComposerModal()" class="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface cursor-pointer">
+            <button type="button" data-lt-click="sm_click_e35519c8bc" class="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
             </button>
           </div>
@@ -5457,11 +5457,11 @@
             class="w-full bg-surface-container-lowest rounded-xl p-3 text-sm text-on-surface placeholder:text-outline border border-outline-variant/20 focus:outline-none focus:border-primary resize-none"></textarea>
           <div class="flex items-center justify-between pt-1">
             <div class="flex items-center gap-1.5 flex-wrap">
-              <button type="button" onclick="window.BlocTagSimpleMode.insertModalComposerTag('#locktrace')" class="px-2 py-0.5 rounded-full bg-surface-container text-[11px] font-mono text-primary border border-primary/20 hover:bg-primary/10">#locktrace</button>
-              <button type="button" onclick="window.BlocTagSimpleMode.insertModalComposerTag('#crypto')" class="px-2 py-0.5 rounded-full bg-surface-container text-[11px] font-mono text-primary border border-primary/20 hover:bg-primary/10">#crypto</button>
-              <button type="button" onclick="window.BlocTagSimpleMode.insertModalComposerTag('#web3')" class="px-2 py-0.5 rounded-full bg-surface-container text-[11px] font-mono text-primary border border-primary/20 hover:bg-primary/10">#web3</button>
+              <button type="button" data-lt-click="sm_click_04bdbc0dbc" class="px-2 py-0.5 rounded-full bg-surface-container text-[11px] font-mono text-primary border border-primary/20 hover:bg-primary/10">#locktrace</button>
+              <button type="button" data-lt-click="sm_click_021ac120f4" class="px-2 py-0.5 rounded-full bg-surface-container text-[11px] font-mono text-primary border border-primary/20 hover:bg-primary/10">#crypto</button>
+              <button type="button" data-lt-click="sm_click_c9b56ce2cf" class="px-2 py-0.5 rounded-full bg-surface-container text-[11px] font-mono text-primary border border-primary/20 hover:bg-primary/10">#web3</button>
             </div>
-            <button type="button" onclick="window.BlocTagSimpleMode.submitModalPost()" class="h-9 px-5 rounded-full bg-primary text-on-primary text-xs font-semibold flex items-center gap-1 shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer">
+            <button type="button" data-lt-click="sm_click_6e451563de" class="h-9 px-5 rounded-full bg-primary text-on-primary text-xs font-semibold flex items-center gap-1 shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[16px]" translate="no">send</span>
               <span>${t('space_btn_post', 'Post')}</span>
             </button>
@@ -5558,7 +5558,7 @@
       lb.onclick = (e) => { if (e.target === lb) window.BlocTagSimpleMode.closeAvatarLightbox(); };
       lb.innerHTML = `
         <div class="relative w-full max-w-sm flex flex-col items-center gap-4">
-          <button type="button" onclick="window.BlocTagSimpleMode.closeAvatarLightbox()"
+          <button type="button" data-lt-click="sm_click_631e24fbe4"
             class="absolute -top-2 right-0 w-9 h-9 rounded-full bg-surface-container-high/90 text-on-surface hover:text-primary flex items-center justify-center shadow-lg cursor-pointer transition-colors">
             <span class="material-symbols-outlined notranslate text-[20px]" translate="no">close</span>
           </button>
@@ -5584,7 +5584,7 @@
               <span>${isTr ? 'On-Chain Soulbound Avatar' : 'On-Chain Soulbound Avatar'}</span>
             </div>
             ${isOwner ? `
-              <button type="button" onclick="window.BlocTagSimpleMode.closeAvatarLightbox(); window.BlocTagSimpleMode.openAvatarStudio();"
+              <button type="button" data-lt-click="sm_click_67bdd57dd1"
                 class="mt-1 w-full h-10 rounded-full bg-primary text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 shadow-md hover:brightness-95 transition-all cursor-pointer">
                 <span class="material-symbols-outlined notranslate text-[17px]" translate="no">palette</span>
                 <span>${isTr ? 'Avatar Stüdyosunu Aç' : 'Open Avatar Studio'}</span>
@@ -5811,11 +5811,11 @@
             <span class="font-mono font-bold text-primary">${feeLabel}</span>
           </div>
           <div class="flex items-center gap-2 pt-1">
-            <button type="button" onclick="window.BlocTagSimpleMode.closeAvatarFeeConfirm()"
+            <button type="button" data-lt-click="sm_click_f1bee04b87"
               class="flex-1 h-10 rounded-full bg-surface-container text-on-surface text-xs font-semibold hover:bg-surface-container-highest transition-colors cursor-pointer">
               ${isTr ? 'Vazgeç' : 'Cancel'}
             </button>
-            <button type="button" onclick="window.BlocTagSimpleMode.closeAvatarFeeConfirm(); window.BlocTagSimpleMode.equipAvatarVariant('${escAttr(cleanVid)}');"
+            <button type="button" data-lt-click="sm_click_92fb11d1b8" data-lt-a0="${escAttr(cleanVid)}"
               class="flex-1 h-10 rounded-full bg-primary text-on-primary text-xs font-bold shadow-md hover:brightness-95 transition-all cursor-pointer">
               ${confirmBtnText}
             </button>
@@ -5925,7 +5925,7 @@
                 <p class="text-[11px] text-on-surface-variant truncate">${isTr ? 'Soulbound (Satılamaz / Gönderilemez) • Hayvanlar Koleksiyonu' : 'Soulbound (Non-transferable) • Animals Collection'}</p>
               </div>
             </div>
-            <button type="button" onclick="window.BlocTagSimpleMode.closeAvatarStudio()"
+            <button type="button" data-lt-click="sm_click_659c3818fb"
               class="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant hover:text-on-surface cursor-pointer shrink-0">
               <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
             </button>
@@ -5933,11 +5933,11 @@
 
           <!-- Tabs (Catalog / My Avatars) -->
           <div class="px-5 pt-3 pb-2 flex items-center gap-2 shrink-0">
-            <button type="button" onclick="window.BlocTagSimpleMode.setAvatarStudioTab('catalog')"
+            <button type="button" data-lt-click="sm_click_d0d572e0a4"
               class="flex-1 h-9 rounded-full text-xs font-semibold transition-all cursor-pointer ${st.tab === 'catalog' ? 'bg-primary text-on-primary shadow-sm' : 'bg-surface-container text-on-surface-variant hover:text-on-surface'}">
               ${isTr ? 'Hayvanlar (' + catalogItems.length + ')' : 'Animals (' + catalogItems.length + ')'}
             </button>
-            <button type="button" onclick="window.BlocTagSimpleMode.setAvatarStudioTab('owned')"
+            <button type="button" data-lt-click="sm_click_40c40e164f"
               class="flex-1 h-9 rounded-full text-xs font-semibold transition-all cursor-pointer ${st.tab === 'owned' ? 'bg-primary text-on-primary shadow-sm' : 'bg-surface-container text-on-surface-variant hover:text-on-surface'}">
               ${isTr ? 'Avatarlarım (' + ownedAvatars.length + ')' : 'My Avatars (' + ownedAvatars.length + ')'}
             </button>
@@ -5964,7 +5964,7 @@
                       <span class="text-[10.5px] font-mono text-on-surface-variant">${esc(equippedAvatar.variant_id)}</span>
                     </div>
                   </div>
-                  <button type="button" ${st.busy ? 'disabled' : ''} onclick="window.BlocTagSimpleMode.confirmEquipAvatar('')"
+                  <button type="button" ${st.busy ? 'disabled' : ''} data-lt-click="sm_click_5191c94d98"
                     class="h-8 px-3 rounded-full bg-surface-container-highest text-on-surface text-[11px] font-semibold hover:bg-error/20 hover:text-error transition-colors cursor-pointer shrink-0">
                     ${isTr ? 'Kaldır (0.20 BCT)' : 'Remove (0.20 BCT)'}
                   </button>
@@ -5987,7 +5987,7 @@
             const oZoomKey = registerAvatarForZoom(av);
             return `<div class="w-16 h-16 rounded-full overflow-hidden ring-2 ring-surface shadow-md cursor-pointer hover:scale-105 transition-transform"
                                title="${isTr ? 'Büyütmek için dokun' : 'Tap to enlarge'}"
-                               onclick="window.BlocTagSimpleMode.openAvatarLightboxByKey('${oZoomKey}', false)">
+                               data-lt-click="sm_click_fa3858f43a" data-lt-a0="${oZoomKey}">
                             ${renderAvatarCircleHtml(av, '')}
                           </div>`;
           })()}
@@ -5997,12 +5997,12 @@
                           <div class="text-[9.5px] text-outline mt-0.5">${isTr ? 'Soulbound • Kişiye Özel' : 'Soulbound • Non-transferable'}</div>
                         </div>
                         ${isEq ? `
-                          <button type="button" ${st.busy ? 'disabled' : ''} onclick="window.BlocTagSimpleMode.confirmEquipAvatar('')"
+                          <button type="button" ${st.busy ? 'disabled' : ''} data-lt-click="sm_click_5191c94d98"
                             class="w-full h-8 rounded-full bg-surface-container-highest text-on-surface text-[11px] font-semibold hover:bg-error/20 hover:text-error transition-colors cursor-pointer">
                             ${isTr ? 'Kaldır (0.20 BCT)' : 'Unequip (0.20 BCT)'}
                           </button>
                         ` : `
-                          <button type="button" ${st.busy ? 'disabled' : ''} onclick="window.BlocTagSimpleMode.confirmEquipAvatar('${escAttr(av.variant_id)}')"
+                          <button type="button" ${st.busy ? 'disabled' : ''} data-lt-click="sm_click_dea9f87cd4" data-lt-a0="${escAttr(av.variant_id)}"
                             class="w-full h-8 rounded-full bg-primary text-on-primary text-[11px] font-semibold hover:brightness-95 transition-all cursor-pointer">
                             ${equippedAvatar
             ? (isTr ? 'Değiştir (0.40 BCT)' : 'Swap (0.40 BCT)')
@@ -6033,7 +6033,7 @@
                         <div id="avatar-studio-preview-circle" class="w-24 h-24 rounded-full overflow-hidden shrink-0 shadow-xl ring-4 ring-surface cursor-pointer hover:scale-105 transition-transform relative group"
                              style="background-color:${st.selectedColor};"
                              title="${isTr ? 'Büyütmek için dokun' : 'Tap to enlarge'}"
-                             onclick="window.BlocTagSimpleMode.openAvatarLightboxByKey('${prevZoomKey}', false)">
+                             data-lt-click="sm_click_fa3858f43a" data-lt-a0="${prevZoomKey}">
                           <img src="${esc(/^\/avatars\/[a-zA-Z0-9_\/.-]+$/.test(String(selectedItem.image_url || '')) ? selectedItem.image_url : '')}" alt="${esc(selectedItem.name)}" decoding="async" class="w-full h-full object-contain p-1 select-none pointer-events-none" />
                           <div class="absolute bottom-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center opacity-80 group-hover:opacity-100">
                             <span class="material-symbols-outlined notranslate text-[14px]" translate="no">zoom_in</span>
@@ -6067,9 +6067,9 @@
                       <span class="text-[11px] font-semibold text-on-surface-variant">${isTr ? 'Arka Plan Rengi (Yeni ID & Fiyat)' : 'Background Color (Creates Unique ID)'}</span>
                       <div class="flex items-center gap-1.5">
                         <input id="avatar-studio-hex-input" type="text" maxlength="7" value="${st.selectedColor}"
-                          oninput="window.BlocTagSimpleMode.previewAvatarColorInPlace(this.value)"
-                          onchange="window.BlocTagSimpleMode.onAvatarCustomColorChange(this.value)"
-                          onblur="window.BlocTagSimpleMode._renderAvatarStudioModal(false)"
+                          data-lt-input="sm_input_e0290a261d"
+                          data-lt-change="sm_change_be1d341b83"
+                          data-lt-blur="sm_blur_7ff3e7e445"
                           class="w-[74px] h-6 px-1.5 rounded-md bg-surface-container border border-outline-variant/25 font-mono text-[10.5px] text-primary text-center uppercase outline-none focus:border-primary"
                           aria-label="Custom Hex Color" />
                         <span id="avatar-studio-hex-label" class="hidden">${st.selectedColor}</span>
@@ -6081,7 +6081,7 @@
             const active = safeHex.toUpperCase() === st.selectedColor;
             return `
                           <button type="button" title="${esc(isTr ? (c.name_tr || c.name) : c.name)} (${safeHex})"
-                            onclick="window.BlocTagSimpleMode.selectAvatarColor('${safeHex}')"
+                            data-lt-click="sm_click_b23dd2492f" data-lt-a0="${safeHex}"
                             class="w-7 h-7 rounded-full cursor-pointer transition-transform ${active ? 'scale-115 ring-2 ring-primary ring-offset-2 ring-offset-surface-container-low' : 'ring-1 ring-outline-variant/40 hover:scale-105'}"
                             style="background-color:${safeHex};"></button>
                         `;
@@ -6091,9 +6091,9 @@
                         class="w-7 h-7 rounded-full bg-gradient-to-tr from-rose-500 via-amber-400 to-emerald-400 flex items-center justify-center cursor-pointer ring-1 ring-outline-variant/40 hover:scale-105 transition-transform relative overflow-hidden">
                         <span class="material-symbols-outlined notranslate text-[14px] text-white drop-shadow" translate="no">colorize</span>
                         <input id="avatar-studio-color-picker" type="color" value="${st.selectedColor}"
-                          oninput="window.BlocTagSimpleMode.previewAvatarColorInPlace(this.value)"
-                          onchange="window.BlocTagSimpleMode.onAvatarCustomColorChange(this.value)"
-                          onblur="window.BlocTagSimpleMode._renderAvatarStudioModal(false)"
+                          data-lt-input="sm_input_e0290a261d"
+                          data-lt-change="sm_change_be1d341b83"
+                          data-lt-blur="sm_blur_7ff3e7e445"
                           class="absolute inset-0 opacity-0 cursor-pointer w-full h-full" />
                       </label>
                     </div>
@@ -6117,13 +6117,13 @@
 
                   <!-- Primary Action CTA -->
                   ${isEquipped ? `
-                    <button type="button" ${st.busy ? 'disabled' : ''} onclick="window.BlocTagSimpleMode.confirmEquipAvatar('')"
+                    <button type="button" ${st.busy ? 'disabled' : ''} data-lt-click="sm_click_5191c94d98"
                       class="w-full h-11 rounded-full bg-surface-container-highest text-on-surface text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-error/20 hover:text-error transition-all cursor-pointer">
                       <span class="material-symbols-outlined notranslate text-[17px]" translate="no">hide_image</span>
                       <span>${st.busy ? (isTr ? 'İşleniyor...' : 'Processing...') : (isTr ? 'Profilde Takılı — Kaldır (0.20 BCT)' : 'Equipped — Remove (0.20 BCT)')}</span>
                     </button>
                   ` : (alreadyOwned ? `
-                    <button type="button" ${st.busy ? 'disabled' : ''} onclick="window.BlocTagSimpleMode.confirmEquipAvatar('${escAttr(liveVariantId)}')"
+                    <button type="button" ${st.busy ? 'disabled' : ''} data-lt-click="sm_click_dea9f87cd4" data-lt-a0="${escAttr(liveVariantId)}"
                       class="w-full h-11 rounded-full bg-primary text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 shadow-md hover:brightness-95 transition-all cursor-pointer">
                       <span class="material-symbols-outlined notranslate text-[17px]" translate="no">check_circle</span>
                       <span>${st.busy ? (isTr ? 'İşleniyor...' : 'Processing...') : (equippedAvatar
@@ -6131,7 +6131,7 @@
               : (isTr ? 'Sende Var — Profile Tak (0.20 BCT)' : 'Owned — Equip to Profile (0.20 BCT)'))}</span>
                     </button>
                   ` : `
-                    <button type="button" ${(st.busy || st.loadingQuote) ? 'disabled' : ''} onclick="window.BlocTagSimpleMode.mintSelectedAvatar()"
+                    <button type="button" ${(st.busy || st.loadingQuote) ? 'disabled' : ''} data-lt-click="sm_click_b034c5e961"
                       class="w-full h-11 rounded-full bg-primary text-on-primary text-xs font-bold flex items-center justify-center gap-1.5 shadow-md hover:brightness-95 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60">
                       <span class="material-symbols-outlined notranslate text-[17px]" translate="no">verified</span>
                       <span>${st.busy ? (isTr ? 'İmzalanıyor & Alınıyor...' : 'Signing & Minting...') : (isTr ? `Satın Al ve Profile Tak (${priceDisplay} BCT)` : `Mint & Equip (${priceDisplay} BCT)`)}</span>
@@ -6151,7 +6151,7 @@
                 const isSel = item.base_id === st.selectedBaseId;
                 const defP = Number(item.default_price || 0.10).toFixed(item.default_price === 0.1 ? 2 : 3);
                 return `
-                      <button type="button" onclick="window.BlocTagSimpleMode.selectAvatarItem('${escAttr(item.base_id)}')"
+                      <button type="button" data-lt-click="sm_click_2af6648c81" data-lt-a0="${escAttr(item.base_id)}"
                         class="p-2 rounded-2xl bg-surface-container-low border ${isSel ? 'border-primary ring-2 ring-primary/35 bg-primary/5' : 'border-outline-variant/15 hover:border-outline-variant/40'} flex flex-col items-center gap-1.5 transition-all cursor-pointer active:scale-95">
                         <div class="w-14 h-14 rounded-full overflow-hidden shadow-sm ring-1 ring-outline-variant/20" style="background-color:${isSel ? st.selectedColor : '#FFFFFF'};">
                           <img src="${esc(/^\/avatars\/[a-zA-Z0-9_\/.-]+$/.test(String(item.image_url || '')) ? item.image_url : '')}" alt="${esc(item.name)}" class="w-full h-full object-contain p-0.5 select-none pointer-events-none" loading="lazy" />
@@ -6935,7 +6935,7 @@
       <div class="w-full flex items-center justify-end -mb-1 notranslate" translate="no">
         <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-high border border-outline-variant/25 text-[11px] font-medium text-on-surface cursor-pointer shadow-sm">
           <span class="material-symbols-outlined text-[15px] text-primary">translate</span>
-          <select aria-label="Language" onchange="window.BlocTagSimpleMode.setGateLanguage(this.value)"
+          <select aria-label="Language" data-lt-change="sm_change_da4bb316ff"
             class="bg-transparent text-on-surface text-[11px] font-semibold focus:outline-none cursor-pointer pr-1">
             ${opts.map(([code, label]) => `<option value="${code}" class="bg-[#1b1b1e] text-[#e5e1e4]" ${activeLang === code ? 'selected' : ''}>${label}</option>`).join('')}
           </select>
@@ -7012,7 +7012,7 @@
           <div class="flex items-center gap-1.5 p-1.5 rounded-xl bg-surface-container-lowest/90 border border-emerald-500/20">
             <code class="text-[10px] font-mono text-emerald-300 truncate flex-1 select-all">${wbctAddr}</code>
             <button type="button"
-              onclick="if(typeof copyToClipboard==='function'){copyToClipboard('${wbctAddr}');}else if(navigator.clipboard){navigator.clipboard.writeText('${wbctAddr}');} if(typeof showToast==='function'){showToast('${isTr ? 'Doğrulanmış wBCT kontratı kopyalandı!' : 'Verified wBCT contract copied!'}','verified');}"
+              data-lt-click="sm_click_6c7b09a49b" data-lt-a0="${wbctAddr}" data-lt-a1="${wbctAddr}" data-lt-a2="${isTr ? 'Doğrulanmış wBCT kontratı kopyalandı!' : 'Verified wBCT contract copied!'}"
               class="px-2 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-bold cursor-pointer shrink-0">
               ${isTr ? 'Kopyala' : 'Copy'}
             </button>
@@ -7065,21 +7065,21 @@
           <span>${lbl.stripTitle}</span>
         </div>
         <div class="grid grid-cols-3 gap-2">
-          <button type="button" onclick="window.BlocTagSimpleMode.openMobilePublicPage('ana-sayfa')"
+          <button type="button" data-lt-click="sm_click_f7a6276189"
             class="p-3 rounded-2xl bg-surface-container/90 hover:bg-surface-container-high border border-outline-variant/25 hover:border-primary/45 flex flex-col items-center justify-center text-center gap-1.5 active:scale-[0.96] transition-all cursor-pointer">
             <span class="w-9 h-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center">
               <span class="material-symbols-outlined notranslate text-[20px]" translate="no">home</span>
             </span>
             <span class="text-[11px] font-semibold text-on-surface leading-tight">${lbl.home}</span>
           </button>
-          <button type="button" onclick="window.BlocTagSimpleMode.openMobilePublicPage('api-docs')"
+          <button type="button" data-lt-click="sm_click_1adb1cd65c"
             class="p-3 rounded-2xl bg-surface-container/90 hover:bg-surface-container-high border border-outline-variant/25 hover:border-primary/45 flex flex-col items-center justify-center text-center gap-1.5 active:scale-[0.96] transition-all cursor-pointer">
             <span class="w-9 h-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center">
               <span class="material-symbols-outlined notranslate text-[20px]" translate="no">menu_book</span>
             </span>
             <span class="text-[11px] font-semibold text-on-surface leading-tight">${lbl.docs}</span>
           </button>
-          <button type="button" onclick="window.BlocTagSimpleMode.openMobilePublicPage('guvenlik')"
+          <button type="button" data-lt-click="sm_click_81e448052c"
             class="p-3 rounded-2xl bg-surface-container/90 hover:bg-surface-container-high border border-outline-variant/25 hover:border-primary/45 flex flex-col items-center justify-center text-center gap-1.5 active:scale-[0.96] transition-all cursor-pointer">
             <span class="w-9 h-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center">
               <span class="material-symbols-outlined notranslate text-[20px]" translate="no">verified_user</span>
@@ -7111,7 +7111,7 @@
     ];
     bar.className = 'fixed top-0 left-0 right-0 z-[130] bg-[#131315]/95 backdrop-blur-xl border-b border-primary/25 shadow-lg px-2.5 pt-[max(8px,env(safe-area-inset-top,8px))] pb-2 flex items-center justify-between gap-2';
     bar.innerHTML = `
-      <button type="button" onclick="window.BlocTagSimpleMode.exitMobilePublicPage()"
+      <button type="button" data-lt-click="sm_click_563a78647a"
         class="h-9 px-3 rounded-full bg-surface-container hover:bg-surface-container-high border border-outline-variant/30 text-on-surface text-xs font-semibold flex items-center gap-1 active:scale-95 transition-all cursor-pointer shrink-0">
         <span class="material-symbols-outlined notranslate text-[18px]" translate="no">arrow_back</span>
         <span>${lbl.back}</span>
@@ -7120,7 +7120,7 @@
         ${items.map((it) => {
       const active = _mobilePublicPreviewTab === it.id;
       return `
-            <button type="button" onclick="window.BlocTagSimpleMode.openMobilePublicPage('${it.id}')" title="${it.label}"
+            <button type="button" data-lt-click="sm_click_da269948f4" data-lt-a0="${it.id}" title="${it.label}"
               class="h-9 px-2.5 rounded-full flex items-center justify-center gap-1 text-[11px] font-semibold transition-all cursor-pointer active:scale-95 ${active ? 'bg-primary/20 text-primary border border-primary/45' : 'bg-surface-container/70 text-on-surface-variant border border-outline-variant/20'}">
               <span class="material-symbols-outlined notranslate text-[17px]" translate="no">${it.icon}</span>
               ${active ? `<span class="max-w-[78px] truncate">${it.label}</span>` : ''}
@@ -7128,7 +7128,7 @@
           `;
     }).join('')}
       </div>
-      <button type="button" onclick="window.BlocTagSimpleMode.returnToMobilePwaGate(false)"
+      <button type="button" data-lt-click="sm_click_2073ad758f"
         class="h-9 px-3 rounded-full bg-primary text-on-primary text-xs font-bold flex items-center gap-1 shadow-md shadow-primary/20 active:scale-95 transition-all cursor-pointer shrink-0">
         <span class="material-symbols-outlined notranslate text-[16px]" translate="no">download</span>
         <span>${lbl.install}</span>
@@ -7338,7 +7338,7 @@
 
           <!-- Experience Choice Cards -->
           <div class="flex flex-col gap-3">
-            <button type="button" onclick="window.BlocTagSimpleMode.selectWeb3Experience('simple')"
+            <button type="button" data-lt-click="sm_click_acfa113f30"
               class="w-full text-left p-4 rounded-3xl bg-primary/12 hover:bg-primary/18 border border-primary/40 shadow-lg active:scale-[0.98] transition-all cursor-pointer flex items-start gap-3.5">
               <div class="w-12 h-12 rounded-2xl bg-primary text-on-primary flex items-center justify-center shrink-0 shadow-md">
                 <span class="material-symbols-outlined notranslate text-[24px]" translate="no">auto_awesome</span>
@@ -7354,7 +7354,7 @@
               </div>
             </button>
 
-            <button type="button" onclick="window.BlocTagSimpleMode.selectWeb3Experience('pro')"
+            <button type="button" data-lt-click="sm_click_59ccb16d88"
               class="w-full text-left p-4 rounded-3xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/25 shadow-md active:scale-[0.98] transition-all cursor-pointer flex items-start gap-3.5">
               <div class="w-12 h-12 rounded-2xl bg-surface-container-highest text-primary flex items-center justify-center shrink-0 border border-outline-variant/20">
                 <span class="material-symbols-outlined notranslate text-[24px]" translate="no">bolt</span>
@@ -7434,7 +7434,7 @@
                 <p class="text-xs text-on-surface-variant leading-relaxed">
                   ${t.iosInAppDesc}
                 </p>
-                <button type="button" onclick="window.BlocTagSimpleMode.copySiteLinkForSafari()"
+                <button type="button" data-lt-click="sm_click_c13d6c8512"
                   class="w-full h-12 rounded-full bg-primary text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition-all cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[19px]" translate="no">content_copy</span>
                   <span>${t.iosInAppBtn}</span>
@@ -7443,13 +7443,13 @@
             ` : `
               <!-- iOS Safari / Chrome Primary CTA + Animated Bottom-Sheet Spotlight Guide -->
               <div class="flex flex-col gap-3">
-                <button type="button" onclick="window.BlocTagSimpleMode.openIosInstallSheet()"
+                <button type="button" data-lt-click="sm_click_54c3bf0f3e"
                   class="w-full h-[54px] rounded-full bg-primary text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(78,222,163,0.3)] hover:brightness-95 active:scale-[0.98] transition-all cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[20px]" translate="no">add_to_home_screen</span>
                   <span>${t.iosCta}</span>
                 </button>
 
-                <button type="button" onclick="window.BlocTagSimpleMode.markManualPwaInstalled()"
+                <button type="button" data-lt-click="sm_click_13e4404349"
                   class="w-full h-11 rounded-full bg-surface-container-high hover:bg-surface-bright text-on-surface text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[17px] text-primary" translate="no">check_circle</span>
                   <span>${t.iosAlready}</span>
@@ -7459,9 +7459,9 @@
               ${_iosInstallSheetOpen ? `
                 <!-- Bottom-Docked Visual Spotlight Sheet Pointing Directly to Safari/Chrome Share Icon -->
                 <div class="fixed inset-0 z-[135] bg-black/75 backdrop-blur-sm flex flex-col justify-end items-center p-3 pb-[max(16px,env(safe-area-inset-bottom,12px))]"
-                     onclick="window.BlocTagSimpleMode.closeIosInstallSheet()">
+                     data-lt-click="sm_click_2ad6a09bcf">
                   <div class="w-full max-w-[400px] rounded-3xl bg-[#1b1b1e] border border-primary/40 shadow-2xl p-5 flex flex-col gap-4 animate-fade-in"
-                       onclick="event.stopPropagation()">
+                       data-lt-click="sm_click_e5a1ed0fd3">
                     <div class="flex items-center justify-between">
                       <div class="flex items-center gap-2.5">
                         <div class="w-10 h-10 rounded-2xl bg-primary/15 border border-primary/30 text-primary flex items-center justify-center shrink-0">
@@ -7472,7 +7472,7 @@
                           <span class="text-[11px] font-mono text-primary notranslate" translate="no">${isIosChrome() ? 'Chrome iOS' : 'Safari'}</span>
                         </div>
                       </div>
-                      <button type="button" onclick="window.BlocTagSimpleMode.closeIosInstallSheet()"
+                      <button type="button" data-lt-click="sm_click_2ad6a09bcf"
                         class="w-8 h-8 rounded-full bg-surface-container-high text-on-surface-variant hover:text-on-surface flex items-center justify-center cursor-pointer">
                         <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
                       </button>
@@ -7493,7 +7493,7 @@
                       </div>
                     </div>
 
-                    <button type="button" onclick="window.BlocTagSimpleMode.markManualPwaInstalled()"
+                    <button type="button" data-lt-click="sm_click_13e4404349"
                       class="w-full h-12 rounded-full bg-primary text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition-all cursor-pointer">
                       <span class="material-symbols-outlined notranslate text-[19px]" translate="no">check_circle</span>
                       <span>${t.iosAddedBtn}</span>
@@ -7517,7 +7517,7 @@
           ` : `
             <!-- Android / Chromium One-Tap Auto-Install CTA -->
             <div class="flex flex-col gap-3">
-              <button type="button" id="bloctag-mandatory-pwa-btn" onclick="window.BlocTagSimpleMode.triggerMandatoryPwaInstall()"
+              <button type="button" id="bloctag-mandatory-pwa-btn" data-lt-click="sm_click_9945e04f5f"
                 ${_pwaInstallWaiting ? 'disabled' : ''}
                 class="w-full h-[54px] rounded-full bg-primary text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(78,222,163,0.3)] hover:brightness-95 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-85">
                 ${_pwaInstallWaiting ? `
@@ -7538,7 +7538,7 @@
                   <p class="leading-relaxed">
                     ${t.androidManualDesc}
                   </p>
-                  <button type="button" onclick="window.BlocTagSimpleMode.markManualPwaInstalled()"
+                  <button type="button" data-lt-click="sm_click_13e4404349"
                     class="mt-1 h-9 px-3 rounded-full bg-surface-container-high hover:bg-surface-bright text-primary text-xs font-semibold cursor-pointer">
                     ${t.androidManualDone}
                   </button>
@@ -7587,12 +7587,12 @@
 
           <div class="w-full flex flex-col gap-2.5">
             <a href="${esc(window.location.origin + '/?pwa_launch=1')}" target="_blank" rel="noopener"
-              onclick="window.BlocTagSimpleMode.openInstalledAppHint(event)"
+              data-lt-click="sm_click_e5c053ec87"
               class="w-full h-[52px] rounded-full bg-primary text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition-all cursor-pointer no-underline">
               <span class="material-symbols-outlined notranslate text-[20px]" translate="no">open_in_new</span>
               <span>${t.doneOpenBtn}</span>
             </a>
-            <button type="button" onclick="window.BlocTagSimpleMode.showPwaInstallStepsAgain()"
+            <button type="button" data-lt-click="sm_click_5c8c252ce8"
               class="w-full h-10 rounded-full bg-transparent hover:bg-surface-container text-on-surface-variant text-xs font-medium transition-colors cursor-pointer">
               ${t.doneRetryBtn}
             </button>
@@ -8167,4 +8167,162 @@
   } else {
     setTimeout(initSimpleModeModule, 60);
   }
+
+  // Register Simple Mode CSP-safe delegated event actions (v2.31.1 — script-src-attr 'none')
+  const SM_EVENT_ACTIONS = {
+    'sm_blur_7ff3e7e445': function(event) { window.BlocTagSimpleMode._renderAvatarStudioModal(false) },
+    'sm_change_be1d341b83': function(event) { window.BlocTagSimpleMode.onAvatarCustomColorChange(this.value) },
+    'sm_change_da4bb316ff': function(event) { window.BlocTagSimpleMode.setGateLanguage(this.value) },
+    'sm_click_01b4c9316d': function(event) { window.BlocTagSimpleMode.confirmProSwitch() },
+    'sm_click_0200bc0933': function(event) { window.BlocTagSimpleMode.markAllNotifsRead() },
+    'sm_click_021ac120f4': function(event) { window.BlocTagSimpleMode.insertModalComposerTag('#crypto') },
+    'sm_click_0408891110': function(event) { window.BlocTagSimpleMode.cancelProSwitch() },
+    'sm_click_04bdbc0dbc': function(event) { window.BlocTagSimpleMode.insertModalComposerTag('#locktrace') },
+    'sm_click_05b9d11a79': function(event) { window.handleGuestSharedEscape() },
+    'sm_click_091d1a11b1': function(event) { if(typeof openNetworkSecurityModal==='function') openNetworkSecurityModal(); },
+    'sm_click_0b3a5808ed': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); if(typeof copyText==='function') copyText(_a0, 'Wallet address copied!'); },
+    'sm_click_0c78cecb28': function(event) { if(typeof toggleBalanceVisibility==='function'){ toggleBalanceVisibility(); window.BlocTagSimpleMode.refresh(); } },
+    'sm_click_0daac3e359': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.setPrimaryHandle(_a0) },
+    'sm_click_13cbb99aa2': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.likePost(_a0, event) },
+    'sm_click_13e4404349': function(event) { window.BlocTagSimpleMode.markManualPwaInstalled() },
+    'sm_click_14008fea79': function(event) { window.BlocTagSimpleMode.startCreateWallet() },
+    'sm_click_1417a5df0e': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.openTxByHash(_a0) },
+    'sm_click_1546418577': function(event) { window.BlocTagSimpleMode.clearFollowSearch(); window.BlocTagSimpleMode.setFollowFilter('all'); },
+    'sm_click_1adb1cd65c': function(event) { window.BlocTagSimpleMode.openMobilePublicPage('api-docs') },
+    'sm_click_1fcd8ead1b': function(event) { window.BlocTagSimpleMode.finalizeCreateWallet() },
+    'sm_click_1fe16ea0d6': function(event) { if(typeof openReceiveModal==='function') openReceiveModal(); },
+    'sm_click_2073ad758f': function(event) { window.BlocTagSimpleMode.returnToMobilePwaGate(false) },
+    'sm_click_2376ddf990': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); if(typeof window.openPostJourneyModal==='function') window.openPostJourneyModal(_a0, event); },
+    'sm_click_23b8c4cd8e': function(event) { window.BlocTagSimpleMode.reelNext() },
+    'sm_click_25adefbbdc': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); if(typeof window.openPostRoyaltyTransferModal==='function') window.openPostRoyaltyTransferModal(_a0, event); },
+    'sm_click_26f793f824': function(event) { window.BlocTagSimpleMode.setFeedFilter('following') },
+    'sm_click_27ec823057': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); const _a1 = (this.dataset.ltA1 ?? ''); window.BlocTagSimpleMode.followProfileAuthor(_a0, _a1, this) },
+    'sm_click_280a6b61ad': function(event) { window.BlocTagSimpleMode.openAvatarStudio() },
+    'sm_click_28e5cf3200': function(event) { window.BlocTagSimpleMode.setNotifFilter('mentions') },
+    'sm_click_295478418f': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); if(typeof openPostShareModal==='function') openPostShareModal(_a0, event); },
+    'sm_click_2ad6a09bcf': function(event) { window.BlocTagSimpleMode.closeIosInstallSheet() },
+    'sm_click_2af6648c81': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.selectAvatarItem(_a0) },
+    'sm_click_2facea41fb': function(event) { window.BlocTagSimpleMode.insertComposerTag('@') },
+    'sm_click_30f8ec97ea': function(event) { window.BlocTagSimpleMode.setFeedFilter('all') },
+    'sm_click_328f69fb50': function(event) { window.BlocTagSimpleMode.toggleSearch() },
+    'sm_click_347b3d1313': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); event.stopPropagation(); window.BlocTagSimpleMode.tipAuthor(_a0) },
+    'sm_click_357cab4a73': function(event) { if(typeof window.openAccountControlCenter==='function') window.openAccountControlCenter(); },
+    'sm_click_37cbd3b5ae': function(event) { window.BlocTagSimpleMode.go('SCR-ROOMS') },
+    'sm_click_383ff42016': function(event) { window.BlocTagSimpleMode.insertComposerTag('$BCT ') },
+    'sm_click_3897036c85': function(event) { window.BlocTagSimpleMode.setSimpleTheme('light') },
+    'sm_click_3cce66153b': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.openFollowersList(_a0, 'following') },
+    'sm_click_3d31010853': function(event) { window.BlocTagSimpleMode.submitImport() },
+    'sm_click_3f2327996b': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); event.stopPropagation(); window.BlocTagSimpleMode.go('SCR-SPC-04', { postId: _a0 }) },
+    'sm_click_3f784e7068': function(event) { window.BlocTagSimpleMode.refreshSeed() },
+    'sm_click_4019836dce': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); const _a1 = (this.dataset.ltA1 ?? ''); window.BlocTagSimpleMode.openAvatarLightboxByKey(_a0, (_a1 === 'true')) },
+    'sm_click_40c40e164f': function(event) { window.BlocTagSimpleMode.setAvatarStudioTab('owned') },
+    'sm_click_430e6a1a9d': function(event) { event.stopPropagation(); window.BlocTagSimpleMode.openAvatarStudio(); },
+    'sm_click_4549f9ba24': function(event) { window.BlocTagSimpleMode.setSendPct(1.00) },
+    'sm_click_471331981f': function(event) { window.BlocTagSimpleMode.setNotifFilter('tips') },
+    'sm_click_47b8bded29': function(event) { window.BlocTagSimpleMode.go('SCR-NTF-06') },
+    'sm_click_5191c94d98': function(event) { window.BlocTagSimpleMode.confirmEquipAvatar('') },
+    'sm_click_528a9a2750': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); if(typeof window.toggleNotificationCategoryPref==='function'){window.toggleNotificationCategoryPref(_a0);} },
+    'sm_click_54c3bf0f3e': function(event) { window.BlocTagSimpleMode.openIosInstallSheet() },
+    'sm_click_563a78647a': function(event) { window.BlocTagSimpleMode.exitMobilePublicPage() },
+    'sm_click_59ccb16d88': function(event) { window.BlocTagSimpleMode.selectWeb3Experience('pro') },
+    'sm_click_5a4215fc81': function(event) { window.BlocTagSimpleMode.back() },
+    'sm_click_5b2b1750fd': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.setFeedFilter(_a0) },
+    'sm_click_5c8c252ce8': function(event) { window.BlocTagSimpleMode.showPwaInstallStepsAgain() },
+    'sm_click_5f41412450': function(event) { if(typeof openWalletVaultModal==='function') openWalletVaultModal(); },
+    'sm_click_62a735e4e5': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.openAvatarStudio(_a0) },
+    'sm_click_631e24fbe4': function(event) { window.BlocTagSimpleMode.closeAvatarLightbox() },
+    'sm_click_659c3818fb': function(event) { window.BlocTagSimpleMode.closeAvatarStudio() },
+    'sm_click_67bdd57dd1': function(event) { window.BlocTagSimpleMode.closeAvatarLightbox(); window.BlocTagSimpleMode.openAvatarStudio(); },
+    'sm_click_6b6fb47ca2': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); event.stopPropagation(); window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: _a0 }) },
+    'sm_click_6c7b09a49b': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); const _a1 = (this.dataset.ltA1 ?? ''); const _a2 = (this.dataset.ltA2 ?? ''); if(typeof copyToClipboard==='function'){copyToClipboard(_a0);}else if(navigator.clipboard){navigator.clipboard.writeText(_a1);} if(typeof showToast==='function'){showToast(_a2,'verified');} },
+    'sm_click_6d5c1671b2': function(event) { window.BlocTagSimpleMode.setNotifFilter('system') },
+    'sm_click_6e451563de': function(event) { window.BlocTagSimpleMode.submitModalPost() },
+    'sm_click_6f1251918f': function(event) { window.BlocTagSimpleMode.setSimpleTheme('dark') },
+    'sm_click_6f12d02ee2': function(event) { window.BlocTagSimpleMode.setSendPct(0.75) },
+    'sm_click_79ed2e8fb2': function(event) { window.BlocTagSimpleMode.go('SCR-WLT-02') },
+    'sm_click_7bed19df29': function(event) { window.BlocTagSimpleMode.setProfileTab('likes') },
+    'sm_click_7ec0b282da': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); event.stopPropagation(); window.BlocTagSimpleMode.likePost(_a0, event) },
+    'sm_click_7f088c75e6': function(event) { window.BlocTagSimpleMode.openWalletTab() },
+    'sm_click_81e448052c': function(event) { window.BlocTagSimpleMode.openMobilePublicPage('guvenlik') },
+    'sm_click_8641005565': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.go(_a0, { profileTarget: '' }) },
+    'sm_click_8985404596': function(event) { window.BlocTagSimpleMode.go('SCR-MNU-07') },
+    'sm_click_89abe1055a': function(event) { window.BlocTagSimpleMode.insertComposerTag('🔥 ') },
+    'sm_click_8a1a4e61ca': function(event) { window.BlocTagSimpleMode.setTxFilter('incoming') },
+    'sm_click_8a7f5ee5fb': function(event) { window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: '' }) },
+    'sm_click_8fe5b97ed7': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.selectLanguage(_a0) },
+    'sm_click_905c3cec97': function(event) { if(typeof window.pollNotifications==='function'){window.pollNotifications().then(()=>{window.BlocTagSimpleMode.refresh(true);});}else{window.BlocTagSimpleMode.refresh(true);} },
+    'sm_click_91859fb635': function(event) { if(typeof openWalletBurnModal==='function') openWalletBurnModal(); },
+    'sm_click_92519508dc': function(event) { window.BlocTagSimpleMode.toggleFeedLayout() },
+    'sm_click_92fb11d1b8': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.closeAvatarFeeConfirm(); window.BlocTagSimpleMode.equipAvatarVariant(_a0); },
+    'sm_click_9945e04f5f': function(event) { window.BlocTagSimpleMode.triggerMandatoryPwaInstall() },
+    'sm_click_9be8e8358d': function(event) { window.BlocTagSimpleMode.pasteRecipient() },
+    'sm_click_9d4290cda5': function(event) { window.BlocTagSimpleMode.go('SCR-WLT-SEND') },
+    'sm_click_a1d3ae5957': function(event) { window.BlocTagSimpleMode.requestProMode('bns') },
+    'sm_click_a254467969': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); if(typeof copyText==='function') copyText('@' + _a0 + '', 'Identity copied!'); },
+    'sm_click_a31b510cf1': function(event) { window.BlocTagSimpleMode.clearFollowSearch() },
+    'sm_click_a446cd2f4a': function(event) { window.BlocTagSimpleMode.toggleImport() },
+    'sm_click_a6424d0ee2': function(event) { window.BlocTagSimpleMode.setNotifFilter('all') },
+    'sm_click_a85973bd4b': function(event) { window.BlocTagSimpleMode.submitPost() },
+    'sm_click_a92fc4f699': function(event) { window.BlocTagSimpleMode.closeLanguageModal() },
+    'sm_click_acfa113f30': function(event) { window.BlocTagSimpleMode.selectWeb3Experience('simple') },
+    'sm_click_ad06aae649': function(event) { if(typeof openQrScannerModal==='function') openQrScannerModal(); },
+    'sm_click_b034c5e961': function(event) { window.BlocTagSimpleMode.mintSelectedAvatar() },
+    'sm_click_b18a293176': function(event) { window.BlocTagSimpleMode.setFollowFilter('mutual') },
+    'sm_click_b191f9cd7b': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.openFollowersList(_a0, 'followers') },
+    'sm_click_b19bb80ec8': function(event) { window.BlocTagSimpleMode.setProfileTab('posts') },
+    'sm_click_b23dd2492f': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.selectAvatarColor(_a0) },
+    'sm_click_b5c0ec201e': function(event) { window.BlocTagSimpleMode.toggleSeedSaved() },
+    'sm_click_b5d175a577': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: _a0 }) },
+    'sm_click_baca43ba23': function(event) { window.BlocTagSimpleMode.go('SCR-SPC-03') },
+    'sm_click_bc2881000c': function(event) { window.BlocTagSimpleMode.setFollowFilter('all') },
+    'sm_click_bcaa898498': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.shareSimpleProfile(_a0) },
+    'sm_click_bf534c5cbd': function(event) { if(typeof openBnsRegisterModal==='function') openBnsRegisterModal(); else window.BlocTagSimpleMode.requestProMode('bns'); },
+    'sm_click_c13d6c8512': function(event) { window.BlocTagSimpleMode.copySiteLinkForSafari() },
+    'sm_click_c3de2f07a4': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); event.stopPropagation(); if(typeof openPostShareModal==='function') openPostShareModal(_a0, event); },
+    'sm_click_c9b56ce2cf': function(event) { window.BlocTagSimpleMode.insertModalComposerTag('#web3') },
+    'sm_click_cc1c5658b8': function(event) { window.BlocTagSimpleMode.go('SCR-WLT-HOME') },
+    'sm_click_cfb882a614': function(event) { if(typeof copyCurrentAddress==='function') copyCurrentAddress(); },
+    'sm_click_d0d572e0a4': function(event) { window.BlocTagSimpleMode.setAvatarStudioTab('catalog') },
+    'sm_click_d167fc24b5': function(event) { window.BlocTagSimpleMode.setFollowTab('followers') },
+    'sm_click_d543c3c6bc': function(event) { window.BlocTagSimpleMode.setFollowTab('following') },
+    'sm_click_d6393da4f7': function(event) { window.BlocTagSimpleMode.setSendPct(0.25) },
+    'sm_click_d6f644ea11': function(event) { if(typeof window.openWalletSwitcherModal==='function') window.openWalletSwitcherModal(); },
+    'sm_click_da269948f4': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.openMobilePublicPage(_a0) },
+    'sm_click_da68bae668': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); event.stopPropagation(); if(typeof window.openPostJourneyModal==='function') window.openPostJourneyModal(_a0, event); },
+    'sm_click_db37822b2a': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.tipAuthor(_a0) },
+    'sm_click_db52b1379f': function(event) { window.BlocTagSimpleMode.requestProMode() },
+    'sm_click_dd8013e66f': function(event) { window.BlocTagSimpleMode.setSendPct(0.50) },
+    'sm_click_dea9f87cd4': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.confirmEquipAvatar(_a0) },
+    'sm_click_dfd0a03c13': function(event) { window.BlocTagSimpleMode.openLanguageModal() },
+    'sm_click_e01f742395': function(event) { document.getElementById('simple-comment-input')?.focus() },
+    'sm_click_e35519c8bc': function(event) { window.BlocTagSimpleMode.closeComposerModal() },
+    'sm_click_e5a1ed0fd3': function(event) { event.stopPropagation() },
+    'sm_click_e5c053ec87': function(event) { window.BlocTagSimpleMode.openInstalledAppHint(event) },
+    'sm_click_e6e3d63a23': function(event) { window.BlocTagSimpleMode.copySeed() },
+    'sm_click_e9580323a7': function(event) { window.BlocTagSimpleMode.toggleImport(false) },
+    'sm_click_eae959a064': function(event) { window.BlocTagSimpleMode.setTxFilter('all') },
+    'sm_click_eb1ac6ff59': function(event) { window.BlocTagSimpleMode.focusComposer() },
+    'sm_click_f1bee04b87': function(event) { window.BlocTagSimpleMode.closeAvatarFeeConfirm() },
+    'sm_click_f5cad1995b': function(event) { if(typeof refreshCurrentAccountBalance==='function') refreshCurrentAccountBalance(); if(typeof refreshPersonalTransactions==='function') refreshPersonalTransactions().then(()=>window.BlocTagSimpleMode.refresh()); },
+    'sm_click_f644cdcaff': function(event) { window.BlocTagSimpleMode.setFollowFilter('verified') },
+    'sm_click_f7a6276189': function(event) { window.BlocTagSimpleMode.openMobilePublicPage('ana-sayfa') },
+    'sm_click_f9de8287d0': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.go('SCR-SPC-04', { postId: _a0 }) },
+    'sm_click_fa3858f43a': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.openAvatarLightboxByKey(_a0, false) },
+    'sm_click_fb1b2cad3f': function(event) { window.BlocTagSimpleMode.executeSend() },
+    'sm_click_fe6188b3c0': function(event) { window.BlocTagSimpleMode.setTxFilter('outgoing') },
+    'sm_click_ffed5ff1e8': function(event) { window.BlocTagSimpleMode.go('SCR-ONB-01') },
+    'sm_input_490ad87eaa': function(event) { window.BlocTagSimpleMode.onFollowSearchInput(this.value) },
+    'sm_input_4cd52853c6': function(event) { window.BlocTagSimpleMode.updateSendPreview() },
+    'sm_input_e0290a261d': function(event) { window.BlocTagSimpleMode.previewAvatarColorInPlace(this.value) },
+    'sm_input_e9cb18675a': function(event) { window.BlocTagSimpleMode.setSearchQuery(this.value) },
+    'sm_menu_avatar': function(event) { const _a0 = this.dataset.ltA0 || ''; if (_a0) window.BlocTagSimpleMode.openAvatarLightboxByKey(_a0, true); else window.BlocTagSimpleMode.openAvatarStudio(); },
+    'sm_submit_e90574f04e': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); event.preventDefault(); window.BlocTagSimpleMode.submitComment(_a0); }
+  };
+  if (typeof window.__LT_REGISTER_ACTIONS === 'function') {
+    window.__LT_REGISTER_ACTIONS(SM_EVENT_ACTIONS);
+  } else {
+    window.__LT_PENDING_ACTIONS = window.__LT_PENDING_ACTIONS || [];
+    window.__LT_PENDING_ACTIONS.push(SM_EVENT_ACTIONS);
+  }
+
 })();
