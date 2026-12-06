@@ -8,6 +8,7 @@ All subsystems (core/blockchain.py, server.py, scripts, and documentation)
 reference this canonical specification.
 """
 
+import logging
 import os
 import secrets
 
@@ -40,7 +41,7 @@ if os.path.exists(env_path):
 
 class Config:
     # ── Protokol & Versiyon ───────────────────────────
-    PROTOCOL_VERSION = "2.27.2"
+    PROTOCOL_VERSION = "2.28.0"
     NETWORK_NAME = os.environ.get("BCT_NETWORK", "mainnet")
 
     # ── Anti-Stall & Resilience Parameters (v2.5.0) ───
@@ -58,8 +59,15 @@ class Config:
     _raw_secret = os.environ.get("BCT_SECRET_KEY", "").strip()
     _raw_admin = os.environ.get("BCT_ADMIN_KEY", "").strip()
 
-    SECRET_KEY = secrets.token_hex(32) if (not _raw_secret or _raw_secret.lower() in _insecure_defaults) else _raw_secret
-    ADMIN_API_KEY = secrets.token_hex(32) if (not _raw_admin or _raw_admin.lower() in _insecure_defaults) else _raw_admin
+    _ephemeral_secret = not _raw_secret or _raw_secret.lower() in _insecure_defaults
+    _ephemeral_admin = not _raw_admin or _raw_admin.lower() in _insecure_defaults
+    SECRET_KEY = secrets.token_hex(32) if _ephemeral_secret else _raw_secret
+    ADMIN_API_KEY = secrets.token_hex(32) if _ephemeral_admin else _raw_admin
+    if _ephemeral_secret or _ephemeral_admin:
+        logging.getLogger(__name__).warning(
+            "[CONFIG] Ephemeral random fallback generated for %s — set BCT_SECRET_KEY and BCT_ADMIN_KEY in .env for persistent multi-worker consistency.",
+            ", ".join([k for k, f in (("BCT_SECRET_KEY", _ephemeral_secret), ("BCT_ADMIN_KEY", _ephemeral_admin)) if f]),
+        )
 
     # ── Thirdweb Yapılandırması ───────────────────────
     THIRDWEB_CLIENT_ID = os.environ.get("THIRDWEB_CLIENT_ID", "")
@@ -177,18 +185,22 @@ class Config:
     RATE_LIMIT_TRANSACTION = "60/minute;500/hour"
     RATE_LIMIT_QUERY = "300/minute"
 
-    # ── CORS ──────────────────────────────────────────
-    CORS_ORIGINS = os.environ.get(
-        "BCT_CORS_ORIGINS",
-        "https://bloctag.space,https://www.bloctag.space,https://locktrace.space,https://www.locktrace.space,https://spectacular-brioche-aafb73.netlify.app,http://localhost:3000,http://localhost:5000,http://127.0.0.1:5000"
-    ).split(",")
-
     # ── Sunucu & Veritabanı ───────────────────────────
     DB_PATH = os.environ.get("BCT_DB_PATH", "blockchain.db")
     HOST = os.environ.get("BCT_HOST", "0.0.0.0")
     PORT = int(os.environ.get("BCT_PORT", "5000"))
     DEBUG = os.environ.get("BCT_DEBUG", "false").lower() == "true"
     DEV_MODE = os.environ.get("BCT_DEV_MODE", "false").lower() == "true"
+
+    # ── CORS (Production-only HTTPS origins by default; localhost enabled only in DEBUG/DEV_MODE) ──
+    _prod_cors = "https://bloctag.space,https://www.bloctag.space,https://locktrace.space,https://www.locktrace.space,https://spectacular-brioche-aafb73.netlify.app"
+    _dev_cors = _prod_cors + ",http://localhost:3000,http://localhost:5000,http://127.0.0.1:5000"
+    CORS_ORIGINS = [
+        o.strip() for o in os.environ.get(
+            "BCT_CORS_ORIGINS",
+            _dev_cors if (DEBUG or DEV_MODE) else _prod_cors,
+        ).split(",") if o.strip()
+    ]
 
     # ── Blockchain Mempool & Limitler ─────────────────
     MIN_TRANSACTION = 3.0           # Minimum Layer-1 BCT transfer miktarı (geçici anti-spam limiti)

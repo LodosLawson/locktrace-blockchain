@@ -554,8 +554,13 @@ class Blockchain:
         self._confirmed_burned_wallets: set = set()
         self._burned_wallets_set: set = set()
         self._confirmed_stakes_map: Dict[str, int] = {}
+        self._confirmed_stake_timestamps: Dict[str, float] = {}
         self._confirmed_blocks_mined_map: Dict[str, int] = {}
         self._confirmed_rewards_earned_map: Dict[str, int] = {}
+        self._confirmed_bridge_unlock_keys: set = set()
+        self._mempool_bridge_unlock_keys: set = set()
+        self._insolvency_alerts: Dict[str, int] = {}
+        self._evicted_mempool_txs: Dict[str, dict] = {}
         self._confirmed_bns_len: int = 0
         self._confirmed_bns_tip: str = ""
         self._confirmed_bns_records: Dict[str, dict] = {}
@@ -808,15 +813,22 @@ class Blockchain:
                 self._confirmed_nonces_map = dict(self._snapshot_base.get("nonces", {}))
                 self._confirmed_indexed_len = min(len(self.chain), int(self._snapshot_base.get("chain_len", len(self.chain))))
                 self._confirmed_indexed_tip = self.chain[self._confirmed_indexed_len - 1].hash if self._confirmed_indexed_len > 0 else ""
+                self._confirmed_used_sigs = set(self._snapshot_base.get("used_signatures", ()))
+                self._confirmed_rewarded_wallets = set(self._snapshot_base.get("rewarded_wallets", ()))
+                self._confirmed_burned_wallets = set(self._snapshot_base.get("burned_wallets", ()))
+                self._confirmed_stakes_map = dict(self._snapshot_base.get("stakes", {}))
+                self._confirmed_stake_timestamps = dict(self._snapshot_base.get("stake_timestamps", {}))
+                self._confirmed_bridge_unlock_keys = set(self._snapshot_base.get("bridge_unlock_keys", ()))
             else:
                 self._confirmed_units_map = {}
                 self._confirmed_nonces_map = {}
+                self._confirmed_used_sigs = set()
+                self._confirmed_rewarded_wallets = set()
+                self._confirmed_burned_wallets = set()
+                self._confirmed_stakes_map = {}
+                self._confirmed_stake_timestamps = {}
+                self._confirmed_bridge_unlock_keys = set()
             self._confirmed_tx_counts_map = {}
-            self._confirmed_used_sigs = set()
-            self._confirmed_rewarded_wallets = set()
-            self._confirmed_burned_wallets = set()
-            self._confirmed_stakes_map = {}
-            self._confirmed_stake_timestamps = {}
             self._confirmed_blocks_mined_map = {}
             self._confirmed_rewards_earned_map = {}
 
@@ -853,6 +865,11 @@ class Blockchain:
                         self._confirmed_rewards_earned_map[norm_rec] = self._confirmed_rewards_earned_map.get(norm_rec, 0) + _to_units(tx.amount)
                     elif tx.tx_type == "wallet_burn" and norm_snd:
                         self._confirmed_burned_wallets.add(norm_snd)
+                    elif tx.tx_type == "bridge_unlock" and isinstance(tx.extra_data, dict):
+                        _eh = str(tx.extra_data.get("evm_tx_hash", "")).strip().lower()
+                        if _eh:
+                            _eli = tx.extra_data.get("evm_log_index")
+                            self._confirmed_bridge_unlock_keys.add((_eh, int(_eli) if _eli is not None else None))
             vault_total = self._confirmed_units_map.get(VALIDATOR_STAKE_VAULT_ADDRESS, 0)
             if vault_total <= 0:
                 self._confirmed_stakes_map.clear()
@@ -870,6 +887,7 @@ class Blockchain:
             self._tx_counts_map = dict(self._confirmed_tx_counts_map)
             self._used_signatures_set = self._confirmed_used_sigs
             self._mempool_used_sigs = set()
+            self._mempool_bridge_unlock_keys = set()
             self._rewarded_wallets_set = set(self._confirmed_rewarded_wallets)
             self._burned_wallets_set = set(self._confirmed_burned_wallets)
         else:
@@ -877,6 +895,7 @@ class Blockchain:
             sender_nonces = dict(self._confirmed_nonces_map)
             tx_counts = dict(self._confirmed_tx_counts_map)
             mempool_sigs = set()
+            mempool_bridge_keys = set()
             rewarded = set(self._confirmed_rewarded_wallets)
             burned = set(self._confirmed_burned_wallets)
             clean_pending = []
@@ -890,6 +909,11 @@ class Blockchain:
                     norm_snd = normalize_bct_address(tx.sender)
                     if norm_snd:
                         burned.add(norm_snd)
+                elif tx.tx_type == "bridge_unlock" and isinstance(tx.extra_data, dict):
+                    _eh = str(tx.extra_data.get("evm_tx_hash", "")).strip().lower()
+                    if _eh:
+                        _eli = tx.extra_data.get("evm_log_index")
+                        mempool_bridge_keys.add((_eh, int(_eli) if _eli is not None else None))
             if len(clean_pending) != len(self.pending_transactions):
                 clean_set = {t.hash() for t in clean_pending}
                 if hasattr(self, "_removed_mempool_hashes"):
@@ -903,6 +927,7 @@ class Blockchain:
             self._tx_counts_map = tx_counts
             self._used_signatures_set = self._confirmed_used_sigs
             self._mempool_used_sigs = mempool_sigs
+            self._mempool_bridge_unlock_keys = mempool_bridge_keys
             self._rewarded_wallets_set = rewarded
             self._burned_wallets_set = burned
 
@@ -913,6 +938,35 @@ class Blockchain:
         clean_sig = _canonical_sig(sig)
         return bool(clean_sig and (clean_sig in self._confirmed_used_sigs or clean_sig in self._mempool_used_sigs))
 
+    def has_bridge_unlock(self, evm_tx_hash: str, evm_log_index: Optional[int] = None) -> Tuple[bool, bool]:
+        """O(1) indexed deduplication check for bridge unlocks across confirmed chain and mempool."""
+        clean_hash = (evm_tx_hash or "").strip().lower()
+        if not clean_hash:
+            return False, False
+        self._ensure_ledger_index()
+        clean_li = int(evm_log_index) if evm_log_index is not None else None
+
+        def _matches_set(key_set: set) -> bool:
+            if not key_set:
+                return False
+            if (clean_hash, None) in key_set:
+                return True
+            if clean_li is not None:
+                return (clean_hash, clean_li) in key_set
+            return any(h == clean_hash for (h, _li) in key_set)
+
+        return _matches_set(self._confirmed_bridge_unlock_keys), _matches_set(self._mempool_bridge_unlock_keys)
+
+    def check_solvency_quick(self) -> Tuple[bool, List[str]]:
+        """Fast O(|accounts|) solvency check detecting any negative confirmed non-genesis balances."""
+        with self.lock:
+            self._ensure_ledger_index()
+            neg = [
+                addr for addr, u in self._confirmed_units_map.items()
+                if u < 0 and addr not in ("GENESIS_VAULT", "GENESIS")
+            ]
+            return len(neg) == 0, neg[:10]
+
     def verify_and_recalc_units(self, address: str) -> int:
         """Calculate exact balance in 10^8 integer atomic units (immune to IEEE-754 float64 drift)."""
         clean_addr = normalize_bct_address(address)
@@ -921,7 +975,11 @@ class Blockchain:
         self._ensure_ledger_index()
         raw_u = self._unit_balances_map.get(clean_addr, 0)
         if clean_addr not in ("GENESIS_VAULT", "GENESIS"):
-            return max(0, raw_u)
+            if raw_u < 0:
+                logger.critical(f"[SOLVENCY ALERT] Negative atomic balance detected for {clean_addr}: {raw_u} units")
+                self._insolvency_alerts[clean_addr] = raw_u
+                return 0
+            return raw_u
         return raw_u
 
     def verify_and_recalc_balance(self, address: str) -> float:
@@ -1034,19 +1092,24 @@ class Blockchain:
             }
 
             # Sybil Protection: Global hourly cap on 1.00 BCT Genesis Welcome Bonus (max 25 grants/hour network-wide)
+            # Walk backward over blocks until timestamp is older than 1h (+300s skew buffer) instead of fixed 120 blocks
             now_ts = time.time()
-            recent_grants_1h = sum(
-                1 for block in self.chain[-120:]
-                for tx in block.transactions
-                if tx.tx_type == "reward" and (now_ts - float(tx.timestamp or 0)) <= 3600.0
-            ) + sum(
+            recent_grants_1h = 0
+            for block in reversed(self.chain):
+                if (now_ts - float(block.timestamp or 0)) > 3900.0:
+                    break
+                for tx in block.transactions:
+                    if tx.tx_type == "reward" and (now_ts - float(tx.timestamp or 0)) <= 3600.0:
+                        recent_grants_1h += 1
+            recent_grants_1h += sum(
                 1 for tx in self.pending_transactions
                 if tx.tx_type == "reward" and (now_ts - float(tx.timestamp or 0)) <= 3600.0
             )
 
-            # Automated 1.00 BCT Genesis Welcome Bonus from Treasury for new accounts
+            # Automated 1.00 BCT Genesis Welcome Bonus from Treasury for new accounts (strictly requires verified public_key)
             if (
                 grant_welcome_bonus
+                and bool(clean_pub)
                 and not has_received_reward
                 and recent_grants_1h < 25
                 and self.verify_and_recalc_balance(TREASURY_ADDRESS) >= 1.0
@@ -1056,7 +1119,7 @@ class Blockchain:
                     receiver=clean_addr,
                     amount=1.0,
                     fee=0.0,
-                    signature=f"genesis_welcome_grant_{int(time.time())}_{clean_addr[:10]}",
+                    signature=f"genesis_welcome_grant_{int(time.time())}_{clean_addr}",
                     tx_type="reward",
                     extra_data={"purpose": "genesis_welcome_grant"}
                 )
@@ -1214,11 +1277,26 @@ class Blockchain:
         new_fee = float(getattr(tx, "fee", 0.0) or 0.0)
         if new_fee > min_fee_val and min_fee_idx >= 0:
             evicted = self.pending_transactions.pop(min_fee_idx)
-            self._removed_mempool_hashes.append(evicted.hash())
+            evicted_hash = evicted.hash()
+            self._removed_mempool_hashes.append(evicted_hash)
+            if not hasattr(self, "_evicted_mempool_txs"):
+                self._evicted_mempool_txs = {}
+            if len(self._evicted_mempool_txs) >= 2000:
+                oldest_k = next(iter(self._evicted_mempool_txs))
+                self._evicted_mempool_txs.pop(oldest_k, None)
+            ev_dict = evicted.to_dict()
+            ev_dict["tx_hash"] = evicted_hash
+            ev_dict["block_index"] = None
+            ev_dict["block_hash"] = "EVICTED"
+            ev_dict["status"] = "evicted"
+            ev_dict["confirmations"] = 0
+            ev_dict["evicted_at"] = time.time()
+            ev_dict["reason"] = "rbf_evicted"
+            self._evicted_mempool_txs[evicted_hash.lower()] = ev_dict
             self.total_transactions = max(0, self.total_transactions - 1)
             self.total_fees_collected = max(0.0, round(self.total_fees_collected - min_fee_val, 8))
             logger.info(
-                f"Mempool RBF Eviction: Evicted tx {evicted.hash()[:10]} (fee {min_fee_val:.6f}) "
+                f"Mempool RBF Eviction: Evicted tx {evicted_hash[:10]} (fee {min_fee_val:.6f}) "
                 f"for higher priority tx {tx.hash()[:10]} (fee {new_fee:.6f})"
             )
             self.pending_transactions.append(tx)
@@ -1244,6 +1322,9 @@ class Blockchain:
 
             if clean_sender.upper() in (TREASURY_ADDRESS, "GENESIS_VAULT", "GENESIS"):
                 return False, "Reserved system address cannot initiate standard transfers", None
+
+            if clean_receiver.upper() in (TREASURY_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, "GENESIS_VAULT", "GENESIS"):
+                return False, "Direct transfers to system vault addresses are disabled. Use /api/v1/validator/stake for staking.", None
 
             if not is_valid_bct_address(clean_sender):
                 return False, f"Invalid sender address format: '{raw_sender}'", None
@@ -1357,7 +1438,9 @@ class Blockchain:
                 "block_index": block.index if block else None,
             }
 
-            return True, f"Transfer confirmed! Sent: {net_amount} BCT, 1% Fee ({fee} BCT) returned to treasury vault.", tx_info
+            if block:
+                return True, f"Transfer confirmed! Sent: {net_amount} BCT, Fee ({fee} BCT) returned to treasury vault.", tx_info
+            return True, f"Transfer broadcast to mempool (pending confirmation). Sent: {net_amount} BCT, Fee ({fee} BCT).", tx_info
 
     def add_transaction(self, tx: Transaction) -> Tuple[bool, str]:
         """Directly append a verified Transaction to pending mempool and trigger sealing."""
@@ -4396,9 +4479,6 @@ class Blockchain:
                     f"VALIDATOR_STAKE:{clean_sender}:{amt}",
                     f"VALIDATOR_STAKE:{clean_sender}:{amt_str_trim}",
                     f"VALIDATOR_STAKE:{clean_sender}:{amt_int}",
-                    f"{clean_sender}{VALIDATOR_STAKE_VAULT_ADDRESS}{amt}",
-                    f"{clean_sender}{VALIDATOR_STAKE_VAULT_ADDRESS}{amt_str_trim}",
-                    f"{clean_sender}{VALIDATOR_STAKE_VAULT_ADDRESS}{amt_int}",
                 ]
                 sig_ok = False
                 sig_msg = "Invalid ECDSA digital signature!"
@@ -4521,7 +4601,7 @@ class Blockchain:
                 receiver=clean_sender,
                 amount=amt,
                 fee=0.0,
-                signature=signature or f"UNSTAKE_RELEASE_{int(time.time())}_{clean_sender[:8]}",
+                signature=signature or f"UNSTAKE_RELEASE_{int(time.time())}_{clean_sender}",
                 tx_type="validator_unstake",
                 extra_data={"staker": clean_sender, "unstaked_at": time.time()}
             )
@@ -4568,24 +4648,12 @@ class Blockchain:
                 return False, "EVM transaction hash is required.", None
             clean_log_idx = int(evm_log_index) if evm_log_index is not None else None
 
-            def _unlock_matches(tx_obj) -> bool:
-                if tx_obj.tx_type != "bridge_unlock" or not isinstance(tx_obj.extra_data, dict):
-                    return False
-                if str(tx_obj.extra_data.get("evm_tx_hash", "")).strip().lower() != clean_hash:
-                    return False
-                existing_idx = tx_obj.extra_data.get("evm_log_index")
-                if clean_log_idx is None or existing_idx is None:
-                    return True
-                return int(existing_idx) == clean_log_idx
-
-            # Deduplication: Ensure this (evm_tx_hash, evm_log_index) hasn't already been unlocked
-            for block in self.chain:
-                for tx in block.transactions:
-                    if _unlock_matches(tx):
-                        return False, "This EVM burn transaction has already been processed (Replay blocked).", None
-            for tx in self.pending_transactions:
-                if _unlock_matches(tx):
-                    return False, "This EVM burn transaction is pending in mempool.", None
+            # O(1) Indexed Deduplication: Ensure this (evm_tx_hash, evm_log_index) hasn't already been unlocked
+            in_confirmed, in_mempool = self.has_bridge_unlock(clean_hash, clean_log_idx)
+            if in_confirmed:
+                return False, "This EVM burn transaction has already been processed (Replay blocked).", None
+            if in_mempool:
+                return False, "This EVM burn transaction is pending in mempool.", None
 
             try:
                 raw_unlock = float(amount_bct)
@@ -4701,6 +4769,8 @@ class Blockchain:
         for _nid, n in self.nodes.items():
             if n.get("is_genesis"):
                 continue
+            if not n.get("auth_verified", False):
+                continue
             m_addr = normalize_bct_address(str(n.get("miner_address", "") or "").strip())
             if not is_valid_bct_address(m_addr) or m_addr == TREASURY_ADDRESS:
                 continue
@@ -4726,6 +4796,8 @@ class Blockchain:
         candidates = []
         for _nid, n in self.nodes.items():
             if n.get("is_genesis"):
+                continue
+            if not n.get("auth_verified", False):
                 continue
             m_addr = normalize_bct_address(str(n.get("miner_address", "") or "").strip())
             if not is_valid_bct_address(m_addr) or m_addr in (TREASURY_ADDRESS, clean_exclude):
@@ -5119,7 +5191,7 @@ class Blockchain:
                                 receiver=o_addr,
                                 amount=obs_amt,
                                 fee=0.0,
-                                signature=f"observer_stake_reward_block_{block_index}_{o_addr[:8]}",
+                                signature=f"observer_stake_reward_block_{block_index}_{o_addr}",
                                 timestamp=det_ts,
                                 tx_type="observer_reward",
                                 extra_data={
@@ -5223,32 +5295,53 @@ class Blockchain:
         self.balances[TREASURY_ADDRESS] = self.verify_and_recalc_balance(TREASURY_ADDRESS)
 
     @staticmethod
-    def _is_safe_peer_endpoint(url: str) -> bool:
-        """SSRF guard: allows public HTTP/HTTPS peer endpoints (or localhost ONLY when ALLOW_LOCAL_PEERS=1)."""
+    def _resolve_safe_peer_endpoint(url: str) -> Optional[dict]:
+        """SSRF & DNS-rebinding guard: resolves and pins a safe public IP (or localhost ONLY when ALLOW_LOCAL_PEERS=1)."""
         if not url or not isinstance(url, str):
-            return False
+            return None
         try:
             parsed = urllib.parse.urlparse(url.strip())
             if parsed.scheme not in ("http", "https") or not parsed.hostname:
-                return False
+                return None
             allow_local = os.environ.get("ALLOW_LOCAL_PEERS", "0") == "1"
             host = parsed.hostname
-            if host in ("localhost", "127.0.0.1", "::1"):
-                return allow_local
-            infos = socket.getaddrinfo(host, parsed.port or 80, proto=socket.IPPROTO_TCP)
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            if host in ("localhost", "127.0.0.1", "::1") and not allow_local:
+                return None
+            infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+            if not infos:
+                return None
+            pinned_ip = None
             for info in infos:
-                ip_obj = ipaddress.ip_address(info[4][0])
+                ip_str = info[4][0]
+                ip_obj = ipaddress.ip_address(ip_str)
                 if ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_unspecified:
                     if not (allow_local and ip_obj.is_loopback):
-                        return False
+                        return None
                 if ip_obj.is_private and not allow_local:
-                    return False
-            return True
+                    return None
+                if pinned_ip is None:
+                    pinned_ip = ip_str
+            if not pinned_ip:
+                return None
+            base_path = (parsed.path or "").rstrip("/")
+            return {
+                "scheme": parsed.scheme,
+                "host": host,
+                "port": int(port),
+                "base_path": base_path,
+                "ip": pinned_ip,
+            }
         except Exception:
-            return False
+            return None
+
+    @staticmethod
+    def _is_safe_peer_endpoint(url: str) -> bool:
+        """SSRF guard: allows public HTTP/HTTPS peer endpoints (or localhost ONLY when ALLOW_LOCAL_PEERS=1)."""
+        return Blockchain._resolve_safe_peer_endpoint(url) is not None
 
     def _broadcast_block_to_peers(self, block_dict: dict, exclude_node_id: str = ""):
-        """Asynchronously gossips newly sealed PoW blocks to reachable P2P peer endpoints."""
+        """Asynchronously gossips newly sealed PoW blocks to reachable P2P peer endpoints using pinned-IP connections."""
         peers = []
         now = time.time()
         for nid, n in self.nodes.items():
@@ -5264,26 +5357,56 @@ class Blockchain:
             return
 
         def _worker(endpoints: List[str], payload_bytes: bytes):
-            # AUD17-03: Block HTTP 301/302/307/308 redirects to prevent SSRF bypass to internal/metadata IPs
-            class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-                def redirect_request(self, req, fp, code, msg, headers, newurl):
-                    return None
+            import http.client
+            import ssl
 
-            safe_opener = urllib.request.build_opener(_NoRedirectHandler())
+            class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+                def __init__(self, pinned_ip: str, sni_host: str, port: int, timeout: float):
+                    super().__init__(sni_host, port=port, timeout=timeout, context=ssl.create_default_context())
+                    self._pinned_ip = pinned_ip
+                    self._sni_host = sni_host
+
+                def connect(self):
+                    raw_sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
+                    self.sock = self._context.wrap_socket(raw_sock, server_hostname=self._sni_host)
+
             for ep in endpoints[:25]:
-                if not self._is_safe_peer_endpoint(ep):
+                resolved = self._resolve_safe_peer_endpoint(ep)
+                if not resolved:
                     continue
+                conn = None
                 try:
-                    req = urllib.request.Request(
-                        f"{ep}/p2p/gossip/block",
-                        data=payload_bytes,
-                        headers={"Content-Type": "application/json", "User-Agent": "LockTrace-P2P/1.4"},
-                        method="POST",
+                    scheme = resolved["scheme"]
+                    host = resolved["host"]
+                    port = resolved["port"]
+                    pinned_ip = resolved["ip"]
+                    req_path = f"{resolved['base_path']}/p2p/gossip/block"
+                    default_port = 443 if scheme == "https" else 80
+                    host_header = host if port == default_port else f"{host}:{port}"
+                    if scheme == "https":
+                        conn = _PinnedHTTPSConnection(pinned_ip, host, port, timeout=2.5)
+                    else:
+                        conn = http.client.HTTPConnection(pinned_ip, port=port, timeout=2.5)
+                    conn.request(
+                        "POST",
+                        req_path,
+                        body=payload_bytes,
+                        headers={
+                            "Host": host_header,
+                            "Content-Type": "application/json",
+                            "User-Agent": "LockTrace-P2P/1.4",
+                        },
                     )
-                    with safe_opener.open(req, timeout=2.5):
-                        pass
+                    resp = conn.getresponse()
+                    resp.read(256)
                 except Exception:
                     pass
+                finally:
+                    if conn is not None:
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
 
         body = json.dumps({"block": block_dict, "network_height": len(self.chain)}).encode("utf-8")
         threading.Thread(target=_worker, args=(peers, body), daemon=True).start()
@@ -5850,22 +5973,21 @@ class Blockchain:
             if val_stake < MIN_VALIDATOR_STAKE:
                 return False, f"Insufficient staked collateral ({val_stake:.2f} BCT). Minimum {MIN_VALIDATOR_STAKE:.2f} BCT must be locked in the validator stake vault to attest blocks.", None
 
-            # Equivocation Detection (F-03: persisted ledger survives restarts; must precede canonical hash filter)
+            target_block = self.chain[block_index]
+            canonical_hash = target_block.hash.lower()
             storage = self._get_storage()
-            prev_hashes = storage.record_validator_attestation(clean_miner, block_index, clean_hash)
-            conflicting = [h for h in prev_hashes if h.lower() != clean_hash.lower()]
-            if conflicting:
-                logger.error(f"[SLASHING] Equivocation detected! Validator {clean_miner} double-attested block #{block_index} ({conflicting[0]} vs {clean_hash})")
+
+            def _slash_validator(hash_a: str, hash_b: str):
+                logger.error(f"[SLASHING] Equivocation detected! Validator {clean_miner} double-attested block #{block_index} ({hash_a} vs {hash_b})")
                 slash_info = {
                     "block_index": block_index,
-                    "hash_a": conflicting[0],
-                    "hash_b": clean_hash,
+                    "hash_a": hash_a,
+                    "hash_b": hash_b,
                     "timestamp": time.time(),
                     "slashed": True
                 }
                 self.slashed_validators[clean_miner] = slash_info
                 storage.save_slashed_validator(clean_miner, slash_info)
-                # Purge any pending unstake transactions from the slashed validator immediately & persist deletion
                 kept_pending = []
                 purged_hashes = []
                 for t in self.pending_transactions:
@@ -5878,13 +6000,27 @@ class Blockchain:
                     if hasattr(self, "_removed_mempool_hashes"):
                         self._removed_mempool_hashes.extend(purged_hashes)
                     self._save_state()
+
+            # Equivocation Detection vs Honest Reorg Protection:
+            # 1) If validator submits a non-canonical hash:
+            #    - If they ALREADY attested the canonical hash at this height -> proven equivocation -> SLASH.
+            #    - Otherwise (honest validator on a transient fork before reorg) -> reject WITHOUT poisoning attestation_ledger.
+            # 2) If validator submits the canonical hash -> record & verify against any prior conflicting hash.
+            if canonical_hash != clean_hash:
+                prior_hashes = [h.lower() for h in storage.get_validator_attestations(clean_miner, block_index)]
+                if canonical_hash in prior_hashes:
+                    storage.record_validator_attestation(clean_miner, block_index, clean_hash)
+                    _slash_validator(canonical_hash, clean_hash)
+                    return False, f"Equivocation detected on block #{block_index}! Validator stake has been slashed.", None
+                return False, "Block hash mismatch against canonical chain! (Fork or corrupted data)", None
+
+            prev_hashes = storage.record_validator_attestation(clean_miner, block_index, clean_hash)
+            conflicting = [h for h in prev_hashes if h.lower() != clean_hash.lower()]
+            if conflicting:
+                _slash_validator(conflicting[0], clean_hash)
                 return False, f"Equivocation detected on block #{block_index}! Validator stake has been slashed.", None
             if clean_miner in self.slashed_validators:
                 return False, "Validator has been slashed for equivocation.", None
-
-            target_block = self.chain[block_index]
-            if target_block.hash.lower() != clean_hash:
-                return False, "Block hash mismatch against canonical chain! (Fork or corrupted data)", None
 
             existing = self.nodes.get(clean_id)
             if existing and existing.get("is_genesis"):
@@ -5902,9 +6038,9 @@ class Blockchain:
             )
             target_block.attestations_count = total_att
 
-            # Post-Block Finality Checkpoint (Option A: 2/3 Quorum Finality)
+            # Post-Block Finality Checkpoint (Option A: 2/3 Quorum Finality; minimum 2 distinct validators to prevent solo-finality)
             eligible_validators = self.get_eligible_validators(exclude_miner="", block_index=block_index)
-            quorum_needed = max(1, math.ceil(len(eligible_validators) * (2.0 / 3.0))) if len(eligible_validators) > 2 else 1
+            quorum_needed = max(2, math.ceil(len(eligible_validators) * (2.0 / 3.0)))
             if total_att >= quorum_needed:
                 target_block.finalized = True
                 if block_index > self.finalized_height:
@@ -6028,6 +6164,8 @@ class Blockchain:
                         d["status"] = "confirmed"
                         d["confirmations"] = len(self.chain) - b.index
                         return d
+            if hasattr(self, "_evicted_mempool_txs") and target in self._evicted_mempool_txs:
+                return dict(self._evicted_mempool_txs[target])
             return None
 
     def get_chain_data(self) -> list:
@@ -6685,10 +6823,22 @@ class Blockchain:
                 pass
 
             self.nodes[clean_id] = node_info
+            self._prune_stale_nodes_locked(time.time())
             self._get_storage().save_nodes_only(self.nodes)
             return dict(node_info)
 
+    def _prune_stale_nodes_locked(self, now: float) -> int:
+        """Write-path stale node cleanup (> 600s inactive), safely beyond 90s/180s active validator windows."""
+        stale_keys = [
+            nid for nid, n in list(self.nodes.items())
+            if not n.get("is_genesis") and (now - float(n.get("last_seen", 0) or 0) > 600.0)
+        ]
+        for k in stale_keys:
+            self.nodes.pop(k, None)
+        return len(stale_keys)
+
     def get_nodes(self) -> List[dict]:
+        """Strictly read-only peer node directory (zero state mutation or DB writes on GET)."""
         with self.lock:
             self._load_state()
             db_nodes = self._get_storage().load_nodes_only()
@@ -6696,18 +6846,11 @@ class Blockchain:
                 self.nodes.update(db_nodes)
             self._init_default_nodes()
             now = time.time()
-            # Prune disconnected community nodes that stopped sending heartbeats (> 60 seconds)
-            stale_keys = [
-                nid for nid, n in list(self.nodes.items())
-                if not n.get("is_genesis") and (now - n.get("last_seen", 0) > 60)
-            ]
-            if stale_keys:
-                for k in stale_keys:
-                    self.nodes.pop(k, None)
-                self._get_storage().save_nodes_only(self.nodes)
 
             res = []
             for _n_id, n in self.nodes.items():
+                if not n.get("is_genesis") and (now - float(n.get("last_seen", 0) or 0) > 300.0):
+                    continue
                 copy_n = dict(n)
                 copy_n.pop("owner_public_key", None)
                 copy_n.pop("client_ip", None)
@@ -6720,7 +6863,7 @@ class Blockchain:
                         copy_n["role"] = "Peer Node (Unstaked)"
                 else:
                     copy_n["is_staked_validator"] = True
-                if not copy_n.get("is_genesis") and (now - copy_n.get("last_seen", 0) > 35):
+                if not copy_n.get("is_genesis") and (now - float(copy_n.get("last_seen", 0) or 0) > ACTIVE_MINER_TTL_SECONDS):
                     copy_n["status"] = "offline"
                 else:
                     copy_n["status"] = "online"
@@ -9507,14 +9650,24 @@ class Blockchain:
     # ══════════════════════════════════════════════════════════════════
     # v2.7.0 UTXO & ACCOUNT STATE SNAPSHOT SYNC (Decentralized Fast Sync)
     # ══════════════════════════════════════════════════════════════════
+    def _canonical_confirmed_balances(self) -> Dict[str, float]:
+        """Deterministic confirmed balances derived strictly from integer _confirmed_units_map."""
+        self._ensure_ledger_index()
+        return {
+            k: round(int(u) / ATOMIC_UNIT, 8)
+            for k, u in self._confirmed_units_map.items()
+            if k not in ("GENESIS_VAULT", "GENESIS")
+        }
+
     def compute_state_root(self) -> str:
         """
-        Computes deterministic SHA-256 state root over sorted balances, nonces, and BNS records.
+        Computes deterministic SHA-256 state root over canonical confirmed balances, nonces, and BNS records.
         Guarantees zero-trust state integrity across all decentralized nodes.
         """
         with self.lock:
             self._load_state()
-            sorted_balances = sorted((k, round(float(v), 8)) for k, v in self.balances.items())
+            canonical_bals = self._canonical_confirmed_balances()
+            sorted_balances = sorted((k, round(float(v), 8)) for k, v in canonical_bals.items())
             sorted_wallets = sorted((k, int(w.get("nonce", 0))) for k, w in self.wallets.items() if isinstance(w, dict))
             sorted_bns = sorted((k, str(v.get("owner", ""))) for k, v in self.bns_records.items() if isinstance(v, dict))
 
@@ -9528,13 +9681,12 @@ class Blockchain:
 
     def get_state_snapshot(self) -> dict:
         """
-        Exports a cryptographically verified snapshot of network state at current block height.
-        Allows fast-syncing nodes to verify state root and download only recent 1,000 blocks.
-        AUD17-02: Memoizes snapshot by (height, block_hash, total_transactions, bns_count) with 15s TTL
-        to prevent repeated full-ledger sorting and hashing CPU DoS.
+        Exports a deterministic snapshot of network state at current block height.
+        Includes canonical confirmed balances, replay signatures, stakes, burned/rewarded wallets, and bridge unlocks.
         """
         with self.lock:
             self._load_state()
+            self._ensure_ledger_index()
             tip = self.chain[-1] if self.chain else None
             height = tip.index if tip else 0
             block_hash = tip.hash if tip else ""
@@ -9544,6 +9696,7 @@ class Blockchain:
             if cached and cached.get("key") == cache_key and (now - cached.get("ts", 0.0)) < 15.0:
                 return dict(cached["data"])
 
+            canonical_bals = self._canonical_confirmed_balances()
             state_root = self.compute_state_root()
             snap_data = {
                 "protocol_version": Config.PROTOCOL_VERSION,
@@ -9551,10 +9704,22 @@ class Blockchain:
                 "snapshot_block_hash": block_hash,
                 "state_root": state_root,
                 "total_transactions": self.total_transactions,
-                "balances_count": len(self.balances),
-                "balances": dict(self.balances),
+                "balances_count": len(canonical_bals),
+                "balances": canonical_bals,
                 "wallets": dict(self.wallets),
                 "bns_records": dict(self.bns_records),
+                "used_signatures": sorted(self._confirmed_used_sigs),
+                "stakes": {k: int(v) for k, v in sorted(self._confirmed_stakes_map.items()) if v > 0},
+                "stake_timestamps": {
+                    k: float(v)
+                    for k, v in sorted(getattr(self, "_confirmed_stake_timestamps", {}).items())
+                    if self._confirmed_stakes_map.get(k, 0) > 0
+                },
+                "burned_wallets": sorted(self._confirmed_burned_wallets),
+                "rewarded_wallets": sorted(self._confirmed_rewarded_wallets),
+                "bridge_unlock_keys": sorted(
+                    f"{h}:{'' if li is None else li}" for (h, li) in self._confirmed_bridge_unlock_keys
+                ),
                 "created_at": now,
             }
             self._snapshot_cache = {"key": cache_key, "ts": now, "data": snap_data}
@@ -9563,8 +9728,8 @@ class Blockchain:
     def apply_verified_state_snapshot(self, snapshot_data: dict, require_authority_signature: bool = True) -> Tuple[bool, str]:
         """
         Applies and commits an audited state snapshot into local database.
-        Strictly verifies cryptographic authority signature, state_root integrity,
-        finite non-negative balances, and TOTAL_SUPPLY conservation before committing.
+        Strictly verifies cryptographic authority signature, monotonic height (anti-rollback),
+        state_root integrity, finite non-negative balances, and TOTAL_SUPPLY conservation before committing.
         """
         with self.lock:
             if not isinstance(snapshot_data, dict):
@@ -9580,6 +9745,11 @@ class Blockchain:
             if not isinstance(balances, dict) or not isinstance(wallets, dict) or not isinstance(bns, dict):
                 return False, "Malformed snapshot structure"
 
+            try:
+                snap_h = int(snapshot_data.get("snapshot_height", -1))
+            except (TypeError, ValueError):
+                return False, "Invalid snapshot_height"
+
             # Verify cryptographic authority signature over (snapshot_height, snapshot_block_hash, state_root)
             if require_authority_signature:
                 from config import Config
@@ -9590,11 +9760,16 @@ class Blockchain:
                     return False, "Snapshot rejected: missing cryptographic authority signature."
                 if auth_pub.lower() != expected_auth_pub.lower():
                     return False, "Snapshot rejected: untrusted authority public key."
-                snap_h = int(snapshot_data.get("snapshot_height", -1))
                 snap_bh = str(snapshot_data.get("snapshot_block_hash", "") or "").strip().lower()
                 auth_msg = f"LOCKTRACE_STATE_SNAPSHOT:{snap_h}:{snap_bh}:{declared_root}"
                 if not verify_signature(auth_pub, auth_msg, auth_sig):
                     return False, "Snapshot rejected: invalid ECDSA authority signature."
+
+            # Anti-rollback monotonicity guard: reject snapshots older than local tip, finalized height, or prior snapshot
+            local_tip_h = self.chain[-1].index if self.chain else -1
+            prev_snap_h = int((self._snapshot_base or {}).get("snapshot_height", -1))
+            if snap_h < 0 or snap_h < local_tip_h or snap_h < int(getattr(self, "finalized_height", -1)) or snap_h < prev_snap_h:
+                return False, f"Snapshot rejected: rollback to older height #{snap_h} is not allowed (local tip #{local_tip_h})."
 
             # Validate finite non-negative balances and TOTAL_SUPPLY conservation
             sanitized_balances: Dict[str, float] = {}
@@ -9629,6 +9804,41 @@ class Blockchain:
             if calc_root != declared_root:
                 return False, f"State root verification failed: {calc_root} != {declared_root}"
 
+            # Preserve & merge replay signatures, stakes, burned/rewarded wallets, and bridge unlocks across snapshot restore
+            self._ensure_ledger_index()
+            merged_used_sigs = set(self._confirmed_used_sigs)
+            for s in (snapshot_data.get("used_signatures") or []):
+                cs = _canonical_sig(str(s))
+                if cs:
+                    merged_used_sigs.add(cs)
+            merged_burned = set(self._confirmed_burned_wallets)
+            for a in (snapshot_data.get("burned_wallets") or []):
+                na = normalize_bct_address(str(a))
+                if na:
+                    merged_burned.add(na)
+            merged_rewarded = set(self._confirmed_rewarded_wallets)
+            for a in (snapshot_data.get("rewarded_wallets") or []):
+                na = normalize_bct_address(str(a))
+                if na:
+                    merged_rewarded.add(na)
+            merged_stakes = dict(self._confirmed_stakes_map)
+            for a, u in (snapshot_data.get("stakes") or {}).items():
+                na = normalize_bct_address(str(a))
+                if na and int(u) >= 0:
+                    merged_stakes[na] = int(u)
+            merged_stake_ts = dict(getattr(self, "_confirmed_stake_timestamps", {}))
+            for a, tsv in (snapshot_data.get("stake_timestamps") or {}).items():
+                na = normalize_bct_address(str(a))
+                if na:
+                    merged_stake_ts[na] = float(tsv)
+            merged_bridge_keys = set(self._confirmed_bridge_unlock_keys)
+            for item in (snapshot_data.get("bridge_unlock_keys") or []):
+                if isinstance(item, str) and ":" in item:
+                    eh, li_s = item.rsplit(":", 1)
+                    eh = eh.strip().lower()
+                    if eh:
+                        merged_bridge_keys.add((eh, int(li_s) if li_s.strip() != "" else None))
+
             self.balances = sanitized_balances
             self.wallets = dict(wallets)
             self.bns_records = dict(bns)
@@ -9638,9 +9848,16 @@ class Blockchain:
             snap_nonces = {k: int(w.get("nonce", 0)) for k, w in self.wallets.items() if isinstance(w, dict)}
             tip_hash = self.chain[-1].hash if self.chain else ""
             self._snapshot_base = {
+                "snapshot_height": snap_h,
                 "units": dict(snap_units),
                 "nonces": dict(snap_nonces),
                 "bns_records": dict(self.bns_records),
+                "used_signatures": set(merged_used_sigs),
+                "stakes": dict(merged_stakes),
+                "stake_timestamps": dict(merged_stake_ts),
+                "burned_wallets": set(merged_burned),
+                "rewarded_wallets": set(merged_rewarded),
+                "bridge_unlock_keys": set(merged_bridge_keys),
                 "chain_len": len(self.chain),
             }
             self._bns_index_key = (
@@ -9650,10 +9867,19 @@ class Blockchain:
             )
             self._confirmed_units_map = dict(snap_units)
             self._confirmed_nonces_map = dict(snap_nonces)
+            self._confirmed_used_sigs = set(merged_used_sigs)
+            self._confirmed_stakes_map = dict(merged_stakes)
+            self._confirmed_stake_timestamps = dict(merged_stake_ts)
+            self._confirmed_burned_wallets = set(merged_burned)
+            self._confirmed_rewarded_wallets = set(merged_rewarded)
+            self._confirmed_bridge_unlock_keys = set(merged_bridge_keys)
             self._confirmed_indexed_len = len(self.chain)
             self._confirmed_indexed_tip = tip_hash
             self._unit_balances_map = dict(snap_units)
             self._sender_nonce_map = dict(snap_nonces)
+            self._used_signatures_set = self._confirmed_used_sigs
+            self._burned_wallets_set = set(merged_burned)
+            self._rewarded_wallets_set = set(merged_rewarded)
             self._ledger_index_key = (
                 self._loaded_revision,
                 len(self.chain),

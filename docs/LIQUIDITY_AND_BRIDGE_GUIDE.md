@@ -37,28 +37,29 @@ LockTrace is an independent, non-custodial Layer-1 blockchain operating a hybrid
 
 ---
 
-## 2. Deploying `WrappedBCT.sol` on Base Mainnet
+## 2. Deploying `WrappedBlocTag.sol` on Base Mainnet
 
-The verified smart contract is located at [`contracts/WrappedBCT.sol`](../contracts/WrappedBCT.sol).
+The active verified Base Mainnet smart contract is located at [`contracts/WrappedBlocTag.sol`](../contracts/WrappedBlocTag.sol) (deployed at `0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28`, owned by 2-of-3 Gnosis Safe `0x59699Ae96C27164dd4f5c048c84d41662FcE8620`).
+> **Note:** `contracts/WrappedBCT.sol` is an archived legacy v1 prototype and is **unused on mainnet — do not deploy it**.
 
 ### Deployment Methods:
 
 #### Method A: Via Remix IDE (Browser - No CLI Needed)
 1. Open [Remix Ethereum IDE](https://remix.ethereum.org/).
-2. Create a new file in `contracts/` named `WrappedBCT.sol`.
-3. Copy and paste the entire code from [`contracts/WrappedBCT.sol`](../contracts/WrappedBCT.sol).
+2. Create a new file in `contracts/` named `WrappedBlocTag.sol`.
+3. Copy and paste the entire code from [`contracts/WrappedBlocTag.sol`](../contracts/WrappedBlocTag.sol).
 4. Go to the **Solidity Compiler** tab:
    - **Compiler Version:** `0.8.20` (or `0.8.24`)
    - **Enable Optimization:** Yes (200 runs)
-   - Click **Compile WrappedBCT.sol**
+   - Click **Compile WrappedBlocTag.sol**
 5. Go to the **Deploy & Run Transactions** tab:
    - **Environment:** Injected Provider - MetaMask
    - Ensure your MetaMask is connected to **Base Mainnet** (Chain ID: `8453`, RPC: `https://mainnet.base.org`).
-   - In the contract dropdown, select `WrappedBCT`.
+   - In the contract dropdown, select `WrappedBlocTag`.
    - Enter constructor parameters:
-     - `initialRelayer`: Your deployer address or the automated bridge operator address (`0x...`).
+     - `initialRelayer`: Your automated bridge relayer address (`0x...`, separate from Safe owner).
    - Click **Deploy** (Estimated Base network fee: $\approx \$0.05$).
-6. Save the deployed contract address (e.g. `0x1234...abcd`).
+6. Save the deployed contract address (active Base Mainnet: `0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28`).
 
 #### Method B: Via Thirdweb CLI / Hardhat
 ```bash
@@ -147,7 +148,7 @@ The web interface will automatically display your verified contract address, lin
 
 | Attack Vector | Protection Mechanism |
 | :--- | :--- |
-| **Double Minting** | `processedL1Transactions` mapping in `WrappedBCT.sol` prevents replay attacks; each L1 tx can only be minted once. |
+| **Double Minting** | `processedL1Transactions` mapping and M-of-N `requiredApprovals` quorum in `WrappedBlocTag.sol` prevent replay attacks; each L1 tx can only be minted once. |
 | **Fractional Reserve** | wBCT total supply can never exceed total BCT locked in `BCT_BRIDGE_VAULT_000000000000000000000000000000000`. |
 | **Unwrap Guarantee** | Anyone can burn wBCT at any time via `burnToBridge()` to unlock native BCT on Layer-1. |
 | **Slippage & MEV** | Uniswap v3 concentrated liquidity protects traders from front-running on Base L2. |

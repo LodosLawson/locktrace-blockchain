@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.27.2)
+LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.28.0)
 ============================================================================================
 Run your own independent archival validator, Proof-of-Work miner (Rust Rayon / Multi-Worker CPU),
 and cryptographically verified decentralized Web Wallet on Linux, macOS, or Windows with
@@ -55,7 +55,7 @@ logger = logging.getLogger("LockTraceNode")
 
 DEFAULT_SEED = "https://www.locktrace.space"
 FALLBACK_SEED = "http://129.151.205.219"
-VERSION = "2.27.2"
+VERSION = "2.28.0"
 
 # ═════════════════════════════════════════════════════════════════════
 # HIGH-PERFORMANCE MINING ENGINE (OPENCL GPU & MULTI-WORKER CPU)
@@ -1128,7 +1128,7 @@ class LockTraceNode:
         )
 
         with self.chain_lock:
-            # v2.27.2: snapshot_height is inclusive (tip.index); replay strictly post-snapshot blocks (idx > snapshot_height)
+            # v2.28.0: snapshot_height is inclusive (tip.index); replay strictly post-snapshot blocks (idx > snapshot_height)
             start_idx = 0
             if self.snapshot_height > 0 and self.snapshot_balances:
                 start_idx = int(self.snapshot_height) + 1
@@ -1767,8 +1767,13 @@ class LockTraceNode:
                 return 400, {"success": False, "message": f"Maximum single transfer limit is {max_tx:,.0f} BCT."}
             if sender == receiver or not _is_valid_bct_address(receiver):
                 return 400, {"success": False, "message": "Invalid recipient address or amount."}
+            if receiver.upper() in (TREASURY_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, "GENESIS_VAULT", "GENESIS"):
+                return 400, {"success": False, "message": "Direct transfers to system vault addresses are disabled."}
             amt_trim = f"{amount:.8f}".rstrip("0").rstrip(".") or "0"
             variants = [
+                f"TX:mainnet:{sender}:{receiver}:{amt_trim}",
+                f"TX:mainnet:{sender}:{receiver}:{amount}",
+                f"TX:mainnet:{sender}:{receiver}:{amount:.8f}",
                 f"{raw_sender}{raw_receiver}{amount}",
                 f"{raw_sender}{raw_receiver}{amt_trim}",
                 f"{raw_sender}{raw_receiver}{amount:.8f}",
@@ -3168,7 +3173,7 @@ class LockTraceNode:
         if not isinstance(balances, dict) or not isinstance(wallets, dict):
             return False
 
-        # v2.27.2: Enforce finite non-negative balances & TOTAL_SUPPLY conservation
+        # v2.28.0: Enforce finite non-negative balances & TOTAL_SUPPLY conservation
         total_bal = 0.0
         for _k, _v in balances.items():
             try:
@@ -3183,18 +3188,25 @@ class LockTraceNode:
             print(f" [WARN] State snapshot exceeds TOTAL_SUPPLY ({total_bal:.2f} > {TOTAL_SUPPLY})! Rejecting snapshot.")
             return False
 
-        # Verify Release Authority ECDSA signature when present (fail closed on forged signature)
+        # Strictly require Release Authority ECDSA signature (fail-closed; fall back to archival genesis sync)
         auth_sig = str(snap.get("authority_signature", "")).strip()
         auth_pub = str(snap.get("authority_public_key", "")).strip()
         snap_blk_hash = str(snap.get("snapshot_block_hash", "")).strip().lower()
-        if auth_sig or auth_pub:
-            if auth_pub.lower() != RELEASE_AUTHORITY_PUBKEY.lower():
-                print(" [WARN] State snapshot authority_public_key does not match RELEASE_AUTHORITY_PUBKEY! Rejecting.")
-                return False
-            snap_msg = f"LOCKTRACE_STATE_SNAPSHOT:{height}:{snap_blk_hash}:{declared_root}"
-            if not PureSecp256k1.verify_sha256(RELEASE_AUTHORITY_PUBKEY, snap_msg, auth_sig):
-                print(" [WARN] State snapshot ECDSA authority signature invalid! Rejecting.")
-                return False
+        if not auth_sig or not auth_pub:
+            print(" [WARN] State snapshot missing Release Authority ECDSA signature! Falling back to archival genesis sync.")
+            return False
+        if auth_pub.lower() != RELEASE_AUTHORITY_PUBKEY.lower():
+            print(" [WARN] State snapshot authority_public_key does not match RELEASE_AUTHORITY_PUBKEY! Rejecting.")
+            return False
+        snap_msg = f"LOCKTRACE_STATE_SNAPSHOT:{height}:{snap_blk_hash}:{declared_root}"
+        if not PureSecp256k1.verify_sha256(RELEASE_AUTHORITY_PUBKEY, snap_msg, auth_sig):
+            print(" [WARN] State snapshot ECDSA authority signature invalid! Rejecting.")
+            return False
+
+        # Anti-rollback monotonicity guard: reject snapshots older than local snapshot or synced height
+        if height <= int(getattr(self, "snapshot_height", 0) or 0) or height < int(getattr(self, "local_height", 0) or 0):
+            print(f" [WARN] State snapshot rollback rejected (snapshot #{height} < local #{self.local_height}).")
+            return False
 
         sorted_balances = sorted((k, round(float(v), 8)) for k, v in balances.items())
         sorted_wallets = sorted((k, int(w.get("nonce", 0))) for k, w in wallets.items() if isinstance(w, dict))
@@ -3224,12 +3236,12 @@ class LockTraceNode:
             self.local_height = max(0, height - 1000)
 
         self._persist_snapshot_state()
-        print(f"\n [FAST SYNC v2.27.2] Verified Decentralized State Root @ Height #{height} ({declared_root[:12]}...). Baseline persisted ({len(self.snapshot_balances)} accounts).")
+        print(f"\n [FAST SYNC v2.28.0] Verified Decentralized State Root @ Height #{height} ({declared_root[:12]}...). Baseline persisted ({len(self.snapshot_balances)} accounts).")
         return True
 
     def verify_own_integrity(self, manifest: Optional[dict] = None) -> tuple:
         """
-        v2.27.2: Cryptographically verifies this node_runner.py file against the Release Authority-signed
+        v2.28.0: Cryptographically verifies this node_runner.py file against the Release Authority-signed
         node_integrity.json manifest (SECP256k1 ECDSA + LF-normalized SHA-256 + version parity).
         """
         node_path = os.path.abspath(__file__)
@@ -3249,7 +3261,7 @@ class LockTraceNode:
 
     def reorg_to_common_ancestor(self, max_rollback: int = 32) -> bool:
         """
-        v2.27.2: Fork-Choice / Reorg Recovery.
+        v2.28.0: Fork-Choice / Reorg Recovery.
         When a newly fetched block fails previous_hash linkage against our local tip, walks back up to
         max_rollback blocks against the seed chain to find the common ancestor, prunes orphaned blocks,
         and resets local_height for clean re-sync.
@@ -3289,7 +3301,7 @@ class LockTraceNode:
                 self.snapshot_nonces = {}
         if pruned > 0:
             self._persist_local_chain()
-            print(f" [REORG RECOVERY v2.27.2] Rolled back {pruned} orphaned block(s) to common ancestor #{common_idx}.")
+            print(f" [REORG RECOVERY v2.28.0] Rolled back {pruned} orphaned block(s) to common ancestor #{common_idx}.")
         return pruned > 0
 
     def sync_chain(self):

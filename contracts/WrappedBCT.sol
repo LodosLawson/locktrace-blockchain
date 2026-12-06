@@ -2,11 +2,26 @@
 pragma solidity ^0.8.20;
 
 /**
- * @title Wrapped Blockchain Trace (wBCT)
+ * ============================================================================
+ * @deprecated LEGACY / UNUSED ON MAINNET — DO NOT DEPLOY!
+ * ============================================================================
+ * This file (`WrappedBCT.sol`) is an archived v1 prototype kept solely for
+ * historical reference. It is NOT deployed on Base Mainnet or any production
+ * network.
+ *
+ * ACTIVE PRODUCTION MAINNET CONTRACT:
+ *   - Source   : contracts/WrappedBlocTag.sol
+ *   - Network  : Base Mainnet (Chain ID 8453)
+ *   - Address  : 0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28
+ *   - Owner    : 2-of-3 Gnosis Safe Multisig (0x59699Ae96C27164dd4f5c048c84d41662FcE8620)
+ *   - Security : Native M-of-N Multi-Relayer Quorum (`requiredApprovals`),
+ *                strict `onlyBridgeRelayer` separation, zero `pause()`,
+ *                zero blacklists, zero artificial mint caps.
+ * ============================================================================
+ *
+ * @title Wrapped Blockchain Trace (wBCT) [LEGACY ARCHIVED v1]
  * @author LockTrace Decentralized Engineering Team
- * @notice Official 1:1 cross-chain ERC-20 representation of native LockTrace (BCT).
- *         Enables decentralized trading on Uniswap, PancakeSwap, and EVM lending protocols.
- *         Deployed on Base Mainnet, Arbitrum One, and Ethereum.
+ * @notice Archived v1 ERC-20 prototype superseded by `contracts/WrappedBlocTag.sol`.
  */
 
 interface IERC20 {

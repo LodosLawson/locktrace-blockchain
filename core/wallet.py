@@ -59,6 +59,10 @@ class Wallet:
             self.mnemonic = generate_mnemonic()
             pk_hex = mnemonic_to_private_key(self.mnemonic, passphrase=passphrase)
 
+        priv_int_check = int(pk_hex, 16)
+        if priv_int_check < 1 or priv_int_check >= SECP256K1_ORDER:
+            raise ValueError("Invalid private key: value out of SECP256k1 curve order bounds (1 <= k < n).")
+
         self._priv_hex = pk_hex
         priv_bytes = binascii.unhexlify(pk_hex)
 

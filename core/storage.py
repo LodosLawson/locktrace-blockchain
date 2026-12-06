@@ -827,6 +827,17 @@ class SQLiteStorage:
         finally:
             conn.close()
 
+    def get_validator_attestations(self, miner_address: str, block_index: int) -> List[str]:
+        """Read-only lookup of hashes previously attested by a validator at a given block height."""
+        conn = self._connect()
+        try:
+            return [r["block_hash"] for r in conn.execute(
+                "SELECT block_hash FROM attestation_ledger WHERE miner_address = ? AND block_index = ?;",
+                (str(miner_address), int(block_index)),
+            ).fetchall()]
+        finally:
+            conn.close()
+
     def record_validator_attestation(self, miner_address: str, block_index: int, block_hash: str) -> List[str]:
         """F-03: Persist every (wallet, height, hash) a validator signed; returns previously signed hashes for that height."""
         conn = self._connect()

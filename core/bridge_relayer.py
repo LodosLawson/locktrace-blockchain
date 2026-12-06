@@ -222,7 +222,7 @@ class BridgeRelayer:
                 SELECT bridge_id, direction, status, bct_address, evm_address,
                        net_amount, tx_hash_l1, created_at, COALESCE(retry_count, 0) AS retry_count
                 FROM bridge_transactions
-                WHERE status = 'LOCKED'
+                WHERE status IN ('LOCKED', 'PENDING_CONFIRMATION')
                   AND direction = 'L1_TO_EVM'
                   AND (tx_hash_evm IS NULL OR tx_hash_evm = '')
                   AND tx_hash_l1 IS NOT NULL
@@ -300,6 +300,10 @@ class BridgeRelayer:
                         logger.info(f"Bridge {bridge_id}: L1 lock tx {clean_l1[:16]}... not yet sealed in a block. Deferring mint.")
                         self._defer_without_penalty(bridge_id, 15.0)
                     continue
+
+                # Promote PENDING_CONFIRMATION -> LOCKED once sealed in an L1 block
+                if str(r["status"] or "").upper() == "PENDING_CONFIRMATION":
+                    self._set_status(bridge_id, "LOCKED", "")
 
                 # Strict 1:1 Proof-of-Reserve invariant: verify recipient is BRIDGE_VAULT and cap mint <= actual vault credit
                 from core.bridge import BRIDGE_VAULT_ADDRESS

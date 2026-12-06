@@ -332,18 +332,14 @@ def resolve_authenticated_action(data: dict, expected_address: str, canonical_pa
 
         signed_payload = ""
         verified_ok = False
-        if client_ts is not None:
-            ts_val = safe_float(client_ts)
-            if ts_val is None or abs(time.time() - ts_val) > 300:
-                return False, 401, "Signature timestamp expired or invalid.", "", "", ""
-        elif not require_nonce and client_nonce is None:
-            return False, 401, "Signature timestamp is required to prevent off-chain replay attacks.", "", "", ""
+        if client_ts is None:
+            return False, 401, "Signature timestamp is required to prevent replay attacks.", "", "", ""
+        ts_val = safe_float(client_ts)
+        if ts_val is None or abs(time.time() - ts_val) > 300:
+            return False, 401, "Signature timestamp expired or invalid.", "", "", ""
 
         for cand in candidates:
-            if client_ts is not None:
-                cand_signed = f"{cand}:{client_ts}:{expected_nonce}" if client_nonce is not None else f"{cand}:{client_ts}"
-            else:
-                cand_signed = f"{cand}:{expected_nonce}" if client_nonce is not None or require_nonce else cand
+            cand_signed = f"{cand}:{client_ts}:{expected_nonce}" if client_nonce is not None else f"{cand}:{client_ts}"
             if verify_signature(pub_hex, cand_signed, client_sig):
                 signed_payload = cand_signed
                 verified_ok = True
@@ -406,17 +402,50 @@ def _is_tor_exit_ip(ip: str) -> bool:
     return ip in _TOR_EXIT_SET
 
 
+def _normalize_rate_limit_ip(ip: str) -> str:
+    """Normalizes IPv6 client addresses to /64 prefix to prevent interface-ID rotation bypasses."""
+    raw = (ip or "").strip()
+    if not raw or raw in _ABUSE_WHITELIST:
+        return raw
+    try:
+        import ipaddress as _ipaddr
+        obj = _ipaddr.ip_address(raw)
+        if isinstance(obj, _ipaddr.IPv6Address):
+            if obj.ipv4_mapped:
+                return str(obj.ipv4_mapped)
+            net = _ipaddr.IPv6Network(f"{raw}/64", strict=False)
+            return f"v6:{net.network_address}/64"
+        return str(obj)
+    except Exception:
+        return raw
+
+
+def _prune_bounded_dict(d: dict, max_entries: int, is_expired_fn) -> None:
+    """Prunes expired entries first, then evicts only oldest excess entries (never .clear())."""
+    if len(d) <= max_entries:
+        return
+    expired = [k for k, v in list(d.items()) if is_expired_fn(v)]
+    for k in expired:
+        d.pop(k, None)
+    if len(d) > max_entries:
+        target = max(1, int(max_entries * 0.9))
+        excess = len(d) - target
+        for k in list(d.keys())[:excess]:
+            d.pop(k, None)
+
+
 def _is_ip_jailed(ip: str) -> float:
     """Returns remaining jail seconds if IP is currently auto-jailed, else 0.0."""
     if not ip or ip in _ABUSE_WHITELIST:
         return 0.0
+    norm_ip = _normalize_rate_limit_ip(ip)
     now = time.time()
     with _ABUSE_SHIELD_LOCK:
-        exp = _ABUSE_JAIL_UNTIL.get(ip, 0.0)
+        exp = _ABUSE_JAIL_UNTIL.get(norm_ip, 0.0)
         if exp > now:
             return exp - now
         if exp:
-            _ABUSE_JAIL_UNTIL.pop(ip, None)
+            _ABUSE_JAIL_UNTIL.pop(norm_ip, None)
     return 0.0
 
 
@@ -424,45 +453,42 @@ def _record_abuse_signal(ip: str, status_code: int):
     """Automatically jails IPs exhibiting automated auth fuzzing, rate-limit hammering, or endpoint scanning."""
     if not ip or ip in _ABUSE_WHITELIST:
         return
-    if status_code not in (401, 403, 404, 405, 409, 429):
+    if status_code not in (401, 403, 404, 405, 429):
         return
+    norm_ip = _normalize_rate_limit_ip(ip)
     now = time.time()
     cutoff = now - 60.0
     with _ABUSE_SHIELD_LOCK:
-        # Bounded memory protection against IP-spoofing OOM
-        if len(_ABUSE_AUTH_HITS) > 10000:
-            _ABUSE_AUTH_HITS.clear()
-        if len(_ABUSE_SCAN_HITS) > 10000:
-            _ABUSE_SCAN_HITS.clear()
-        if len(_ABUSE_RL_HITS) > 10000:
-            _ABUSE_RL_HITS.clear()
-        if len(_ABUSE_JAIL_UNTIL) > 10000:
-            _ABUSE_JAIL_UNTIL.clear()
+        # Bounded memory protection without wiping active jail records
+        _prune_bounded_dict(_ABUSE_AUTH_HITS, 10000, lambda arr: not arr or arr[-1] <= cutoff)
+        _prune_bounded_dict(_ABUSE_SCAN_HITS, 10000, lambda arr: not arr or arr[-1] <= cutoff)
+        _prune_bounded_dict(_ABUSE_RL_HITS, 10000, lambda arr: not arr or arr[-1] <= cutoff)
+        _prune_bounded_dict(_ABUSE_JAIL_UNTIL, 10000, lambda exp: exp <= now)
 
-        if status_code in (401, 403, 409):
-            hits = [t for t in _ABUSE_AUTH_HITS.get(ip, []) if t > cutoff]
+        if status_code in (401, 403):
+            hits = [t for t in _ABUSE_AUTH_HITS.get(norm_ip, []) if t > cutoff]
             hits.append(now)
-            _ABUSE_AUTH_HITS[ip] = hits
+            _ABUSE_AUTH_HITS[norm_ip] = hits
             if len(hits) >= 10:
-                _ABUSE_JAIL_UNTIL[ip] = now + 900.0  # 15 min auto-jail
-                _ABUSE_AUTH_HITS.pop(ip, None)
-                logger.warning(f"[ABUSE_SHIELD] Auto-jailed IP {ip} for 15m ({len(hits)} auth/nonce failures in 60s)")
+                _ABUSE_JAIL_UNTIL[norm_ip] = now + 900.0  # 15 min auto-jail
+                _ABUSE_AUTH_HITS.pop(norm_ip, None)
+                logger.warning(f"[ABUSE_SHIELD] Auto-jailed IP {norm_ip} for 15m ({len(hits)} auth failures in 60s)")
         elif status_code == 429:
-            hits = [t for t in _ABUSE_RL_HITS.get(ip, []) if t > cutoff]
+            hits = [t for t in _ABUSE_RL_HITS.get(norm_ip, []) if t > cutoff]
             hits.append(now)
-            _ABUSE_RL_HITS[ip] = hits
+            _ABUSE_RL_HITS[norm_ip] = hits
             if len(hits) >= 8:
-                _ABUSE_JAIL_UNTIL[ip] = now + 900.0  # 15 min auto-jail
-                _ABUSE_RL_HITS.pop(ip, None)
-                logger.warning(f"[ABUSE_SHIELD] Auto-jailed IP {ip} for 15m ({len(hits)} rate-limit violations in 60s)")
+                _ABUSE_JAIL_UNTIL[norm_ip] = now + 900.0  # 15 min auto-jail
+                _ABUSE_RL_HITS.pop(norm_ip, None)
+                logger.warning(f"[ABUSE_SHIELD] Auto-jailed IP {norm_ip} for 15m ({len(hits)} rate-limit violations in 60s)")
         elif status_code in (404, 405):
-            hits = [t for t in _ABUSE_SCAN_HITS.get(ip, []) if t > cutoff]
+            hits = [t for t in _ABUSE_SCAN_HITS.get(norm_ip, []) if t > cutoff]
             hits.append(now)
-            _ABUSE_SCAN_HITS[ip] = hits
+            _ABUSE_SCAN_HITS[norm_ip] = hits
             if len(hits) >= 30:
-                _ABUSE_JAIL_UNTIL[ip] = now + 600.0  # 10 min auto-jail
-                _ABUSE_SCAN_HITS.pop(ip, None)
-                logger.warning(f"[ABUSE_SHIELD] Auto-jailed scanner IP {ip} for 10m ({len(hits)} 404/405 hits in 60s)")
+                _ABUSE_JAIL_UNTIL[norm_ip] = now + 600.0  # 10 min auto-jail
+                _ABUSE_SCAN_HITS.pop(norm_ip, None)
+                logger.warning(f"[ABUSE_SHIELD] Auto-jailed scanner IP {norm_ip} for 10m ({len(hits)} 404/405 hits in 60s)")
 
 
 @app.before_request
@@ -496,12 +522,8 @@ def before_request():
 @app.after_request
 def after_request(response):
     if request.path.startswith(("/api/", "/p2p/")):
-        # Do not penalize legitimate retryable 409 responses (bridge confirmation polling / stale PoW blocks)
-        is_benign_409 = (
-            response.status_code == 409
-            and request.path in ("/api/v1/bridge/claim_burn", "/api/v1/mining/submit")
-        )
-        if not is_benign_409:
+        # Do not penalize retryable 409 conflict responses (nonce races, bridge polling, stale PoW) with IP-wide NAT jails
+        if response.status_code != 409:
             _record_abuse_signal(get_client_ip(), response.status_code)
     duration = time.time() - getattr(g, "start_time", time.time())
     response.headers["X-Request-ID"] = getattr(g, "request_id", "unknown")
@@ -1082,6 +1104,7 @@ _stats_cache_lock = threading.Lock()
 @app.route("/api/v1/health", methods=["GET"])
 def api_health():
     check = _inspect_local_frontend_integrity()
+    sol_ok, _sol_neg = blockchain.check_solvency_quick()
     return api_response(True, data={
         "status": "healthy",
         "version": Config.PROTOCOL_VERSION,
@@ -1094,6 +1117,7 @@ def api_health():
         "frontend_verified": bool(check.get("verified")),
         "frontend_sha256": check.get("actual_index_sha256", ""),
         "chain_valid": blockchain.is_chain_valid(),
+        "solvency_ok": sol_ok,
     })
 
 
@@ -1540,8 +1564,9 @@ def api_get_human_challenge():
     if not check_rate_limit("human_challenge", limit=30, window_seconds=60):
         return api_response(False, message="Too many verification challenge requests. Please wait.", status=429)
     ip = get_client_ip()
+    norm_ip = _normalize_rate_limit_ip(ip)
     with _HUMAN_CHALLENGE_LOCK:
-        recent_creates = len(_prune_ip_window(_WALLET_CREATE_IP_HISTORY, ip, 86400.0))
+        recent_creates = len(_prune_ip_window(_WALLET_CREATE_IP_HISTORY, norm_ip, 86400.0))
     # Adaptive difficulty: effortless for normal humans (14 bits ~0.1s), progressively harder for rapid multi-account bursts
     if recent_creates < 2:
         diff_bits = 14
@@ -1587,25 +1612,25 @@ def api_create_wallet():
             if public_key_to_address(client_pubkey) != client_address:
                 return api_response(False, message="Public key does not match wallet address.", status=400)
 
-            # Anti-Sybil Welcome Bonus Cap: Atomically reserve IP slot inside lock BEFORE register_wallet() (prevents TOCTOU race)
+            # Anti-Sybil Welcome Bonus Cap: Atomically reserve IP/64 slot inside lock BEFORE register_wallet() (prevents TOCTOU & IPv6 rotation)
             max_bonus_24h = max(0, int(getattr(Config, "WELCOME_BONUS_MAX_PER_IP_24H", 1)))
             now_reserve = time.time()
+            norm_ip = _normalize_rate_limit_ip(ip)
+            cutoff_24h = now_reserve - 86400.0
             with _HUMAN_CHALLENGE_LOCK:
-                if len(_WALLET_BONUS_IP_HISTORY) > 20000:
-                    _WALLET_BONUS_IP_HISTORY.clear()
-                if len(_WALLET_CREATE_IP_HISTORY) > 20000:
-                    _WALLET_CREATE_IP_HISTORY.clear()
-                bonus_recent = _prune_ip_window(_WALLET_BONUS_IP_HISTORY, ip, 86400.0)
+                _prune_bounded_dict(_WALLET_BONUS_IP_HISTORY, 20000, lambda arr: not arr or arr[-1] <= cutoff_24h)
+                _prune_bounded_dict(_WALLET_CREATE_IP_HISTORY, 20000, lambda arr: not arr or arr[-1] <= cutoff_24h)
+                bonus_recent = _prune_ip_window(_WALLET_BONUS_IP_HISTORY, norm_ip, 86400.0)
                 allow_bonus = (len(bonus_recent) < max_bonus_24h) and (not _is_tor_exit_ip(ip))
                 if allow_bonus:
-                    _WALLET_BONUS_IP_HISTORY.setdefault(ip, []).append(now_reserve)
+                    _WALLET_BONUS_IP_HISTORY.setdefault(norm_ip, []).append(now_reserve)
 
             success, message = blockchain.register_wallet(client_address, client_pubkey, grant_welcome_bonus=allow_bonus)
             if success:
                 with _HUMAN_CHALLENGE_LOCK:
-                    _WALLET_CREATE_IP_HISTORY.setdefault(ip, []).append(time.time())
+                    _WALLET_CREATE_IP_HISTORY.setdefault(norm_ip, []).append(time.time())
                 final_msg = message if allow_bonus else "Wallet registered! Free 1.00 BCT welcome bonus is limited to 1 per IP every 24h to prevent abuse."
-                logger.info(f"Non-Custodial Account Registered: {client_address} (ip={ip}, bonus={allow_bonus})")
+                logger.info(f"Non-Custodial Account Registered: {client_address} (ip={norm_ip}, bonus={allow_bonus})")
                 return api_response(True, message=final_msg, data={
                     "address": client_address,
                     "public_key": client_pubkey,
@@ -1615,7 +1640,7 @@ def api_create_wallet():
                 }, status=201)
             if allow_bonus:
                 with _HUMAN_CHALLENGE_LOCK:
-                    arr = _WALLET_BONUS_IP_HISTORY.get(ip)
+                    arr = _WALLET_BONUS_IP_HISTORY.get(norm_ip)
                     if arr and now_reserve in arr:
                         arr.remove(now_reserve)
             return api_response(False, message=message, status=400)
@@ -1761,14 +1786,13 @@ def api_transaction():
     amount = round(amount, 8)
     amt_str_trim = f"{amount:.8f}".rstrip("0").rstrip(".") or "0"
     canonical_variants = list(dict.fromkeys([
+        f"TX:{Config.NETWORK_NAME}:{sender}:{receiver}:{amt_str_trim}",
         f"TX:{Config.NETWORK_NAME}:{sender}:{receiver}:{amount}",
         f"TX:{Config.NETWORK_NAME}:{sender}:{receiver}:{amount:.8f}",
         f"{sender}{receiver}{amount}",
         f"{sender}{receiver}{amt_str_trim}",
         f"{sender}{receiver}{amount:.8f}",
         f"{sender}{receiver}{amount_raw}",
-        f"{sender}{raw_receiver}{amount}",
-        f"{sender}{raw_receiver}{amt_str_trim}",
     ]))
     auth_ok, auth_status, auth_err, signature, pub_key, signed_payload = resolve_authenticated_action(
         data, sender, canonical_variants, require_nonce=True
@@ -1790,13 +1814,14 @@ def api_transaction():
     )
 
     if success:
-        logger.info(f"Transaction Confirmed: {tx_info['tx_hash'][:16]} {sender[:8]}->{receiver[:8]} {amount} BCT")
+        is_mempool_tx = (tx_info or {}).get("status") == "mempool"
+        logger.info(f"Transaction {'Broadcast (Mempool)' if is_mempool_tx else 'Confirmed'}: {tx_info['tx_hash'][:16]} {sender[:8]}->{receiver[:8]} {amount} BCT")
         if push_service and receiver:
             try:
                 push_service.send_push_to_wallet(
                     receiver,
-                    title=f"🎉 +{amount:.4f} BCT Alındı!",
-                    body=f"{sender[:8]}... adresinden transfer hesabınıza ulaştı.",
+                    title=(f"⏳ +{amount:.4f} BCT Gelen Transfer (Onay Bekliyor)" if is_mempool_tx else f"🎉 +{amount:.4f} BCT Alındı!"),
+                    body=(f"{sender[:8]}... adresinden transfer mempool'a ulaştı, blok onayı bekleniyor." if is_mempool_tx else f"{sender[:8]}... adresinden transfer hesabınıza ulaştı."),
                     url="/#cuzdanim",
                     category="transfer"
                 )
@@ -2498,10 +2523,11 @@ def api_register_node():
             timestamp=ts_exact,
             hashrate_hs=hashrate_hs,
             client_ip=get_client_ip(),
+            require_auth_for_new=True,
         )
     except PermissionError as pe:
         logger.warning(f"Node registration rejected: {pe}")
-        return api_response(False, message="Node authentication failed: Node ID is registered to another cryptographic key.", status=403)
+        return api_response(False, message="Node authentication failed: valid ECDSA signature matching miner_address is required.", status=403)
     logger.info(f"Node Registered / Heartbeat: {node_info['name']} [{node_info['node_id']}] (verified={node_info.get('auth_verified')})")
     return api_response(True, message="Node registered successfully in LockTrace network", data=node_info, status=201)
 
@@ -2643,9 +2669,6 @@ def api_validator_stake():
         f"VALIDATOR_STAKE:{sender}:{amount}",
         f"VALIDATOR_STAKE:{sender}:{amt_str_trim}",
         f"VALIDATOR_STAKE:{sender}:{amt_int}",
-        f"{sender}{VALIDATOR_STAKE_VAULT_ADDRESS}{amount}",
-        f"{sender}{VALIDATOR_STAKE_VAULT_ADDRESS}{amt_str_trim}",
-        f"{sender}{VALIDATOR_STAKE_VAULT_ADDRESS}{amt_int}",
         f"VALIDATOR_STAKE:{sender}:{amount:.8f}",
     ]))
 
@@ -4620,52 +4643,14 @@ def api_trade_config():
 
 @app.route("/api/v1/trade/buy", methods=["POST"])
 def api_trade_buy():
-    if not check_rate_limit("trade_buy", limit=15, window_seconds=60):
-        return api_response(False, message="Too many requests. Please wait.", status=429)
-    data = request.get_json(silent=True) or {}
-    buyer_address = str(data.get("buyer_address", "") or "").strip()
-    fiat_amount = safe_float(data.get("fiat_amount", 0.0), default=0.0)
-    currency = str(data.get("currency", "USD") or "USD").strip().upper()[:8]
-    session_token = str(data.get("session_token", "") or "").strip()[:128]
-
-    if not buyer_address or not is_valid_bct_address(buyer_address):
-        return api_response(False, message="Valid recipient BCT wallet address is required.", status=400)
-
-    success, message, receipt = blockchain.execute_fiat_purchase(
-        buyer_address=buyer_address,
-        fiat_amount=fiat_amount,
-        currency=currency,
-        payment_ref=session_token,
-        bct_per_usd=Config.BCT_PER_USD,
-    )
-    if not success:
-        return api_response(False, message=message, status=400)
-    return api_response(True, message=message, data=receipt, status=201)
+    # Permanently disabled; if ever re-enabled, MUST enforce resolve_authenticated_action() first.
+    return api_response(False, message="Fiat trade endpoints are permanently disabled.", status=410)
 
 
 @app.route("/api/v1/trade/sell", methods=["POST"])
 def api_trade_sell():
-    if not check_rate_limit("trade_sell", limit=15, window_seconds=60):
-        return api_response(False, message="Too many requests. Please wait.", status=429)
-    data = request.get_json(silent=True) or {}
-    seller_address = str(data.get("seller_address", "") or "").strip()
-    bct_amount = safe_float(data.get("bct_amount", 0.0), default=0.0)
-    currency = str(data.get("currency", "USD") or "USD").strip().upper()[:8]
-    payout_info = str(data.get("payout_info", "") or "").strip()[:128]
-
-    if not seller_address or not is_valid_bct_address(seller_address):
-        return api_response(False, message="Valid seller BCT wallet address is required.", status=400)
-
-    success, message, receipt = blockchain.execute_fiat_sale(
-        seller_address=seller_address,
-        bct_amount=bct_amount,
-        payout_info=payout_info,
-        currency=currency,
-        bct_per_usd=Config.BCT_PER_USD,
-    )
-    if not success:
-        return api_response(False, message=message, status=400)
-    return api_response(True, message=message, data=receipt, status=201)
+    # Permanently disabled; if ever re-enabled, MUST enforce resolve_authenticated_action() first.
+    return api_response(False, message="Fiat trade endpoints are permanently disabled.", status=410)
 
 
 @app.route("/api/v1/trade/orders/<address>", methods=["GET"])
@@ -4956,10 +4941,13 @@ def api_bridge_create_order():
     if not ok_auth:
         return api_response(False, message=auth_err or "Wallet signature required to create bridge orders.", status=auth_status)
 
+    l1_confirmed = False
     if direction == "L1_TO_EVM" and tx_hash_l1:
         ok_lock, lock_err = _verify_l1_bridge_lock_tx(tx_hash_l1, bct_address, amount_bct, allow_mempool=True)
         if not ok_lock:
             return api_response(False, message=lock_err, status=400)
+        tx_obj_chk = blockchain.get_tx_by_hash(tx_hash_l1)
+        l1_confirmed = bool(tx_obj_chk and str(tx_obj_chk.get("status", "")).lower() == "confirmed")
     elif direction == "EVM_TO_L1" and tx_hash_evm:
         return api_response(False, message="EVM burn claims must be submitted via /api/v1/bridge/claim_burn for on-chain Base verification.", status=400)
 
@@ -4970,7 +4958,8 @@ def api_bridge_create_order():
         amount_bct=amount_bct,
         chain=chain,
         tx_hash_l1=tx_hash_l1,
-        tx_hash_evm=tx_hash_evm
+        tx_hash_evm=tx_hash_evm,
+        l1_confirmed=l1_confirmed,
     )
 
     if not result.get("success"):
@@ -4982,18 +4971,29 @@ def api_bridge_create_order():
 
 @app.route("/api/v1/bridge/status/<bridge_id>", methods=["GET"])
 def api_bridge_get_status(bridge_id: str):
+    if not check_rate_limit("bridge_status", limit=60, window_seconds=60):
+        return api_response(False, message="Bridge status query rate limit exceeded.", status=429)
     clean_id = (bridge_id or "").strip()
     st = bridge_manager.get_bridge_status(clean_id)
     if not st:
         return api_response(False, message="Bridge transaction not found.", status=404)
-    return api_response(True, data=st)
+    safe_st = dict(st)
+    safe_st.pop("error_message", None)
+    return api_response(True, data=safe_st)
 
 
 @app.route("/api/v1/bridge/history/<address>", methods=["GET"])
 def api_bridge_get_history(address: str):
+    if not check_rate_limit("bridge_history", limit=60, window_seconds=60):
+        return api_response(False, message="Bridge history query rate limit exceeded.", status=429)
     clean_addr = (address or "").strip()
     history = bridge_manager.get_history_by_address(clean_addr)
-    return api_response(True, data={"orders": history, "total": len(history)})
+    safe_history = []
+    for item in history:
+        d = dict(item)
+        d.pop("error_message", None)
+        safe_history.append(d)
+    return api_response(True, data={"orders": safe_history, "total": len(safe_history)})
 
 
 @app.route("/api/v1/bridge/base-transactions", methods=["GET"])
@@ -5166,19 +5166,10 @@ def api_bridge_claim_burn():
             else (req_log_idx if req_log_idx is not None else 0)
         )
 
-        # 0. Check if this (evm_tx_hash, resolved_log_idx) has already been unlocked on-chain (under blockchain.lock)
-        already_done = False
+        # 0. O(1) indexed check if this (evm_tx_hash, resolved_log_idx) has already been unlocked on-chain
         with blockchain.lock:
             blockchain._load_state(sweep_overdue=False)
-            for block in blockchain.chain:
-                for tx in block.transactions:
-                    if tx.tx_type == "bridge_unlock" and isinstance(tx.extra_data, dict) and str(tx.extra_data.get("evm_tx_hash", "")).lower() == evm_tx_hash:
-                        ex_li = tx.extra_data.get("evm_log_index")
-                        if ex_li is None or int(ex_li) == resolved_log_idx:
-                            already_done = True
-                            break
-                if already_done:
-                    break
+            already_done, _already_mempool = blockchain.has_bridge_unlock(evm_tx_hash, resolved_log_idx)
         if already_done:
             with bridge_manager._get_connection() as conn:
                 conn.execute(
@@ -5195,9 +5186,9 @@ def api_bridge_claim_burn():
             }, status=200)
 
         if not verified:
-            # Allow admin key override only if network is offline and caller has admin key
-            if event_data.get("network_error") and _require_admin_api_key():
-                logger.warning(f"Bridge unlock granted via ADMIN_API_KEY override for {evm_tx_hash}")
+            if event_data.get("network_error"):
+                # Fail-closed: NEVER unlock L1 funds without cryptographic on-chain Base receipt verification
+                return api_response(False, data={"retryable": True}, message=f"Base RPC temporarily unreachable ({v_msg}). Please retry shortly.", status=503)
             elif is_transient_bridge_error(v_msg) or "confirmation" in v_msg.lower() or event_data.get("confirmations") is not None:
                 # Only persist PENDING order when the Base BurnedToBridge log itself was decoded & verified
                 bridge_id = ""

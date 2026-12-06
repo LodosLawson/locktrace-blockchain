@@ -451,6 +451,7 @@ class BridgeManager:
         tx_hash_evm: str = "",
         allow_verified_burn_override: bool = False,
         evm_log_index: int = 0,
+        l1_confirmed: bool = True,
     ) -> Dict[str, Any]:
         """
         Registers an intent or record to bridge BCT <-> wBCT.
@@ -525,7 +526,10 @@ class BridgeManager:
         if direction == "EVM_TO_L1":
             status = "BURNED" if tx_hash_evm else "PENDING"
         else:
-            status = "LOCKED" if tx_hash_l1 else "PENDING"
+            if tx_hash_l1:
+                status = "LOCKED" if l1_confirmed else "PENDING_CONFIRMATION"
+            else:
+                status = "PENDING"
 
         try:
             with self._get_connection() as conn:
@@ -625,11 +629,21 @@ class BridgeManager:
         return {"success": True, "bridge_id": bridge_id, "status": "LOCKED"}
 
     def complete_bridge(self, bridge_id: str, tx_hash_evm: str = "", tx_hash_l1: str = "") -> Dict[str, Any]:
-        """Finalizes bridge order after wBCT mint or unlock."""
+        """Finalizes bridge order after wBCT mint or unlock with strict state transition guard."""
+        allowed_source_states = {
+            "PENDING", "PENDING_CONFIRMATION", "LOCKED", "MINTING",
+            "ATTESTED", "BURNED", "VERIFYING", "STALLED",
+        }
         with self._get_connection() as conn:
             row = conn.execute("SELECT * FROM bridge_transactions WHERE bridge_id = ?", (bridge_id,)).fetchone()
             if not row:
                 return {"success": False, "error": "Bridge transaction not found"}
+
+            cur_status = str(row["status"] or "").upper()
+            if cur_status == "COMPLETED":
+                return {"success": True, "bridge_id": bridge_id, "status": "COMPLETED", "already_completed": True}
+            if cur_status not in allowed_source_states:
+                return {"success": False, "error": f"Cannot transition bridge order from '{cur_status}' to 'COMPLETED'."}
 
             conn.execute("""
                 UPDATE bridge_transactions
