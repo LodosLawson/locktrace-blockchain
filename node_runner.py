@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.28.0)
+LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.29.0)
 ============================================================================================
 Run your own independent archival validator, Proof-of-Work miner (Rust Rayon / Multi-Worker CPU),
 and cryptographically verified decentralized Web Wallet on Linux, macOS, or Windows with
@@ -55,7 +55,7 @@ logger = logging.getLogger("LockTraceNode")
 
 DEFAULT_SEED = "https://www.locktrace.space"
 FALLBACK_SEED = "http://129.151.205.219"
-VERSION = "2.28.0"
+VERSION = "2.29.0"
 
 # ═════════════════════════════════════════════════════════════════════
 # HIGH-PERFORMANCE MINING ENGINE (OPENCL GPU & MULTI-WORKER CPU)
@@ -1128,7 +1128,7 @@ class LockTraceNode:
         )
 
         with self.chain_lock:
-            # v2.28.0: snapshot_height is inclusive (tip.index); replay strictly post-snapshot blocks (idx > snapshot_height)
+            # v2.29.0: snapshot_height is inclusive (tip.index); replay strictly post-snapshot blocks (idx > snapshot_height)
             start_idx = 0
             if self.snapshot_height > 0 and self.snapshot_balances:
                 start_idx = int(self.snapshot_height) + 1
@@ -2156,7 +2156,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-5510aYQdhc0wcNiqaBgchVUfsh+MdbowF0hE1wo0S8U=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-G2zucBWKaWVvb/YQDmybSexTOWKSw098rl6vGwu3D3M=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -3173,7 +3173,7 @@ class LockTraceNode:
         if not isinstance(balances, dict) or not isinstance(wallets, dict):
             return False
 
-        # v2.28.0: Enforce finite non-negative balances & TOTAL_SUPPLY conservation
+        # v2.29.0: Enforce finite non-negative balances & TOTAL_SUPPLY conservation
         total_bal = 0.0
         for _k, _v in balances.items():
             try:
@@ -3236,12 +3236,12 @@ class LockTraceNode:
             self.local_height = max(0, height - 1000)
 
         self._persist_snapshot_state()
-        print(f"\n [FAST SYNC v2.28.0] Verified Decentralized State Root @ Height #{height} ({declared_root[:12]}...). Baseline persisted ({len(self.snapshot_balances)} accounts).")
+        print(f"\n [FAST SYNC v2.29.0] Verified Decentralized State Root @ Height #{height} ({declared_root[:12]}...). Baseline persisted ({len(self.snapshot_balances)} accounts).")
         return True
 
     def verify_own_integrity(self, manifest: Optional[dict] = None) -> tuple:
         """
-        v2.28.0: Cryptographically verifies this node_runner.py file against the Release Authority-signed
+        v2.29.0: Cryptographically verifies this node_runner.py file against the Release Authority-signed
         node_integrity.json manifest (SECP256k1 ECDSA + LF-normalized SHA-256 + version parity).
         """
         node_path = os.path.abspath(__file__)
@@ -3261,7 +3261,7 @@ class LockTraceNode:
 
     def reorg_to_common_ancestor(self, max_rollback: int = 32) -> bool:
         """
-        v2.28.0: Fork-Choice / Reorg Recovery.
+        v2.29.0: Fork-Choice / Reorg Recovery.
         When a newly fetched block fails previous_hash linkage against our local tip, walks back up to
         max_rollback blocks against the seed chain to find the common ancestor, prunes orphaned blocks,
         and resets local_height for clean re-sync.
@@ -3301,7 +3301,7 @@ class LockTraceNode:
                 self.snapshot_nonces = {}
         if pruned > 0:
             self._persist_local_chain()
-            print(f" [REORG RECOVERY v2.28.0] Rolled back {pruned} orphaned block(s) to common ancestor #{common_idx}.")
+            print(f" [REORG RECOVERY v2.29.0] Rolled back {pruned} orphaned block(s) to common ancestor #{common_idx}.")
         return pruned > 0
 
     def sync_chain(self):

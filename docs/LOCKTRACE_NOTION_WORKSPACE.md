@@ -847,7 +847,7 @@ LockTrace v2.8.9 sürümü ile çözülen 8 kritik bulgu ve optimizasyon:
    - **Web, Pro Mobil ve Simple Mode** genelinde eksiksiz Stitch Gece/Gündüz teması (masaüstü üst çubuk anahtarı, Pro Mod Tercihler/PWA tema seçici, Simple Mode çerçeve/header/alt-nav kontrast düzeltmeleri, toast bildirimleri, bildirim çekmecesi ve modallar için tam Gündüz/Gece uyumu) eklendi.
    - `onclick` içi `esc()`/`escapeHtml()` noktaları `sanitizeJsAttr()` ile değiştirildi; BaseScan URL, `/avatars/` ve `#RRGGBB` renk doğrulamaları eklendi; `nginx_ssl.conf` `server_tokens off` + HSTS `preload` ile sertleştirildi; **58/58 yerel güvenlik ve konsensüs testi** başarıyla geçti.
 
-## 🛡️ 48. BlocTag / LockTrace v2.28.0: Detaylı Güvenlik, Bug, Regresyon & İş Mantığı Çözüm Paketi
+## 🛡️ 48. BlocTag / LockTrace v2.29.0: Detaylı Güvenlik, Bug, Regresyon & İş Mantığı Çözüm Paketi
 
 1. **Çekirdek Konsensüs, Slashing & Depolama (`core/blockchain.py`, `core/storage.py`):**
    - `submit_mined_block()` LWMA çağrısı (`self.compute_lwma_difficulty`), `reconstruct_compact_block()` `Transaction` imzası, `apply_verified_state_snapshot()` yetkili anahtar sabiti (`RELEASE_AUTHORITY_PUBKEY`) ve `bns_accept_offer` `_canonical_sig()` düzeltildi.
@@ -860,4 +860,4 @@ LockTrace v2.8.9 sürümü ile çözülen 8 kritik bulgu ve optimizasyon:
 3. **P2P Node, Web Push, Frontend XSS & Stitch Gündüz/Gece Teması (`node_runner.py`, `server.py`, `core/push_service.py`, `frontend/`, `templates/`):**
    - `node_runner.py` v2 başlık-bazlı PoW madenciliği, `>= 1304` blok kabulü, `self.server_mode`, `_persist_lock` ve `full` varsayılan senkronizasyonu düzeltildi.
    - Frontend `sanitizeJsAttr` regresyonları (Rooms renkleri, RPC seçici/silme, Space `#`/`$`/Türkçe etiketler), Web Push test/tercih imzalama (`derivePublicKeyHex`/`signEcdsaSha256`/`currentAccount`) ve backend push kategorileri/replay/VAPID mutasyonu düzeltildi.
-   - İstemci bütünlük doğrulamasında `sigValid` zorunluluğu, Stitch Gündüz Modu kontrast düzeltmeleri (`web3TxConfirmCard`, `dark` sınıfı, dil uyumlu tema etiketleri), Simple Mode "All" `%1` ücret rezervi ve `sign_frontend.py` eksik `sw.js` koruması uygulandı. **68/68 yerel test** başarıyla geçti (`docs/HATA_COZUM_RAPORU_v2.28.0.md`).
+   - İstemci bütünlük doğrulamasında `sigValid` zorunluluğu, Stitch Gündüz Modu kontrast düzeltmeleri (`web3TxConfirmCard`, `dark` sınıfı, dil uyumlu tema etiketleri), Simple Mode "All" `%1` ücret rezervi ve `sign_frontend.py` eksik `sw.js` koruması uygulandı. **68/68 yerel test** başarıyla geçti (`docs/HATA_COZUM_RAPORU_v2.29.0.md`).

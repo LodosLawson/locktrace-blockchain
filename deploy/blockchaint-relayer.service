@@ -1,0 +1,24 @@
+[Unit]
+Description=LockTrace Automated Cross-Chain Bridge Relayer (Base Mainnet)
+After=network.target
+
+[Service]
+Type=simple
+User=bct-relayer
+Group=bct-data
+UMask=0007
+WorkingDirectory=/opt/blockchaint
+EnvironmentFile=-/opt/blockchaint/.env
+Environment="PYTHONPATH=/opt/blockchaint"
+Environment="RELAYER_KEY_PATH=/etc/locktrace-relayer/relayer_wallet.json"
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+ExecStart=/opt/blockchaint/venv/bin/python /opt/blockchaint/core/bridge_relayer.py
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

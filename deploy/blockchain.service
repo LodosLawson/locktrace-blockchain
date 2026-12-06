@@ -4,13 +4,18 @@ After=network.target
 
 [Service]
 Type=simple
-User=ubuntu
-Group=ubuntu
+User=bct-app
+Group=bct-data
+UMask=0007
 WorkingDirectory=/opt/blockchaint
+EnvironmentFile=/etc/locktrace-app/app.env
 EnvironmentFile=-/opt/blockchaint/.env
 Environment="PATH=/opt/blockchaint/venv/bin:/usr/bin"
 Environment="BCT_LOG_LEVEL=INFO"
 Environment="BCT_DEV_MODE=false"
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
 LimitNOFILE=65535
 LimitNPROC=65535
 ExecStart=/opt/blockchaint/venv/bin/gunicorn \

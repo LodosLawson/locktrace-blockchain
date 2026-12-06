@@ -16,6 +16,10 @@ else:
     SSH_KEY = os.environ.get("LOCKTRACE_SSH_KEY", "deploy/id_rsa")
 
 VPS_HOST = os.environ.get("LOCKTRACE_SSH_HOST", "ubuntu@129.151.205.219")
+RELEASE_KEY_FILE = os.environ.get(
+    "LOCKTRACE_RELEASE_KEY_FILE",
+    os.path.join(os.path.expanduser("~"), ".locktrace", "release_signing_key.json"),
+)
 
 def run_cmd(cmd_list, timeout=120):
     print(f"[*] Running: {' '.join(cmd_list[:6])}...")
@@ -51,11 +55,37 @@ def main():
     if subprocess.run([sys.executable, "scripts/sync_csp.py"]).returncode != 0:
         print("[!] CSP hash sync failed")
         sys.exit(1)
+
+    # Phase 2 Security (#3): Offline local release signing ONLY (zero release signing key on VPS)
+    ver_proc = subprocess.run(
+        [sys.executable, "-c", "import config; print(config.Config.PROTOCOL_VERSION)"],
+        capture_output=True, text=True, check=True,
+    )
+    protocol_version = ver_proc.stdout.strip()
+    if os.path.exists(RELEASE_KEY_FILE):
+        print(f"[*] Signing v{protocol_version} manifests locally (offline release authority)...")
+        sign_res = subprocess.run(
+            [sys.executable, "scripts/sign_frontend.py", "--version", protocol_version, "--key-file", RELEASE_KEY_FILE]
+        )
+        if sign_res.returncode != 0:
+            print("[!] Local offline signing failed!")
+            sys.exit(1)
+    else:
+        print(f"[*] Local release key not present ({RELEASE_KEY_FILE}); verifying pre-signed manifests...")
+        ver_res = subprocess.run([sys.executable, "scripts/sign_frontend.py", "--verify"])
+        if ver_res.returncode != 0:
+            print("[!] Pre-signed manifest verification failed! Provide LOCKTRACE_RELEASE_KEY_FILE to sign locally.")
+            sys.exit(1)
+
     tar_path = "pwa_bundle.tar.gz"
     print("[*] Creating compressed tarball...")
     with tarfile.open(tar_path, "w:gz") as tar:
         tar.add("frontend/index.html", arcname="frontend/index.html")
         tar.add("frontend/sw.js", arcname="frontend/sw.js")
+        if os.path.exists("frontend/integrity.json"):
+            tar.add("frontend/integrity.json", arcname="frontend/integrity.json")
+        if os.path.exists("frontend/node_integrity.json"):
+            tar.add("frontend/node_integrity.json", arcname="frontend/node_integrity.json")
         tar.add("frontend/icons", arcname="frontend/icons")
         if os.path.isdir("frontend/avatars"):
             tar.add("frontend/avatars", arcname="frontend/avatars")
@@ -66,6 +96,10 @@ def main():
             tar.add("frontend/favicon.ico", arcname="frontend/favicon.ico")
         tar.add("templates/index.html", arcname="templates/index.html")
         tar.add("templates/sw.js", arcname="templates/sw.js")
+        if os.path.exists("templates/integrity.json"):
+            tar.add("templates/integrity.json", arcname="templates/integrity.json")
+        if os.path.exists("templates/node_integrity.json"):
+            tar.add("templates/node_integrity.json", arcname="templates/node_integrity.json")
         if os.path.isdir("templates/simple-mode"):
             tar.add("templates/simple-mode", arcname="templates/simple-mode")
         tar.add("core", arcname="core")
@@ -135,10 +169,15 @@ fi
 # Install updated dependencies (cryptography)
 sudo /opt/blockchaint/venv/bin/pip install -q -r /opt/blockchaint/requirements.txt
 
-# 1. Sign Frontend with official Release Key
+# 1. Install offline-signed manifests & verify cryptographically on VPS (zero release private key on server)
 cd /opt/blockchaint
-VER=$(sudo /opt/blockchaint/venv/bin/python3 -c "import config; print(config.Config.PROTOCOL_VERSION)")
-sudo /opt/blockchaint/venv/bin/python3 scripts/sign_frontend.py --version "$VER" --key-file /home/ubuntu/.locktrace/release_signing_key.json
+sudo install -m 644 /tmp/frontend/integrity.json /opt/blockchaint/frontend/integrity.json
+sudo install -m 644 /tmp/frontend/integrity.json /opt/blockchaint/templates/integrity.json
+if [ -f /tmp/frontend/node_integrity.json ]; then
+    sudo install -m 644 /tmp/frontend/node_integrity.json /opt/blockchaint/frontend/node_integrity.json
+    sudo install -m 644 /tmp/frontend/node_integrity.json /opt/blockchaint/templates/node_integrity.json
+fi
+sudo /opt/blockchaint/venv/bin/python3 scripts/sign_frontend.py --verify
 
 # 2. Publish to Nginx document root
 sudo mkdir -p /var/www/locktrace /var/www/locktrace/icons /opt/blockchaint/frontend/icons
@@ -165,8 +204,16 @@ fi
 sudo install -m 644 /opt/blockchaint/frontend/index.html /var/www/locktrace/index.html
 sudo install -m 644 /opt/blockchaint/frontend/sw.js /var/www/locktrace/sw.js
 sudo install -m 644 /opt/blockchaint/frontend/integrity.json /var/www/locktrace/integrity.json
-sudo install -m 644 /opt/blockchaint/frontend/integrity.json /opt/blockchaint/templates/integrity.json
-sudo chown -R www-data:www-data /var/www/locktrace /opt/blockchaint/frontend
+if [ -f /opt/blockchaint/frontend/node_integrity.json ]; then
+    sudo install -m 644 /opt/blockchaint/frontend/node_integrity.json /var/www/locktrace/node_integrity.json
+fi
+sudo chown -R www-data:www-data /var/www/locktrace
+if id -u bct-app >/dev/null 2>&1; then
+    sudo chown -R bct-app:bct-data /opt/blockchaint/frontend /opt/blockchaint/templates
+    sudo chmod -R a+rX /opt/blockchaint/frontend /opt/blockchaint/templates
+else
+    sudo chown -R www-data:www-data /opt/blockchaint/frontend
+fi
 
 # 3. Restart Services
 sudo systemctl restart blockchaint.service
@@ -193,23 +240,7 @@ systemctl is-active blockchaint-relayer.service
         print("[!] Remote execution failed")
         sys.exit(1)
 
-    # Download updated integrity.json to local frontend & templates
-    run_cmd([
-        "scp", "-i", SSH_KEY,
-        "-o", "StrictHostKeyChecking=accept-new",
-        "-o", "BatchMode=yes",
-        "-o", "ConnectTimeout=15",
-        f"{VPS_HOST}:/opt/blockchaint/frontend/integrity.json", "frontend/integrity.json"
-    ], timeout=30)
-    run_cmd([
-        "scp", "-i", SSH_KEY,
-        "-o", "StrictHostKeyChecking=accept-new",
-        "-o", "BatchMode=yes",
-        "-o", "ConnectTimeout=15",
-        f"{VPS_HOST}:/opt/blockchaint/frontend/integrity.json", "templates/integrity.json"
-    ], timeout=30)
-
-    print("[+] Fast deploy and on-chain seal completed successfully!")
+    print("[+] Fast deploy (offline-signed) completed successfully!")
 
 if __name__ == "__main__":
     main()

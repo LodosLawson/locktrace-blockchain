@@ -145,7 +145,7 @@ class PushNotificationService:
         self._used_push_sigs: Dict[str, float] = {}
 
         # Locate VAPID key
-        self.vapid_dir = vapid_key_dir or os.path.expanduser("~/.locktrace")
+        self.vapid_dir = vapid_key_dir or os.environ.get("BCT_VAPID_KEY_DIR", "").strip() or os.path.expanduser("~/.locktrace")
         os.makedirs(self.vapid_dir, exist_ok=True)
         self.vapid_key_path = os.path.join(self.vapid_dir, "vapid_private.pem")
 

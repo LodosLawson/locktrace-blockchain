@@ -537,7 +537,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-5510aYQdhc0wcNiqaBgchVUfsh+MdbowF0hE1wo0S8U=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
+        "script-src 'self' 'sha256-G2zucBWKaWVvb/YQDmybSexTOWKSw098rl6vGwu3D3M=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -4799,41 +4799,44 @@ def get_relayer_public_status(force_refresh: bool = False) -> Dict[str, Any]:
         if _relayer_status_cache["data"] and (now - _relayer_status_cache["timestamp"] < relayer_ttl):
             return _relayer_status_cache["data"]
 
-        relayer_address = "0x66eDD7782830b5f95d2c8EbDcdfF266646eA4ED3"
-        for path in ["relayer_wallet.json", "/opt/blockchaint/relayer_wallet.json", "deploy/relayer_evm.key"]:
-            if os.path.exists(path):
-                try:
-                    with open(path, "r", encoding="utf-8") as f:
-                        content = f.read().strip()
-                        if content.startswith("{"):
-                            data = json.loads(content)
-                            if data.get("address"):
-                                relayer_address = data["address"]
-                                break
-                except Exception:
-                    pass
+        relayer_address = (
+            os.environ.get("RELAYER_PUBLIC_ADDRESS", "").strip()
+            or "0x66eDD7782830b5f95d2c8EbDcdfF266646eA4ED3"
+        )
 
         bal_eth = 0.0
         bal_wei = 0
+        quorum_required = None
+        active_relayer_count = None
         try:
             import urllib.request
             base_rpc = getattr(Config, "BASE_RPC_URL", "https://mainnet.base.org")
-            payload = json.dumps({
-                "jsonrpc": "2.0",
-                "method": "eth_getBalance",
-                "params": [relayer_address, "latest"],
-                "id": 1
-            }).encode("utf-8")
+            wbct_addr = getattr(Config, "WBCT_CONTRACT_ADDRESS", "0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28")
+            batch_payload = json.dumps([
+                {"jsonrpc": "2.0", "method": "eth_getBalance", "params": [relayer_address, "latest"], "id": 1},
+                {"jsonrpc": "2.0", "method": "eth_call", "params": [{"to": wbct_addr, "data": "0x99c1aadc"}, "latest"], "id": 2},
+                {"jsonrpc": "2.0", "method": "eth_call", "params": [{"to": wbct_addr, "data": "0x68de8612"}, "latest"], "id": 3},
+            ]).encode("utf-8")
             req = urllib.request.Request(
                 base_rpc,
-                data=payload,
+                data=batch_payload,
                 headers={"Content-Type": "application/json", "User-Agent": "LockTrace-Explorer/1.0"}
             )
-            with urllib.request.urlopen(req, timeout=3.0) as resp:
-                res_obj = json.loads(resp.read().decode("utf-8"))
-                hex_bal = res_obj.get("result", "0x0")
-                bal_wei = int(hex_bal, 16)
-                bal_eth = bal_wei / 1e18
+            with urllib.request.urlopen(req, timeout=3.5) as resp:
+                res_list = json.loads(resp.read().decode("utf-8"))
+                if isinstance(res_list, dict):
+                    res_list = [res_list]
+                by_id = {item.get("id"): item for item in res_list if isinstance(item, dict)}
+                hex_bal = (by_id.get(1) or {}).get("result", "0x0")
+                if isinstance(hex_bal, str) and hex_bal.startswith("0x"):
+                    bal_wei = int(hex_bal, 16)
+                    bal_eth = bal_wei / 1e18
+                hex_q = (by_id.get(2) or {}).get("result")
+                if isinstance(hex_q, str) and hex_q.startswith("0x") and len(hex_q) > 2:
+                    quorum_required = int(hex_q, 16)
+                hex_a = (by_id.get(3) or {}).get("result")
+                if isinstance(hex_a, str) and hex_a.startswith("0x") and len(hex_a) > 2:
+                    active_relayer_count = int(hex_a, 16)
         except Exception as e:
             logger.warning(f"Failed to query relayer balance: {e}")
             if _relayer_status_cache["data"]:
@@ -4842,6 +4845,11 @@ def get_relayer_public_status(force_refresh: bool = False) -> Dict[str, Any]:
         eth_usd_price = _get_cached_eth_usd_price()
         bal_usd = round(bal_eth * eth_usd_price, 2) if eth_usd_price > 0 else 0.0
         is_operational = bal_eth >= 0.000001
+        quorum_mode = (
+            f"{quorum_required}-of-{active_relayer_count}"
+            if (quorum_required is not None and active_relayer_count is not None)
+            else None
+        )
         status_data = {
             "relayer_address": relayer_address,
             "balance_eth": float(bal_eth),
@@ -4851,6 +4859,9 @@ def get_relayer_public_status(force_refresh: bool = False) -> Dict[str, Any]:
             "balance_formatted": f"{bal_eth:.6f} ETH",
             "is_operational": is_operational,
             "status_label": "Operational" if is_operational else "Low Gas (Funding Required)",
+            "quorum_required": quorum_required,
+            "active_relayer_count": active_relayer_count,
+            "quorum_mode": quorum_mode,
             "chain_id": 8453,
             "chain_name": "Base Mainnet",
             "basescan_url": f"https://basescan.org/address/{relayer_address}",

@@ -41,7 +41,12 @@ _default_chain_db = "/opt/blockchaint/data/blockchain.db" if os.path.exists("/op
 )
 DB_PATH = os.environ.get("BCT_DB_PATH", _default_bridge_db)
 CHAIN_DB_PATH = os.environ.get("BCT_CHAIN_DB_PATH", _default_chain_db)
-RELAYER_KEY_PATH = os.environ.get("RELAYER_KEY_PATH", "/opt/blockchaint/relayer_wallet.json")
+_default_relayer_key = (
+    "/etc/locktrace-relayer/relayer_wallet.json"
+    if os.path.exists("/etc/locktrace-relayer/relayer_wallet.json")
+    else "/opt/blockchaint/relayer_wallet.json"
+)
+RELAYER_KEY_PATH = os.environ.get("RELAYER_KEY_PATH", _default_relayer_key)
 CHAIN_ID = 8453  # Base Mainnet
 
 try:
@@ -88,6 +93,50 @@ WBCT_ABI = [
         "outputs": [{"internalType": "address", "name": "", "type": "address"}],
         "stateMutability": "view",
         "type": "function"
+    },
+    {
+        "inputs": [],
+        "name": "requiredApprovals",
+        "outputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [],
+        "name": "activeRelayerCount",
+        "outputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [{"internalType": "bytes32", "name": "payloadHash", "type": "bytes32"}],
+        "name": "payloadApprovalCount",
+        "outputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [
+            {"internalType": "bytes32", "name": "payloadHash", "type": "bytes32"},
+            {"internalType": "address", "name": "relayer", "type": "address"}
+        ],
+        "name": "hasRelayerApproved",
+        "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "anonymous": False,
+        "inputs": [
+            {"indexed": True, "internalType": "address", "name": "relayer", "type": "address"},
+            {"indexed": True, "internalType": "address", "name": "to", "type": "address"},
+            {"indexed": False, "internalType": "uint256", "name": "amount", "type": "uint256"},
+            {"indexed": False, "internalType": "string", "name": "locktraceTxHash", "type": "string"},
+            {"indexed": False, "internalType": "uint256", "name": "approvals", "type": "uint256"},
+            {"indexed": False, "internalType": "uint256", "name": "required", "type": "uint256"}
+        ],
+        "name": "BridgeMintAttested",
+        "type": "event"
     },
     {
         "anonymous": False,
@@ -395,10 +444,22 @@ class BridgeRelayer:
                 if hasattr(self.contract.functions, "processedL1Transactions"):
                     is_already_processed = self.contract.functions.processedL1Transactions(clean_l1_hash).call()
                     if is_already_processed:
-                        logger.warning(f"L1 tx {clean_l1_hash[:16]} already marked processed on WrappedBCT. Skipping mint to avoid revert & gas drain.")
+                        logger.warning(f"L1 tx {clean_l1_hash[:16]} already marked processed on WrappedBlocTag. Skipping mint to avoid revert & gas drain.")
                         return "ALREADY_PROCESSED_ON_CHAIN"
             except Exception as check_err:
                 logger.debug(f"Could not check processedL1Transactions on contract: {check_err}")
+
+            # Phase 2 (#15): Avoid duplicate M-of-N attestation gas waste if this relayer already attested payloadHash
+            try:
+                if hasattr(self.contract.functions, "hasRelayerApproved") and hasattr(self.w3, "codec"):
+                    payload_hash = Web3.keccak(
+                        self.w3.codec.encode(["address", "uint256", "string"], [dest, int(amount_wei), clean_l1_hash])
+                    )
+                    if self.contract.functions.hasRelayerApproved(payload_hash, self.account.address).call():
+                        logger.info(f"Relayer {self.account.address} already attested L1 tx {clean_l1_hash[:12]}; awaiting M-of-N quorum.")
+                        return "ATTESTED_AWAITING_QUORUM"
+            except Exception as att_err:
+                logger.debug(f"Could not check hasRelayerApproved on contract: {att_err}")
 
             fn = self.contract.functions.mintFromBridge(dest, amount_wei, clean_l1_hash)
 

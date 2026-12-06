@@ -1,0 +1,21 @@
+[Unit]
+Description=LockTrace wBCT Market Maker & Trend Following Bot
+After=network.target
+
+[Service]
+Type=simple
+User=bct-mm
+Group=bct-mm
+WorkingDirectory=/opt/blockchaint
+EnvironmentFile=/etc/locktrace-mm/bot_secrets.env
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+ExecStart=/opt/blockchaint/venv/bin/python3 /opt/blockchaint/scripts/wbct_market_maker.py
+Restart=always
+RestartSec=10
+StandardOutput=append:/opt/blockchaint/logs/wbct_mm.log
+StandardError=append:/opt/blockchaint/logs/wbct_mm.log
+
+[Install]
+WantedBy=multi-user.target
