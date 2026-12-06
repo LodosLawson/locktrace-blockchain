@@ -105,7 +105,8 @@ html.bloctag-guest-shared-lock #pwaBannerContainer,
 html.bloctag-guest-shared-lock #tab-space,
 html.bloctag-guest-shared-lock #spaceFeedMainView,
 html.bloctag-guest-shared-lock #spaceComposeFabWrap,
-html.bloctag-guest-shared-lock #bloctag-simple-bottom-nav-portal {
+html.bloctag-guest-shared-lock #bloctag-simple-bottom-nav-portal,
+html.bloctag-simple-mode.bloctag-guest-shared-lock #bloctag-simple-bottom-nav-portal {
   display: none !important;
 }
 
@@ -455,8 +456,21 @@ html.bloctag-web-light .text-indigo-400 {
   border-color: rgba(187, 202, 191, 0.75) !important;
 }
 
-:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) :is(#notificationModal, #mobileMenuModal, #wallet-switcher-modal, .bg-black\/70, .bg-black\/75, .bg-black\/80, .bg-black\/85) {
+:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) :is(#notificationModal, #mobileMenuModal, #wallet-switcher-modal, #bloctag-mobile-gate-overlay, .bg-black\/70, .bg-black\/75, .bg-black\/80, .bg-black\/85, .bg-black\/90) {
   background-color: rgba(25, 28, 30, 0.34) !important;
+}
+
+/* Day Mode contrast for Simple Mode desktop shell & onboarding gate */
+html.bloctag-simple-mode.bloctag-simple-light #bloctag-simple-mode-shell,
+html.bloctag-simple-mode.bloctag-simple-light .simple-app-frame {
+  background-color: #f7f9fb !important;
+  color: #191c1e !important;
+}
+
+html.bloctag-simple-mode.bloctag-simple-light .simple-top-header {
+  background-color: rgba(247, 249, 251, 0.92) !important;
+  color: #191c1e !important;
+  border-bottom-color: rgba(187, 202, 191, 0.55) !important;
 }
 
 /* Long-press wallet switcher triggers (prevent mobile OS callout/selection menu during 480ms hold) */

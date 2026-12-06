@@ -871,6 +871,11 @@ LockTrace v2.8.9 sürümü ile çözülen 8 kritik bulgu ve optimizasyon:
    - **PIN Kasası:** `PBKDF2-SHA256` iterasyon sayısı `100,000` → `600,000` (`v: 2`, OWASP 2023+ standardı) seviyesine yükseltildi; eski `100k` kasalar ilk başarılı PIN açılışında sessizce `600k` sürümüne yükseltiliyor.
    - **PIN'siz Cihaz Kasası (`v4`):** Özel SHA-256 CTR XOR + `localStorage` `locktrace_device_entropy` yapısı, `IndexedDB` (`locktrace_keystore_v4`) içinde saklanan **WebCrypto `non-extractable` 256-bit `AES-GCM` `CryptoKey`** ile değiştirildi; eski `v2`/`v3` kasalar otomatik `v4:` formatına taşınıp `locktrace_device_entropy` siliniyor.
 
+## 🛡️ 51. BlocTag / LockTrace v2.35.0: Tam Yığın 3 Dalgalı Derin Güvenlik & Güvenilirlik İyileştirmesi
+- **Dalga 1 (`v2.33.0`):** Blok v3/v4 Merkle & 7-alanlı kanonik PoW başlığı paritesi, `validator_slash` çoklu kesinti engeli & öncelikli mempool kabulü, sıkı `escrow_refunds` konsensüs doğrulaması, Rust `compact.rs` şema hizalaması, `DeviceKeyStore` yarış/epoch/fallback sertleştirmesi, PIN kilit mutex & üstel bekleme, Simple Mode delegasyon/modal düzeltmeleri, Service Worker SRI/vendor Network-First & open-redirect koruması.
+- **Dalga 2 (`v2.34.0`):** Space alan-ayrımlı ECDSA imzalama (`SPACE_POST:`/`LIKE:`/`COMMENT:`), ön-doğrulama replay-burn giderimi, IPv6 `/64` hız sınırlaması, RFC 6979 deterministik `Wallet.sign()`, kalıcı SQLite equivocation kanıtları, genişletilmiş snapshot state root paritesi, Base Mainnet `WrappedBlocTag.sol` ABI/bytes32 relayer uyumu & RPC yedeklemesi, fail-closed Uniswap V4 `getSlot0()` market maker, sertleştirilmiş Nginx & özel staging deploy betiği.
+- **Dalga 3 (`v2.35.0`):** BNS Emanet (Escrow) açıklaması + TTL seçici + sıfır komisyonlu süresi dolmuş emanet iadesi arayüzü, fail-closed yerel SHA-256 `verifyFrontendIntegrityState()`, BIP-39 4-bit checksum doğrulaması, aktif emanetli `burn_wallet` koruması, Simple Mode Gündüz Modu/UX iyileştirmeleri ve tam `v2.35.0` sürüm paritesi.
+
 ## 🛡️ 50. BlocTag / LockTrace v2.32.0: Faz 3B-2 Sıfır Satır İçi Event (`script-src-attr 'none'`) & Faz 3C BNS Emanet / Deterministik Konsensüs
 
 1. **Faz 3B-2 — Sıfır Satır İçi Event & Katı CSP (`frontend/index.html`, `frontend/simple-mode/simple-mode.js`, `scripts/sync_csp.py`):**

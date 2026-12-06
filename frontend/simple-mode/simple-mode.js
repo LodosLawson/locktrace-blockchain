@@ -178,7 +178,7 @@
   }
 
   function notifyGuestStayOnSharedPage() {
-    const isTr = (typeof getSimpleLang === 'function' ? getSimpleLang() : 'en') === 'tr';
+    const isTr = getActiveLanguageCode() === 'tr';
     const isMobileGuest = isMobileDevice() && !isStandalonePwaApp();
     if (typeof window.showToast === 'function') {
       window.showToast(
@@ -197,7 +197,7 @@
 
   function renderGuestSharedBanner() {
     if (!isGuestLockedSession()) return '';
-    const isTr = (typeof getSimpleLang === 'function' ? getSimpleLang() : 'en') === 'tr';
+    const isTr = getActiveLanguageCode() === 'tr';
     const targetType = _guestSharedTarget ? _guestSharedTarget.type : 'post';
     const typeLabelTr = targetType === 'profile'
       ? 'Paylaşılan Profil Önizlemesi'
@@ -220,7 +220,7 @@
 
   function renderGuestBottomJoinBar() {
     if (!isGuestLockedSession()) return '';
-    const isTr = (typeof getSimpleLang === 'function' ? getSimpleLang() : 'en') === 'tr';
+    const isTr = getActiveLanguageCode() === 'tr';
     const isMobileGuest = isMobileDevice() && !isStandalonePwaApp();
     const subText = isMobileGuest
       ? (isTr ? 'Uygulamayı kur & keşfet' : 'Install app & explore')
@@ -255,7 +255,7 @@
       bar.id = 'bloctag-guest-pro-mode-bar';
       document.body.appendChild(bar);
     }
-    const isTr = (typeof getSimpleLang === 'function' ? getSimpleLang() : 'en') === 'tr';
+    const isTr = getActiveLanguageCode() === 'tr';
     const isMobileGuest = isMobileDevice() && !isStandalonePwaApp();
     bar.className = 'fixed bottom-4 left-1/2 -translate-x-1/2 z-[98] max-w-[94vw] px-3 py-2 rounded-full bg-surface-container-highest/95 backdrop-blur-md border border-primary/35 shadow-2xl flex items-center gap-2';
     bar.innerHTML = `
@@ -577,7 +577,7 @@
     badgeEls.forEach(b => {
       b.textContent = enabled ? 'SIMPLE MODE' : 'PRO MODE';
       b.className = 'bloctag-active-mode-badge px-2 py-0.5 rounded-full font-mono text-[9.5px] font-bold transition-all ' +
-        (enabled ? 'bg-primary text-on-primary shadow-xs' : 'bg-surface-container-highest text-on-surface-variant');
+        (enabled ? 'bg-primary text-on-primary shadow-sm' : 'bg-surface-container-highest text-on-surface-variant');
     });
   }
 
@@ -2023,7 +2023,7 @@
                   </div>
                 </div>
                 ${isSelected ? `
-                  <div class="w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-xs">
+                  <div class="w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-sm">
                     <span class="material-symbols-outlined notranslate text-[16px]" translate="no">check</span>
                   </div>
                 ` : `
@@ -2102,7 +2102,7 @@
       if (themeMeta) {
         themeMeta.setAttribute('content', anyLight ? '#f7f9fb' : '#131315');
       }
-      const isTrTheme = (typeof getSimpleLang === 'function' ? getSimpleLang() : 'tr') === 'tr';
+      const isTrTheme = getActiveLanguageCode() === 'tr';
       // Sync Desktop Web Header Night/Day Toggle Button
       const deskIcon = document.getElementById('desktopThemeToggleIcon');
       if (deskIcon) deskIcon.textContent = wantLight ? 'light_mode' : 'dark_mode';
@@ -3204,7 +3204,7 @@
   }
 
   function renderSimpleAvatarShowcaseBanner() {
-    const isTr = (typeof getSimpleLang === 'function' ? getSimpleLang() : 'en') === 'tr';
+    const isTr = getActiveLanguageCode() === 'tr';
     const showcaseItems = [
       { id: 'ANM-001', img: '/avatars/animals/octopus.png', bg: '#14B8A6', name: isTr ? 'Ahtapot' : 'Octopus' },
       { id: 'ANM-002', img: '/avatars/animals/bee.png', bg: '#FDE68A', name: isTr ? 'Arı' : 'Bee' },
@@ -3231,7 +3231,7 @@
             <h3 class="text-xs font-bold text-on-surface truncate mt-0.5">${isTr ? 'Hayvanlar Koleksiyonu • 0.10 BCT' : 'Animals Collection • From 0.10 BCT'}</h3>
           </div>
           <button type="button" data-lt-click="sm_click_280a6b61ad"
-            class="px-3 py-1.5 rounded-full bg-primary text-on-primary text-[11px] font-bold flex items-center gap-1 shrink-0 shadow-xs active:scale-95 transition-transform cursor-pointer">
+            class="px-3 py-1.5 rounded-full bg-primary text-on-primary text-[11px] font-bold flex items-center gap-1 shrink-0 shadow-sm active:scale-95 transition-transform cursor-pointer">
             <span class="material-symbols-outlined notranslate text-[14px]" translate="no">palette</span>
             <span>${isTr ? 'Stüdyo' : 'Studio'}</span>
           </button>
@@ -3240,7 +3240,7 @@
           ${showcaseItems.map(item => `
             <button type="button" data-lt-click="sm_click_62a735e4e5" data-lt-a0="${item.id}"
               class="shrink-0 w-16 p-1.5 rounded-xl bg-surface-container/90 border border-outline-variant/15 hover:border-primary/45 flex flex-col items-center gap-1 active:scale-95 transition-all cursor-pointer">
-              <div class="w-10 h-10 rounded-full overflow-hidden ring-1 ring-surface shadow-xs" style="background-color:${item.bg};">
+              <div class="w-10 h-10 rounded-full overflow-hidden ring-1 ring-surface shadow-sm" style="background-color:${item.bg};">
                 <img src="${item.img}" alt="${esc(item.name)}" decoding="async" loading="lazy" class="w-full h-full object-contain p-0.5 select-none pointer-events-none" />
               </div>
               <span class="text-[9.5px] font-semibold text-on-surface truncate w-full text-center">${esc(item.name)}</span>
@@ -3334,7 +3334,7 @@
                 <span class="material-symbols-outlined notranslate text-[13px]" translate="no">monetization_on</span>
                 <span>+0.004 BCT</span>
               </span>
-              <span class="text-[10px] text-outline font-mono">#${post.block_index || 'L1'}</span>
+              <span class="text-[10px] text-outline font-mono">#${esc(post.block_index || 'L1')}</span>
             </div>
 
             <!-- Right Interactive Actions (TikTok / Instagram style) -->
@@ -3620,11 +3620,11 @@
         <!-- Segmented Feed Switcher (All / Verified & Following) -->
         <div class="flex p-1 bg-surface-container-low rounded-full mt-3 border border-outline-variant/10">
           <button type="button" data-lt-click="sm_click_30f8ec97ea"
-            class="flex-1 text-center rounded-full text-xs font-medium transition-all py-1.5 cursor-pointer ${simpleState.feedFilter === 'all' ? 'bg-surface-container text-on-surface font-semibold shadow-xs' : 'text-on-surface-variant hover:text-on-surface'}">
+            class="flex-1 text-center rounded-full text-xs font-medium transition-all py-1.5 cursor-pointer ${simpleState.feedFilter === 'all' ? 'bg-surface-container text-on-surface font-semibold shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
             ${t('space_filter_all', 'All')}
           </button>
           <button type="button" data-lt-click="sm_click_26f793f824"
-            class="flex-1 text-center rounded-full text-xs font-medium transition-all py-1.5 cursor-pointer ${simpleState.feedFilter === 'following' ? 'bg-surface-container text-on-surface font-semibold shadow-xs' : 'text-on-surface-variant hover:text-on-surface'}">
+            class="flex-1 text-center rounded-full text-xs font-medium transition-all py-1.5 cursor-pointer ${simpleState.feedFilter === 'following' ? 'bg-surface-container text-on-surface font-semibold shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
             ${t('space_filter_following', 'Verified & Following')}
           </button>
         </div>
@@ -4102,7 +4102,7 @@
                 ${amIFollowing ? `
                   <button type="button" id="simple-profile-follow-btn"
                     data-lt-click="sm_click_27ec823057" data-lt-a0="${escAttr(resolvedAddress)}" data-lt-a1="${escAttr(resolvedBns)}"
-                    class="h-8.5 px-3 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface text-xs font-medium flex items-center gap-1 transition-all active:scale-95 shadow-xs cursor-pointer">
+                    class="h-8.5 px-3 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface text-xs font-medium flex items-center gap-1 transition-all active:scale-95 shadow-sm cursor-pointer">
                     <span class="material-symbols-outlined notranslate text-[15px] text-primary" translate="no">check</span>
                     <span>${t('btn_following', 'Following')}</span>
                   </button>
@@ -4186,7 +4186,7 @@
         const isCurrent = clean.toLowerCase() === (resolvedBns || '').toLowerCase().replace(/^@/, '');
         return `
                         <button type="button" data-lt-click="sm_click_0daac3e359" data-lt-a0="${escAttr(clean)}"
-                          class="px-2.5 py-1 rounded-full text-[11px] font-mono font-medium transition-all cursor-pointer flex items-center gap-1 active:scale-95 ${isCurrent ? 'bg-primary text-on-primary font-bold shadow-xs ring-1 ring-primary' : 'bg-surface-container text-on-surface hover:bg-surface-container-high border border-outline-variant/20'}">
+                          class="px-2.5 py-1 rounded-full text-[11px] font-mono font-medium transition-all cursor-pointer flex items-center gap-1 active:scale-95 ${isCurrent ? 'bg-primary text-on-primary font-bold shadow-sm ring-1 ring-primary' : 'bg-surface-container text-on-surface hover:bg-surface-container-high border border-outline-variant/20'}">
                           ${isCurrent ? '<span class="material-symbols-outlined notranslate text-[12px]" translate="no">check</span>' : ''}
                           <span>@${esc(clean)}</span>
                           ${isCurrent ? `<span class="text-[9px] opacity-90 font-sans font-normal">${t('profile_bns_active', '(Active)')}</span>` : ''}
@@ -4396,12 +4396,12 @@
         <!-- Segmented Control Pill Bar (Interactive Stitch Tab Switching) -->
         <div class="w-full p-1 rounded-full bg-surface-container-lowest flex items-center gap-1 mt-2.5 border border-outline-variant/15 shadow-sm">
           <button type="button" data-lt-click="sm_click_d167fc24b5"
-            class="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-full transition-all duration-200 cursor-pointer ${currentTab === 'followers' ? 'bg-surface-container-high text-primary font-bold shadow-xs' : 'text-on-surface-variant hover:text-on-surface'}">
+            class="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-full transition-all duration-200 cursor-pointer ${currentTab === 'followers' ? 'bg-surface-container-high text-primary font-bold shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
             <span class="text-xs ${currentTab === 'followers' ? 'text-primary font-bold' : ''}">${t('profile_stat_followers', 'Followers')}</span>
             <span class="px-2 py-0.5 rounded-full ${currentTab === 'followers' ? 'bg-primary/15 text-primary font-bold' : 'bg-surface-container text-on-surface-variant'} text-[10px] font-mono">${followersList.length}</span>
           </button>
           <button type="button" data-lt-click="sm_click_d543c3c6bc"
-            class="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-full transition-all duration-200 cursor-pointer ${currentTab === 'following' ? 'bg-surface-container-high text-primary font-bold shadow-xs' : 'text-on-surface-variant hover:text-on-surface'}">
+            class="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-full transition-all duration-200 cursor-pointer ${currentTab === 'following' ? 'bg-surface-container-high text-primary font-bold shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
             <span class="text-xs ${currentTab === 'following' ? 'text-primary font-bold' : ''}">${t('profile_stat_following', 'Following')}</span>
             <span class="px-2 py-0.5 rounded-full ${currentTab === 'following' ? 'bg-primary/15 text-primary font-bold' : 'bg-surface-container text-on-surface-variant'} text-[10px] font-mono">${followingList.length}</span>
           </button>
@@ -4428,18 +4428,18 @@
         <!-- Quick Pill Filter Carousel -->
         <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-2 mt-1 -mx-1 px-1">
           <button type="button" data-lt-click="sm_click_bc2881000c"
-            class="shrink-0 px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1 transition-all cursor-pointer ${currentFilter === 'all' ? 'bg-surface-container-high text-primary font-semibold shadow-xs' : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'}">
+            class="shrink-0 px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1 transition-all cursor-pointer ${currentFilter === 'all' ? 'bg-surface-container-high text-primary font-semibold shadow-sm' : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'}">
             <span>${t('filter_all', 'All')}</span>
             <span class="text-[10px] opacity-75 font-mono">(${activeList.length})</span>
           </button>
           <button type="button" data-lt-click="sm_click_b18a293176"
-            class="shrink-0 px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1 transition-all cursor-pointer ${currentFilter === 'mutual' ? 'bg-surface-container-high text-primary font-semibold shadow-xs' : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'}">
+            class="shrink-0 px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1 transition-all cursor-pointer ${currentFilter === 'mutual' ? 'bg-surface-container-high text-primary font-semibold shadow-sm' : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'}">
             <span class="material-symbols-outlined notranslate text-[14px]" translate="no">swap_horiz</span>
             <span>${t('filter_mutual', 'Mutual')}</span>
             <span class="text-[10px] opacity-75 font-mono">(${mutualCount})</span>
           </button>
           <button type="button" data-lt-click="sm_click_f644cdcaff"
-            class="shrink-0 px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1 transition-all cursor-pointer ${currentFilter === 'verified' ? 'bg-surface-container-high text-primary font-semibold shadow-xs' : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'}">
+            class="shrink-0 px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1 transition-all cursor-pointer ${currentFilter === 'verified' ? 'bg-surface-container-high text-primary font-semibold shadow-sm' : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'}">
             <span class="material-symbols-outlined notranslate text-[14px] text-primary" style="font-variation-settings: 'FILL' 1;" translate="no">verified</span>
             <span>${t('filter_verified', 'Verified')}</span>
             <span class="text-[10px] opacity-75 font-mono">(${verifiedCount})</span>
@@ -4482,7 +4482,7 @@
                 </button>
               ` : `
                 <button type="button" data-lt-click="sm_click_baca43ba23"
-                  class="mt-4 px-4 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow-xs active:scale-95 transition-all cursor-pointer">
+                  class="mt-4 px-4 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow-sm active:scale-95 transition-all cursor-pointer">
                   ${t('nav_space', 'Go to Space')}
                 </button>
               `}
@@ -4512,19 +4512,19 @@
                 <span class="shrink-0 px-3 py-1 rounded-full bg-surface-container-high text-on-surface-variant text-[11px] font-semibold">${t('user_self_tag', 'You')}</span>
               ` : (u.is_following ? `
                 <button type="button" data-lt-click="sm_click_27ec823057" data-lt-a0="${escAttr(u.address)}" data-lt-a1="${escAttr(u.bns_name)}"
-                  class="shrink-0 h-8.5 px-3 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface text-xs font-medium flex items-center gap-1 transition-all active:scale-95 shadow-xs cursor-pointer">
+                  class="shrink-0 h-8.5 px-3 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface text-xs font-medium flex items-center gap-1 transition-all active:scale-95 shadow-sm cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[15px] text-primary" translate="no">check</span>
                   <span>${t('btn_following', 'Following')}</span>
                 </button>
               ` : (u.follows_you ? `
                 <button type="button" data-lt-click="sm_click_27ec823057" data-lt-a0="${escAttr(u.address)}" data-lt-a1="${escAttr(u.bns_name)}"
-                  class="shrink-0 h-8.5 px-3 rounded-full bg-primary hover:bg-primary-fixed text-on-primary text-xs font-semibold flex items-center gap-1 transition-all active:scale-95 shadow-xs cursor-pointer">
+                  class="shrink-0 h-8.5 px-3 rounded-full bg-primary hover:bg-primary-fixed text-on-primary text-xs font-semibold flex items-center gap-1 transition-all active:scale-95 shadow-sm cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[15px]" translate="no">add</span>
                   <span>${t('follow_back', 'Follow Back')}</span>
                 </button>
               ` : `
                 <button type="button" data-lt-click="sm_click_27ec823057" data-lt-a0="${escAttr(u.address)}" data-lt-a1="${escAttr(u.bns_name)}"
-                  class="shrink-0 h-8.5 px-3 rounded-full bg-primary hover:bg-primary-fixed text-on-primary text-xs font-semibold flex items-center gap-1 transition-all active:scale-95 shadow-xs cursor-pointer">
+                  class="shrink-0 h-8.5 px-3 rounded-full bg-primary hover:bg-primary-fixed text-on-primary text-xs font-semibold flex items-center gap-1 transition-all active:scale-95 shadow-sm cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[15px]" translate="no">add</span>
                   <span>${t('btn_follow', 'Follow')}</span>
                 </button>
@@ -5544,7 +5544,7 @@
       if (!url.startsWith('/avatars/') || url.includes('..') || url.includes('"') || url.includes("'")) return;
       const rawBg = String(avatarObj.bg_color || '#FFFFFF').trim().toUpperCase();
       const safeBg = /^#[0-9A-F]{6}$/.test(rawBg) ? rawBg : '#FFFFFF';
-      const isTr = (typeof getSimpleLang === 'function' ? getSimpleLang() : 'en') === 'tr';
+      const isTr = getActiveLanguageCode() === 'tr';
       const displayName = isTr ? (avatarObj.name_tr || avatarObj.name || 'Avatar') : (avatarObj.name || 'Avatar');
       const vid = String(avatarObj.variant_id || (avatarObj.base_id ? `${avatarObj.base_id}-${safeBg.slice(1)}` : '')).toUpperCase();
 
@@ -5554,7 +5554,7 @@
         lb.id = 'simple-avatar-lightbox-modal';
         document.body.appendChild(lb);
       }
-      lb.className = 'fixed inset-0 z-[115] bg-black/88 backdrop-blur-md flex items-center justify-center p-5 animate-fade-in';
+      lb.className = 'fixed inset-0 z-[115] bg-black/90 backdrop-blur-md flex items-center justify-center p-5 animate-fade-in';
       lb.onclick = (e) => { if (e.target === lb) window.BlocTagSimpleMode.closeAvatarLightbox(); };
       lb.innerHTML = `
         <div class="relative w-full max-w-sm flex flex-col items-center gap-4">
@@ -5659,7 +5659,7 @@
       const reqBase = st.selectedBaseId;
       st.loadingQuote = true;
       const statusEl = document.getElementById('avatar-studio-price-status');
-      const isTr = (typeof getSimpleLang === 'function' ? getSimpleLang() : 'en') === 'tr';
+      const isTr = getActiveLanguageCode() === 'tr';
       if (statusEl) statusEl.textContent = isTr ? 'Fiyat hesaplanıyor...' : 'Calculating live price...';
       try {
         const qUrl = '/avatars/price?base_id=' + encodeURIComponent(reqBase)
@@ -5755,7 +5755,7 @@
       const cat = st.catalogData || {};
       const currentEq = cat.equipped_avatar || null;
       const hasEquipped = Boolean(currentEq && currentEq.variant_id);
-      const isTr = (typeof getSimpleLang === 'function' ? getSimpleLang() : 'en') === 'tr';
+      const isTr = getActiveLanguageCode() === 'tr';
 
       let title = '';
       let desc = '';
@@ -5885,7 +5885,7 @@
         document.body.appendChild(modal);
       }
       const st = window.BlocTagSimpleMode._avatarStudioState;
-      const isTr = (typeof getSimpleLang === 'function' ? getSimpleLang() : 'en') === 'tr';
+      const isTr = getActiveLanguageCode() === 'tr';
       const cat = st.catalogData;
       const catalogItems = (cat && Array.isArray(cat.catalog)) ? cat.catalog : [];
       const curatedColors = (cat && Array.isArray(cat.curated_colors)) ? cat.curated_colors : [
@@ -6329,10 +6329,10 @@
       }
       navigateToSimpleScreen('SCR-WLT-SEND', {
         recipient: authorAddress,
-        amount: '0.25'
+        amount: '3.00'
       });
       if (typeof window.showToast === 'function') {
-        window.showToast(t('tip_ready_toast', 'Tip recipient prepared (0.25 BCT)'), 'volunteer_activism');
+        window.showToast(t('tip_ready_toast', 'Tip recipient prepared (3.00 BCT)'), 'volunteer_activism');
       }
     },
 
@@ -7824,16 +7824,16 @@
     }
   }
 
-  BlocTagSimpleMode.refresh = function () {
-    if (simpleState.enabled) renderSimpleMode(false);
+  BlocTagSimpleMode.refresh = function (force = false) {
+    if (simpleState.enabled) renderSimpleMode(Boolean(force));
   };
 
   BlocTagSimpleMode.onWalletSwitched = function () {
     try {
       simpleState.profileTarget = '';
       simpleState.importModeOpen = false;
-      if (typeof simpleProfileCache !== 'undefined' && simpleProfileCache && typeof simpleProfileCache.clear === 'function') {
-        simpleProfileCache.clear();
+      if (typeof _simpleProfileCache !== 'undefined' && _simpleProfileCache && typeof _simpleProfileCache === 'object') {
+        Object.keys(_simpleProfileCache).forEach(k => { delete _simpleProfileCache[k]; });
       }
       if (!simpleState.enabled) return;
       const acc = getActiveWallet();

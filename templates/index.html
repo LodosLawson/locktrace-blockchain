@@ -129,11 +129,11 @@
     crossorigin="anonymous" defer></script>
 
   <!-- Stitch Simplified Mobile UI Module (Modular Pro / Simple Mode) -->
-  <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=2.32.0" integrity="sha256-GD/kRdi8z5VrJJ1hYz9Y15mpleIlBBUH/kgUjDHempA=" crossorigin="anonymous" />
-  <script src="/simple-mode/simple-mode.js?v=2.32.0" integrity="sha256-ad/3HJ21IvJX8xQteZxDiv4KGC0SUKVd8aWHTohFa9E=" crossorigin="anonymous" defer></script>
+  <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=2.35.0" integrity="sha256-P0LzscXOdmmxCuMLdAUoSfxpfCkECHz1dqgw9oB1Bns=" crossorigin="anonymous" />
+  <script src="/simple-mode/simple-mode.js?v=2.35.0" integrity="sha256-Ed8JcLUn1AoWdILygyaSs9CCjogKaGIcrzrWeUVpflE=" crossorigin="anonymous" defer></script>
 
   <!-- Self-hosted Precompiled Tailwind CSS (Exact Stitch Design Tokens, SRI Verified) -->
-  <link rel="stylesheet" href="/vendor/tailwind.min.css?v=2.32.0" integrity="sha256-W1anlKuPPJcFU3Jl/eZ+XBjpxpbu850LyNMN261BGas=" crossorigin="anonymous" />
+  <link rel="stylesheet" href="/vendor/tailwind.min.css?v=2.35.0" integrity="sha256-Psabu4JTsjvuxSQ4DwycNDY0diVgJmnW5V/WxipAdZc=" crossorigin="anonymous" />
 
   <style>
     /* Default Stitch Dark Theme Tokens (Night Mode - Default) */
@@ -1014,7 +1014,7 @@
           <span
             class="font-headline-sm text-headline-sm text-on-surface font-semibold leading-tight text-base tracking-tight">BlocTag</span>
           <span class="text-[9.5px] font-mono text-on-surface-variant font-medium leading-none">Developed by LockTrace</span>
-          <span class="font-label-sm text-label-sm text-primary uppercase tracking-wider text-[10px] mt-0.5">Mainnet v2.32.0</span>
+          <span class="font-label-sm text-label-sm text-primary uppercase tracking-wider text-[10px] mt-0.5">Mainnet v2.35.0</span>
           <span id="sidebarBrandNodeVal" class="hidden"></span>
         </div>
       </div>
@@ -1235,7 +1235,7 @@
           <div class="flex flex-col min-w-0 leading-none">
             <span
               class="font-label-sm text-[10px] sm:text-[11px] text-on-surface tracking-wide uppercase font-semibold shrink-0"
-              id="mobileNetLabel">Mainnet v2.32.0</span>
+              id="mobileNetLabel">Mainnet v2.35.0</span>
             <span class="text-[9px] font-mono text-on-surface-variant truncate max-w-[85px] xs:max-w-[110px]"
               id="mobileNetNodeUrl">net: <span class="text-primary font-medium"
                 id="mobileNetNodeVal">locktrace.space</span></span>
@@ -1243,7 +1243,7 @@
           <span class="material-symbols-outlined notranslate text-[12px] text-primary shrink-0 hidden xs:inline" translate="no">shield_lock</span>
         </button>
         <button id="mobileNetWarningBtn"
-          class="hidden items-center gap-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold animate-pulse cursor-pointer shrink-0 shadow-xs"
+          class="hidden items-center gap-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold animate-pulse cursor-pointer shrink-0 shadow-sm"
           data-lt-click="lt_click_18e4a23ad0" title="⚠️ Security &amp; Integrity Discrepancy Alert"
           type="button">
           <span class="material-symbols-outlined notranslate text-[13px] text-rose-400" translate="no">warning</span>
@@ -1337,14 +1337,14 @@
         <span class="w-2 h-2 rounded-full bg-primary animate-pulse shrink-0" id="desktopNetDot"></span>
         <div class="flex flex-col min-w-0 leading-tight">
           <span class="font-label-sm text-label-sm text-on-surface tracking-wide uppercase font-semibold"
-            id="desktopNetLabel">BlocTag Mainnet v2.32.0</span>
+            id="desktopNetLabel">BlocTag Mainnet v2.35.0</span>
           <span class="text-[10px] font-mono text-on-surface-variant truncate max-w-[150px]" id="desktopNetNodeUrl">net:
             <span class="text-primary font-medium" id="desktopNetNodeVal">locktrace.space</span></span>
         </div>
         <span class="material-symbols-outlined notranslate text-[14px] text-primary shrink-0" translate="no">shield_lock</span>
       </button>
       <button id="desktopNetWarningBtn"
-        class="hidden items-center gap-1.5 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 px-2.5 py-1 rounded-full text-xs font-mono font-bold animate-pulse cursor-pointer shrink-0 shadow-xs"
+        class="hidden items-center gap-1.5 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 px-2.5 py-1 rounded-full text-xs font-mono font-bold animate-pulse cursor-pointer shrink-0 shadow-sm"
         data-lt-click="lt_click_18e4a23ad0" title="⚠️ Security &amp; Integrity Discrepancy Alert"
         type="button">
         <span class="material-symbols-outlined notranslate text-[15px] text-rose-400" translate="no">warning</span>
@@ -1366,7 +1366,7 @@
         <span id="desktopThemeToggleLabel" class="font-label-sm text-[11px]">Gece</span>
       </button>
       <button id="desktopNodeWalletBadge"
-        class="hidden items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 font-label-sm text-xs font-semibold hover:bg-emerald-500/25 transition-all cursor-pointer shadow-xs"
+        class="hidden items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 font-label-sm text-xs font-semibold hover:bg-emerald-500/25 transition-all cursor-pointer shadow-sm"
         data-lt-click="lt_click_89eac51ab1" type="button" title="Verified Node / Validator Wallet">
         <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
         <span class="material-symbols-outlined notranslate text-[16px]" translate="no">dns</span>
@@ -1461,7 +1461,7 @@
 
             <div class="relative z-10 flex flex-col gap-4 sm:gap-5 max-w-3xl">
               <div
-                class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-surface-container border border-outline-variant/30 max-w-full self-start overflow-hidden shadow-xs">
+                class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-surface-container border border-outline-variant/30 max-w-full self-start overflow-hidden shadow-sm">
                 <span class="w-2 h-2 rounded-full bg-primary animate-pulse shrink-0"></span>
                 <span
                   class="text-[9px] sm:text-xs text-on-surface uppercase tracking-wider font-semibold font-mono truncate leading-tight">Web3
@@ -2097,41 +2097,41 @@
               <div class="flex flex-wrap items-center gap-2">
                 <span class="text-[11px] font-mono text-on-surface-variant uppercase mr-1">Topluluk:</span>
                 <a href="https://x.com/bloctag" target="_blank" rel="noopener noreferrer"
-                  class="px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface hover:text-primary transition-all flex items-center gap-1.5 text-xs font-semibold border border-outline-variant/15 shadow-xs">
+                  class="px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface hover:text-primary transition-all flex items-center gap-1.5 text-xs font-semibold border border-outline-variant/15 shadow-sm">
                   <span class="font-bold font-mono">𝕏</span>
                   <span>@bloctag</span>
                 </a>
                 <a href="https://t.me/LOCKTRACESPACE" target="_blank" rel="noopener noreferrer"
-                  class="px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface hover:text-sky-400 transition-all flex items-center gap-1.5 text-xs font-semibold border border-outline-variant/15 shadow-xs"
+                  class="px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface hover:text-sky-400 transition-all flex items-center gap-1.5 text-xs font-semibold border border-outline-variant/15 shadow-sm"
                   title="Telegram Announcements">
                   <span class="material-symbols-outlined notranslate text-[15px] text-sky-400" translate="no">campaign</span>
                   <span>Duyuru (@LOCKTRACESPACE)</span>
                 </a>
                 <a href="https://t.me/+boFrw-gPj0g5ODEy" target="_blank" rel="noopener noreferrer"
-                  class="px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface hover:text-sky-400 transition-all flex items-center gap-1.5 text-xs font-semibold border border-outline-variant/15 shadow-xs"
+                  class="px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface hover:text-sky-400 transition-all flex items-center gap-1.5 text-xs font-semibold border border-outline-variant/15 shadow-sm"
                   title="Telegram Topluluk Grubu">
                   <span class="material-symbols-outlined notranslate text-[15px] text-sky-400" translate="no">send</span>
                   <span>Telegram Grup</span>
                 </a>
                 <a href="https://www.instagram.com/bloctag" target="_blank" rel="noopener noreferrer"
-                  class="px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface hover:text-rose-400 transition-all flex items-center gap-1.5 text-xs font-semibold border border-outline-variant/15 shadow-xs">
+                  class="px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface hover:text-rose-400 transition-all flex items-center gap-1.5 text-xs font-semibold border border-outline-variant/15 shadow-sm">
                   <span class="material-symbols-outlined notranslate text-[15px] text-rose-400" translate="no">photo_camera</span>
                   <span>Instagram @bloctag</span>
                 </a>
                 <a href="https://github.com/LodosLawson/locktrace-blockchain" target="_blank" rel="noopener noreferrer"
-                  class="px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface hover:text-emerald-400 transition-all flex items-center gap-1.5 text-xs font-semibold border border-outline-variant/15 shadow-xs">
+                  class="px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface hover:text-emerald-400 transition-all flex items-center gap-1.5 text-xs font-semibold border border-outline-variant/15 shadow-sm">
                   <span class="material-symbols-outlined notranslate text-[15px] text-emerald-400" translate="no">code</span>
                   <span>GitHub</span>
                 </a>
                 <a href="https://dexscreener.com/base/0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28"
                   target="_blank" rel="noopener noreferrer"
-                  class="px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-emerald-400 transition-all flex items-center gap-1.5 text-xs font-semibold border border-emerald-500/20 shadow-xs">
+                  class="px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-emerald-400 transition-all flex items-center gap-1.5 text-xs font-semibold border border-emerald-500/20 shadow-sm">
                   <span class="material-symbols-outlined notranslate text-[15px]" translate="no">monitoring</span>
                   <span>DexScreener</span>
                 </a>
                 <a href="https://app.uniswap.org/#/swap?chain=base&outputCurrency=0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28"
                   target="_blank" rel="noopener noreferrer"
-                  class="px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-secondary transition-all flex items-center gap-1.5 text-xs font-semibold border border-secondary/20 shadow-xs">
+                  class="px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-secondary transition-all flex items-center gap-1.5 text-xs font-semibold border border-secondary/20 shadow-sm">
                   <span class="material-symbols-outlined notranslate text-[15px]" translate="no">currency_exchange</span>
                   <span>Uniswap Pool</span>
                 </a>
@@ -2161,10 +2161,10 @@
 
           <!-- Top Profile Avatar Shortcut Bar (Tap: Profile | Long-Press / Switch Pill: Multi-Wallet Switcher) -->
           <div id="walletTopProfileBar" data-wallet-switcher-trigger="true" data-lt-click="lt_click_53746b62b5"
-            class="mt-1 mb-2 px-3.5 py-2.5 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/20 hover:border-primary/40 flex items-center justify-between gap-3 cursor-pointer transition-all active:scale-[0.99] shadow-xs group">
+            class="mt-1 mb-2 px-3.5 py-2.5 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/20 hover:border-primary/40 flex items-center justify-between gap-3 cursor-pointer transition-all active:scale-[0.99] shadow-sm group">
             <div class="flex items-center gap-2.5 min-w-0">
               <div id="walletTopAvatarBox"
-                class="w-9 h-9 rounded-full bg-gradient-to-br from-primary/25 via-emerald-500/20 to-surface-container-highest ring-1 ring-primary/40 flex items-center justify-center shrink-0 text-primary font-mono font-bold text-sm shadow-xs">
+                class="w-9 h-9 rounded-full bg-gradient-to-br from-primary/25 via-emerald-500/20 to-surface-container-highest ring-1 ring-primary/40 flex items-center justify-center shrink-0 text-primary font-mono font-bold text-sm shadow-sm">
                 <span id="walletTopAvatarChar" class="material-symbols-outlined notranslate text-[19px]" translate="no">person</span>
               </div>
               <div class="flex flex-col min-w-0">
@@ -2212,7 +2212,7 @@
                 <span class="text-sm sm:text-base font-semibold font-mono text-emerald-400" id="cardBalanceUsd">≈ $0.00 USD</span>
                 <span class="text-[11px] font-mono text-on-surface-variant/80" id="cardBalancePricePerBct">(1 BCT ≈ $0.00)</span>
                 <button type="button" data-lt-click="lt_click_821c2dc0fe"
-                  class="ml-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 text-[11px] font-mono font-bold transition-all active:scale-95 cursor-pointer shadow-xs"
+                  class="ml-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 text-[11px] font-mono font-bold transition-all active:scale-95 cursor-pointer shadow-sm"
                   id="btnWalletBalanceChartToggle" title="Bakiye Grafiğini Aç / Kapat">
                   <span class="material-symbols-outlined notranslate text-[14px]" id="walletBalanceChartIcon" translate="no">show_chart</span>
                   <span id="walletBalanceChartText">Balance Chart</span>
@@ -2222,7 +2222,7 @@
 
             <!-- Protocol & Network Status Badges -->
             <div class="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 mt-2.5 select-none">
-              <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container text-primary text-[11px] sm:text-xs font-semibold border border-outline-variant/20 shadow-xs">
+              <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container text-primary text-[11px] sm:text-xs font-semibold border border-outline-variant/20 shadow-sm">
                 <span class="w-2 h-2 rounded-full bg-primary animate-pulse shrink-0"></span>
                 <span id="walletStatusBadge">Mainnet Native Asset</span>
               </div>
@@ -2241,7 +2241,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-surface-container-high/80 border-b border-outline-variant/15 text-xs">
               <div class="flex items-center gap-2">
                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
-                <div class="flex items-center gap-1 bg-surface-container-lowest/90 p-0.5 rounded-xl border border-outline-variant/20 shadow-xs">
+                <div class="flex items-center gap-1 bg-surface-container-lowest/90 p-0.5 rounded-xl border border-outline-variant/20 shadow-sm">
                   <button type="button" id="btnWalletTabUserBal" data-lt-click="lt_click_40235fcf8a"
                     class="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 transition-all cursor-pointer">Bakiye Geçmişim</button>
                   <button type="button" id="btnWalletTabDex" data-lt-click="lt_click_2e156e9903"
@@ -2924,7 +2924,7 @@
             </div>
 
             <!-- Son Transfer Yapılan Kişiler / Hızlı Gönder (Recent Recipients) -->
-            <div id="recentRecipientsContainer" class="hidden flex-col gap-1.5 mt-2 p-2.5 rounded-xl bg-surface-container-low/70 border border-outline-variant/15 shadow-xs">
+            <div id="recentRecipientsContainer" class="hidden flex-col gap-1.5 mt-2 p-2.5 rounded-xl bg-surface-container-low/70 border border-outline-variant/15 shadow-sm">
               <div class="flex items-center justify-between px-0.5">
                 <span class="text-[10px] font-bold text-on-surface-variant uppercase tracking-wider flex items-center gap-1 font-mono">
                   <span class="material-symbols-outlined text-[13px] text-primary">history</span>
@@ -3804,7 +3804,7 @@
               <span>← Back to Wallet</span>
             </button>
             <div class="flex items-center gap-2">
-              <span class="text-xs font-mono text-on-surface-variant hidden sm:inline">BlocTag PoS v2.32.0</span>
+              <span class="text-xs font-mono text-on-surface-variant hidden sm:inline">BlocTag PoS v2.35.0</span>
             </div>
           </div>
 
@@ -3815,7 +3815,7 @@
                 <span class="font-label-sm text-label-sm text-primary uppercase tracking-wider font-mono">P2P
                   Decentralized Infrastructure</span>
                 <span
-                  class="px-2 py-0.5 rounded-full bg-primary/15 text-primary font-mono text-[10px] font-bold">v2.32.0</span>
+                  class="px-2 py-0.5 rounded-full bg-primary/15 text-primary font-mono text-[10px] font-bold">v2.35.0</span>
               </div>
               <h1 class="font-headline-md text-headline-md text-on-surface tracking-tight font-semibold">Node &amp;
                 Validator Hub</h1>
@@ -3840,7 +3840,7 @@
               class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-outline-variant/15">
               <div class="flex items-center gap-3">
                 <div
-                  class="w-11 h-11 rounded-2xl bg-primary/20 text-primary flex items-center justify-center shrink-0 border border-primary/30 shadow-xs">
+                  class="w-11 h-11 rounded-2xl bg-primary/20 text-primary flex items-center justify-center shrink-0 border border-primary/30 shadow-sm">
                   <span class="material-symbols-outlined notranslate text-[24px]" translate="no">verified_user</span>
                 </div>
                 <div>
@@ -3884,7 +3884,7 @@
           </div>
 
 
-          <!-- 1,000 BCT Validator Staking Vault Card (v2.32.0 PoS Collateral) -->
+          <!-- 1,000 BCT Validator Staking Vault Card (v2.35.0 PoS Collateral) -->
           <div id="validatorStakingVaultCard"
             class="p-5 sm:p-7 rounded-3xl bg-surface-container border border-primary/30 shadow-lg flex flex-col gap-6 mb-8 overflow-hidden max-w-full">
             
@@ -3910,7 +3910,7 @@
                 </div>
               </div>
               <div class="flex items-center gap-2 self-start sm:self-auto">
-                <button data-lt-click="lt_click_030ff10d06" class="px-3 py-1.5 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold border border-outline-variant/30 flex items-center gap-1.5 transition-all shadow-xs" type="button">
+                <button data-lt-click="lt_click_030ff10d06" class="px-3 py-1.5 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold border border-outline-variant/30 flex items-center gap-1.5 transition-all shadow-sm" type="button">
                   <span class="material-symbols-outlined notranslate text-[15px]">refresh</span>
                   <span>Refresh</span>
                 </button>
@@ -3968,7 +3968,7 @@
               <div class="flex flex-wrap items-center gap-2">
                 <button type="button" data-lt-click="lt_click_0789835f6b" class="px-2.5 py-1.5 rounded-xl bg-surface-container-high hover:bg-primary/20 hover:text-primary text-xs font-mono font-semibold transition-all">100 BCT</button>
                 <button type="button" data-lt-click="lt_click_19482cb8b7" class="px-2.5 py-1.5 rounded-xl bg-surface-container-high hover:bg-primary/20 hover:text-primary text-xs font-mono font-semibold transition-all">500 BCT</button>
-                <button type="button" data-lt-click="lt_click_9824a127a7" class="px-3 py-1.5 rounded-xl bg-primary/15 text-primary border border-primary/30 text-xs font-mono font-bold transition-all shadow-xs">1,000 BCT (Validator)</button>
+                <button type="button" data-lt-click="lt_click_9824a127a7" class="px-3 py-1.5 rounded-xl bg-primary/15 text-primary border border-primary/30 text-xs font-mono font-bold transition-all shadow-sm">1,000 BCT (Validator)</button>
                 <button type="button" data-lt-click="lt_click_c85fbc5fb5" class="px-2.5 py-1.5 rounded-xl bg-surface-container-high hover:bg-primary/20 hover:text-primary text-xs font-mono font-semibold transition-all">5,000 BCT</button>
                 <button type="button" data-lt-click="lt_click_bfd8fd7b2c" class="px-2.5 py-1.5 rounded-xl bg-surface-container-high hover:bg-primary/20 hover:text-primary text-xs font-mono font-semibold transition-all">10,000 BCT</button>
                 <button type="button" data-lt-click="lt_click_4b8fe0620b" class="px-2.5 py-1.5 rounded-xl bg-surface-container-highest hover:bg-primary/30 text-xs font-mono font-bold transition-all ml-auto">MAX</button>
@@ -4166,7 +4166,7 @@
               </div>
             </div>
             <a href="http://127.0.0.1:5000/#dugum-paneli" target="_blank" rel="noopener noreferrer"
-              class="shrink-0 px-3.5 py-2 rounded-xl bg-primary text-on-primary font-semibold text-xs hover:bg-primary/90 transition-all flex items-center gap-1.5 shadow-xs"
+              class="shrink-0 px-3.5 py-2 rounded-xl bg-primary text-on-primary font-semibold text-xs hover:bg-primary/90 transition-all flex items-center gap-1.5 shadow-sm"
               type="button">
               <span class="material-symbols-outlined notranslate text-[15px]" translate="no">open_in_new</span>
               <span>Open Local Node (127.0.0.1:5000)</span>
@@ -5207,12 +5207,12 @@
                     <!-- Avatar with subtle gradient & glow -->
                     <div class="relative shrink-0">
                       <div
-                        class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br from-primary/25 via-emerald-500/15 to-surface-container-highest overflow-hidden flex items-center justify-center ring-1 ring-primary/30 shadow-xs">
+                        class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br from-primary/25 via-emerald-500/15 to-surface-container-highest overflow-hidden flex items-center justify-center ring-1 ring-primary/30 shadow-sm">
                         <span
                           class="material-symbols-outlined notranslate text-primary text-[20px] sm:text-[22px]" translate="no">account_circle</span>
                       </div>
                       <span
-                        class="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-primary text-on-primary rounded-full flex items-center justify-center text-[9px] shadow-xs">
+                        class="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-primary text-on-primary rounded-full flex items-center justify-center text-[9px] shadow-sm">
                         <span class="material-symbols-outlined notranslate text-[10px]"
                           style="font-variation-settings: 'FILL' 1;" translate="no">verified</span>
                       </span>
@@ -5238,7 +5238,7 @@
                       <span
                         class="material-symbols-outlined notranslate text-[13px] text-primary absolute left-2 pointer-events-none" translate="no">badge</span>
                       <select id="spaceAuthorHandleSelect" data-lt-change="lt_change_f80d02f5a7"
-                        class="bg-surface-container-high/90 hover:bg-surface-container-highest text-on-surface border border-outline-variant/40 text-[11px] sm:text-xs rounded-full pl-6 pr-6 py-1.5 focus:outline-none focus:border-primary font-mono cursor-pointer transition-all appearance-none max-w-[145px] sm:max-w-[185px] truncate shadow-xs"
+                        class="bg-surface-container-high/90 hover:bg-surface-container-highest text-on-surface border border-outline-variant/40 text-[11px] sm:text-xs rounded-full pl-6 pr-6 py-1.5 focus:outline-none focus:border-primary font-mono cursor-pointer transition-all appearance-none max-w-[145px] sm:max-w-[185px] truncate shadow-sm"
                         title="Select your posting identity">
                         <option value="address">💳 My Wallet</option>
                       </select>
@@ -5346,7 +5346,7 @@
 
             <!-- Active Topic / Entity Filter Banner (Dismissable) -->
             <div id="spaceActiveFilterBar"
-              class="hidden mx-1 sm:mx-2 md:mx-0 mb-3 p-2.5 px-3.5 rounded-xl bg-surface-container-low border border-primary/30 flex items-center justify-between gap-2 shadow-xs">
+              class="hidden mx-1 sm:mx-2 md:mx-0 mb-3 p-2.5 px-3.5 rounded-xl bg-surface-container-low border border-primary/30 flex items-center justify-between gap-2 shadow-sm">
               <div class="flex items-center gap-2 min-w-0">
                 <span class="w-2 h-2 rounded-full bg-primary animate-ping"></span>
                 <span class="text-xs font-semibold text-on-surface truncate">Filtering Topic: <span
@@ -5548,14 +5548,14 @@
             <div class="flex items-center gap-2">
               <span
                 class="px-2.5 py-0.5 rounded-full bg-primary/15 text-primary font-mono text-[11px] font-semibold">LOCKTRACE
-                MASTER DOCS v2.32.0</span>
+                MASTER DOCS v2.35.0</span>
               <span class="text-outline text-xs">•</span>
               <span class="text-on-surface-variant font-mono text-xs">Open Source &amp; Decentralized Protocol</span>
             </div>
             <h1 class="font-headline-md md:text-3xl text-on-surface font-bold">BlocTag Protocol Handbook (Developed by LockTrace)
             </h1>
             <p class="font-body-sm text-body-sm text-on-surface-variant max-w-2xl">
-              Comprehensive v2.32.0 architectural guide: 3-Phase Atomic CAS Consensus, O(1) Delta SQLite WAL Engine,
+              Comprehensive v2.35.0 architectural guide: 3-Phase Atomic CAS Consensus, O(1) Delta SQLite WAL Engine,
               Anti-Stall Emergency LWMA, Priority RBF Mempool, P2P Compact Block Relay, State Snapshot Warp Sync, OpenCL
               GPU Mining, Anti-DDoS &amp; Sybil /24 Subnet Defense, and REST/P2P API reference.
             </p>
@@ -5617,9 +5617,9 @@
               <div class="flex flex-col">
                 <div class="flex items-center gap-2">
                   <h2 class="font-headline-sm text-sm sm:text-base text-on-surface font-bold leading-tight">Official
-                    Technical Whitepaper (v2.32.0)</h2>
+                    Technical Whitepaper (v2.35.0)</h2>
                   <span class="px-2 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[10px] font-bold">PDF
-                    &bull; v2.32.0</span>
+                    &bull; v2.35.0</span>
                 </div>
                 <p class="text-xs text-on-surface-variant line-clamp-1">3-Phase Atomic CAS Consensus, Compact Block
                   Relay, State Snapshot Warp Sync, OpenCL GPU Mining, Anti-Stall LWMA &amp; RBF</p>
@@ -5765,7 +5765,7 @@
                   <span
                     class="px-2.5 py-1 rounded-full bg-primary/10 border border-primary/30 text-primary font-mono text-[11px] font-semibold flex items-center gap-1">
                     <span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-                    <span>v2.32.0 Active</span>
+                    <span>v2.35.0 Active</span>
                   </span>
                   <span
                     class="px-2.5 py-1 rounded-full bg-surface-container border border-outline-variant/20 text-on-surface-variant font-mono text-[11px]">
@@ -6414,7 +6414,7 @@
             </div>
 
             <!-- Cross-Chain Network Routing Card -->
-            <div class="flex flex-col gap-2.5 p-3.5 sm:p-4 rounded-3xl bg-surface-container-low/80 border border-outline-variant/20 shadow-xs">
+            <div class="flex flex-col gap-2.5 p-3.5 sm:p-4 rounded-3xl bg-surface-container-low/80 border border-outline-variant/20 shadow-sm">
               <div class="flex items-center justify-between text-xs pb-1 border-b border-outline-variant/10">
                 <span class="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider flex items-center gap-1.5">
                   <span class="material-symbols-outlined notranslate text-[15px] text-primary" translate="no">route</span>
@@ -6596,7 +6596,7 @@
                 <!-- Filter Toggle: My Activity vs All Bridge -->
                 <div class="flex items-center p-1 rounded-xl bg-surface-container border border-outline-variant/20 text-xs">
                   <button type="button" id="btnBridgeFilterMy" data-lt-click="lt_click_0b09f740dd"
-                    class="py-1 px-3 rounded-lg font-semibold transition-all bg-primary text-on-primary shadow-xs cursor-pointer">
+                    class="py-1 px-3 rounded-lg font-semibold transition-all bg-primary text-on-primary shadow-sm cursor-pointer">
                     My Activity
                   </button>
                   <button type="button" id="btnBridgeFilterAll" data-lt-click="lt_click_1d567bd79d"
@@ -7010,7 +7010,7 @@
               <div class="flex flex-col">
                 <div class="flex flex-wrap items-center gap-2">
                   <h3 class="font-headline-sm text-sm sm:text-base font-semibold text-on-surface">Cryptographic
-                    Integrity Shield (v2.32.0)</h3>
+                    Integrity Shield (v2.35.0)</h3>
                   <span
                     class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-mono text-[10px] font-bold">ACTIVE
                     &bull; VERIFIED</span>
@@ -7470,7 +7470,7 @@
             <!-- Analytics KPI Stats Grid -->
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div
-                class="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/15 flex flex-col justify-between shadow-xs">
+                class="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/15 flex flex-col justify-between shadow-sm">
                 <span class="text-[11px] text-on-surface-variant font-medium flex items-center gap-1">
                   <span class="material-symbols-outlined notranslate text-[15px] text-emerald-400" translate="no">verified</span>
                   Registered Names
@@ -7480,7 +7480,7 @@
               </div>
 
               <div
-                class="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/15 flex flex-col justify-between shadow-xs">
+                class="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/15 flex flex-col justify-between shadow-sm">
                 <span class="text-[11px] text-on-surface-variant font-medium flex items-center gap-1">
                   <span class="material-symbols-outlined notranslate text-[15px] text-amber-400" translate="no">account_balance</span>
                   Treasury Pool (80%)
@@ -7490,7 +7490,7 @@
               </div>
 
               <div
-                class="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/15 flex flex-col justify-between shadow-xs">
+                class="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/15 flex flex-col justify-between shadow-sm">
                 <span class="text-[11px] text-on-surface-variant font-medium flex items-center gap-1">
                   <span class="material-symbols-outlined notranslate text-[15px] text-primary" translate="no">storefront</span>
                   Active Listings
@@ -7500,7 +7500,7 @@
               </div>
 
               <div
-                class="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/15 flex flex-col justify-between shadow-xs">
+                class="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/15 flex flex-col justify-between shadow-sm">
                 <span class="text-[11px] text-on-surface-variant font-medium flex items-center gap-1">
                   <span class="material-symbols-outlined notranslate text-[15px] text-sky-400" translate="no">paid</span>
                   Trade Volume
@@ -7525,7 +7525,7 @@
                 <div
                   class="flex items-center gap-1.5 self-start sm:self-auto bg-surface-container p-1 rounded-xl border border-outline-variant/20">
                   <button type="button"
-                    class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-surface-container-high text-on-surface shadow-xs transition-all"
+                    class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-surface-container-high text-on-surface shadow-sm transition-all"
                     id="btnChartFilterAll" data-lt-click="lt_click_be28b3b0cf">All Events</button>
                   <button type="button"
                     class="px-2.5 py-1 rounded-lg text-xs font-medium text-on-surface-variant hover:text-on-surface transition-all"
@@ -7549,11 +7549,11 @@
                 class="flex flex-wrap items-center justify-between text-[11px] text-on-surface-variant font-mono px-1 gap-2">
                 <div class="flex items-center gap-3 flex-wrap">
                   <span class="flex items-center gap-1.5"><span
-                      class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-xs"></span> Registration Cost</span>
+                      class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-sm"></span> Registration Cost</span>
                   <span class="flex items-center gap-1.5"><span
-                      class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-xs"></span> Listed Price</span>
+                      class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-sm"></span> Listed Price</span>
                   <span class="flex items-center gap-1.5"><span
-                      class="w-2.5 h-2.5 rounded-full bg-primary shadow-xs"></span> Completed Purchase</span>
+                      class="w-2.5 h-2.5 rounded-full bg-primary shadow-sm"></span> Completed Purchase</span>
                 </div>
                 <span class="text-outline text-[10px]">Hover / tap points to view exact transaction details</span>
               </div>
@@ -8020,7 +8020,7 @@
           <span class="bloctag-active-mode-badge px-2 py-0.5 rounded-full bg-surface-container-highest text-on-surface-variant font-mono text-[9.5px] font-bold">PRO MODE</span>
         </div>
         <div
-          class="p-3 rounded-2xl bg-surface-container-low border border-outline-variant/20 flex items-center justify-between gap-3 shadow-xs">
+          class="p-3 rounded-2xl bg-surface-container-low border border-outline-variant/20 flex items-center justify-between gap-3 shadow-sm">
           <div class="flex items-center gap-2.5 min-w-0">
             <div class="w-8 h-8 rounded-xl bg-primary/20 text-primary flex items-center justify-center shrink-0">
               <span class="material-symbols-outlined notranslate text-[19px]" translate="no">arrow_back</span>
@@ -8040,7 +8040,7 @@
         </div>
         <!-- Pro / Simple UI Mode Animated Toggle (Stitch Simplified Mobile Design) -->
         <div
-          class="p-3 rounded-2xl bg-gradient-to-r from-surface-container-low via-surface-container-low to-primary/10 border border-primary/25 flex items-center justify-between gap-3 shadow-xs">
+          class="p-3 rounded-2xl bg-gradient-to-r from-surface-container-low via-surface-container-low to-primary/10 border border-primary/25 flex items-center justify-between gap-3 shadow-sm">
           <div class="flex items-center gap-2.5 min-w-0">
             <div class="w-8 h-8 rounded-xl bg-primary/20 text-primary flex items-center justify-center shrink-0">
               <span class="material-symbols-outlined notranslate text-[19px]" translate="no">auto_awesome</span>
@@ -8069,7 +8069,7 @@
         </div>
         <!-- Mobile Pro Mode Night / Day Theme Toggle (Stitch Light Theme) -->
         <div
-          class="p-3 rounded-2xl bg-surface-container-low border border-outline-variant/20 flex items-center justify-between gap-2.5 shadow-xs">
+          class="p-3 rounded-2xl bg-surface-container-low border border-outline-variant/20 flex items-center justify-between gap-2.5 shadow-sm">
           <div class="flex items-center gap-2.5 min-w-0">
             <div class="w-8 h-8 rounded-xl bg-primary/20 text-primary flex items-center justify-center shrink-0">
               <span id="proMobileThemeIcon" class="material-symbols-outlined notranslate text-[19px]" translate="no">dark_mode</span>
@@ -8528,7 +8528,7 @@
         <div class="text-on-surface-variant">Yakılacak Cüzdan:</div>
         <div id="walletBurnTargetAddr" class="text-on-surface font-bold break-all">—</div>
         <div class="text-amber-400 mt-1 leading-relaxed">
-          <strong>Telif Kuralı (v2.32.0):</strong> Kapatılan cüzdana gelecek tüm Space (beğeni, yorum, takip) ve Protocol Rooms (oda, mevzu, yanıt) telif gelirleri otomatik olarak <strong>Protokol Hazinesi'ne (TREASURY)</strong> aktarılır.
+          <strong>Telif Kuralı (v2.35.0):</strong> Kapatılan cüzdana gelecek tüm Space (beğeni, yorum, takip) ve Protocol Rooms (oda, mevzu, yanıt) telif gelirleri otomatik olarak <strong>Protokol Hazinesi'ne (TREASURY)</strong> aktarılır.
         </div>
         <div class="text-on-surface-variant leading-relaxed">İpucu: Korumak istediğiniz BCT, .bct alan adı, oda veya paylaşım telif haklarınızı yakmadan önce yeni bir cüzdana devredin.</div>
       </div>
@@ -8592,7 +8592,7 @@
           <span id="royaltyTransferFeeBadge" class="text-amber-300 font-bold">0.50 BCT</span>
         </div>
         <div class="text-[10.5px] font-sans text-on-surface-variant pt-1 border-t border-outline-variant/15 leading-relaxed">
-          • <strong>Alıcı Onayı Zorunludur (v2.32.0):</strong> Devir teklifi alıcıya gönderilir; alıcı <em>Your Account</em> üzerinden imzalayıp onayladığında devir gerçekleşir ve ücret o an kesilir (reddedilirse ücret kesilmez).<br />
+          • <strong>Alıcı Onayı Zorunludur (v2.35.0):</strong> Devir teklifi alıcıya gönderilir; alıcı <em>Your Account</em> üzerinden imzalayıp onayladığında devir gerçekleşir ve ücret o an kesilir (reddedilirse ücret kesilmez).<br />
           • <strong>Yıllık 3 devir limiti cüzdandan bağımsız olarak her paylaşımın kendi üzerinde hesaplanır</strong> (son 365 gün). Toplu devirde 3/3 limitine ulaşan paylaşımlar otomatik atlanır.<br />
           • Kapatılmış (yakılmış) cüzdanlara devir yapılamaz; kapatılan cüzdanların telifleri otomatik olarak <strong>Protokol Hazinesi'ne</strong> aktarılır.
         </div>
@@ -8884,7 +8884,7 @@
   </div>
 
   <!-- ========================================================================= -->
-  <!-- MODAL 2E: SPACE POST DETAILS & ON-CHAIN OWNERSHIP JOURNEY (v2.32.0)       -->
+  <!-- MODAL 2E: SPACE POST DETAILS & ON-CHAIN OWNERSHIP JOURNEY (v2.35.0)       -->
   <!-- ========================================================================= -->
   <div class="fixed inset-0 z-[97] bg-background/88 backdrop-blur-md hidden items-end sm:items-center justify-center sm:p-4"
     id="post-journey-modal" data-lt-click="lt_click_e343f16c70">
@@ -9186,7 +9186,7 @@
             <span id="secModalStatusText">Verifying Signed Release...</span>
           </span>
           <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary font-mono text-[10px]"
-            id="secModalVersionBadge">v2.32.0</span>
+            id="secModalVersionBadge">v2.35.0</span>
         </div>
         <div class="grid grid-cols-1 gap-1.5 font-mono text-[11px] text-on-surface-variant pt-1">
           <div class="flex flex-col bg-surface-container p-2 rounded-lg">
@@ -9499,7 +9499,7 @@
           <div class="relative">
             <input autocomplete="off"
               class="w-full bg-surface-container-low rounded-xl px-3.5 py-2.5 text-on-surface font-mono placeholder:text-outline/50 focus:outline-none focus:ring-1 focus:ring-amber-400 border border-outline-variant/15 text-sm"
-              id="bnsOfferInputAmount" placeholder="e.g. 25.00" type="number" min="0.01" step="0.1" />
+              id="bnsOfferInputAmount" placeholder="e.g. 25.00" type="number" min="0.10" step="0.1" />
             <span
               class="absolute right-3.5 top-1/2 -translate-y-1/2 text-amber-400 font-mono font-bold text-xs">BCT</span>
           </div>
@@ -9509,11 +9509,23 @@
           </div>
         </div>
 
+        <div class="space-y-1">
+          <label class="text-xs text-on-surface-variant font-medium" for="bnsOfferTtlSelect">Offer Expiration (Escrow TTL):</label>
+          <select id="bnsOfferTtlSelect"
+            class="w-full bg-surface-container-low rounded-xl px-3.5 py-2.5 text-on-surface font-mono text-xs sm:text-sm focus:outline-none focus:ring-1 focus:ring-amber-400 border border-outline-variant/15">
+            <option value="86400">24 Hours</option>
+            <option value="259200">3 Days</option>
+            <option value="604800" selected>7 Days (Default)</option>
+            <option value="2592000">30 Days</option>
+          </select>
+        </div>
+
         <div
           class="p-3 rounded-xl bg-amber-500/5 border border-amber-500/20 text-[11px] text-on-surface-variant leading-relaxed">
-          <strong class="text-amber-400 font-semibold">Decentralized P2P Trade:</strong>
-          Funds remain in your wallet until the domain owner accepts your offer. A 1% protocol fee applies when
-          accepted. You can cancel your offer at any time.
+          <strong class="text-amber-400 font-semibold">On-Chain Escrow Protection:</strong>
+          Your bid amount is locked atomically in the protocol <span class="font-mono text-on-surface">BNS_ESCROW_VAULT</span>
+          (+0.05 BCT spam-protection fee; minimum offer 0.10 BCT). A 1% trade fee applies if accepted.
+          If cancelled, rejected, outbid, or expired, 100% of your escrowed bid is refunded automatically (zero fee to reclaim expired escrow).
         </div>
 
         <button
@@ -9811,7 +9823,7 @@
               class="text-xl sm:text-2xl font-bold font-mono text-emerald-400 break-all select-all tracking-tight leading-tight"
               id="userProfileHandle">@anonymous</span>
             <span id="userProfileVerifiedIcon" class="material-symbols-outlined notranslate text-primary text-[19px] sm:text-[21px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Doğrulanmış Zincir Üstü Profil (Verified)" translate="no">verified</span>
-            <span id="userProfileValidatorIcon" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[11px] font-mono font-bold shrink-0 select-none shadow-xs" title="Aktif Validator (1,000+ BCT Staked)">
+            <span id="userProfileValidatorIcon" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 text-[11px] font-mono font-bold shrink-0 select-none shadow-sm" title="Aktif Validator (1,000+ BCT Staked)">
               <span class="material-symbols-outlined notranslate text-[14px]" style="font-variation-settings: 'FILL' 1;" translate="no">shield</span>
               <span>Validator</span>
             </span>
@@ -9912,7 +9924,7 @@
           </div>
         </div>
 
-        <!-- Dedicated Own-Profile Incoming & Outgoing Transfer Consent Panel (v2.32.0) -->
+        <!-- Dedicated Own-Profile Incoming & Outgoing Transfer Consent Panel (v2.35.0) -->
         <div id="proProfilePendingTransfersSection" class="hidden flex-col gap-2 pt-1">
           <div class="flex items-center justify-between gap-2 px-1">
             <div class="flex items-center gap-1.5">
@@ -9927,7 +9939,7 @@
         <!-- Collapsible In-Profile Universal Search Bar -->
         <div id="profileSearchContainer" class="hidden flex-col gap-2.5 pt-1">
           <div
-            class="flex items-center gap-2 bg-surface-container-low rounded-2xl p-1.5 border border-primary/30 focus-within:border-primary shadow-xs">
+            class="flex items-center gap-2 bg-surface-container-low rounded-2xl p-1.5 border border-primary/30 focus-within:border-primary shadow-sm">
             <span class="material-symbols-outlined notranslate text-primary text-[19px] pl-2 shrink-0" translate="no">search</span>
             <input autocomplete="off"
               class="w-full bg-transparent text-xs sm:text-sm text-on-surface placeholder:text-outline focus:outline-none font-mono"
@@ -10170,12 +10182,12 @@
       </button>
     </div>
     <div class="flex items-center gap-2">
-      <a id="mmActionBannerBtn" href="javascript:void(0)" target="_blank" rel="noopener noreferrer"
+      <a id="mmActionBannerBtn" href="#" target="_blank" rel="noopener noreferrer"
         class="flex-1 py-2.5 px-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center gap-1.5">
         <span id="mmActionBannerBtnText">Preparing Link...</span>
         <span class="material-symbols-outlined notranslate text-[16px]" translate="no">arrow_outward</span>
       </a>
-      <a id="mmActionBannerAltBtn" href="javascript:void(0)" target="_blank" rel="noopener noreferrer"
+      <a id="mmActionBannerAltBtn" href="#" target="_blank" rel="noopener noreferrer"
         class="hidden py-2.5 px-3 rounded-2xl bg-surface-container hover:bg-surface-variant text-on-surface font-semibold text-xs border border-outline-variant/30 transition-all active:scale-95 cursor-pointer items-center justify-center gap-1 shrink-0">
         <span>Alt Link</span>
       </a>
@@ -10821,7 +10833,7 @@
   </div>
 
   <!-- ========================================================================= -->
-  <!-- LOCKTRACE NON-CUSTODIAL CRYPTO ENGINE & STITCH UI CONTROLLER (v2.32.0)     -->
+  <!-- LOCKTRACE NON-CUSTODIAL CRYPTO ENGINE & STITCH UI CONTROLLER (v2.35.0)     -->
   <!-- ========================================================================= -->
   <script>
     'use strict';
@@ -11067,7 +11079,7 @@
         };
       }
 
-      // AES-256-GCM + PBKDF2 Browser Vault Helpers (v2.32.0: 600,000 iterations OWASP 2023+ standard)
+      // AES-256-GCM + PBKDF2 Browser Vault Helpers (v2.35.0: 600,000 iterations OWASP 2023+ standard)
       const PIN_VAULT_KDF_ITERATIONS = 600000;
       const PIN_VAULT_LEGACY_ITERATIONS = 100000;
 
@@ -11269,7 +11281,25 @@
       function validateMnemonic12(phrase) {
         const parts = String(phrase || '').trim().toLowerCase().split(/\s+/);
         if (parts.length !== 12) return false;
-        return parts.every(w => BIP39_WORDS.includes(w));
+        const indices = [];
+        for (let i = 0; i < 12; i++) {
+          const idx = BIP39_WORDS.indexOf(parts[i]);
+          if (idx < 0) return false;
+          indices.push(idx);
+        }
+        // Full BIP-39 4-bit SHA-256 checksum verification (12 * 11 = 132 bits = 128 entropy + 4 checksum)
+        let bits = '';
+        for (let i = 0; i < 12; i++) {
+          bits += indices[i].toString(2).padStart(11, '0');
+        }
+        const entBytes = new Uint8Array(16);
+        for (let i = 0; i < 16; i++) {
+          entBytes[i] = parseInt(bits.slice(i * 8, (i + 1) * 8), 2);
+        }
+        const hashBytes = sha256Bytes(entBytes);
+        const expectedChecksum = (hashBytes[0] >> 4).toString(2).padStart(4, '0');
+        const actualChecksum = bits.slice(128, 132);
+        return actualChecksum === expectedChecksum;
       }
 
       async function mnemonicToPrivateKeyHex(phrase) {
@@ -11459,7 +11489,7 @@
         const displayAuthor = qAuthor.startsWith('@') ? qAuthor : (qWallet ? shortAddr(qWallet) : qAuthor);
 
         quoteCardHtml = `
-          <div class="my-2.5 p-3 sm:p-3.5 rounded-2xl bg-surface-container-high/70 border border-outline-variant/30 hover:border-primary/40 transition-all select-none cursor-pointer group shadow-xs" data-lt-click="lt_click_1e8c1ac85c" data-lt-a0="${sanitizeJsAttr(profileTarget)}" title="View Quoted Creator Profile">
+          <div class="my-2.5 p-3 sm:p-3.5 rounded-2xl bg-surface-container-high/70 border border-outline-variant/30 hover:border-primary/40 transition-all select-none cursor-pointer group shadow-sm" data-lt-click="lt_click_1e8c1ac85c" data-lt-a0="${sanitizeJsAttr(profileTarget)}" title="View Quoted Creator Profile">
             <div class="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-outline-variant/15">
               <div class="flex items-center gap-2 min-w-0">
                 <div class="w-6 h-6 rounded-full bg-primary/20 text-primary flex items-center justify-center font-bold text-[11px] shrink-0 ring-1 ring-primary/30">
@@ -11646,7 +11676,7 @@
         const rangeHigh = extraData.high || (safePrice.startsWith('$') ? '$' + (parseFloat(safePrice.replace(/[^0-9.]/g, '')) * 1.06).toFixed(4).replace(/0+$/, '').replace(/\.$/, '') : '$0.00');
 
         return `
-          <div class="rounded-2xl bg-surface-container-low/70 my-2.5 border border-outline-variant/20 hover:border-outline-variant/40 shadow-xs select-none w-full overflow-hidden transition-all" data-lt-click="lt_click_e5a1ed0fd3">
+          <div class="rounded-2xl bg-surface-container-low/70 my-2.5 border border-outline-variant/20 hover:border-outline-variant/40 shadow-sm select-none w-full overflow-hidden transition-all" data-lt-click="lt_click_e5a1ed0fd3">
             <!-- Main Header / Overview Row -->
             <div class="p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -11676,7 +11706,7 @@
                   ${makeHistoricalDailyTrajectorySvg(cleanSym, strokeHex, isUp, 32)}
                 </div>
                 <button type="button" data-lt-click="lt_click_5a9608f948" data-lt-a0="${cardId}"
-                  class="px-2.5 py-1 rounded-xl bg-surface-container-high hover:bg-surface-variant border border-outline-variant/30 text-on-surface text-[11px] font-mono font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer shadow-xs"
+                  class="px-2.5 py-1 rounded-xl bg-surface-container-high hover:bg-surface-variant border border-outline-variant/30 text-on-surface text-[11px] font-mono font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer shadow-sm"
                   title="24 Saatlik Geçmiş ve Günlük Grafiği Genişlet">
                   <span class="material-symbols-outlined notranslate text-[13px] text-primary" translate="no">timeline</span>
                   <span class="text-[10.5px]">24h Grafik</span>
@@ -11792,7 +11822,7 @@
       // 9. Vault & Solvency Proof Embed (Exact Stitch Screen E)
       if (text.includes('vault') || text.includes('cold storage') || text.includes('solvency') || text.includes('multisig') || text.includes('reserve')) {
         cards.push(`
-          <div class="rounded-xl bg-surface-container-lowest p-3 sm:p-3.5 my-1 border border-emerald-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs w-full" data-lt-click="lt_click_e5a1ed0fd3">
+          <div class="rounded-xl bg-surface-container-lowest p-3 sm:p-3.5 my-1 border border-emerald-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm w-full" data-lt-click="lt_click_e5a1ed0fd3">
             <div class="flex items-center gap-3">
               <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
                 <span class="material-symbols-outlined notranslate text-[18px] sm:text-[20px]" translate="no">shield</span>
@@ -11816,7 +11846,7 @@
       // 10. Instant Settlement & Transaction Telemetry
       if (text.includes('usdc') || text.includes('settlement') || text.includes('finality') || text.includes('micro-transaction')) {
         cards.push(`
-          <div class="rounded-xl bg-surface-container-lowest p-3 sm:p-3.5 my-1 border border-outline-variant/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs w-full" data-lt-click="lt_click_e5a1ed0fd3">
+          <div class="rounded-xl bg-surface-container-lowest p-3 sm:p-3.5 my-1 border border-outline-variant/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm w-full" data-lt-click="lt_click_e5a1ed0fd3">
             <div class="flex items-center gap-3">
               <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
                 <span class="material-symbols-outlined notranslate text-[18px] sm:text-[20px]" translate="no">swap_horiz</span>
@@ -12114,7 +12144,7 @@
                     Following
                   </button>
                 ` : `
-                  <button type="button" data-lt-click="lt_click_2ec213ef69" data-lt-a0="${sanitizeJsAttr(v.address)}" data-lt-a1="${sanitizeJsAttr(v.bns_name || '')}" class="px-2.5 py-1 rounded-full bg-surface-container hover:bg-primary hover:text-on-primary text-on-surface text-[11px] font-semibold transition-all shrink-0 cursor-pointer flex items-center gap-1 shadow-xs" title="1.00 BCT ile Takip Et">
+                  <button type="button" data-lt-click="lt_click_2ec213ef69" data-lt-a0="${sanitizeJsAttr(v.address)}" data-lt-a1="${sanitizeJsAttr(v.bns_name || '')}" class="px-2.5 py-1 rounded-full bg-surface-container hover:bg-primary hover:text-on-primary text-on-surface text-[11px] font-semibold transition-all shrink-0 cursor-pointer flex items-center gap-1 shadow-sm" title="1.00 BCT ile Takip Et">
                     <span class="material-symbols-outlined notranslate text-[12px]" translate="no">add</span>
                     <span>1 BCT</span>
                   </button>
@@ -12354,7 +12384,7 @@
       const netTxt = isLocal ? 'Local Node Active' : 'BlocTag Mainnet';
       const mobLbl = document.getElementById('mobileNetLabel');
       const dskLbl = document.getElementById('desktopNetLabel');
-      const currentVer = (rpcState.integrityStatus && rpcState.integrityStatus.version) ? ('v' + rpcState.integrityStatus.version) : 'v2.32.0';
+      const currentVer = (rpcState.integrityStatus && rpcState.integrityStatus.version) ? ('v' + rpcState.integrityStatus.version) : 'v2.35.0';
       if (mobLbl && (!rpcState.integrityStatus || rpcState.integrityStatus.verified !== false)) mobLbl.textContent = isLocal ? `Local ${currentVer}` : `Mainnet ${currentVer}`;
       if (dskLbl && (!rpcState.integrityStatus || rpcState.integrityStatus.verified !== false)) dskLbl.textContent = isLocal ? `Local Node Active (${currentVer})` : `LockTrace Mainnet ${currentVer}`;
     }
@@ -12407,7 +12437,7 @@
     // =========================================================================
     // 4. WALLET PERSISTENCE, PIN VAULT & NON-CUSTODIAL SIGNING
     // =========================================================================
-    // v2.32.0: Non-Extractable WebCrypto AES-256-GCM Device Key stored in IndexedDB.
+    // v2.35.0: Non-Extractable WebCrypto AES-256-GCM Device Key stored in IndexedDB.
     // Raw key material is NEVER readable by JavaScript or stored in localStorage.
     let _walletSessionEpoch = 0;
 
@@ -13896,6 +13926,13 @@
 
       if (privHex && /^[0-9a-fA-F]{64}$/.test(privHex)) {
         const pubHex = LockTraceCrypto.derivePublicKeyHex(privHex);
+        const derivedAddr = LockTraceCrypto.publicKeyToAddress(pubHex);
+        if (String(derivedAddr || '').toLowerCase() !== String(currentAccount.address || '').toLowerCase()) {
+          throw new Error('Signing key does not match the active wallet address! Operation aborted for safety.');
+        }
+        if (accountNonce === null && typeof currentAccount.nonce === 'number' && Number.isFinite(currentAccount.nonce)) {
+          accountNonce = currentAccount.nonce;
+        }
         const tsStr = (Date.now() / 1000).toFixed(3);
         const toSign = (accountNonce !== null)
           ? `${canonicalPayload}:${tsStr}:${accountNonce}`
@@ -14465,7 +14502,7 @@
 
 
     // =========================================================================
-    // WALLET BALANCE & REVENUE ANALYTICS CONTROLLER (v2.32.0)
+    // WALLET BALANCE & REVENUE ANALYTICS CONTROLLER (v2.35.0)
     // =========================================================================
     function toggleAnalyticsView() {
       if (currentTxFilter === 'analytics') {
@@ -15681,7 +15718,7 @@
         const initial = (name ? name.charAt(0) : addr.charAt(3) || 'B').toUpperCase();
         return `
           <button type="button" data-lt-click="lt_click_823ae6ec43" data-lt-a0="${sanitizeJsAttr(addr)}" data-lt-a1="${sanitizeJsAttr(name)}"
-            class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/25 transition-all hover:scale-[1.02] active:scale-95 shrink-0 group shadow-xs">
+            class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/25 transition-all hover:scale-[1.02] active:scale-95 shrink-0 group shadow-sm">
             <div class="w-6 h-6 rounded-full bg-primary/20 text-primary border border-primary/30 flex items-center justify-center text-[10px] font-bold font-mono shrink-0">
               ${escapeHtml(initial)}
             </div>
@@ -15713,6 +15750,11 @@
           { fps: 10, qrbox: { width: 220, height: 220 } },
           (decodedText) => {
             const clean = String(decodedText || '').replace(/^locktrace:/i, '').trim();
+            const simpleRec = document.getElementById('simple-send-recipient');
+            if (simpleRec) {
+              simpleRec.value = clean;
+              simpleRec.dispatchEvent(new Event('input', { bubbles: true }));
+            }
             const input = document.getElementById('sendRecipientInput');
             if (input) {
               input.value = clean;
@@ -17851,7 +17893,7 @@
         ` : '';
 
         return `
-          <article class="bg-surface-container-low/95 hover:bg-surface-container rounded-2xl p-4 sm:p-5 flex flex-col gap-3 transition-all duration-200 border border-outline-variant/15 shadow-xs cursor-pointer min-w-0 overflow-hidden" data-lt-click="lt_click_a40b4702a7" data-lt-a0="${pid}">
+          <article class="bg-surface-container-low/95 hover:bg-surface-container rounded-2xl p-4 sm:p-5 flex flex-col gap-3 transition-all duration-200 border border-outline-variant/15 shadow-sm cursor-pointer min-w-0 overflow-hidden" data-lt-click="lt_click_a40b4702a7" data-lt-a0="${pid}">
             <!-- Author Header (Mobile-First 2-Line Hierarchy) -->
             <div class="flex items-center justify-between gap-3">
               <div class="flex items-center gap-3 min-w-0">
@@ -17860,9 +17902,9 @@
                   const pav = (!isAnon && post.author_avatar && typeof post.author_avatar.image_url === 'string' && post.author_avatar.image_url.startsWith('/avatars/') && !post.author_avatar.image_url.includes('..')) ? post.author_avatar : null;
                   const pBg = pav && /^#[0-9A-F]{6}$/i.test(String(pav.bg_color || '')) ? String(pav.bg_color).toUpperCase() : '#FFFFFF';
                   if (pav) {
-                    return `<div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden flex items-center justify-center shrink-0 cursor-pointer ring-1 ring-outline-variant/25 hover:ring-2 hover:ring-primary/60 transition-all select-none shadow-xs" style="background-color:${pBg};" data-lt-click="lt_click_0d5093ead1" data-lt-a0="${sanitizeJsAttr(post.author)}" title="View Profile"><img src="${escapeHtml(pav.image_url)}" alt="${escapeHtml(pav.name || 'Avatar')}" class="w-full h-full object-contain p-0.5 select-none pointer-events-none" loading="lazy" /></div>`;
+                    return `<div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden flex items-center justify-center shrink-0 cursor-pointer ring-1 ring-outline-variant/25 hover:ring-2 hover:ring-primary/60 transition-all select-none shadow-sm" style="background-color:${pBg};" data-lt-click="lt_click_0d5093ead1" data-lt-a0="${sanitizeJsAttr(post.author)}" title="View Profile"><img src="${escapeHtml(pav.image_url)}" alt="${escapeHtml(pav.name || 'Avatar')}" class="w-full h-full object-contain p-0.5 select-none pointer-events-none" loading="lazy" /></div>`;
                   }
-                  return `<div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full ${isAnon ? 'bg-gradient-to-br from-purple-500/25 via-indigo-500/20 to-surface-container-highest ring-purple-500/30' : 'bg-gradient-to-br from-primary/25 via-emerald-500/20 to-surface-container-highest ring-outline-variant/20 hover:ring-2 hover:ring-primary/50'} flex items-center justify-center shrink-0 ${isAnon ? '' : 'cursor-pointer'} ring-1 transition-all select-none shadow-xs" ${isAnon ? '' : `data-lt-click="lt_click_0d5093ead1" data-lt-a0="${sanitizeJsAttr(post.author)}"`} title="${isAnon ? 'Anonymous Author' : 'View Profile'}">${isAnon ? '<span class="material-symbols-outlined notranslate text-purple-400 text-[20px]" translate="no">visibility_off</span>' : `<span class="font-mono font-bold text-sm sm:text-base text-primary">${escapeHtml(initialLetter)}</span>`}</div>`;
+                  return `<div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full ${isAnon ? 'bg-gradient-to-br from-purple-500/25 via-indigo-500/20 to-surface-container-highest ring-purple-500/30' : 'bg-gradient-to-br from-primary/25 via-emerald-500/20 to-surface-container-highest ring-outline-variant/20 hover:ring-2 hover:ring-primary/50'} flex items-center justify-center shrink-0 ${isAnon ? '' : 'cursor-pointer'} ring-1 transition-all select-none shadow-sm" ${isAnon ? '' : `data-lt-click="lt_click_0d5093ead1" data-lt-a0="${sanitizeJsAttr(post.author)}"`} title="${isAnon ? 'Anonymous Author' : 'View Profile'}">${isAnon ? '<span class="material-symbols-outlined notranslate text-purple-400 text-[20px]" translate="no">visibility_off</span>' : `<span class="font-mono font-bold text-sm sm:text-base text-primary">${escapeHtml(initialLetter)}</span>`}</div>`;
                 })()}
 
                 <!-- Info Stack: Primary Name on Top, Sub-data Below -->
@@ -17949,7 +17991,7 @@
               </button>
 
               <!-- Tip BCT -->
-              <button class="flex items-center gap-1 py-1.5 px-3 rounded-full bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/30 text-amber-300 text-xs font-bold transition-all active:scale-95 shadow-xs cursor-pointer" data-lt-click="lt_click_48e0f39e02" data-lt-a0="${sanitizeJsAttr(post.author)}" type="button" title="Tip BCT directly to author">
+              <button class="flex items-center gap-1 py-1.5 px-3 rounded-full bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/30 text-amber-300 text-xs font-bold transition-all active:scale-95 shadow-sm cursor-pointer" data-lt-click="lt_click_48e0f39e02" data-lt-a0="${sanitizeJsAttr(post.author)}" type="button" title="Tip BCT directly to author">
                 <span class="material-symbols-outlined notranslate text-[15px]" translate="no">payments</span>
                 <span>Tip BCT</span>
               </button>
@@ -19131,7 +19173,26 @@
     // =========================================================================
     // 12B. DECENTRALIZED RPC SELECTOR, SHA-256 INTEGRITY & QUORUM CROSS-CHECK
     // =========================================================================
+    async function _sha256NormalizedText(url) {
+      try {
+        if (!window.crypto || !window.crypto.subtle) return null;
+        const resp = await fetch(url, { cache: 'no-store' });
+        if (!resp.ok) return null;
+        const rawText = await resp.text();
+        const lfText = rawText.replace(/\r\n/g, '\n');
+        const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(lfText));
+        return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+      } catch (_e) {
+        return null;
+      }
+    }
+
     async function verifyFrontendIntegrityState() {
+      const isLocalHost = Boolean(
+        window.location.hostname === 'localhost' ||
+        window.location.hostname === '127.0.0.1' ||
+        window.location.hostname === '0.0.0.0'
+      );
       try {
         let info = null;
         const nocacheParam = '?_nc=' + Date.now();
@@ -19142,30 +19203,58 @@
           const staticRes = await fetch('/integrity.json' + nocacheParam, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
           if (staticRes) info = Object.assign({}, staticRes);
         }
-        if (!info) return;
+        // Fail-closed on non-localhost when integrity manifest cannot be fetched
+        if (!info) {
+          if (!isLocalHost) {
+            rpcState.integrityStatus = { verified: false, devMode: false, sigValid: false, version: '2.35.0', sha256: '--', ipfsCid: '--', onchainBlock: null };
+            if (typeof updateHomeSecurityDomainBadge === 'function') updateHomeSecurityDomainBadge(false);
+            setIntegrityWarningState(true, {
+              description: 'Official frontend integrity manifest could not be retrieved.',
+              vulnerability: 'Unable to cryptographically verify this build. Please reload or check your network connection.'
+            });
+            renderNetworkSecurityModalContent();
+          }
+          return;
+        }
 
-        // Derive localhost strictly from browser hostname (never trust remote API info.dev_mode)
-        const isLocalHost = Boolean(
-          window.location.hostname === 'localhost' ||
-          window.location.hostname === '127.0.0.1' ||
-          window.location.hostname === '0.0.0.0'
-        );
-
-        const canonical = `LOCKTRACE_FRONTEND_RELEASE:${info.version || ''}:${info.expected_index_sha256 || info.index_html_sha256 || ''}:${info.sw_js_sha256 || ''}:${info.ipfs_cid_v1 || ''}`;
+        const expectedIndexSha = String(info.expected_index_sha256 || info.index_html_sha256 || '').trim().toLowerCase();
+        const expectedSwSha = String(info.sw_js_sha256 || '').trim().toLowerCase();
+        const canonical = `LOCKTRACE_FRONTEND_RELEASE:${info.version || ''}:${expectedIndexSha}:${expectedSwSha}:${info.ipfs_cid_v1 || ''}`;
         let sigValid = false;
         try {
           sigValid = Boolean(LockTraceCrypto.verifyEcdsaSha256(RELEASE_AUTHORITY_PUBKEY, canonical, info.signature || ''));
         } catch (_e) {
           sigValid = false;
         }
-        const hashMatches = Boolean(!info.expected_index_sha256 || isLocalHost || (info.index_html_sha256 === info.expected_index_sha256));
+
+        // Locally hash fetched '/' and '/sw.js' bytes and compare against signed manifest hashes
+        let localIndexMatches = true;
+        let localSwMatches = true;
+        if (!isLocalHost && expectedIndexSha && /^[0-9a-f]{64}$/.test(expectedIndexSha)) {
+          const localIndexSha = await _sha256NormalizedText('/' + nocacheParam);
+          if (localIndexSha && localIndexSha !== expectedIndexSha) {
+            localIndexMatches = false;
+          }
+        }
+        if (!isLocalHost && expectedSwSha && /^[0-9a-f]{64}$/.test(expectedSwSha)) {
+          const localSwSha = await _sha256NormalizedText('/sw.js' + nocacheParam);
+          if (localSwSha && localSwSha !== expectedSwSha) {
+            localSwMatches = false;
+          }
+        }
+
+        const hashMatches = Boolean(
+          (!info.expected_index_sha256 || isLocalHost || (String(info.index_html_sha256 || '').toLowerCase() === expectedIndexSha))
+          && localIndexMatches
+          && localSwMatches
+        );
         const allOk = Boolean((isLocalHost || (sigValid && info.verified !== false)) && hashMatches && (!info.warning || isLocalHost || info.warning === 'null'));
 
         rpcState.integrityStatus = {
           verified: allOk,
           devMode: isLocalHost,
           sigValid: Boolean(sigValid),
-          version: info.version || '2.32.0',
+          version: info.version || '2.35.0',
           sha256: info.index_html_sha256 || '--',
           ipfsCid: info.ipfs_cid_v1 || '--',
           onchainBlock: info.onchain_anchor ? info.onchain_anchor.block_index : null
@@ -19481,10 +19570,10 @@
       const btnMy = document.getElementById('btnBridgeFilterMy');
       const btnAll = document.getElementById('btnBridgeFilterAll');
       if (filter === 'my') {
-        if (btnMy) btnMy.className = 'py-1 px-3 rounded-lg font-semibold transition-all bg-primary text-on-primary shadow-xs cursor-pointer';
+        if (btnMy) btnMy.className = 'py-1 px-3 rounded-lg font-semibold transition-all bg-primary text-on-primary shadow-sm cursor-pointer';
         if (btnAll) btnAll.className = 'py-1 px-3 rounded-lg font-medium transition-all text-on-surface-variant hover:text-on-surface cursor-pointer';
       } else {
-        if (btnAll) btnAll.className = 'py-1 px-3 rounded-lg font-semibold transition-all bg-primary text-on-primary shadow-xs cursor-pointer';
+        if (btnAll) btnAll.className = 'py-1 px-3 rounded-lg font-semibold transition-all bg-primary text-on-primary shadow-sm cursor-pointer';
         if (btnMy) btnMy.className = 'py-1 px-3 rounded-lg font-medium transition-all text-on-surface-variant hover:text-on-surface cursor-pointer';
       }
       renderBridgePageTransactions();
@@ -19756,7 +19845,10 @@
       const selectedChain = chainSelect ? chainSelect.value : 'base';
       const uniswapBtn = document.getElementById('btnUniswapLink');
       if (uniswapBtn && bridgeConfig && bridgeConfig.supported_chains && bridgeConfig.supported_chains[selectedChain]) {
-        uniswapBtn.href = bridgeConfig.supported_chains[selectedChain].uniswap_url;
+        const rawUniUrl = String(bridgeConfig.supported_chains[selectedChain].uniswap_url || '').trim();
+        if (rawUniUrl.startsWith('https://app.uniswap.org/')) {
+          uniswapBtn.href = rawUniUrl;
+        }
       }
       const netBadge = document.getElementById('evmWalletNetworkBadge');
       const targetBadge = document.getElementById('bridgeTargetBadge');
@@ -21127,7 +21219,7 @@
 
         // 5. Desktop fallback: open Trust Wallet extension download page
         showToast('Trust Wallet eklentisi bulunamadı. Kurulum sayfası açılıyor...', 'info');
-        window.open('https://trustwallet.com/browser-extension', '_blank');
+        window.open('https://trustwallet.com/browser-extension', '_blank', 'noopener,noreferrer');
         return;
       }
 
@@ -21176,7 +21268,7 @@
 
         // 5. Desktop fallback: open Coinbase Wallet extension page
         showToast('Coinbase Wallet eklentisi bulunamadı. Kurulum sayfası açılıyor...', 'info');
-        window.open('https://www.coinbase.com/wallet', '_blank');
+        window.open('https://www.coinbase.com/wallet', '_blank', 'noopener,noreferrer');
         return;
       }
 
@@ -22192,7 +22284,7 @@
       const btnSales = document.getElementById('btnChartFilterSales');
       const btnReg = document.getElementById('btnChartFilterReg');
 
-      const actClass = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-surface-container-high text-on-surface shadow-xs transition-all';
+      const actClass = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-surface-container-high text-on-surface shadow-sm transition-all';
       const inactClass = 'px-2.5 py-1 rounded-lg text-xs font-medium text-on-surface-variant hover:text-on-surface transition-all';
 
       if (btnAll) btnAll.className = filterType === 'all' ? actClass : inactClass;
@@ -22416,7 +22508,7 @@
         const isForSale = Number(data.sale_price || 0) > 0;
 
         box.innerHTML = `
-          <div class="p-4 rounded-xl bg-surface-container border border-outline-variant/20 flex flex-col gap-3 shadow-xs">
+          <div class="p-4 rounded-xl bg-surface-container border border-outline-variant/20 flex flex-col gap-3 shadow-sm">
             <div class="flex items-center justify-between flex-wrap gap-2">
               <div class="flex items-center gap-2.5">
                 <div class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
@@ -22497,7 +22589,7 @@
 
           return `
                     <div class="relative">
-                      <div class="absolute -left-[27px] top-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-surface shadow-xs"></div>
+                      <div class="absolute -left-[27px] top-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-surface shadow-sm"></div>
                       <div class="flex items-center justify-between gap-2">
                         <span class="font-bold text-on-surface font-sans">${title}</span>
                         ${badge}
@@ -23055,7 +23147,7 @@
 
             <div class="flex items-center gap-2 w-full sm:w-auto flex-wrap">
               ${!isPrimary ? `
-                <button class="flex-1 sm:flex-none px-3 py-2 rounded-xl bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-xs font-semibold transition-all flex items-center justify-center gap-1.5 active:scale-95 shadow-xs" data-lt-click="lt_click_85d4614385" data-lt-a0="${sanitizeJsAttr(rec.name)}" type="button" title="Set this handle as primary identity">
+                <button class="flex-1 sm:flex-none px-3 py-2 rounded-xl bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-xs font-semibold transition-all flex items-center justify-center gap-1.5 active:scale-95 shadow-sm" data-lt-click="lt_click_85d4614385" data-lt-a0="${sanitizeJsAttr(rec.name)}" type="button" title="Set this handle as primary identity">
                   <span class="material-symbols-outlined notranslate text-[16px]" translate="no">star</span>
                   <span>Set Primary</span>
                 </button>
@@ -23250,29 +23342,33 @@
     async function submitBnsOffer() {
       if (!currentAccount || !currentAccount.address) return;
       const input = document.getElementById('bnsOfferInputAmount');
+      const ttlSelect = document.getElementById('bnsOfferTtlSelect');
       const amount = Number(input ? input.value : 0) || 0;
+      const ttlSeconds = Number(ttlSelect ? ttlSelect.value : 604800) || 604800;
 
-      if (amount <= 0) {
-        showToast('Please enter a valid offer amount greater than zero', 'warning', true);
+      if (amount < 0.1) {
+        showToast('Minimum offer amount is 0.10 BCT', 'warning', true);
         return;
       }
-      if (amount > (Number(currentAccount.balance || 0))) {
-        showToast(`Insufficient balance! Your balance is ${Number(currentAccount.balance || 0).toFixed(2)} BCT`, 'warning', true);
+      const curBal = Number(currentAccount.balance || 0);
+      if (amount + 0.05 > curBal) {
+        showToast(`Insufficient balance! Need ${(amount + 0.05).toFixed(2)} BCT (bid + 0.05 BCT fee). Available: ${curBal.toFixed(2)} BCT`, 'warning', true);
         return;
       }
 
       const btn = document.getElementById('btnSubmitBnsOffer');
       const btnText = document.getElementById('btnSubmitBnsOfferText');
       if (btn) btn.disabled = true;
-      if (btnText) btnText.textContent = 'Signing offer...';
+      if (btnText) btnText.textContent = 'Signing escrow offer...';
 
       try {
-        const canonical = `BNS_OFFER:${pendingBnsOfferName}:${currentAccount.address}:${amount}`;
+        const canonical = `BNS_OFFER:${pendingBnsOfferName}:${currentAccount.address}:${amount}:${ttlSeconds}`;
         const auth = await buildSignedAuthPayload(canonical);
         const reqBody = Object.assign({
           name: pendingBnsOfferName,
           bidder: currentAccount.address,
-          amount: amount
+          amount: amount,
+          ttl_seconds: ttlSeconds
         }, auth);
 
         const { ok, body } = await apiFetch('/bns/offer', {
@@ -23285,7 +23381,8 @@
         }
 
         closeBnsOfferModal();
-        showToast(`🏷️ Offer of ${amount.toFixed(2)} BCT placed for @${pendingBnsOfferName}!`, 'verified');
+        showToast(`🏷️ Escrowed offer of ${amount.toFixed(2)} BCT placed for @${pendingBnsOfferName}!`, 'verified');
+        await refreshCurrentAccountBalance();
         await loadBnsOffers();
         switchBnsSubTab('offers');
       } catch (err) {
@@ -23357,11 +23454,40 @@
           throw new Error(body.message || `Failed to ${actionLabel.toLowerCase()} offer`);
         }
 
-        showToast(`Offer ${isOwner ? 'rejected' : 'cancelled'} successfully.`, 'verified');
+        showToast(`Offer ${isOwner ? 'rejected' : 'cancelled'} successfully. Escrowed funds refunded.`, 'verified');
+        await refreshCurrentAccountBalance();
         await loadBnsOffers();
       } catch (err) {
         console.error('Cancel/reject offer error:', err);
         showToast(err.message || `Failed to ${actionLabel.toLowerCase()} offer`, 'error', true);
+      }
+    }
+
+    async function expireBnsOffer(name, offerId) {
+      if (!currentAccount || !currentAccount.address) return;
+      if (!confirm(`Reclaim expired escrowed BCT for offer on @${name}? (Zero protocol fee)`)) return;
+      showToast('Reclaiming expired escrow...', 'hourglass_empty', false);
+      try {
+        const canonical = `BNS_EXPIRE_OFFER:${name}:${currentAccount.address}:${offerId}`;
+        const auth = await buildSignedAuthPayload(canonical);
+        const reqBody = Object.assign({
+          name: name,
+          actor: currentAccount.address,
+          offer_id: offerId
+        }, auth);
+        const { ok, body } = await apiFetch('/bns/offer/expire', {
+          method: 'POST',
+          body: JSON.stringify(reqBody)
+        });
+        if (!ok || !body.success) {
+          throw new Error((body && body.message) || 'Failed to reclaim expired escrow');
+        }
+        showToast('Expired BNS escrow refunded to bidder (0 fee).', 'verified');
+        await refreshCurrentAccountBalance();
+        await loadBnsOffers();
+      } catch (err) {
+        console.error('Expire BNS offer error:', err);
+        showToast(err.message || 'Failed to reclaim expired escrow', 'error', true);
       }
     }
 
@@ -23412,12 +23538,20 @@
       } else {
         recList.innerHTML = received.map((o) => {
           const isActive = o.status === 'active';
-          const statusBadge = isActive
-            ? `<span class="px-2 py-0.5 rounded-full bg-amber-400/15 text-amber-300 text-[10px] font-bold font-mono">Active Offer</span>`
-            : `<span class="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[10px] font-mono capitalize">${escapeHtml(o.status)}</span>`;
+          const nowSec = Date.now() / 1000;
+          const expAt = Number(o.expires_at || 0);
+          const isExpiredEscrow = isActive && expAt > 0 && nowSec >= expAt;
+          const expiryLabel = expAt > 0
+            ? (isExpiredEscrow ? 'Expired (Reclaimable)' : `Expires ${new Date(expAt * 1000).toLocaleDateString()}`)
+            : '';
+          const statusBadge = isExpiredEscrow
+            ? `<span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 text-[10px] font-bold font-mono">Expired Escrow</span>`
+            : (isActive
+              ? `<span class="px-2 py-0.5 rounded-full bg-amber-400/15 text-amber-300 text-[10px] font-bold font-mono">Active Offer</span>`
+              : `<span class="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[10px] font-mono capitalize">${escapeHtml(o.status === 'offer_expired' ? 'Expired' : o.status)}</span>`);
 
           return `
-            <div class="p-4 rounded-2xl bg-surface-container-low border ${isActive ? 'border-amber-400/30 ring-1 ring-amber-400/15' : 'border-outline-variant/15'} flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+            <div class="p-4 rounded-2xl bg-surface-container-low border ${isActive ? 'border-amber-400/30 ring-1 ring-amber-400/15' : 'border-outline-variant/15'} flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm">
               <div class="flex items-center gap-3 min-w-0">
                 <div class="w-10 h-10 rounded-xl bg-amber-400/15 text-amber-300 flex items-center justify-center shrink-0">
                   <span class="material-symbols-outlined notranslate text-[20px]" translate="no">gavel</span>
@@ -23426,6 +23560,7 @@
                   <div class="flex items-center gap-2 flex-wrap">
                     <span class="text-base font-bold text-on-surface font-mono">@${escapeHtml(o.name)}</span>
                     ${statusBadge}
+                    ${expiryLabel ? `<span class="text-[10px] font-mono text-on-surface-variant">${escapeHtml(expiryLabel)}</span>` : ''}
                   </div>
                   <div class="text-xs text-on-surface-variant truncate mt-0.5">
                     Bidder: <span class="font-mono cursor-pointer hover:text-primary transition-colors" data-lt-click="lt_click_bdd702cf55" data-lt-a0="${sanitizeJsAttr(o.bidder)}">${escapeHtml(shortAddr(o.bidder))}</span> • Offer: <strong class="text-amber-400 font-mono text-sm">${Number(o.amount).toFixed(2)} BCT</strong>
@@ -23434,7 +23569,14 @@
                 </div>
               </div>
 
-              ${isActive ? `
+              ${isExpiredEscrow ? `
+                <div class="flex items-center gap-2 w-full sm:w-auto">
+                  <button class="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/30 text-xs font-bold transition-all flex items-center justify-center gap-1" data-lt-click="lt_bns_expire_offer" data-lt-a0="${sanitizeJsAttr(o.name)}" data-lt-a1="${sanitizeJsAttr(o.offer_id)}" type="button">
+                    <span class="material-symbols-outlined notranslate text-[16px]" translate="no">history</span>
+                    <span>Reclaim Expired Escrow (0 Fee)</span>
+                  </button>
+                </div>
+              ` : (isActive ? `
                 <div class="flex items-center gap-2 w-full sm:w-auto">
                   <button class="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-black font-label-md text-xs font-bold transition-all shadow-md flex items-center justify-center gap-1" data-lt-click="lt_click_f32f3543a5" data-lt-a0="${sanitizeJsAttr(o.name)}" data-lt-a1="${sanitizeJsAttr(o.offer_id)}" data-lt-a2="${sanitizeJsAttr(o.bidder)}" data-lt-a3="${Number(o.amount)}" type="button">
                     <span class="material-symbols-outlined notranslate text-[16px]" translate="no">check</span>
@@ -23445,7 +23587,7 @@
                     <span>Reject</span>
                   </button>
                 </div>
-              ` : ''}
+              ` : '')}
             </div>
           `;
         }).join('');
@@ -23461,12 +23603,20 @@
       } else {
         sentList.innerHTML = sent.map((o) => {
           const isActive = o.status === 'active';
-          const statusBadge = isActive
-            ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 text-[10px] font-bold font-mono">Active</span>`
-            : `<span class="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[10px] font-mono capitalize">${escapeHtml(o.status)}</span>`;
+          const nowSec = Date.now() / 1000;
+          const expAt = Number(o.expires_at || 0);
+          const isExpiredEscrow = isActive && expAt > 0 && nowSec >= expAt;
+          const expiryLabel = expAt > 0
+            ? (isExpiredEscrow ? 'Expired (Reclaimable)' : `Expires ${new Date(expAt * 1000).toLocaleDateString()}`)
+            : '';
+          const statusBadge = isExpiredEscrow
+            ? `<span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 text-[10px] font-bold font-mono">Expired Escrow</span>`
+            : (isActive
+              ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 text-[10px] font-bold font-mono">Active</span>`
+              : `<span class="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[10px] font-mono capitalize">${escapeHtml(o.status === 'offer_expired' ? 'Expired' : o.status)}</span>`);
 
           return `
-            <div class="p-4 rounded-2xl bg-surface-container-low border border-outline-variant/15 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+            <div class="p-4 rounded-2xl bg-surface-container-low border border-outline-variant/15 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm">
               <div class="flex items-center gap-3 min-w-0">
                 <div class="w-10 h-10 rounded-xl bg-surface-container-high text-primary flex items-center justify-center shrink-0">
                   <span class="material-symbols-outlined notranslate text-[20px]" translate="no">send</span>
@@ -23475,6 +23625,7 @@
                   <div class="flex items-center gap-2 flex-wrap">
                     <span class="text-base font-bold text-on-surface font-mono">@${escapeHtml(o.name)}</span>
                     ${statusBadge}
+                    ${expiryLabel ? `<span class="text-[10px] font-mono text-on-surface-variant">${escapeHtml(expiryLabel)}</span>` : ''}
                   </div>
                   <div class="text-xs text-on-surface-variant truncate mt-0.5">
                     Owner: <span class="font-mono cursor-pointer hover:text-primary transition-colors" data-lt-click="lt_click_bdd702cf55" data-lt-a0="${sanitizeJsAttr(o.owner)}">${escapeHtml(shortAddr(o.owner))}</span> • Your Bid: <strong class="text-primary font-mono text-sm">${Number(o.amount).toFixed(2)} BCT</strong>
@@ -23483,14 +23634,21 @@
                 </div>
               </div>
 
-              ${isActive ? `
+              ${isExpiredEscrow ? `
+                <div class="flex items-center gap-2 w-full sm:w-auto">
+                  <button class="flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/30 text-xs font-bold transition-all flex items-center justify-center gap-1" data-lt-click="lt_bns_expire_offer" data-lt-a0="${sanitizeJsAttr(o.name)}" data-lt-a1="${sanitizeJsAttr(o.offer_id)}" type="button">
+                    <span class="material-symbols-outlined notranslate text-[16px]" translate="no">history</span>
+                    <span>Reclaim Expired Escrow (0 Fee)</span>
+                  </button>
+                </div>
+              ` : (isActive ? `
                 <div class="flex items-center gap-2 w-full sm:w-auto">
                   <button class="flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-surface-container-high hover:bg-error/20 hover:text-error text-on-surface-variant text-xs font-semibold transition-all flex items-center justify-center gap-1" data-lt-click="lt_click_ad3249f82d" data-lt-a0="${sanitizeJsAttr(o.name)}" data-lt-a1="${sanitizeJsAttr(o.offer_id)}" type="button">
                     <span class="material-symbols-outlined notranslate text-[16px]" translate="no">cancel</span>
                     <span>Cancel Offer</span>
                   </button>
                 </div>
-              ` : ''}
+              ` : '')}
             </div>
           `;
         }).join('');
@@ -24935,7 +25093,7 @@
           const blockNum = (tx.block_index !== undefined && tx.block_index !== null) ? tx.block_index : null;
 
           return `
-                <div class="p-3 rounded-2xl bg-surface-container-low border border-outline-variant/15 hover:border-primary/40 transition-all flex flex-col gap-2 cursor-pointer group shadow-xs" data-lt-click="lt_click_c92cf1362c" data-lt-a0="${idx}">
+                <div class="p-3 rounded-2xl bg-surface-container-low border border-outline-variant/15 hover:border-primary/40 transition-all flex flex-col gap-2 cursor-pointer group shadow-sm" data-lt-click="lt_click_c92cf1362c" data-lt-a0="${idx}">
                   <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2 min-w-0">
                       <div class="w-7 h-7 rounded-full ${isRoyalty ? 'bg-amber-400/15 text-amber-300' : (isSender ? 'bg-rose-500/15 text-rose-400' : 'bg-emerald-500/15 text-emerald-400')} flex items-center justify-center shrink-0">
@@ -26773,7 +26931,7 @@
     document.addEventListener('DOMContentLoaded', initApp);
 
     // =========================================================================
-    // LOCAL NODE & VALIDATOR HUB CONTROLLER (v2.32.0)
+    // LOCAL NODE & VALIDATOR HUB CONTROLLER (v2.35.0)
     // =========================================================================
     async function probeLocalNode() {
       const endpoints = ['http://127.0.0.1:5000', 'http://127.0.0.1:5050'];
@@ -26974,7 +27132,7 @@
 
 
     // =========================================================================
-    // VALIDATOR 1,000 BCT STAKING & COLLATERAL VAULT CONTROLLERS (v2.32.0)
+    // VALIDATOR 1,000 BCT STAKING & COLLATERAL VAULT CONTROLLERS (v2.35.0)
     // =========================================================================
     let currentValidatorStakedBCT = 0;
     let currentValidatorUnlockAt = 0;
@@ -27293,7 +27451,7 @@
 
 
     // =========================================================================
-    // INTEGRATED VALIDATOR & REMOTE NODE TELEMETRY CONTROLLER (v2.32.0)
+    // INTEGRATED VALIDATOR & REMOTE NODE TELEMETRY CONTROLLER (v2.35.0)
     // =========================================================================
     let cachedValidatorTelemetry = null;
 
@@ -28720,7 +28878,7 @@
                 </div>
 
                 <!-- Sleek Topic Hero Card -->
-                <div class="p-3.5 sm:p-4 rounded-2xl bg-surface-container-low border border-primary/20 shadow-xs flex flex-col gap-2.5">
+                <div class="p-3.5 sm:p-4 rounded-2xl bg-surface-container-low border border-primary/20 shadow-sm flex flex-col gap-2.5">
                   <div class="flex items-start justify-between gap-2.5">
                     <div class="flex items-start gap-2.5 min-w-0">
                       <div class="w-9 h-9 rounded-full bg-primary/15 text-primary font-bold text-xs flex items-center justify-center shrink-0 ring-1 ring-primary/30">
@@ -29058,7 +29216,7 @@
       }
     }
 
-    // ── Space Post Royalty Transfer UI Controller (v2.32.0: Single 0.50 BCT & Bulk All 1,000 BCT) ─
+    // ── Space Post Royalty Transfer UI Controller (v2.35.0: Single 0.50 BCT & Bulk All 1,000 BCT) ─
     let _activeRoyaltyTransferPostId = '';
     let _activeRoyaltyTransferMode = 'single';
 
@@ -29733,7 +29891,7 @@
     window.accountCenterOpenAvatarStudio = accountCenterOpenAvatarStudio;
     window.accountCenterGo = accountCenterGo;
 
-    // ── Space Post Details & On-Chain Ownership Journey Modal (v2.32.0) ───────
+    // ── Space Post Details & On-Chain Ownership Journey Modal (v2.35.0) ───────
     function closePostJourneyModal() {
       const m = document.getElementById('post-journey-modal');
       if (m) {
@@ -30473,6 +30631,7 @@
       'lt_click_fd7356f982': function(event) { accountCenterGo('rooms') },
       'lt_click_fe654f3b25': function(event) { refreshCurrentAccountBalance(); refreshPersonalTransactions(); showToast('Transaction history and analytics refreshed'); },
       'lt_click_ffeb81b566': function(event) { closeMobileMenuModal(); openReceiveModal(); },
+      'lt_bns_expire_offer': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); const _a1 = (this.dataset.ltA1 ?? ''); expireBnsOffer(_a0, _a1) },
       'lt_color_change': function(event) { if (/^#[0-9A-Fa-f]{6}$/.test(this.value.trim())) { const fn = window.__ltResolveFn(this.dataset.ltA0); if (fn) fn(this.value.trim().toUpperCase()); } },
       'lt_color_input': function(event) { const fn = window.__ltResolveFn(this.dataset.ltA0); if (fn) fn(this.value.toUpperCase()); },
       'lt_color_swatch': function(event) { const hex = String(this.dataset.ltA1 || '').trim().toUpperCase(); if (/^#[0-9A-F]{6}$/.test(hex)) { const fn = window.__ltResolveFn(this.dataset.ltA0); if (fn) fn(hex); } },

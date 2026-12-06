@@ -1288,6 +1288,23 @@ class Blockchain:
                     f"This wallet still has {active_stake:.4f} BCT locked in the Staking Vault. Please unstake all collateral before burning your wallet.",
                     None,
                 )
+            # Protect escrowed BNS offers: require cancelling or reclaiming expired escrows before permanent wallet burn
+            for _bns_n, _bns_rec in self.bns_records.items():
+                _offers = _bns_rec.get("offers", {}) if isinstance(_bns_rec, dict) else {}
+                if isinstance(_offers, dict):
+                    for _oid, _off in _offers.items():
+                        if (
+                            isinstance(_off, dict)
+                            and normalize_bct_address(_off.get("bidder", "")) == clean_addr
+                            and bool(_off.get("escrowed"))
+                            and not bool(_off.get("escrow_released"))
+                            and _off.get("status") == "active"
+                        ):
+                            return (
+                                False,
+                                "Cannot burn wallet while active escrowed BNS offers exist. Cancel or reclaim your offers first.",
+                                None,
+                            )
             has_pending_stake_op = any(
                 t.tx_type in ("validator_stake", "validator_unstake")
                 and (normalize_bct_address(t.sender) == clean_addr or normalize_bct_address(t.receiver) == clean_addr)
@@ -3400,6 +3417,7 @@ class Blockchain:
 
             block = self._seal_or_queue_mempool()
             self._load_in_memory_bns_index()
+            self._invalidate_asset_proposals("bns", norm, reason="transferred_directly")
 
             self.balances[clean_from] = self.verify_and_recalc_balance(clean_from)
             self.balances[TREASURY_ADDRESS] = self.verify_and_recalc_balance(TREASURY_ADDRESS)
@@ -3861,6 +3879,7 @@ class Blockchain:
 
             block = self._seal_or_queue_mempool()
             self._load_in_memory_bns_index()
+            self._invalidate_asset_proposals("bns", norm, reason="sold_via_offer")
 
             self.balances[bidder] = self.verify_and_recalc_balance(bidder)
             self.balances[clean_owner] = self.verify_and_recalc_balance(clean_owner)
@@ -9221,6 +9240,7 @@ class Blockchain:
 
             block = self._seal_or_queue_mempool()
             self._load_in_memory_rooms_index()
+            self._invalidate_asset_proposals("room", rid, reason="transferred_directly")
 
             self.balances[clean_from] = self.verify_and_recalc_balance(clean_from)
             self.balances[TREASURY_ADDRESS] = self.verify_and_recalc_balance(TREASURY_ADDRESS)

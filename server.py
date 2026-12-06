@@ -562,7 +562,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' 'sha256-wdV8+8Ffiizc3NSIB1QIVPar/q4e8a5g3FUDWm5g43g='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-hAkMPBCisHez1B+AqkO7Yvm1etSyMOpOlHugr1nllOw=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -4525,7 +4525,7 @@ def api_bns_offer():
     if not check_rate_limit("bns_offer", limit=15, window_seconds=60):
         return api_response(False, message="Too many offer requests. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     name = str(data.get("name", "") or "").strip()
     bidder = str(data.get("bidder", "") or "").strip()
     raw_amt = safe_float(data.get("amount"))
@@ -4536,6 +4536,18 @@ def api_bns_offer():
     if not name or not bidder:
         return api_response(False, message="Fields 'name', 'bidder', and positive 'amount' are required.", status=400)
 
+    ttl_raw = data.get("ttl_seconds")
+    ttl_seconds = None
+    if ttl_raw is not None and str(ttl_raw).strip() != "":
+        try:
+            ttl_seconds = int(ttl_raw)
+        except (ValueError, TypeError):
+            return api_response(False, message="Field 'ttl_seconds' must be an integer.", status=400)
+
+    cd_err = check_wallet_cooldown(bidder, "bns_offer")
+    if cd_err:
+        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
+
     norm = blockchain._normalize_bns_name(name)
     canonical_variants = [
         f"BNS_OFFER:{norm}:{bidder}:{amount}",
@@ -4544,23 +4556,17 @@ def api_bns_offer():
         f"BNS_OFFER:{norm}:{bidder}:{amount:.2f}",
         f"BNS_OFFER:{name}:{bidder}:{amount}",
     ]
+    if ttl_seconds is not None:
+        canonical_variants.extend([
+            f"BNS_OFFER:{norm}:{bidder}:{amount}:{ttl_seconds}",
+            f"BNS_OFFER:{norm}:{bidder}:{amount:.2f}:{ttl_seconds}",
+            f"BNS_OFFER:{name}:{bidder}:{amount}:{ttl_seconds}",
+        ])
     auth_ok, auth_status, auth_err, signature, pub_key, signed_payload = resolve_authenticated_action(
         data, bidder, canonical_variants
     )
     if not auth_ok:
         return api_response(False, message=auth_err, status=auth_status)
-
-    cd_err = check_wallet_cooldown(bidder, "bns_offer")
-    if cd_err:
-        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
-
-    ttl_raw = data.get("ttl_seconds")
-    ttl_seconds = None
-    if ttl_raw is not None and str(ttl_raw).strip() != "":
-        try:
-            ttl_seconds = int(ttl_raw)
-        except (ValueError, TypeError):
-            return api_response(False, message="Field 'ttl_seconds' must be an integer.", status=400)
 
     success, message, result = blockchain.bns_make_offer(
         name=norm,
