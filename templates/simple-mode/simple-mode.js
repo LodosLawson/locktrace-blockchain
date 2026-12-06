@@ -662,7 +662,7 @@
         </div>
       </div>
     `;
-    modal.onclick = () => cancelSwitchToProMode();
+    modal.onclick = (e) => { if (e.target === modal) cancelSwitchToProMode(); };
     modal.classList.remove('hidden');
     modal.classList.add('flex');
   }
@@ -2042,7 +2042,7 @@
       </div>
     `;
 
-    modal.onclick = () => closeSimpleLanguageModal();
+    modal.onclick = (e) => { if (e.target === modal) closeSimpleLanguageModal(); };
     modal.classList.remove('hidden');
     modal.classList.add('flex');
   }
@@ -6230,7 +6230,7 @@
     _inFlightSimpleLikes: new Set(),
     _inFlightSimpleComment: false,
 
-    likePost: async (postId, ev) => {
+    likePost: async (postId, ev, btnEl) => {
       if (ev) ev.stopPropagation();
       const acc = getActiveWallet();
       if (!acc) {
@@ -6241,10 +6241,14 @@
       if (!key || window.BlocTagSimpleMode._inFlightSimpleLikes.has(key)) return;
 
       // Instant 0ms optimistic visual feedback on tapped heart button
-      const btn = ev && ev.currentTarget ? ev.currentTarget : document.querySelector(`[data-simple-like-btn="${CSS.escape(key)}"]`);
+      // (Avoid ev.currentTarget which is `document` under centralized event delegation!)
+      const btn = (btnEl && btnEl.nodeType === 1 && btnEl.classList)
+        ? btnEl
+        : (ev && ev.target && typeof ev.target.closest === 'function' ? ev.target.closest('button') : null)
+          || document.querySelector(`[data-simple-like-btn="${CSS.escape(key)}"]`);
       const iconEl = btn ? btn.querySelector('.material-symbols-outlined') : null;
       const cntEl = btn ? btn.querySelector('[data-like-count]') : null;
-      const alreadyLiked = Boolean(btn && btn.classList.contains('text-rose-500'));
+      const alreadyLiked = Boolean(btn && btn.classList && btn.classList.contains('text-rose-500'));
       if (!alreadyLiked && btn) {
         btn.classList.add('text-rose-500', 'font-bold', 'bg-rose-500/10');
         btn.classList.remove('text-on-surface-variant');
@@ -8183,7 +8187,7 @@
     'sm_click_0b3a5808ed': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); if(typeof copyText==='function') copyText(_a0, 'Wallet address copied!'); },
     'sm_click_0c78cecb28': function(event) { if(typeof toggleBalanceVisibility==='function'){ toggleBalanceVisibility(); window.BlocTagSimpleMode.refresh(); } },
     'sm_click_0daac3e359': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.setPrimaryHandle(_a0) },
-    'sm_click_13cbb99aa2': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.likePost(_a0, event) },
+    'sm_click_13cbb99aa2': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.likePost(_a0, event, this) },
     'sm_click_13e4404349': function(event) { window.BlocTagSimpleMode.markManualPwaInstalled() },
     'sm_click_14008fea79': function(event) { window.BlocTagSimpleMode.startCreateWallet() },
     'sm_click_1417a5df0e': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.openTxByHash(_a0) },
@@ -8239,9 +8243,9 @@
     'sm_click_6e451563de': function(event) { window.BlocTagSimpleMode.submitModalPost() },
     'sm_click_6f1251918f': function(event) { window.BlocTagSimpleMode.setSimpleTheme('dark') },
     'sm_click_6f12d02ee2': function(event) { window.BlocTagSimpleMode.setSendPct(0.75) },
-    'sm_click_79ed2e8fb2': function(event) { window.BlocTagSimpleMode.go('SCR-WLT-02') },
+    'sm_click_79ed2e8fb2': function(event) { if (getActiveWallet() && typeof openAccountControlCenter === 'function') { openAccountControlCenter(); } else { window.BlocTagSimpleMode.go('SCR-WLT-02'); } },
     'sm_click_7bed19df29': function(event) { window.BlocTagSimpleMode.setProfileTab('likes') },
-    'sm_click_7ec0b282da': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); event.stopPropagation(); window.BlocTagSimpleMode.likePost(_a0, event) },
+    'sm_click_7ec0b282da': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); event.stopPropagation(); window.BlocTagSimpleMode.likePost(_a0, event, this) },
     'sm_click_7f088c75e6': function(event) { window.BlocTagSimpleMode.openWalletTab() },
     'sm_click_81e448052c': function(event) { window.BlocTagSimpleMode.openMobilePublicPage('guvenlik') },
     'sm_click_8641005565': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.go(_a0, { profileTarget: '' }) },
@@ -8276,7 +8280,7 @@
     'sm_click_baca43ba23': function(event) { window.BlocTagSimpleMode.go('SCR-SPC-03') },
     'sm_click_bc2881000c': function(event) { window.BlocTagSimpleMode.setFollowFilter('all') },
     'sm_click_bcaa898498': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.shareSimpleProfile(_a0) },
-    'sm_click_bf534c5cbd': function(event) { if(typeof openBnsRegisterModal==='function') openBnsRegisterModal(); else window.BlocTagSimpleMode.requestProMode('bns'); },
+    'sm_click_bf534c5cbd': function(event) { window.BlocTagSimpleMode.requestProMode('bns'); },
     'sm_click_c13d6c8512': function(event) { window.BlocTagSimpleMode.copySiteLinkForSafari() },
     'sm_click_c3de2f07a4': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); event.stopPropagation(); if(typeof openPostShareModal==='function') openPostShareModal(_a0, event); },
     'sm_click_c9b56ce2cf': function(event) { window.BlocTagSimpleMode.insertModalComposerTag('#web3') },

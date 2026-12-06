@@ -164,10 +164,22 @@ class LockTraceMinerEngine:
         max_n = max(1, int(max_nonces))
         s_nonce = max(0, int(start_nonce))
 
-        dummy = dict(block_candidate)
+        blk_ver = int(block_candidate.get("version", 2) or 2)
+        if blk_ver >= 2:
+            dummy = {
+                "version": blk_ver,
+                "index": int(block_candidate["index"]),
+                "merkle_root": str(block_candidate["merkle_root"]),
+                "previous_hash": str(block_candidate["previous_hash"]),
+                "timestamp": block_candidate["timestamp"],
+                "miner": str(block_candidate.get("miner", "Genesis-Validator")),
+                "nonce": 0,
+            }
+        else:
+            dummy = dict(block_candidate)
         sentinel = f"__BCT_NONCE_{secrets.token_hex(16)}__"
         dummy["nonce"] = sentinel
-        serialized = json.dumps(dummy, sort_keys=True)
+        serialized = json.dumps(dummy, sort_keys=True, allow_nan=False)
         target_token = f'"nonce": "{sentinel}"'
         token_pos = serialized.find(target_token)
         if token_pos == -1:

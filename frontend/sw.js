@@ -54,9 +54,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Navigation / HTML shell & Simple Mode JS/CSS: Network-First with Offline Fallback
-  if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/simple-mode/')) {
+  // 3. Navigation / HTML shell, Vendor & SRI-pinned JS/CSS: Network-First with Offline Fallback
+  const isAssetNetworkFirst = (
+    url.pathname.startsWith('/simple-mode/') ||
+    url.pathname.startsWith('/vendor/') ||
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.css') ||
+    Boolean(event.request.integrity)
+  );
+  if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html' || isAssetNetworkFirst) {
     const isNav = event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html';
+    const allowUnversionedFallback = !isNav && !url.search && !event.request.integrity;
     event.respondWith(
       fetch(event.request).then((networkResponse) => {
         if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
@@ -71,7 +79,11 @@ self.addEventListener('fetch', (event) => {
         }
         return networkResponse;
       }).catch(() => {
-        return caches.match(isNav ? '/index.html' : event.request).then((res) => res || caches.match(url.pathname)).then((res) => {
+        return caches.match(isNav ? '/index.html' : event.request).then((res) => {
+          if (res) return res;
+          if (allowUnversionedFallback) return caches.match(url.pathname);
+          return null;
+        }).then((res) => {
           if (res) return res;
           if (isNav) {
             return caches.match('/index.html').then((r) => r || caches.match('/'));
@@ -97,7 +109,7 @@ self.addEventListener('fetch', (event) => {
             }
           }
           return networkResponse;
-        });
+        }).catch(() => new Response('', { status: 504, statusText: 'Offline' }));
       })
     );
     return;
@@ -123,20 +135,26 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
+// Helper: Strict same-origin URL sanitizer (blocks protocol-relative //evil.com and cross-origin open redirects)
+function _sanitizeSameOriginUrl(rawUrl, fallback = '/') {
+  try {
+    const candidate = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    if (!candidate || candidate.startsWith('//') || /^\\\\/.test(candidate)) {
+      return new URL(fallback, self.location.origin).href;
+    }
+    const parsed = new URL(candidate, self.location.origin);
+    if (parsed.origin === self.location.origin && !parsed.pathname.startsWith('//')) {
+      return parsed.href;
+    }
+  } catch (_e) { }
+  return new URL(fallback, self.location.origin).href;
+}
+
 // 5. Native Push & Instant Notification Handlers (Mobile PWA & Browser)
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  let safeTargetUrl = '/';
-  try {
-    const rawUrl = (event.notification.data && event.notification.data.url) ? event.notification.data.url : '/';
-    const parsed = new URL(rawUrl, self.location.origin);
-    // Strict same-origin validation (Anti-Open Redirect)
-    if (parsed.origin === self.location.origin) {
-      safeTargetUrl = parsed.pathname + parsed.search + parsed.hash;
-    }
-  } catch (_e) {
-    safeTargetUrl = '/';
-  }
+  const rawUrl = (event.notification.data && event.notification.data.url) ? event.notification.data.url : '/';
+  const safeTargetUrl = _sanitizeSameOriginUrl(rawUrl, '/');
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
@@ -163,21 +181,26 @@ self.addEventListener('push', (event) => {
   let data = { title: 'LockTrace Mainnet', body: 'New blockchain event received.', url: '/' };
   if (event.data) {
     try {
-      data = Object.assign(data, event.data.json());
+      const parsedJson = event.data.json();
+      if (parsedJson && typeof parsedJson === 'object' && !Array.isArray(parsedJson)) {
+        data = Object.assign(data, parsedJson);
+      }
     } catch (_e) {
       data.body = event.data.text() || data.body;
     }
   }
+  const safeUrl = _sanitizeSameOriginUrl(data.url, '/');
+  const safeActionUrl = (typeof data.url === 'string' && data.url.startsWith('#')) ? data.url : safeUrl;
   const options = {
-    body: data.body,
+    body: String(data.body || ''),
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-32.png',
     tag: data.tag || 'locktrace-push-' + Date.now(),
     vibrate: [150, 80, 150],
-    data: { url: data.url || '/' },
+    data: { url: safeUrl },
     renotify: true
   };
-  const notifyPromise = self.registration.showNotification(data.title, options);
+  const notifyPromise = self.registration.showNotification(String(data.title || 'LockTrace Mainnet'), options);
   const broadcastPromise = self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
     for (const client of windowClients) {
       client.postMessage({
@@ -185,12 +208,12 @@ self.addEventListener('push', (event) => {
         payload: {
           id: data.tag || ('push-' + Date.now()),
           category: data.category || 'transfer',
-          title: data.title,
-          body: data.body,
+          title: String(data.title || 'LockTrace Mainnet'),
+          body: String(data.body || ''),
           icon: (data.category === 'transfer' ? 'payments' : (data.category === 'space' ? 'forum' : (data.category === 'bns_offer' ? 'gavel' : 'notifications'))),
           time: Number(data.timestamp ? (data.timestamp * 1000) : Date.now()),
           read: false,
-          actionUrl: data.url || '#cuzdanim'
+          actionUrl: safeActionUrl || '#cuzdanim'
         }
       });
     }

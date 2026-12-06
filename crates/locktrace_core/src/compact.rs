@@ -18,18 +18,22 @@ pub struct CompactHeader {
     pub nonce: u64,
     pub difficulty: u32,
     pub hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validator_quorum: Option<serde_json::Value>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct CompactPrefilledTx {
     pub index: u32,
-    pub raw_json: String,
+    #[serde(alias = "raw_json")]
+    pub tx: serde_json::Value,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct NativeCompactBlock {
     pub compact_version: u32,
     pub header: CompactHeader,
+    #[serde(rename = "prefilled_transactions", alias = "prefilled")]
     pub prefilled: Vec<CompactPrefilledTx>,
     pub short_ids: Vec<String>,
     pub total_transactions: u32,
@@ -106,14 +110,32 @@ impl NativeCompactBlock {
             ));
         }
 
-        // AUD12-06 & AUD15-06: Index bounds, uniqueness, and raw_json memory validation for prefilled transactions
+        // AUD12-06 & AUD15-06 & v2.33.0: Index bounds, uniqueness, and tx object memory validation for prefilled transactions
         const MAX_RAW_JSON_LEN: usize = 65_536;
         let mut seen_indices = std::collections::HashSet::with_capacity(self.prefilled.len());
         for p in &self.prefilled {
-            if p.raw_json.is_empty() || p.raw_json.len() > MAX_RAW_JSON_LEN {
+            let serialized_tx = match &p.tx {
+                serde_json::Value::Object(_) => serde_json::to_string(&p.tx).unwrap_or_default(),
+                serde_json::Value::String(s) => {
+                    if serde_json::from_str::<serde_json::Value>(s).is_err() {
+                        return Err(format!(
+                            "Prefilled transaction at index {} contains malformed JSON",
+                            p.index
+                        ));
+                    }
+                    s.clone()
+                }
+                _ => {
+                    return Err(format!(
+                        "Prefilled transaction at index {} must be a JSON object",
+                        p.index
+                    ));
+                }
+            };
+            if serialized_tx.is_empty() || serialized_tx.len() > MAX_RAW_JSON_LEN {
                 return Err(format!(
-                    "Prefilled transaction raw_json length ({}) out of valid range (1..{})",
-                    p.raw_json.len(), MAX_RAW_JSON_LEN
+                    "Prefilled transaction payload length ({}) out of valid range (1..{})",
+                    serialized_tx.len(), MAX_RAW_JSON_LEN
                 ));
             }
             if p.index >= self.total_transactions {
@@ -125,12 +147,6 @@ impl NativeCompactBlock {
             if !seen_indices.insert(p.index) {
                 return Err(format!(
                     "Duplicate prefilled transaction index ({}) in compact block",
-                    p.index
-                ));
-            }
-            if serde_json::from_str::<serde_json::Value>(&p.raw_json).is_err() {
-                return Err(format!(
-                    "Prefilled transaction at index {} contains malformed JSON",
                     p.index
                 ));
             }
@@ -190,6 +206,7 @@ mod tests {
             nonce: 42,
             difficulty: 4,
             hash: "0000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc".to_string(),
+            validator_quorum: None,
         }
     }
 
@@ -268,7 +285,7 @@ mod tests {
         block.total_transactions = 2;
         block.prefilled = vec![CompactPrefilledTx {
             index: 2, // Must be < 2 (0 or 1)
-            raw_json: "{}".to_string(),
+            tx: serde_json::json!({}),
         }];
         block.short_ids = vec!["0123456789abcdef".to_string()];
         assert!(block.validate().is_err());
@@ -276,8 +293,8 @@ mod tests {
         // 4. Duplicate prefilled index
         block.total_transactions = 2;
         block.prefilled = vec![
-            CompactPrefilledTx { index: 0, raw_json: "{}".to_string() },
-            CompactPrefilledTx { index: 0, raw_json: "{}".to_string() },
+            CompactPrefilledTx { index: 0, tx: serde_json::json!({}) },
+            CompactPrefilledTx { index: 0, tx: serde_json::json!({}) },
         ];
         block.short_ids = vec![];
         assert!(block.validate().is_err());

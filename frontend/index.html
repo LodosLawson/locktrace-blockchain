@@ -129,8 +129,8 @@
     crossorigin="anonymous" defer></script>
 
   <!-- Stitch Simplified Mobile UI Module (Modular Pro / Simple Mode) -->
-  <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=2.32.0" />
-  <script src="/simple-mode/simple-mode.js?v=2.32.0" integrity="sha256-JcNEJdWqzH70mDGN3w4rX+PbhKhAfXDxilbcW/9L42Y=" crossorigin="anonymous" defer></script>
+  <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=2.32.0" integrity="sha256-GD/kRdi8z5VrJJ1hYz9Y15mpleIlBBUH/kgUjDHempA=" crossorigin="anonymous" />
+  <script src="/simple-mode/simple-mode.js?v=2.32.0" integrity="sha256-ad/3HJ21IvJX8xQteZxDiv4KGC0SUKVd8aWHTohFa9E=" crossorigin="anonymous" defer></script>
 
   <!-- Self-hosted Precompiled Tailwind CSS (Exact Stitch Design Tokens, SRI Verified) -->
   <link rel="stylesheet" href="/vendor/tailwind.min.css?v=2.32.0" integrity="sha256-W1anlKuPPJcFU3Jl/eZ+XBjpxpbu850LyNMN261BGas=" crossorigin="anonymous" />
@@ -11099,14 +11099,18 @@
         const iv = window.crypto.getRandomValues(new Uint8Array(12));
         const key = await deriveAesKeyFromPin(pin, salt, PIN_VAULT_KDF_ITERATIONS);
         const plaintext = utf8ToBytes(JSON.stringify(secretsObj));
-        const cipherBuf = await window.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
-        return {
-          v: 2,
-          iterations: PIN_VAULT_KDF_ITERATIONS,
-          saltHex: bytesToHex(salt),
-          ivHex: bytesToHex(iv),
-          cipherHex: bytesToHex(new Uint8Array(cipherBuf))
-        };
+        try {
+          const cipherBuf = await window.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
+          return {
+            v: 2,
+            iterations: PIN_VAULT_KDF_ITERATIONS,
+            saltHex: bytesToHex(salt),
+            ivHex: bytesToHex(iv),
+            cipherHex: bytesToHex(new Uint8Array(cipherBuf))
+          };
+        } finally {
+          plaintext.fill(0);
+        }
       }
 
       async function decryptSecretsWithPin(vaultBundle, pin) {
@@ -11118,7 +11122,12 @@
           : PIN_VAULT_LEGACY_ITERATIONS;
         const key = await deriveAesKeyFromPin(pin, salt, iter);
         const plainBuf = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
-        return JSON.parse(new TextDecoder().decode(new Uint8Array(plainBuf)));
+        const plainBytes = new Uint8Array(plainBuf);
+        try {
+          return JSON.parse(new TextDecoder().decode(plainBytes));
+        } finally {
+          plainBytes.fill(0);
+        }
       }
 
       function publicKeyToAddress(pubHex) {
@@ -12400,15 +12409,33 @@
     // =========================================================================
     // v2.32.0: Non-Extractable WebCrypto AES-256-GCM Device Key stored in IndexedDB.
     // Raw key material is NEVER readable by JavaScript or stored in localStorage.
+    let _walletSessionEpoch = 0;
+
+    function _verifySecretsMatchAddress(privHex, expectedAddress) {
+      const cleanPriv = String(privHex || '').trim();
+      const expectedLow = String(expectedAddress || '').trim().toLowerCase();
+      if (!cleanPriv || !expectedLow) return true;
+      if (!/^[0-9a-fA-F]{64}$/.test(cleanPriv)) return false;
+      try {
+        const pub = LockTraceCrypto.derivePublicKeyHex(cleanPriv);
+        const derivedAddr = LockTraceCrypto.publicKeyToAddress(pub);
+        return String(derivedAddr || '').toLowerCase() === expectedLow;
+      } catch (_e) {
+        return false;
+      }
+    }
+
     const DeviceKeyStore = (() => {
       const DB_NAME = 'locktrace_keystore_v4';
       const STORE_NAME = 'keys';
       const KEY_ID = 'device_aes_gcm_v4';
       let _cachedKey = null;
       let _pendingPromise = null;
+      let _idbBroken = false;
 
       function isAvailable() {
         return Boolean(
+          !_idbBroken &&
           typeof indexedDB !== 'undefined' &&
           window.crypto &&
           window.crypto.subtle &&
@@ -12418,30 +12445,74 @@
 
       function _openDb() {
         return new Promise((resolve, reject) => {
-          const req = indexedDB.open(DB_NAME, 1);
+          let settled = false;
+          const timer = setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              _idbBroken = true;
+              reject(new Error('IndexedDB open timed out'));
+            }
+          }, 5000);
+          let req;
+          try {
+            req = indexedDB.open(DB_NAME, 1);
+          } catch (err) {
+            clearTimeout(timer);
+            _idbBroken = true;
+            reject(err);
+            return;
+          }
           req.onupgradeneeded = () => {
             const db = req.result;
             if (!db.objectStoreNames.contains(STORE_NAME)) {
               db.createObjectStore(STORE_NAME);
             }
           };
-          req.onsuccess = () => resolve(req.result);
-          req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+          req.onblocked = () => {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timer);
+              _idbBroken = true;
+              reject(new Error('IndexedDB open blocked by another tab'));
+            }
+          };
+          req.onsuccess = () => {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timer);
+              resolve(req.result);
+            } else {
+              try { req.result.close(); } catch (_e) { }
+            }
+          };
+          req.onerror = () => {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timer);
+              _idbBroken = true;
+              reject(req.error || new Error('IndexedDB open failed'));
+            }
+          };
+        });
+      }
+
+      function _readKey(db) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, 'readonly');
+          const req = tx.objectStore(STORE_NAME).get(KEY_ID);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => reject(req.error);
         });
       }
 
       async function getOrCreateKey() {
         if (_cachedKey) return _cachedKey;
+        if (_idbBroken) throw new Error('IndexedDB keystore unavailable');
         if (_pendingPromise) return _pendingPromise;
         _pendingPromise = (async () => {
           const db = await _openDb();
           try {
-            const existing = await new Promise((resolve, reject) => {
-              const tx = db.transaction(STORE_NAME, 'readonly');
-              const req = tx.objectStore(STORE_NAME).get(KEY_ID);
-              req.onsuccess = () => resolve(req.result || null);
-              req.onerror = () => reject(req.error);
-            });
+            const existing = await _readKey(db);
             if (existing) {
               _cachedKey = existing;
               return existing;
@@ -12452,14 +12523,28 @@
               false,
               ['encrypt', 'decrypt']
             );
-            await new Promise((resolve, reject) => {
-              const tx = db.transaction(STORE_NAME, 'readwrite');
-              tx.objectStore(STORE_NAME).put(generated, KEY_ID);
-              tx.oncomplete = () => resolve();
-              tx.onerror = () => reject(tx.error);
-            });
-            _cachedKey = generated;
-            return generated;
+            try {
+              // Use add() (not put()) so concurrent tabs cannot overwrite an already-persisted key
+              await new Promise((resolve, reject) => {
+                const tx = db.transaction(STORE_NAME, 'readwrite');
+                const req = tx.objectStore(STORE_NAME).add(generated, KEY_ID);
+                tx.oncomplete = () => resolve();
+                req.onerror = () => reject(req.error || tx.error);
+                tx.onerror = () => reject(tx.error || req.error);
+              });
+              _cachedKey = generated;
+              return generated;
+            } catch (addErr) {
+              if (addErr && addErr.name === 'ConstraintError') {
+                const winner = await _readKey(db);
+                if (winner) {
+                  _cachedKey = winner;
+                  return winner;
+                }
+              }
+              _idbBroken = true;
+              throw addErr;
+            }
           } finally {
             try { db.close(); } catch (_e) { }
           }
@@ -12476,16 +12561,18 @@
 
     async function encryptDeviceSecretsV4(secretsObj) {
       if (!DeviceKeyStore.isAvailable()) return null;
+      const ptBytes = new TextEncoder().encode(JSON.stringify(secretsObj));
       try {
         const key = await DeviceKeyStore.getOrCreateKey();
         const iv = window.crypto.getRandomValues(new Uint8Array(12));
-        const ptBytes = new TextEncoder().encode(JSON.stringify(secretsObj));
         const ctBuf = await window.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, ptBytes);
         const ivHex = Array.from(iv).map(b => b.toString(16).padStart(2, '0')).join('');
         const ctHex = Array.from(new Uint8Array(ctBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
         return 'v4:' + ivHex + ':' + ctHex;
       } catch (_e) {
         return null;
+      } finally {
+        ptBytes.fill(0);
       }
     }
 
@@ -12505,7 +12592,12 @@
           for (let i = 0; i < ct.length; i++) ct[i] = parseInt(ctHex.substr(i * 2, 2), 16);
           const key = await DeviceKeyStore.getOrCreateKey();
           const ptBuf = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
-          return JSON.parse(new TextDecoder().decode(new Uint8Array(ptBuf)));
+          const ptView = new Uint8Array(ptBuf);
+          try {
+            return JSON.parse(new TextDecoder().decode(ptView));
+          } finally {
+            ptView.fill(0);
+          }
         } catch (_e) {
           return null;
         }
@@ -12587,9 +12679,18 @@
             }
           }
           if (env && String(env).startsWith('v4:')) {
+            const snapEpoch = _walletSessionEpoch;
+            const snapAddr = String(currentAccount.address || '').toLowerCase();
             const dec = await decryptDeviceSecretsV4(env);
+            if (snapEpoch !== _walletSessionEpoch || !currentAccount || String(currentAccount.address || '').toLowerCase() !== snapAddr) {
+              return;
+            }
             if (dec && (dec.k || dec.m)) {
-              currentAccount.private_key = String(dec.k || '').trim();
+              const decPriv = String(dec.k || '').trim();
+              if (decPriv && !_verifySecretsMatchAddress(decPriv, snapAddr)) {
+                return;
+              }
+              currentAccount.private_key = decPriv;
               currentAccount.mnemonic = String(dec.m || '').trim();
               sessionUnlockedKeys = {
                 private_key: currentAccount.private_key,
@@ -12757,15 +12858,12 @@
         deviceEncryptedEnvelope: (!account.vaultEncrypted && existingV4) ? existingV4 : null
       };
       if (!account.vaultEncrypted && !base.deviceEncryptedEnvelope && (account.private_key || account.mnemonic)) {
-        // When WebCrypto + IndexedDB is available, persistDeviceEnvelopeV4() writes a non-extractable
-        // AES-256-GCM v4 envelope asynchronously without creating locktrace_device_entropy.
-        // Fall back to legacy v3 only in restricted environments without WebCrypto/IndexedDB.
-        if (!DeviceKeyStore.isAvailable()) {
-          base.deviceEncryptedEnvelope = encryptDeviceSecrets({
-            k: String(account.private_key || ''),
-            m: String(account.mnemonic || '')
-          });
-        }
+        // Keep synchronous v3 safety fallback until async persistDeviceEnvelopeV4() confirms
+        // writing the IndexedDB non-extractable AES-256-GCM v4 envelope (prevents secret loss on immediate tab close or IDB failure).
+        base.deviceEncryptedEnvelope = encryptDeviceSecrets({
+          k: String(account.private_key || ''),
+          m: String(account.mnemonic || '')
+        });
       }
       return base;
     }
@@ -12953,14 +13051,16 @@
     }
 
     function _clearSensitiveKeyDisplayDOM() {
-      const container = document.getElementById('revealedPrivateKeyContainer');
+      const container = document.getElementById('privateKeyRevealContainer') || document.getElementById('revealedPrivateKeyContainer');
       const privText = document.getElementById('revealedPrivateKeyText');
+      const mnemBox = document.getElementById('revealedMnemonicBox');
       const mnemText = document.getElementById('revealedMnemonicText');
-      const label = document.getElementById('revealKeyBtnLabel');
-      const icon = document.getElementById('revealKeyBtnIcon');
+      const label = document.getElementById('revealKeyLabel') || document.getElementById('revealKeyBtnLabel');
+      const icon = document.getElementById('revealKeyIcon') || document.getElementById('revealKeyBtnIcon');
       if (container) container.classList.add('hidden');
       if (privText) privText.textContent = '...';
-      if (mnemText) mnemText.textContent = '...';
+      if (mnemBox) mnemBox.classList.add('hidden');
+      if (mnemText) mnemText.textContent = '';
       if (label) label.textContent = 'Reveal';
       if (icon) icon.textContent = 'visibility';
     }
@@ -12991,6 +13091,7 @@
       }
 
       // Security: Reject any pending PIN unlock & wipe previous wallet's decrypted keys & caches BEFORE hydrating target wallet
+      _walletSessionEpoch++;
       if (typeof closePinUnlockModal === 'function') closePinUnlockModal(false);
       sessionUnlockedKeys = null;
       _clearSensitiveKeyDisplayDOM();
@@ -13344,6 +13445,8 @@
           }
         }
       } else {
+        _walletSessionEpoch++;
+        _clearSensitiveKeyDisplayDOM();
         localStorage.removeItem(STORAGE_KEY);
         if (Array.isArray(LEGACY_STORAGE_KEYS)) {
           LEGACY_STORAGE_KEYS.forEach(k => { try { localStorage.removeItem(k); } catch (_e) { } });
@@ -13512,8 +13615,8 @@
       }
       const pinInput = document.getElementById('vaultPinInput');
       const pin = String(pinInput ? pinInput.value : '').trim();
-      if (pin.length < 4) {
-        showToast('Please enter a PIN with at least 4 digits', 'warning', true);
+      if (pin.length < 6) {
+        showToast('Please enter a PIN with at least 6 characters', 'warning', true);
         return;
       }
       const priv = (sessionUnlockedKeys && sessionUnlockedKeys.private_key) || currentAccount.private_key || '';
@@ -13565,7 +13668,9 @@
         return;
       }
       if (sessionUnlockedKeys) {
+        _walletSessionEpoch++;
         sessionUnlockedKeys = null;
+        _clearSensitiveKeyDisplayDOM();
         syncWalletHeaderUI();
         updateVaultControlsUI();
         showToast('Wallet vault locked', 'lock');
@@ -13616,9 +13721,18 @@
             }
           }
           if (env) {
+            const snapEpoch = _walletSessionEpoch;
+            const snapAddr = String(currentAccount.address || '').toLowerCase();
             const dec = await decryptDeviceSecretsV4(env);
+            if (snapEpoch !== _walletSessionEpoch || !currentAccount || String(currentAccount.address || '').toLowerCase() !== snapAddr) {
+              return null;
+            }
             if (dec && (dec.k || dec.m)) {
-              currentAccount.private_key = String(dec.k || '').trim();
+              const decPriv = String(dec.k || '').trim();
+              if (decPriv && !_verifySecretsMatchAddress(decPriv, snapAddr)) {
+                return null;
+              }
+              currentAccount.private_key = decPriv;
               currentAccount.mnemonic = String(dec.m || '').trim();
               sessionUnlockedKeys = {
                 private_key: currentAccount.private_key,
@@ -13659,23 +13773,50 @@
       });
     }
 
+    let _pinUnlockInFlight = false;
+    let _pinFailCount = 0;
+    let _pinLockoutUntil = 0;
+
     async function confirmPinUnlock() {
+      if (_pinUnlockInFlight) return;
+      const now = Date.now();
+      if (_pinLockoutUntil > now) {
+        const waitSec = Math.ceil((_pinLockoutUntil - now) / 1000);
+        showToast(`Too many failed PIN attempts. Please wait ${waitSec}s.`, 'warning', true);
+        return;
+      }
       const input = document.getElementById('pinUnlockInput');
       const pin = String(input ? input.value : '').trim();
       if (!pin || !currentAccount || !currentAccount.vaultBundle) {
         showToast('Please enter your PIN code', 'warning', true);
         return;
       }
+      const snapEpoch = _walletSessionEpoch;
+      const snapAddr = String(currentAccount.address || '').toLowerCase();
+      _pinUnlockInFlight = true;
       try {
         const secrets = await LockTraceCrypto.decryptSecretsWithPin(currentAccount.vaultBundle, pin);
+        if (snapEpoch !== _walletSessionEpoch || !currentAccount || String(currentAccount.address || '').toLowerCase() !== snapAddr) {
+          closePinUnlockModal(false, null);
+          return;
+        }
+        if (secrets && secrets.private_key && !_verifySecretsMatchAddress(secrets.private_key, snapAddr)) {
+          showToast('Vault key mismatch for active wallet!', 'error', true);
+          closePinUnlockModal(false, null);
+          return;
+        }
+        _pinFailCount = 0;
+        _pinLockoutUntil = 0;
         sessionUnlockedKeys = secrets;
         // Silently upgrade legacy 100k-iteration PBKDF2 vaults to 600k iterations on successful unlock
         const currentIter = Number(currentAccount.vaultBundle.iterations || 100000);
         if (currentIter < 600000) {
           try {
             const upgradedBundle = await LockTraceCrypto.encryptSecretsWithPin(secrets, pin);
-            currentAccount.vaultBundle = upgradedBundle;
-            saveWalletState(currentAccount);
+            if (snapEpoch === _walletSessionEpoch && currentAccount && String(currentAccount.address || '').toLowerCase() === snapAddr) {
+              currentAccount.vaultBundle = upgradedBundle;
+              saveWalletState(currentAccount);
+            }
           } catch (_upgradeErr) { }
         }
         if (input) input.value = '';
@@ -13686,7 +13827,14 @@
           registerDevicePushSubscription(secrets.private_key, false);
         }
       } catch (_err) {
+        _pinFailCount += 1;
+        if (_pinFailCount >= 3) {
+          const backoffMs = Math.min(30000, 2000 * Math.pow(2, _pinFailCount - 3));
+          _pinLockoutUntil = Date.now() + backoffMs;
+        }
         showToast('Incorrect PIN code! Please try again.', 'error', true);
+      } finally {
+        _pinUnlockInFlight = false;
       }
     }
 
@@ -17754,7 +17902,7 @@
             </div>
 
             <!-- Post Body Text -->
-            <div class="text-[14.5px] sm:text-[15.5px] text-on-surface leading-relaxed break-words [overflow-wrap:anywhere] min-w-0 max-w-full font-normal cursor-pointer select-text py-0.5" data-lt-click="lt_click_a40b4702a7" data-lt-a0="${pid}">
+            <div class="text-[14.5px] sm:text-[15.5px] text-on-surface leading-relaxed break-words [overflow-wrap:anywhere] min-w-0 max-w-full font-normal cursor-pointer select-text py-0.5">
               ${formatSpaceBodyHtml(post.content)}
             </div>
 
@@ -17762,7 +17910,7 @@
             ${generateSpacePostEmbedHtml(post.content)}
 
             <!-- On-Chain Badges Row -->
-            <div class="flex flex-wrap items-center gap-2 pt-0.5 cursor-pointer" data-lt-click="lt_click_a40b4702a7" data-lt-a0="${pid}">
+            <div class="flex flex-wrap items-center gap-2 pt-0.5 cursor-pointer">
               <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-container-high/80 border border-outline-variant/15 text-[11px] text-primary font-medium">
                 <span class="material-symbols-outlined notranslate text-[13px]" translate="no">lock</span>
                 <span>$BCT Verified</span>
@@ -22488,8 +22636,14 @@
         switchTab('yeni-cuzdan');
         return;
       }
-      pendingBnsRegisterName = name;
-      pendingBnsRegisterCost = cost;
+      const cleanName = String(name || '').trim();
+      const numCost = Number(cost);
+      if (!cleanName || !Number.isFinite(numCost) || numCost <= 0) {
+        switchTab('bns');
+        return;
+      }
+      pendingBnsRegisterName = cleanName;
+      pendingBnsRegisterCost = numCost;
       const nameEl = document.getElementById('bnsRegModalName');
       const costEl = document.getElementById('bnsRegModalCost');
       const burnEl = document.getElementById('bnsRegModalBurn');
@@ -22497,10 +22651,10 @@
       const balEl = document.getElementById('bnsRegModalBalance');
       const modal = document.getElementById('bnsRegisterModal');
 
-      if (nameEl) nameEl.textContent = '@' + name;
-      if (costEl) costEl.textContent = `${cost.toFixed(2)} BCT`;
-      if (burnEl) burnEl.textContent = `${burn ? burn.toFixed(2) : (cost * 0.8).toFixed(2)} BCT`;
-      if (feeEl) feeEl.textContent = `${fee ? fee.toFixed(2) : (cost * 0.2).toFixed(2)} BCT`;
+      if (nameEl) nameEl.textContent = '@' + cleanName;
+      if (costEl) costEl.textContent = `${numCost.toFixed(2)} BCT`;
+      if (burnEl) burnEl.textContent = `${Number.isFinite(Number(burn)) && Number(burn) > 0 ? Number(burn).toFixed(2) : (numCost * 0.8).toFixed(2)} BCT`;
+      if (feeEl) feeEl.textContent = `${Number.isFinite(Number(fee)) && Number(fee) > 0 ? Number(fee).toFixed(2) : (numCost * 0.2).toFixed(2)} BCT`;
       const curBal = Number(currentAccount.balance || 0);
       if (balEl) balEl.textContent = `${formatBct(curBal, 4)} BCT`;
 
@@ -30217,7 +30371,7 @@
       'lt_click_ca9ffdaae8': function(event) { openReceiveModal() },
       'lt_click_cae04d3df3': function(event) { profileSendCrypto() },
       'lt_click_cae2ee1cd9': function(event) { toggleNotificationSettingsPanel() },
-      'lt_click_cbffa2cac7': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); const _a1 = (this.dataset.ltA1 ?? ''); Number(_a0)(_a1) },
+      'lt_click_cbffa2cac7': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); const _a1 = (this.dataset.ltA1 ?? ''); const fn = window.__ltResolveFn(_a0); if (fn) fn(_a1); },
       'lt_click_cc08e46281': function(event) { toggleAnalyticsView() },
       'lt_click_cc8b82db06': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); accountCenterRespondTransfer(_a0, 'accept', this) },
       'lt_click_ccc1de9696': function(event) { changeExplorerBlockPage(1) },
@@ -30315,7 +30469,7 @@
       'lt_click_ffeb81b566': function(event) { closeMobileMenuModal(); openReceiveModal(); },
       'lt_color_change': function(event) { if (/^#[0-9A-Fa-f]{6}$/.test(this.value.trim())) { const fn = window.__ltResolveFn(this.dataset.ltA0); if (fn) fn(this.value.trim().toUpperCase()); } },
       'lt_color_input': function(event) { const fn = window.__ltResolveFn(this.dataset.ltA0); if (fn) fn(this.value.toUpperCase()); },
-      'lt_color_swatch': function(event) { const fn = window.__ltResolveFn(this.dataset.ltA0); if (fn) fn(this.dataset.ltA1 || ''); },
+      'lt_color_swatch': function(event) { const hex = String(this.dataset.ltA1 || '').trim().toUpperCase(); if (/^#[0-9A-F]{6}$/.test(hex)) { const fn = window.__ltResolveFn(this.dataset.ltA0); if (fn) fn(hex); } },
       'lt_dblclick_974abb3f51': function(event) { openMobileMenuModal() },
       'lt_input_06b7e740f0': function(event) { if(!this.value.trim() && window._activeExplorerSearchQuery) clearExplorerSearch(); },
       'lt_input_216521ed03': function(event) { validateRecipientInput() },
@@ -30343,18 +30497,22 @@
       'lt_submit_c4215940ba': function(event) { event.preventDefault(); triggerExplorerSearch(); }
       };
       window.__LT_EVENT_ACTIONS = LT_EVENT_ACTIONS;
+      const _LT_ALLOWED_CALLBACKS = Object.freeze({
+        'window.ProtocolRoomsUI._selCreateAvatarBase': () => window.ProtocolRoomsUI && window.ProtocolRoomsUI._selCreateAvatarBase.bind(window.ProtocolRoomsUI),
+        'window.ProtocolRoomsUI._selCreateAvatarBg': () => window.ProtocolRoomsUI && window.ProtocolRoomsUI._selCreateAvatarBg.bind(window.ProtocolRoomsUI),
+        'window.ProtocolRoomsUI._selSealAvatarBase': () => window.ProtocolRoomsUI && window.ProtocolRoomsUI._selSealAvatarBase.bind(window.ProtocolRoomsUI),
+        'window.ProtocolRoomsUI._selSealAvatarBg': () => window.ProtocolRoomsUI && window.ProtocolRoomsUI._selSealAvatarBg.bind(window.ProtocolRoomsUI),
+        'ProtocolRoomsUI._selCreateAvatarBase': () => window.ProtocolRoomsUI && window.ProtocolRoomsUI._selCreateAvatarBase.bind(window.ProtocolRoomsUI),
+        'ProtocolRoomsUI._selCreateAvatarBg': () => window.ProtocolRoomsUI && window.ProtocolRoomsUI._selCreateAvatarBg.bind(window.ProtocolRoomsUI),
+        'ProtocolRoomsUI._selSealAvatarBase': () => window.ProtocolRoomsUI && window.ProtocolRoomsUI._selSealAvatarBase.bind(window.ProtocolRoomsUI),
+        'ProtocolRoomsUI._selSealAvatarBg': () => window.ProtocolRoomsUI && window.ProtocolRoomsUI._selSealAvatarBg.bind(window.ProtocolRoomsUI),
+      });
       window.__ltResolveFn = function(dottedPath) {
-        const parts = String(dottedPath || '').trim().split('.').filter(Boolean);
-        if (!parts.length) return null;
-        let ctx = window;
-        let fn = window;
-        const startIdx = parts[0] === 'window' ? 1 : 0;
-        for (let i = startIdx; i < parts.length; i++) {
-          ctx = fn;
-          fn = fn && fn[parts[i]];
-          if (!fn) return null;
-        }
-        return typeof fn === 'function' ? fn.bind(ctx) : null;
+        const key = String(dottedPath || '').trim();
+        const resolver = Object.prototype.hasOwnProperty.call(_LT_ALLOWED_CALLBACKS, key) ? _LT_ALLOWED_CALLBACKS[key] : null;
+        if (!resolver) return null;
+        const fn = resolver();
+        return typeof fn === 'function' ? fn : null;
       };
       window.__LT_REGISTER_ACTIONS = function(map) {
         if (map && typeof map === 'object') {

@@ -141,9 +141,46 @@ def sync_tailwind_css_sri(check: bool) -> bool:
     return stale
 
 
+def sync_simple_mode_css_sri(check: bool) -> bool:
+    """
+    Computes canonical LF SHA-256 Subresource Integrity (SRI) hash for frontend/simple-mode/simple-mode.css
+    and pins `integrity="sha256-..." crossorigin="anonymous"` in both index.html files.
+    """
+    css_path = os.path.join(ROOT, "frontend", "simple-mode", "simple-mode.css")
+    if not os.path.exists(css_path):
+        return False
+    raw_bytes = open(css_path, "rb").read()
+    lf_bytes = raw_bytes.replace(b"\r\n", b"\n")
+    if not check and raw_bytes != lf_bytes:
+        open(css_path, "wb").write(lf_bytes)
+    sri_val = "sha256-" + base64.b64encode(hashlib.sha256(lf_bytes).digest()).decode("ascii")
+    tag_re = re.compile(r'<link\s+rel="stylesheet"\s+href="(/simple-mode/simple-mode\.css[^"]*)"[^>]*/?>')
+    stale = False
+    for rel in INDEXES:
+        idx_path = os.path.join(ROOT, rel)
+        raw_html = open(idx_path, encoding="utf-8", newline="").read()
+        new_html, n = tag_re.subn(
+            lambda m: f'<link rel="stylesheet" href="{m.group(1)}" integrity="{sri_val}" crossorigin="anonymous" />',
+            raw_html,
+        )
+        if n == 0:
+            continue
+        if new_html != raw_html:
+            stale = True
+            if not check:
+                open(idx_path, "w", encoding="utf-8", newline="").write(new_html)
+                print(f"[+] pinned simple-mode.css SRI ({sri_val[:20]}...) in {rel}")
+            else:
+                print(f"[!] simple-mode.css SRI out of sync in {rel}")
+    return stale
+
+
 def main():
     check = "--check" in sys.argv
-    sri_stale = sync_simple_mode_sri(check) or sync_tailwind_css_sri(check)
+    s1 = sync_simple_mode_sri(check)
+    s2 = sync_tailwind_css_sri(check)
+    s3 = sync_simple_mode_css_sri(check)
+    sri_stale = s1 or s2 or s3
     hs = [inline_hashes(p) for p in INDEXES]
     if hs[0] != hs[1]:
         print("[!] frontend/index.html and templates/index.html inline scripts differ")

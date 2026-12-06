@@ -1140,8 +1140,9 @@ class Blockchain:
         # Anti-DDoS & Mempool Flood Shield: Per-wallet and global pending transaction quotas
         if len(self.pending_transactions) >= MAX_GLOBAL_MEMPOOL_SIZE:
             non_evictable_types = {
-                "wallet_burn", "validator_stake", "validator_unstake", "bridge_unlock",
-                "frontend_release", "reward", "mining_reward", "validator_reward", "observer_reward",
+                "wallet_burn", "validator_stake", "validator_unstake", "validator_slash",
+                "bns_expire_offer", "bridge_unlock", "frontend_release", "reward",
+                "mining_reward", "validator_reward", "observer_reward",
             }
             evictable_fees = [
                 float(getattr(t, "fee", 0.0) or 0.0)
@@ -1387,10 +1388,11 @@ class Blockchain:
             self.pending_transactions.append(tx)
             return True, "Transaction admitted to mempool"
 
-        # Find candidate with lowest fee (exempt critical 0-fee protocol/staking/burn/bridge txs from RBF eviction)
+        # Find candidate with lowest fee (exempt critical 0-fee protocol/staking/burn/bridge/slash txs from RBF eviction)
         non_evictable_types = {
-            "wallet_burn", "validator_stake", "validator_unstake", "bridge_unlock",
-            "frontend_release", "reward", "mining_reward", "validator_reward", "observer_reward",
+            "wallet_burn", "validator_stake", "validator_unstake", "validator_slash",
+            "bns_expire_offer", "bridge_unlock", "frontend_release", "reward",
+            "mining_reward", "validator_reward", "observer_reward",
         }
         min_fee_idx = -1
         min_fee_val = float("inf")
@@ -1403,7 +1405,8 @@ class Blockchain:
                 min_fee_idx = idx
 
         new_fee = float(getattr(tx, "fee", 0.0) or 0.0)
-        if new_fee > min_fee_val and min_fee_idx >= 0:
+        is_protocol_priority = getattr(tx, "tx_type", "") in non_evictable_types
+        if (new_fee > min_fee_val or is_protocol_priority) and min_fee_idx >= 0:
             evicted = self.pending_transactions.pop(min_fee_idx)
             evicted_hash = evicted.hash()
             self._removed_mempool_hashes.append(evicted_hash)
@@ -5807,8 +5810,27 @@ class Blockchain:
 
         valid_txs: List[Transaction] = []
         evict_hashes = set()
+        slashed_in_block = set(self._confirmed_slashed_validators)
         for tx in self.pending_transactions:
-            if tx.tx_type == "bridge_unlock":
+            if tx.tx_type == "validator_slash":
+                ex_s = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+                s_addr = normalize_bct_address(ex_s.get("slashed_validator", ""))
+                amt_u = _to_units(tx.amount)
+                if (
+                    not s_addr
+                    or s_addr in slashed_in_block
+                    or not self.verify_slash_evidence(tx)[0]
+                    or amt_u < 0
+                    or amt_u > available_stakes.get(s_addr, 0)
+                    or amt_u > vault_u
+                ):
+                    logger.warning(f"[CONSENSUS GUARD] Evicting duplicate/invalid validator_slash tx {tx.hash()[:10]} for {s_addr}")
+                    evict_hashes.add(tx.hash())
+                    continue
+                slashed_in_block.add(s_addr)
+                available_stakes[s_addr] = 0
+                vault_u -= amt_u
+            elif tx.tx_type == "bridge_unlock":
                 amt_u = _to_units(tx.amount)
                 ex_d = tx.extra_data if isinstance(tx.extra_data, dict) else {}
                 evm_h = str(ex_d.get("evm_tx_hash", "")).strip().lower()
@@ -6254,8 +6276,25 @@ class Blockchain:
                 import copy
                 sim_bns_sub = copy.deepcopy(self._confirmed_bns_records)
                 sim_bns_rev_sub = dict(self._confirmed_bns_reverse)
+            slashed_in_sub = set(self._confirmed_slashed_validators)
             for m_tx in matched_user_txs:
-                if m_tx.tx_type == "validator_unstake":
+                if m_tx.tx_type == "validator_slash":
+                    ex_s = m_tx.extra_data if isinstance(m_tx.extra_data, dict) else {}
+                    s_addr = normalize_bct_address(ex_s.get("slashed_validator", ""))
+                    amt_u = _to_units(m_tx.amount)
+                    if (
+                        not s_addr
+                        or s_addr in slashed_in_sub
+                        or not self.verify_slash_evidence(m_tx)[0]
+                        or amt_u < 0
+                        or amt_u > stakes_check.get(s_addr, 0)
+                        or amt_u > vault_u_check
+                    ):
+                        return False, f"Block contains invalid or duplicate validator_slash for {s_addr}!", None
+                    slashed_in_sub.add(s_addr)
+                    stakes_check[s_addr] = 0
+                    vault_u_check -= amt_u
+                elif m_tx.tx_type == "validator_unstake":
                     rec = normalize_bct_address(m_tx.receiver)
                     snd = normalize_bct_address(m_tx.sender)
                     amt_u = _to_units(m_tx.amount)
@@ -6469,24 +6508,53 @@ class Blockchain:
             clean_val = normalize_bct_address(slashed_validator)
             if not is_valid_bct_address(clean_val):
                 return False, "Invalid validator address.", None
-            if clean_val in self._confirmed_slashed_validators:
-                return False, f"Validator {clean_val} is already slashed on-chain.", None
+            if (
+                clean_val in self._confirmed_slashed_validators
+                or clean_val in self.slashed_validators
+                or any(
+                    t.tx_type == "validator_slash"
+                    and isinstance(t.extra_data, dict)
+                    and normalize_bct_address(t.extra_data.get("slashed_validator", "")) == clean_val
+                    for t in self.pending_transactions
+                )
+            ):
+                return False, f"Validator {clean_val} is already slashed or has a pending slash proof.", None
+            try:
+                b_idx_int = int(block_index)
+            except (TypeError, ValueError):
+                return False, "Invalid block_index.", None
+            if b_idx_int < 0 or b_idx_int >= len(self.chain):
+                return False, f"Slash evidence block_index #{b_idx_int} is out of chain range.", None
 
             staked_u = int(self._confirmed_stakes_map.get(clean_val, 0))
+            if staked_u <= 0:
+                return False, f"Validator {clean_val} has no confirmed locked stake to slash.", None
             vault_u = int(self._confirmed_units_map.get(VALIDATOR_STAKE_VAULT_ADDRESS, 0))
             confiscate_u = min(staked_u, max(0, vault_u))
             confiscate_bct = float(Decimal(confiscate_u) / Decimal(ATOMIC_UNIT))
 
-            ha = str((evidence_a or {}).get("block_hash", "") or "").strip().lower()
-            hb = str((evidence_b or {}).get("block_hash", "") or "").strip().lower()
+            def _clean_ev(ev: dict) -> dict:
+                if not isinstance(ev, dict):
+                    return {}
+                return {
+                    "node_id": str(ev.get("node_id", "") or "").strip()[:64],
+                    "block_hash": str(ev.get("block_hash", "") or "").strip().lower()[:64],
+                    "timestamp": str(ev.get("timestamp", "") or "").strip()[:32],
+                    "signature": str(ev.get("signature", "") or "").strip()[:132],
+                }
+
+            clean_ev_a = _clean_ev(evidence_a)
+            clean_ev_b = _clean_ev(evidence_b)
+            ha = clean_ev_a.get("block_hash", "")
+            hb = clean_ev_b.get("block_hash", "")
             h_pair = sorted([ha, hb])
-            sig_id = f"slash_evidence_{clean_val}_{int(block_index)}_{h_pair[0][:12]}_{h_pair[1][:12]}"
+            sig_id = f"slash_evidence_{clean_val}_{b_idx_int}_{h_pair[0][:12]}_{h_pair[1][:12]}"
             extra_data = {
                 "slashed_validator": clean_val,
-                "public_key": str(public_key or "").strip(),
-                "block_index": int(block_index),
-                "evidence_a": dict(evidence_a or {}),
-                "evidence_b": dict(evidence_b or {}),
+                "public_key": str(public_key or "").strip()[:132],
+                "block_index": b_idx_int,
+                "evidence_a": clean_ev_a,
+                "evidence_b": clean_ev_b,
                 "slashed_amount": confiscate_bct,
                 "action": "validator_slash",
             }
@@ -6612,34 +6680,42 @@ class Blockchain:
                     self.pending_transactions = kept_pending
                     if hasattr(self, "_removed_mempool_hashes"):
                         self._removed_mempool_hashes.extend(purged_hashes)
-                # v2.32.0: If prior signed attestation proof is available, automatically enqueue on-chain validator_slash tx!
+                # v2.32.0 / v2.33.0: If prior signed attestation proof is available and validator has positive
+                # confirmed stake with no pending/on-chain slash yet, automatically enqueue on-chain validator_slash tx!
                 prior_ev = self._attestation_proofs.get((clean_miner, block_index))
                 cur_ev = {"node_id": clean_id, "block_hash": clean_hash, "timestamp": ts_str, "signature": signature}
-                if prior_ev and prior_ev.get("block_hash") != clean_hash:
+                already_pending_slash = any(
+                    t.tx_type == "validator_slash"
+                    and isinstance(t.extra_data, dict)
+                    and normalize_bct_address(t.extra_data.get("slashed_validator", "")) == clean_miner
+                    for t in self.pending_transactions
+                )
+                if prior_ev and prior_ev.get("block_hash") != clean_hash and not already_pending_slash:
                     self._ensure_ledger_index()
                     staked_u = int(self._confirmed_stakes_map.get(clean_miner, 0))
                     vault_u = int(self._confirmed_units_map.get(VALIDATOR_STAKE_VAULT_ADDRESS, 0))
-                    confiscate_bct = float(Decimal(min(staked_u, max(0, vault_u))) / Decimal(ATOMIC_UNIT))
-                    h_pair = sorted([str(prior_ev.get("block_hash", "")), clean_hash])
-                    slash_tx = Transaction(
-                        sender=VALIDATOR_STAKE_VAULT_ADDRESS,
-                        receiver=TREASURY_ADDRESS,
-                        amount=confiscate_bct,
-                        fee=0.0,
-                        signature=f"slash_evidence_{clean_miner}_{block_index}_{h_pair[0][:12]}_{h_pair[1][:12]}",
-                        tx_type="validator_slash",
-                        extra_data={
-                            "slashed_validator": clean_miner,
-                            "public_key": clean_pub,
-                            "block_index": block_index,
-                            "evidence_a": dict(prior_ev),
-                            "evidence_b": cur_ev,
-                            "slashed_amount": confiscate_bct,
-                            "action": "validator_slash",
-                        },
-                    )
-                    if self.verify_slash_evidence(slash_tx)[0]:
-                        self._admit_or_evict_mempool(slash_tx)
+                    if staked_u > 0 and vault_u > 0:
+                        confiscate_bct = float(Decimal(min(staked_u, vault_u)) / Decimal(ATOMIC_UNIT))
+                        h_pair = sorted([str(prior_ev.get("block_hash", "")), clean_hash])
+                        slash_tx = Transaction(
+                            sender=VALIDATOR_STAKE_VAULT_ADDRESS,
+                            receiver=TREASURY_ADDRESS,
+                            amount=confiscate_bct,
+                            fee=0.0,
+                            signature=f"slash_evidence_{clean_miner}_{block_index}_{h_pair[0][:12]}_{h_pair[1][:12]}",
+                            tx_type="validator_slash",
+                            extra_data={
+                                "slashed_validator": clean_miner,
+                                "public_key": clean_pub,
+                                "block_index": block_index,
+                                "evidence_a": dict(prior_ev),
+                                "evidence_b": cur_ev,
+                                "slashed_amount": confiscate_bct,
+                                "action": "validator_slash",
+                            },
+                        )
+                        if self.verify_slash_evidence(slash_tx)[0]:
+                            self._admit_or_evict_mempool(slash_tx)
                 self._save_state()
 
             # Equivocation Detection vs Honest Reorg Protection:
@@ -7238,8 +7314,10 @@ class Blockchain:
                     self._chain_valid_cache = (len(self.chain), tip_hash, False)
                     return False
 
-                # v3/v4 Consensus: verify ECDSA signatures, on-chain slash proofs & reward ceilings
+                # v3/v4 Consensus: verify ECDSA signatures, on-chain slash proofs, system txs & reward ceilings
                 if is_v3_block:
+                    if not hasattr(self, "_v3_tmp_check_marker"):
+                        pass
                     v3_sys_types = {
                         "genesis", "reward", "mining_reward", "validator_reward",
                         "observer_reward", "attestation_reward", "bridge_unlock",
@@ -7247,15 +7325,49 @@ class Blockchain:
                     }
                     rew_u = 0
                     obs_cnt = 0
+                    welcome_cnt = 0
+                    welcome_recs = set()
                     fee_u_tot = 0
                     for tx in current.transactions:
-                        if tx.tx_type in ("mining_reward", "validator_reward", "observer_reward", "reward"):
+                        if tx.tx_type == "genesis":
+                            self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                            return False
+                        elif tx.tx_type == "attestation_reward":
+                            self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                            return False
+                        elif tx.tx_type == "reward":
+                            # Welcome bonus grant validated separately from BLOCK_REWARD (0.05 BCT)
+                            w_rec = normalize_bct_address(tx.receiver)
+                            if (
+                                tx.sender != TREASURY_ADDRESS
+                                or not w_rec
+                                or _to_units(tx.amount) <= 0
+                                or _to_units(tx.amount) > _to_units(1.0)
+                                or w_rec in welcome_recs
+                                or welcome_cnt >= 25
+                            ):
+                                self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                                return False
+                            welcome_recs.add(w_rec)
+                            welcome_cnt += 1
+                        elif tx.tx_type in ("mining_reward", "validator_reward", "observer_reward"):
                             if tx.sender != TREASURY_ADDRESS:
                                 self._chain_valid_cache = (len(self.chain), tip_hash, False)
                                 return False
                             rew_u += _to_units(tx.amount)
                             if tx.tx_type == "observer_reward":
                                 obs_cnt += 1
+                        elif tx.tx_type == "frontend_release":
+                            ex = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+                            if _to_units(tx.amount) != 0 or not verify_frontend_manifest(ex)[0]:
+                                self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                                return False
+                        elif tx.tx_type == "bridge_unlock":
+                            ex = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+                            evm_h = str(ex.get("evm_tx_hash", "") or "").strip().lower()
+                            if tx.sender != BRIDGE_VAULT_ADDRESS or not evm_h.startswith("0x") or len(evm_h) != 66:
+                                self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                                return False
                         elif tx.tx_type == "validator_slash":
                             if not self.verify_slash_evidence(tx)[0]:
                                 self._chain_valid_cache = (len(self.chain), tip_hash, False)
@@ -7277,11 +7389,14 @@ class Blockchain:
                                     or not signed_pl
                                     or not tx.signature
                                     or public_key_to_address(pub_h) != expected_signer
+                                    or expected_signer.lower() not in str(signed_pl).lower()
                                     or not verify_signature(pub_h, str(signed_pl), tx.signature)
                                 ):
                                     self._chain_valid_cache = (len(self.chain), tip_hash, False)
                                     return False
-                    max_rew_u = _to_units(BLOCK_REWARD) + fee_u_tot + (obs_cnt * _to_units(0.25)) + 100
+                    is_v4_blk = i >= int(getattr(Config, "V4_CONSENSUS_HEIGHT", V4_CONSENSUS_HEIGHT))
+                    obs_slack_u = 0 if is_v4_blk else (obs_cnt * _to_units(0.25))
+                    max_rew_u = _to_units(BLOCK_REWARD) + fee_u_tot + obs_slack_u + 100
                     if rew_u > max_rew_u:
                         self._chain_valid_cache = (len(self.chain), tip_hash, False)
                         return False
@@ -7686,11 +7801,38 @@ class Blockchain:
         cur_owner = normalize_bct_address(rec.get("owner", ""))
         offers_map = rec.get("offers") if isinstance(rec.get("offers"), dict) else {}
 
+        def _validate_refunds_list(refunds_list, exclude_oid=None) -> Tuple[bool, str]:
+            if refunds_list is None:
+                return True, ""
+            if not isinstance(refunds_list, list):
+                return False, "Malformed escrow_refunds list"
+            seen_oids = set()
+            for r_item in refunds_list:
+                if not isinstance(r_item, dict):
+                    return False, "Malformed escrow_refunds entry"
+                r_oid = r_item.get("offer_id")
+                if not r_oid or r_oid in seen_oids or (exclude_oid and r_oid == exclude_oid):
+                    return False, f"Invalid or duplicate escrow_refunds offer_id '{r_oid}'"
+                seen_oids.add(r_oid)
+                ref_off = offers_map.get(r_oid)
+                if (
+                    not isinstance(ref_off, dict)
+                    or ref_off.get("status") != "active"
+                    or not ref_off.get("escrowed")
+                    or ref_off.get("escrow_released")
+                ):
+                    return False, f"Escrow refund references non-active or already-released offer '{r_oid}'"
+                if normalize_bct_address(r_item.get("bidder", "")) != normalize_bct_address(ref_off.get("bidder", "")):
+                    return False, f"Escrow refund bidder mismatch for offer '{r_oid}'"
+                if _to_units(r_item.get("amount", 0.0)) != _to_units(ref_off.get("amount", 0.0)):
+                    return False, f"Escrow refund amount mismatch for offer '{r_oid}'"
+            return True, ""
+
         if ttype == "bns_transfer":
             from_addr = normalize_bct_address(ex.get("from_address", tx.sender))
             if cur_owner != from_addr:
                 return False, f"Sender {from_addr} is not current owner of '{name}'"
-            return True, ""
+            return _validate_refunds_list(ex.get("escrow_refunds"))
         elif ttype == "bns_set_price":
             owner_chk = normalize_bct_address(ex.get("owner") or tx.sender)
             if not owner_chk or cur_owner != owner_chk:
@@ -7704,7 +7846,7 @@ class Blockchain:
                 return False, f"Seller {seller} is no longer owner of '{name}'"
             if sale_price <= 0 or price + 1e-6 < sale_price:
                 return False, f"Handle '{name}' not listed or price mismatch ({price} < {sale_price})"
-            return True, ""
+            return _validate_refunds_list(ex.get("escrow_refunds"))
         elif ttype == "bns_set_primary":
             owner_chk = normalize_bct_address(ex.get("owner", tx.sender))
             if cur_owner != owner_chk:
@@ -7735,14 +7877,16 @@ class Blockchain:
                 return False, f"Seller {seller} is not owner of '{name}'"
             if not isinstance(target_off, dict) or target_off.get("status") != "active":
                 return False, f"Offer '{offer_id}' is not active"
+            if bool(ex.get("escrowed")) != bool(target_off.get("escrowed")) or target_off.get("escrow_released"):
+                return False, f"Offer '{offer_id}' escrow state mismatch or already released"
             if normalize_bct_address(target_off.get("bidder", "")) != bidder:
                 return False, "Offer bidder mismatch"
-            if abs(float(target_off.get("amount", 0.0)) - amount) > 1e-6:
+            if _to_units(target_off.get("amount", 0.0)) != _to_units(amount):
                 return False, "Offer amount mismatch"
             exp_at = target_off.get("expires_at")
             if exp_at is not None and now_ts > float(exp_at):
                 return False, "Offer has expired"
-            return True, ""
+            return _validate_refunds_list(ex.get("escrow_refunds"), exclude_oid=offer_id)
         elif ttype == "bns_cancel_offer":
             offer_id = ex.get("offer_id")
             actor = normalize_bct_address(ex.get("actor", tx.sender))
@@ -7754,6 +7898,13 @@ class Blockchain:
             off_bidder = normalize_bct_address(target_off.get("bidder", ""))
             if actor not in (cur_owner, off_bidder):
                 return False, "Actor not authorized to cancel/reject offer"
+            if ex.get("escrowed") or target_off.get("escrowed"):
+                if target_off.get("escrow_released"):
+                    return False, f"Offer '{offer_id}' escrow already released"
+                if normalize_bct_address(ex.get("refund_bidder", "")) != off_bidder:
+                    return False, "Cancel refund bidder mismatch"
+                if _to_units(ex.get("refund_amount", 0.0)) != _to_units(target_off.get("amount", 0.0)):
+                    return False, "Cancel refund amount mismatch"
             return True, ""
         elif ttype == "bns_expire_offer":
             offer_id = ex.get("offer_id")
@@ -7764,6 +7915,10 @@ class Blockchain:
             off_bidder = normalize_bct_address(target_off.get("bidder", ""))
             if actor not in (cur_owner, off_bidder):
                 return False, "Actor not authorized to expire offer"
+            if _to_units(tx.amount) != _to_units(target_off.get("amount", 0.0)):
+                return False, "Expire refund amount mismatch"
+            if normalize_bct_address(ex.get("bidder", "")) != off_bidder:
+                return False, "Expire refund bidder mismatch"
             exp_at = target_off.get("expires_at")
             if exp_at is None or now_ts <= float(exp_at):
                 return False, "Offer has not expired yet"
@@ -10221,7 +10376,7 @@ class Blockchain:
             for t_data in b_data["transactions"]
         ]
         b_ver = int(b_data.get("version", 1))
-        b_merkle = b_data.get("merkle_root") or compute_merkle_root([tx.hash() for tx in txs])
+        b_merkle = b_data.get("merkle_root") or compute_merkle_root([tx.hash(include_signature=(b_ver >= 3)) for tx in txs])
         return Block(
             index=b_data["index"],
             transactions=txs,
@@ -10448,7 +10603,7 @@ class Blockchain:
                 return False, "Out-of-range or duplicate prefilled index", None, []
             prefilled[p_idx] = item["tx"]
 
-        def _recompute_tx_dict_hash(td: dict) -> str:
+        def _recompute_tx_dict_hash(td: dict, include_sig: bool = False) -> str:
             try:
                 amt = float(td.get("amount", 0.0))
                 fee = float(td.get("fee", 0.0))
@@ -10465,7 +10620,7 @@ class Blockchain:
                     timestamp=ts,
                     extra_data=td.get("extra_data") if isinstance(td.get("extra_data"), dict) else {},
                 )
-                return tx_obj.hash()
+                return tx_obj.hash(include_signature=include_sig)
             except Exception:
                 return ""
 
@@ -10508,9 +10663,10 @@ class Blockchain:
         if missing_indices:
             return False, "Missing transactions", None, missing_indices
 
+        use_v3_merkle = int(header.get("version", 2) or 2) >= 3
         hashes = []
         for t in assembled_txs:
-            ch = _recompute_tx_dict_hash(t)
+            ch = _recompute_tx_dict_hash(t, include_sig=use_v3_merkle)
             if not ch:
                 return False, "Malformed transaction inside compact block", None, []
             hashes.append(ch)

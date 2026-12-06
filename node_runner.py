@@ -1573,7 +1573,11 @@ class LockTraceNode:
             for idx in sorted(self.chain_by_index.keys(), reverse=True):
                 blk = self.chain_by_index[idx]
                 txs = blk.get("transactions", [])
-                hashes = [str(t.get("tx_hash", "")).lower() for t in txs]
+                blk_ver = int(blk.get("version", 2) or 2)
+                hashes = [
+                    calculate_tx_hash_dict(t, include_signature=(blk_ver >= 3)).lower()
+                    for t in txs
+                ]
                 if target in hashes:
                     steps = compute_merkle_proof_steps(hashes, target)
                     root = blk.get("merkle_root") or compute_merkle_root(hashes)
@@ -2198,7 +2202,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-TskWIiq2wmwrSo1rq4fqH/4d5/MAG3nRIYPctTBGpB8=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-hdwc6rEXhuYggfeiY9EpkSomih+a/6jEWW5yglRGVsc=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -2968,7 +2972,10 @@ class LockTraceNode:
         deprecated_system_types = {"fiat_buy", "treasury_buy", "faucet"}
         reward_total_u = 0
         observer_reward_count = 0
+        welcome_count = 0
         fee_total_u = 0
+        if len(txs) > 5000:
+            return False
         computed_tx_hashes = []
         seen_block_sigs = set()
         existing_chain_sigs = set()
@@ -3011,7 +3018,15 @@ class LockTraceNode:
                 return False
             if b_idx > 0 and ttype == "genesis":
                 return False
-            if ttype in ("mining_reward", "validator_reward", "observer_reward", "reward"):
+            if is_v3 and ttype == "attestation_reward":
+                return False
+            if ttype == "reward":
+                if str(t.get("sender", "")) != TREASURY_ADDRESS or amt_u <= 0 or amt_u > _to_units(1.0):
+                    return False
+                welcome_count += 1
+                if welcome_count > 25:
+                    return False
+            elif ttype in ("mining_reward", "validator_reward", "observer_reward"):
                 if str(t.get("sender", "")) != TREASURY_ADDRESS:
                     return False
                 reward_total_u += amt_u
@@ -3021,7 +3036,7 @@ class LockTraceNode:
                 fee_total_u += fee_u
                 extra = t.get("extra_data") if isinstance(t.get("extra_data"), dict) else {}
                 if is_v3 and ttype == "frontend_release":
-                    if not verify_frontend_manifest_standalone(extra)[0]:
+                    if amt_u != 0 or not verify_signed_frontend_manifest(extra)[0]:
                         return False
                 elif is_v3 and ttype == "validator_slash":
                     s_addr = _normalize_bct_address(str(extra.get("slashed_validator", "")))
@@ -3099,8 +3114,10 @@ class LockTraceNode:
                         if signed_pl and not PureSecp256k1.verify_sha256(pub_hex, str(signed_pl), sig_hex):
                             return False
 
-        # Each observer_reward may carry up to 0.25 BCT of dust accrued across prior blocks before crossing threshold
-        max_allowed_reward_u = _to_units(BLOCK_REWARD) + fee_total_u + (observer_reward_count * _to_units(0.25)) + 100
+        # Each observer_reward may carry up to 0.25 BCT of dust accrued across prior blocks before v4 activation
+        is_v4_blk = b_idx >= V3_CONSENSUS_HEIGHT
+        obs_slack_u = 0 if is_v4_blk else (observer_reward_count * _to_units(0.25))
+        max_allowed_reward_u = _to_units(BLOCK_REWARD) + fee_total_u + obs_slack_u + 100
         if b_idx > 0 and reward_total_u > max_allowed_reward_u:
             return False
 
@@ -3179,7 +3196,11 @@ class LockTraceNode:
                 return False
 
         try:
-            calc_merkle = compute_merkle_root([t.get("tx_hash", "") or calculate_tx_hash_dict(t) for t in assembled])
+            blk_ver = int(header.get("version", 2) or 2)
+            calc_merkle = compute_merkle_root([
+                calculate_tx_hash_dict(t, include_signature=(blk_ver >= 3))
+                for t in assembled
+            ])
         except ValueError:
             return False
         if calc_merkle != header.get("merkle_root", "").lower():
@@ -3529,8 +3550,11 @@ class LockTraceNode:
                 self.local_mempool_by_short_id[str(_t["tx_hash"])[:16]] = _t
         if len(self.local_mempool_by_short_id) > 5000:
             self.local_mempool_by_short_id.clear()
+        blk_ver_tpl = int(tpl.get("version", 2) or 2)
         try:
-            computed_merkle = compute_merkle_root([t["tx_hash"] for t in txs])
+            computed_merkle = compute_merkle_root(
+                [calculate_tx_hash_dict(t, include_signature=(blk_ver_tpl >= 3)) for t in txs]
+            )
         except ValueError:
             return False
         if computed_merkle != str(tpl["merkle_root"]).lower():

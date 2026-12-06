@@ -205,10 +205,22 @@ def fast_solve_pow(
     s_nonce = max(0, int(start_nonce))
     if is_rust_accelerated():
         try:
-            dummy = dict(candidate)
+            blk_ver = int(candidate.get("version", 2) or 2)
+            if blk_ver >= 2 and all(k in candidate for k in ("index", "merkle_root", "previous_hash", "timestamp")):
+                dummy = {
+                    "version": blk_ver,
+                    "index": int(candidate["index"]),
+                    "merkle_root": str(candidate["merkle_root"]),
+                    "previous_hash": str(candidate["previous_hash"]),
+                    "timestamp": candidate["timestamp"],
+                    "miner": str(candidate.get("miner", "Genesis-Validator")),
+                    "nonce": 0,
+                }
+            else:
+                dummy = dict(candidate)
             sentinel = f"__BCT_NONCE_{secrets.token_hex(16)}__"
             dummy["nonce"] = sentinel
-            serialized = json.dumps(dummy, sort_keys=True)
+            serialized = json.dumps(dummy, sort_keys=True, allow_nan=False)
             target_token = f'"nonce": "{sentinel}"'
             token_pos = serialized.find(target_token)
             if token_pos != -1:
