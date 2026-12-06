@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.30.0)
+LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.31.0)
 ============================================================================================
 Run your own independent archival validator, Proof-of-Work miner (Rust Rayon / Multi-Worker CPU),
 and cryptographically verified decentralized Web Wallet on Linux, macOS, or Windows with
@@ -55,7 +55,7 @@ logger = logging.getLogger("LockTraceNode")
 
 DEFAULT_SEED = "https://www.locktrace.space"
 FALLBACK_SEED = "http://129.151.205.219"
-VERSION = "2.30.0"
+VERSION = "2.31.0"
 
 # ═════════════════════════════════════════════════════════════════════
 # HIGH-PERFORMANCE MINING ENGINE (OPENCL GPU & MULTI-WORKER CPU)
@@ -2198,7 +2198,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-hbimz/+HUckq8PgblDEcfHvUiJwyn+RJxNX1IT4GiJE=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' 'sha256-nq6A9aRlhgvbfauFjHSD3unNHQ9dNqFbX0p4AMP2nYg='; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],

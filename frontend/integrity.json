@@ -1,13 +1,13 @@
 {
-  "version": "2.30.0",
-  "released_at": "2026-12-06T00:49:49Z",
+  "version": "2.31.0",
+  "released_at": "2026-12-06T01:02:40Z",
   "authority_address": "BCT885bc383a03ebed0aa11cedfbfac0d52be3d4080",
   "authority_public_key": "5e3686d4e64119cc049dd966e57150a04db4160a335610c8740748ba618c002321a5882ed90bfd5597bc144a7c4926369aec9b89070d3d337819d6626c67a150",
-  "index_html_sha256": "43afae2b0d3bde8055f217ef391d4cab6e59d32cb06496eed551c9bb6c2998d0",
-  "index_sha256": "43afae2b0d3bde8055f217ef391d4cab6e59d32cb06496eed551c9bb6c2998d0",
-  "sw_js_sha256": "64696bfd253c1b1ddb64cc1c97b04f174218c951723e18cf1f9753437467d871",
-  "sw_sha256": "64696bfd253c1b1ddb64cc1c97b04f174218c951723e18cf1f9753437467d871",
-  "ipfs_cid_v1": "bafkreicdv6xcwdj332afl4qx544r2tflnzm5glfqmslo5vkrzg5wykmy2a",
-  "canonical_payload": "LOCKTRACE_FRONTEND_RELEASE:2.30.0:43afae2b0d3bde8055f217ef391d4cab6e59d32cb06496eed551c9bb6c2998d0:64696bfd253c1b1ddb64cc1c97b04f174218c951723e18cf1f9753437467d871:bafkreicdv6xcwdj332afl4qx544r2tflnzm5glfqmslo5vkrzg5wykmy2a",
-  "signature": "7746a9bc57fad4c2666454d6bafb4e6ae47dceaba37c2fbe67331bb3d6dc21cb522772a867e53f10b54c0eba335aba82522d425f9234b7eccee685f93e5bf60a"
+  "index_html_sha256": "9a1b09d6a799546b179cb60c02710f1cecc991d63b00b4d413df09fc17f99350",
+  "index_sha256": "9a1b09d6a799546b179cb60c02710f1cecc991d63b00b4d413df09fc17f99350",
+  "sw_js_sha256": "86141afc0088741d06e1cb80725f34a4c99603582e4e45be0ce57813787ebb5e",
+  "sw_sha256": "86141afc0088741d06e1cb80725f34a4c99603582e4e45be0ce57813787ebb5e",
+  "ipfs_cid_v1": "bafkreie2dme5nj4zkrvrphfwbqbhcdy45tezdvr3ac2nie67bh6bp6mtka",
+  "canonical_payload": "LOCKTRACE_FRONTEND_RELEASE:2.31.0:9a1b09d6a799546b179cb60c02710f1cecc991d63b00b4d413df09fc17f99350:86141afc0088741d06e1cb80725f34a4c99603582e4e45be0ce57813787ebb5e:bafkreie2dme5nj4zkrvrphfwbqbhcdy45tezdvr3ac2nie67bh6bp6mtka",
+  "signature": "949e10675a86355b07f6c22e5405609764a30694a09ad4066263e567a4edaf8a14b42c67d51a74f82e98811638092375190fe3483d78820a528b86feaee9bd7f"
 }

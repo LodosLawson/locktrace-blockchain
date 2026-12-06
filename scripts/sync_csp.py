@@ -20,7 +20,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INDEXES = ["frontend/index.html", "templates/index.html"]
 TARGETS = ["deploy/nginx.conf", "deploy/nginx_ssl.conf", "frontend/netlify.toml", "server.py", "node_runner.py"]
-EXTERNAL_SCRIPT_HOSTS = "https://cdn.tailwindcss.com"  # Tailwind Play CDN (no SRI possible; build step is the long-term fix)
+EXTERNAL_SCRIPT_HOSTS = ""  # Zero external script CDNs (Tailwind compiled locally to frontend/vendor/tailwind.min.css)
 
 
 class InlineScriptExtractor(HTMLParser):
@@ -67,7 +67,8 @@ def inline_hashes(path):
 
 
 def build_directive(hashes):
-    return "script-src 'self' " + " ".join(hashes) + f" {EXTERNAL_SCRIPT_HOSTS}; script-src-attr 'unsafe-inline';"
+    ext = f" {EXTERNAL_SCRIPT_HOSTS}" if EXTERNAL_SCRIPT_HOSTS.strip() else ""
+    return "script-src 'self' " + " ".join(hashes) + f"{ext}; script-src-attr 'unsafe-inline';"
 
 
 def sync_simple_mode_sri(check: bool) -> bool:
@@ -106,9 +107,43 @@ def sync_simple_mode_sri(check: bool) -> bool:
     return stale
 
 
+def sync_tailwind_css_sri(check: bool) -> bool:
+    """
+    Computes canonical LF SHA-256 Subresource Integrity (SRI) hash for frontend/vendor/tailwind.min.css
+    and pins `integrity="sha256-..." crossorigin="anonymous"` in both index.html files.
+    """
+    tw_path = os.path.join(ROOT, "frontend", "vendor", "tailwind.min.css")
+    if not os.path.exists(tw_path):
+        return False
+    raw_bytes = open(tw_path, "rb").read()
+    lf_bytes = raw_bytes.replace(b"\r\n", b"\n")
+    if not check and raw_bytes != lf_bytes:
+        open(tw_path, "wb").write(lf_bytes)
+    sri_val = "sha256-" + base64.b64encode(hashlib.sha256(lf_bytes).digest()).decode("ascii")
+    tag_re = re.compile(r'<link\s+rel="stylesheet"\s+href="(/vendor/tailwind\.min\.css[^"]*)"[^>]*/?>')
+    stale = False
+    for rel in INDEXES:
+        idx_path = os.path.join(ROOT, rel)
+        raw_html = open(idx_path, encoding="utf-8", newline="").read()
+        new_html, n = tag_re.subn(
+            lambda m: f'<link rel="stylesheet" href="{m.group(1)}" integrity="{sri_val}" crossorigin="anonymous" />',
+            raw_html,
+        )
+        if n == 0:
+            continue
+        if new_html != raw_html:
+            stale = True
+            if not check:
+                open(idx_path, "w", encoding="utf-8", newline="").write(new_html)
+                print(f"[+] pinned tailwind.min.css SRI ({sri_val[:20]}...) in {rel}")
+            else:
+                print(f"[!] tailwind.min.css SRI out of sync in {rel}")
+    return stale
+
+
 def main():
     check = "--check" in sys.argv
-    sri_stale = sync_simple_mode_sri(check)
+    sri_stale = sync_simple_mode_sri(check) or sync_tailwind_css_sri(check)
     hs = [inline_hashes(p) for p in INDEXES]
     if hs[0] != hs[1]:
         print("[!] frontend/index.html and templates/index.html inline scripts differ")

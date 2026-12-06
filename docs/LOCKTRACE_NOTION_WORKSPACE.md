@@ -861,3 +861,12 @@ LockTrace v2.8.9 sürümü ile çözülen 8 kritik bulgu ve optimizasyon:
    - `node_runner.py` v2 başlık-bazlı PoW madenciliği, `>= 1304` blok kabulü, `self.server_mode`, `_persist_lock` ve `full` varsayılan senkronizasyonu düzeltildi.
    - Frontend `sanitizeJsAttr` regresyonları (Rooms renkleri, RPC seçici/silme, Space `#`/`$`/Türkçe etiketler), Web Push test/tercih imzalama (`derivePublicKeyHex`/`signEcdsaSha256`/`currentAccount`) ve backend push kategorileri/replay/VAPID mutasyonu düzeltildi.
    - İstemci bütünlük doğrulamasında `sigValid` zorunluluğu, Stitch Gündüz Modu kontrast düzeltmeleri (`web3TxConfirmCard`, `dark` sınıfı, dil uyumlu tema etiketleri), Simple Mode "All" `%1` ücret rezervi ve `sign_frontend.py` eksik `sw.js` koruması uygulandı. **68/68 yerel test** başarıyla geçti (`docs/HATA_COZUM_RAPORU_v2.30.0.md`).
+
+## 🛡️ 49. BlocTag / LockTrace v2.31.0: Faz 3B-1 Frontend Tedarik Zinciri & Tarayıcı Kasa Kriptografisi Sertleştirmesi
+
+1. **Tailwind CDN Tamamen Kaldırıldı (`tailwind.config.js`, `frontend/vendor/tailwind.min.css`, `scripts/sync_csp.py`, `frontend/sw.js`):**
+   - `https://cdn.tailwindcss.com` harici script yüklemesi ve satır içi `#tailwind-config` bloğu tamamen kaldırıldı.
+   - Tüm Stitch Gündüz/Gece tema token'larını içeren kendi barındırdığımız `frontend/vendor/tailwind.min.css` derlendi, `scripts/sync_csp.py` ile SHA-256 SRI (`integrity="sha256-..."`) sabitlendi, PWA Service Worker (`locktrace-pwa-v128`) önbelleğine alındı ve `cdn.tailwindcss.com` tüm CSP başlıklarından (`server.py`, `deploy/nginx.conf`, `deploy/nginx_ssl.conf`, `frontend/netlify.toml`, `node_runner.py`) temizlendi.
+2. **Tarayıcı Cüzdan Kasası Kriptografik Yükseltmesi (`frontend/index.html`):**
+   - **PIN Kasası:** `PBKDF2-SHA256` iterasyon sayısı `100,000` → `600,000` (`v: 2`, OWASP 2023+ standardı) seviyesine yükseltildi; eski `100k` kasalar ilk başarılı PIN açılışında sessizce `600k` sürümüne yükseltiliyor.
+   - **PIN'siz Cihaz Kasası (`v4`):** Özel SHA-256 CTR XOR + `localStorage` `locktrace_device_entropy` yapısı, `IndexedDB` (`locktrace_keystore_v4`) içinde saklanan **WebCrypto `non-extractable` 256-bit `AES-GCM` `CryptoKey`** ile değiştirildi; eski `v2`/`v3` kasalar otomatik `v4:` formatına taşınıp `locktrace_device_entropy` siliniyor.

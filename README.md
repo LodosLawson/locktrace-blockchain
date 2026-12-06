@@ -671,6 +671,15 @@ MIT License. Built for decentralization, transparency, and sovereign peer-to-pee
   - **Stitch Night/Day Theme across Web, Pro Mobile & Simple Mode:** Full Day/Light & Night/Dark Stitch theme engine with desktop top-bar toggle, Pro Mode Preferences & PWA settings toggle, Simple Mode frame/header/glass-solid bottom nav contrast overrides, and Day/Night adaptation for toast popups, notification drawer, and modals.
   - Replaced inline `onclick` `esc()`/`escapeHtml()` sinks with `sanitizeJsAttr()`, validated `basescan_tx_url` (`https://basescan.org/tx/0x...`), `/avatars/` image paths, and `#RRGGBB` hex colors, added `server_tokens off` + HSTS `preload` in `nginx_ssl.conf`, synced pinned CSP/SRI hashes, and verified **58/58 automated local security & consensus tests passing**.
 
+### v2.31.0 Release: Phase 3B-1 Frontend Supply-Chain Removal & Browser Vault Crypto Hardening
+
+- **Zero External Tailwind CDN (`tailwind.config.js`, `frontend/vendor/tailwind.min.css`, `scripts/sync_csp.py`, `frontend/sw.js`):**
+  - Eliminated `https://cdn.tailwindcss.com` and the inline `#tailwind-config` script block completely from `frontend/index.html` & `templates/index.html`.
+  - Precompiled a self-hosted, minified `frontend/vendor/tailwind.min.css` preserving 100% of Stitch Night/Day CSS tokens, pinned with SHA-256 Subresource Integrity (`integrity="sha256-..."`) via `scripts/sync_csp.py`, precached in Service Worker `locktrace-pwa-v128`, and stripped `https://cdn.tailwindcss.com` from every CSP header (`server.py`, `deploy/nginx.conf`, `deploy/nginx_ssl.conf`, `frontend/netlify.toml`, `node_runner.py`).
+- **Browser Wallet Vault Hardening (`frontend/index.html`):**
+  - **PIN Vault:** Upgraded `PBKDF2-SHA256` from `100,000` to `600,000` iterations (`v: 2`, OWASP 2023+ standard) with transparent, silent auto-upgrade of legacy 100k vaults on the next successful PIN unlock.
+  - **PIN-less Device Vault (`v4`):** Replaced custom SHA-256 CTR XOR + `localStorage` `locktrace_device_entropy` with a **WebCrypto `non-extractable` 256-bit `AES-GCM` `CryptoKey`** stored in `IndexedDB` (`locktrace_keystore_v4`), with automatic silent migration of legacy `v2`/`v3` envelopes and automatic removal of `locktrace_device_entropy` once migrated.
+
 ### v2.30.0 Release: Deep Audit Regression, Consensus/Bridge/V4 Market Maker, Push & Stitch Day/Night Hardening
 
 - **Consensus, Slashing & Mempool Hardening (`core/blockchain.py`, `core/storage.py`):**
