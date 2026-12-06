@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.29.0)
+LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.30.0)
 ============================================================================================
 Run your own independent archival validator, Proof-of-Work miner (Rust Rayon / Multi-Worker CPU),
 and cryptographically verified decentralized Web Wallet on Linux, macOS, or Windows with
@@ -55,7 +55,7 @@ logger = logging.getLogger("LockTraceNode")
 
 DEFAULT_SEED = "https://www.locktrace.space"
 FALLBACK_SEED = "http://129.151.205.219"
-VERSION = "2.29.0"
+VERSION = "2.30.0"
 
 # ═════════════════════════════════════════════════════════════════════
 # HIGH-PERFORMANCE MINING ENGINE (OPENCL GPU & MULTI-WORKER CPU)
@@ -287,8 +287,11 @@ ATOMIC_UNIT = 100_000_000
 TOTAL_SUPPLY = 1_000_000_000_000.0
 TREASURY_ADDRESS = "BCT_HAZINE_0000000000000000000000000000000000000000"
 BRIDGE_VAULT_ADDRESS = "BCT_BRIDGE_VAULT_000000000000000000000000000000000"
+VALIDATOR_STAKE_VAULT_ADDRESS = "BCT_STAKE_VAULT_00000000000000000000000000000000"
 BLOCK_REWARD = 0.05
 POW_HARDENING_HEIGHT = 1304
+V3_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V3_CONSENSUS_HEIGHT", "1500"))
+ALLOW_AUTONOMOUS_MINING = os.environ.get("LOCKTRACE_ALLOW_AUTONOMOUS_MINING", "0") == "1"
 HARDENED_BASE_DIFFICULTY = 5
 HARDENED_MIN_DIFFICULTY = 4
 MAX_DIFFICULTY = 8
@@ -441,28 +444,41 @@ class PureSecp256k1:
 
     @classmethod
     def sign_sha256(cls, private_key_hex: str, message: str) -> str:
-        d = int(private_key_hex.strip(), 16)
+        """RFC 6979 Section 3.2 (HMAC-SHA256) deterministic SECP256k1 ECDSA signing with canonical Low-S."""
+        clean_priv = private_key_hex.strip()
+        d = int(clean_priv, 16)
+        if d <= 0 or d >= cls.N:
+            raise ValueError("Private key out of SECP256k1 bounds")
         msg_bytes = message.encode("utf-8")
-        z = int.from_bytes(hashlib.sha256(msg_bytes).digest(), "big")
-        priv_bytes = bytes.fromhex(private_key_hex.strip())
+        h1 = hashlib.sha256(msg_bytes).digest()
+        z = int.from_bytes(h1, "big")
+        # RFC 6979 int2octets(x) and bits2octets(h1) for 256-bit SECP256k1
+        x_octets = d.to_bytes(32, "big")
+        h1_octets = (z % cls.N).to_bytes(32, "big")
 
-        for counter in range(16):
-            seed = msg_bytes if counter == 0 else f"{message}:{counter}".encode("utf-8")
-            k_digest = hmac.new(priv_bytes, seed, hashlib.sha256).digest()
-            k = (int.from_bytes(k_digest, "big") % (cls.N - 1)) + 1
-            pt = cls.point_mul(k)
-            if pt is None:
-                continue
-            r = pt[0] % cls.N
-            if r == 0:
-                continue
-            s = (pow(k, -1, cls.N) * (z + r * d)) % cls.N
-            if s == 0:
-                continue
-            if s > cls.N // 2:
-                s = cls.N - s
-            return f"{r:064x}{s:064x}"
-        raise RuntimeError("Failed to generate deterministic ECDSA signature")
+        v = b"\x01" * 32
+        k_key = b"\x00" * 32
+        k_key = hmac.new(k_key, v + b"\x00" + x_octets + h1_octets, hashlib.sha256).digest()
+        v = hmac.new(k_key, v, hashlib.sha256).digest()
+        k_key = hmac.new(k_key, v + b"\x01" + x_octets + h1_octets, hashlib.sha256).digest()
+        v = hmac.new(k_key, v, hashlib.sha256).digest()
+
+        for _ in range(64):
+            v = hmac.new(k_key, v, hashlib.sha256).digest()
+            k = int.from_bytes(v, "big")
+            if 1 <= k < cls.N:
+                pt = cls.point_mul(k)
+                if pt is not None:
+                    r = pt[0] % cls.N
+                    if r != 0:
+                        s = (pow(k, -1, cls.N) * (z + r * d)) % cls.N
+                        if s != 0:
+                            if s > cls.N // 2:
+                                s = cls.N - s
+                            return f"{r:064x}{s:064x}"
+            k_key = hmac.new(k_key, v + b"\x00", hashlib.sha256).digest()
+            v = hmac.new(k_key, v, hashlib.sha256).digest()
+        raise RuntimeError("Failed to generate RFC 6979 deterministic ECDSA signature")
 
     @classmethod
     def verify_sha256(cls, pub_hex: str, message: str, sig_hex: str) -> bool:
@@ -553,7 +569,7 @@ def compute_merkle_proof_steps(tx_hashes: list, target_hash: str):
     return proof
 
 
-def calculate_tx_hash_dict(tx: dict) -> str:
+def calculate_tx_hash_dict(tx: dict, include_signature: bool = False) -> str:
     d = {
         "sender": tx["sender"],
         "receiver": tx["receiver"],
@@ -562,6 +578,8 @@ def calculate_tx_hash_dict(tx: dict) -> str:
         "timestamp": tx["timestamp"],
         "tx_type": tx.get("tx_type", "transfer"),
     }
+    if include_signature:
+        d["signature"] = str(tx.get("signature", ""))
     if tx.get("extra_data"):
         d["extra_data"] = tx["extra_data"]
     return hashlib.sha256(json.dumps(d, sort_keys=True).encode("utf-8")).hexdigest()
@@ -1128,7 +1146,7 @@ class LockTraceNode:
         )
 
         with self.chain_lock:
-            # v2.29.0: snapshot_height is inclusive (tip.index); replay strictly post-snapshot blocks (idx > snapshot_height)
+            # v2.30.0: snapshot_height is inclusive (tip.index); replay strictly post-snapshot blocks (idx > snapshot_height)
             start_idx = 0
             if self.snapshot_height > 0 and self.snapshot_balances:
                 start_idx = int(self.snapshot_height) + 1
@@ -1705,18 +1723,32 @@ class LockTraceNode:
                     threading.Thread(target=self.sync_chain, daemon=True).start()
                     return 200, p_res
 
-        # 2. AUTONOMOUS SURVIVAL MODE (Seed & Peers unreachable — keep blockchain alive!)
-        if path in ("/api/v1/wallet/create", "/api/v1/wallet/import"):
+        # 2. AUTONOMOUS SURVIVAL MODE
+        # Read-only /wallet/import is always safe offline (never mines blocks or mints rewards)
+        if path == "/api/v1/wallet/import":
             addr = _normalize_bct_address(str(payload.get("address", "")).strip())
             pub = str(payload.get("public_key", "")).strip()
             if addr and pub and PureSecp256k1.public_key_to_address(pub) == addr:
                 bal, nonce, _ = self.local_calc_balance_and_nonce(addr)
-                if path == "/api/v1/wallet/import":
-                    return 200, {
-                        "success": True,
-                        "message": "Wallet imported and verified on local P2P node.",
-                        "data": {"address": addr, "public_key": pub, "balance": bal, "nonce": nonce},
-                    }
+                return 200, {
+                    "success": True,
+                    "message": "Wallet imported and verified on local P2P node.",
+                    "data": {"address": addr, "public_key": pub, "balance": bal, "nonce": nonce},
+                }
+            return 400, {"success": False, "message": "Invalid public key or wallet address."}
+
+        autonomous_allowed = ALLOW_AUTONOMOUS_MINING or os.environ.get("LOCKTRACE_ALLOW_AUTONOMOUS_MINING", "0") == "1"
+
+        if path == "/api/v1/wallet/create":
+            if not autonomous_allowed:
+                return 503, {
+                    "success": False,
+                    "message": "Network seed and P2P peers are temporarily unreachable. Node is in safe read-only mode to prevent solo-fork double-spends.",
+                }
+            addr = _normalize_bct_address(str(payload.get("address", "")).strip())
+            pub = str(payload.get("public_key", "")).strip()
+            if addr and pub and PureSecp256k1.public_key_to_address(pub) == addr:
+                bal, nonce, _ = self.local_calc_balance_and_nonce(addr)
                 has_welcome = any(
                     _normalize_bct_address(t.get("receiver", "")) == addr and t.get("tx_type") == "reward"
                     for b in self.chain_by_index.values()
@@ -1731,7 +1763,7 @@ class LockTraceNode:
                         "amount": 1.0,
                         "fee": 0.0,
                         "net_amount": 1.0,
-                        "signature": f"autonomous_welcome_{int(time.time())}_{addr[:8]}",
+                        "signature": f"autonomous_welcome_{int(time.time())}_{addr}",
                         "timestamp": time.time(),
                         "tx_type": "reward",
                         "extra_data": {"purpose": "genesis_welcome_grant"}
@@ -1765,6 +1797,11 @@ class LockTraceNode:
                 return 400, {"success": False, "message": f"Minimum transfer limit is {min_tx} BCT to prevent network dust spam."}
             if amount > max_tx:
                 return 400, {"success": False, "message": f"Maximum single transfer limit is {max_tx:,.0f} BCT."}
+            if not autonomous_allowed:
+                return 503, {
+                    "success": False,
+                    "message": "Network seed and P2P peers are temporarily unreachable. Node is in safe read-only mode to prevent solo-fork double-spends.",
+                }
             if sender == receiver or not _is_valid_bct_address(receiver):
                 return 400, {"success": False, "message": "Invalid recipient address or amount."}
             if receiver.upper() in (TREASURY_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, "GENESIS_VAULT", "GENESIS"):
@@ -1808,6 +1845,11 @@ class LockTraceNode:
             }
 
         if path == "/api/v1/space/post":
+            if not autonomous_allowed:
+                return 503, {
+                    "success": False,
+                    "message": "Network seed and P2P peers are temporarily unreachable. Node is in safe read-only mode to prevent solo-fork double-spends.",
+                }
             author = str(payload.get("author", "")).strip()
             content = str(payload.get("content", "")).strip()[:280]
             if not content:
@@ -2156,7 +2198,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-G2zucBWKaWVvb/YQDmybSexTOWKSw098rl6vGwu3D3M=' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-cvNyKVvvhNuDE/wjhdV9dwy9bHCnSpKhJTLnITDa1x0=' 'sha256-hbimz/+HUckq8PgblDEcfHvUiJwyn+RJxNX1IT4GiJE=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' https://cdn.tailwindcss.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -2833,12 +2875,17 @@ class LockTraceNode:
                 json.dump(ordered, f)
             os.replace(tmp_file, chain_file)
 
-    def verify_single_block(self, blk: dict, base_difficulty: int = 3) -> bool:
+    def verify_single_block(self, blk: dict, base_difficulty: int = 3, from_gossip: bool = False) -> bool:
         if not isinstance(blk, dict):
             return False
         b_idx = int(blk.get("index", -1))
+        b_ver = int(blk.get("version", 1))
         b_hash = str(blk.get("hash", "")).lower()
         if b_idx < 0 or not b_hash:
+            return False
+
+        is_v3 = b_idx >= V3_CONSENSUS_HEIGHT
+        if is_v3 and b_ver < 3:
             return False
 
         try:
@@ -2855,9 +2902,7 @@ class LockTraceNode:
         if calculate_block_hash_dict(blk) != b_hash:
             return False
 
-        # SEC-02 & v2.21.0 PoW Hardening Fix:
-        # Blocks >= POW_HARDENING_HEIGHT (1304) enforce HARDENED_BASE_DIFFICULTY (5) and floor HARDENED_MIN_DIFFICULTY (4).
-        # Legacy historical blocks (< 1304) retain base_difficulty=3 / floor=1 for full Genesis archival sync.
+        # SEC-02 & v2.21.0 PoW Hardening + v2.30.0 full LWMA step-up enforcement
         is_hardened = b_idx >= POW_HARDENING_HEIGHT
         req_diff = HARDENED_BASE_DIFFICULTY if is_hardened else int(base_difficulty)
         min_floor = HARDENED_MIN_DIFFICULTY if is_hardened else 1
@@ -2870,24 +2915,38 @@ class LockTraceNode:
                 dt = blk_ts - float(prev_blk.get("timestamp", 0.0))
                 if dt <= 0.0:
                     return False
-                # Match core/blockchain.py LWMA step-down + stall recovery
                 if b_idx >= 20:
-                    recent_ts = [
-                        float(self.chain_by_index[k].get("timestamp", 0.0))
+                    recent_blks = [
+                        self.chain_by_index[k]
                         for k in range(b_idx - 20, b_idx)
                         if k in self.chain_by_index
                     ]
-                    if len(recent_ts) >= 2:
+                    if len(recent_blks) >= 2:
+                        if is_v3 and len(recent_blks) == 20:
+                            def _lz(h_str: str) -> int:
+                                c = 0
+                                for ch in str(h_str or "").lower():
+                                    if ch == "0":
+                                        c += 1
+                                    else:
+                                        break
+                                return c
+                            lz_counts = sorted(_lz(rb.get("hash", "")) for rb in recent_blks)
+                            median_lz = lz_counts[len(lz_counts) // 2]
+                            req_diff = max(lwma_floor, min(MAX_DIFFICULTY, max(req_diff, median_lz)))
+                        recent_ts = [float(rb.get("timestamp", 0.0)) for rb in recent_blks]
                         t_diffs = [max(0.1, min(recent_ts[k] - recent_ts[k - 1], 120.0)) for k in range(1, len(recent_ts))]
                         w_sum = sum((idx_i + 1) * d for idx_i, d in enumerate(t_diffs))
                         w_tot = sum(idx_i + 1 for idx_i in range(len(t_diffs)))
-                        if (w_sum / max(1.0, w_tot)) > 36.0 and req_diff > lwma_floor:
+                        avg_solve = w_sum / max(1.0, w_tot)
+                        if is_v3 and avg_solve < 10.0:
+                            req_diff = min(MAX_DIFFICULTY, req_diff + 1)
+                        elif avg_solve > 36.0 and req_diff > lwma_floor:
                             req_diff = max(lwma_floor, req_diff - 1)
                 if dt > 120.0:
                     stall_drop = int((dt - 120.0) // 60.0) + 1
                     req_diff = max(min_floor, req_diff - stall_drop)
             elif b_idx > 0 and self.snapshot_height > 0 and b_idx <= self.snapshot_height:
-                # First boundary block in snapshot window has no prev_blk in memory; allow LWMA/stall floor
                 req_diff = min_floor
 
         if b_idx > 0 and not b_hash.startswith("0" * max(min_floor, req_diff)):
@@ -2906,23 +2965,34 @@ class LockTraceNode:
             "bridge_vault_deposit", "validator_unstake", "frontend_release",
             "fiat_buy", "treasury_buy", "faucet"
         }
-        # Disallow legacy mint/faucet system types in post-hardening blocks
         deprecated_system_types = {"fiat_buy", "treasury_buy", "faucet"}
         reward_total_u = 0
         observer_reward_count = 0
         fee_total_u = 0
         computed_tx_hashes = []
+        seen_block_sigs = set()
+        existing_chain_sigs = set()
+        if is_v3 and from_gossip:
+            with self.chain_lock:
+                for cb in self.chain_by_index.values():
+                    for ctx in cb.get("transactions", []):
+                        cs = str(ctx.get("signature", "") or "").strip().lower()
+                        if cs.startswith("0x"):
+                            cs = cs[2:]
+                        if cs:
+                            existing_chain_sigs.add(cs)
+
+        use_sig_merkle = b_ver >= 3
         for t in txs:
             if not isinstance(t, dict):
                 return False
             th = str(t.get("tx_hash", "")).strip().lower()
-            if th and calculate_tx_hash_dict(t) != th:
+            if th and calculate_tx_hash_dict(t, include_signature=False) != th:
                 return False
-            computed_tx_hashes.append(th or calculate_tx_hash_dict(t))
+            computed_tx_hashes.append(calculate_tx_hash_dict(t, include_signature=use_sig_merkle))
 
             snd = _normalize_bct_address(str(t.get("sender", ""))).lower()
             rec = _normalize_bct_address(str(t.get("receiver", ""))).lower()
-
             ttype = str(t.get("tx_type", "transfer"))
             try:
                 raw_amt = float(t.get("amount", 0.0))
@@ -2949,23 +3019,50 @@ class LockTraceNode:
                     observer_reward_count += 1
             else:
                 fee_total_u += fee_u
-                if b_idx >= 800 and ttype not in system_tx_types:
+                extra = t.get("extra_data") if isinstance(t.get("extra_data"), dict) else {}
+                if is_v3 and ttype == "frontend_release":
+                    if not verify_frontend_manifest_standalone(extra)[0]:
+                        return False
+                elif is_v3 and ttype == "bridge_unlock":
+                    evm_h = str(extra.get("evm_tx_hash", "")).strip().lower()
+                    if str(t.get("sender", "")) != BRIDGE_VAULT_ADDRESS or not evm_h.startswith("0x") or len(evm_h) != 66:
+                        return False
+                    if from_gossip:
+                        # Untrusted P2P gossip cannot unilaterally forge bridge_unlock blocks; must sync from canonical chain
+                        return False
+                elif (b_idx >= 800 and ttype not in system_tx_types) or (is_v3 and ttype == "validator_unstake"):
                     sig_hex = str(t.get("signature", "")).strip()
                     if sig_hex.lower().startswith("0x"):
                         sig_hex = sig_hex[2:]
                     if len(sig_hex) != 128 or not all(c in "0123456789abcdefABCDEF" for c in sig_hex):
                         return False
-                    # Enforce Low-S (BIP-62/146) on signature s-value
                     s_val = int(sig_hex[64:128], 16)
                     if s_val <= 0 or s_val > (PureSecp256k1.N // 2):
                         return False
-                    pub_hex = str(t.get("public_key", "") or (t.get("extra_data") or {}).get("public_key", "")).strip()
-                    if pub_hex:
-                        derived = PureSecp256k1.public_key_to_address(pub_hex)
-                        if not derived or derived != _normalize_bct_address(str(t.get("sender", ""))):
+                    sig_low = sig_hex.lower()
+                    if is_v3:
+                        if sig_low in seen_block_sigs or (from_gossip and sig_low in existing_chain_sigs):
                             return False
-                        # Verify ECDSA signature if signed_payload is present in extra_data
-                        signed_pl = (t.get("extra_data") or {}).get("signed_payload")
+                        seen_block_sigs.add(sig_low)
+                    pub_hex = str(t.get("public_key", "") or extra.get("public_key", "")).strip()
+                    signed_pl = extra.get("signed_payload")
+                    expected_signer = _normalize_bct_address(
+                        str(t.get("receiver", "")) if ttype == "validator_unstake" else str(t.get("sender", ""))
+                    )
+                    if is_v3:
+                        if ttype == "validator_unstake" and str(t.get("sender", "")) != VALIDATOR_STAKE_VAULT_ADDRESS:
+                            return False
+                        if not pub_hex or not signed_pl:
+                            return False
+                        derived = PureSecp256k1.public_key_to_address(pub_hex)
+                        if not derived or derived != expected_signer:
+                            return False
+                        if not PureSecp256k1.verify_sha256(pub_hex, str(signed_pl), sig_hex):
+                            return False
+                    elif pub_hex:
+                        derived = PureSecp256k1.public_key_to_address(pub_hex)
+                        if not derived or derived != expected_signer:
+                            return False
                         if signed_pl and not PureSecp256k1.verify_sha256(pub_hex, str(signed_pl), sig_hex):
                             return False
 
@@ -3060,7 +3157,7 @@ class LockTraceNode:
         return self.ingest_gossiped_block(full_block)
 
     def ingest_gossiped_block(self, blk: dict) -> bool:
-        if not self.verify_single_block(blk, base_difficulty=3):
+        if not self.verify_single_block(blk, base_difficulty=3, from_gossip=True):
             return False
         with self.chain_lock:
             idx = int(blk["index"])
@@ -3173,7 +3270,7 @@ class LockTraceNode:
         if not isinstance(balances, dict) or not isinstance(wallets, dict):
             return False
 
-        # v2.29.0: Enforce finite non-negative balances & TOTAL_SUPPLY conservation
+        # v2.30.0: Enforce finite non-negative balances & TOTAL_SUPPLY conservation
         total_bal = 0.0
         for _k, _v in balances.items():
             try:
@@ -3236,12 +3333,12 @@ class LockTraceNode:
             self.local_height = max(0, height - 1000)
 
         self._persist_snapshot_state()
-        print(f"\n [FAST SYNC v2.29.0] Verified Decentralized State Root @ Height #{height} ({declared_root[:12]}...). Baseline persisted ({len(self.snapshot_balances)} accounts).")
+        print(f"\n [FAST SYNC v2.30.0] Verified Decentralized State Root @ Height #{height} ({declared_root[:12]}...). Baseline persisted ({len(self.snapshot_balances)} accounts).")
         return True
 
     def verify_own_integrity(self, manifest: Optional[dict] = None) -> tuple:
         """
-        v2.29.0: Cryptographically verifies this node_runner.py file against the Release Authority-signed
+        v2.30.0: Cryptographically verifies this node_runner.py file against the Release Authority-signed
         node_integrity.json manifest (SECP256k1 ECDSA + LF-normalized SHA-256 + version parity).
         """
         node_path = os.path.abspath(__file__)
@@ -3259,9 +3356,9 @@ class LockTraceNode:
                     manifest = res
         return verify_node_runner_manifest_standalone(node_path, manifest)
 
-    def reorg_to_common_ancestor(self, max_rollback: int = 32) -> bool:
+    def reorg_to_common_ancestor(self, max_rollback: int = 128) -> bool:
         """
-        v2.29.0: Fork-Choice / Reorg Recovery.
+        v2.30.0: Fork-Choice / Reorg Recovery.
         When a newly fetched block fails previous_hash linkage against our local tip, walks back up to
         max_rollback blocks against the seed chain to find the common ancestor, prunes orphaned blocks,
         and resets local_height for clean re-sync.
@@ -3301,7 +3398,7 @@ class LockTraceNode:
                 self.snapshot_nonces = {}
         if pruned > 0:
             self._persist_local_chain()
-            print(f" [REORG RECOVERY v2.29.0] Rolled back {pruned} orphaned block(s) to common ancestor #{common_idx}.")
+            print(f" [REORG RECOVERY v2.30.0] Rolled back {pruned} orphaned block(s) to common ancestor #{common_idx}.")
         return pruned > 0
 
     def sync_chain(self):

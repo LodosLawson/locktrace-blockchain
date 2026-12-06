@@ -41,7 +41,7 @@ if os.path.exists(env_path):
 
 class Config:
     # ── Protokol & Versiyon ───────────────────────────
-    PROTOCOL_VERSION = "2.29.0"
+    PROTOCOL_VERSION = "2.30.0"
     NETWORK_NAME = os.environ.get("BCT_NETWORK", "mainnet")
 
     # ── Anti-Stall & Resilience Parameters (v2.5.0) ───
@@ -129,6 +129,7 @@ class Config:
     LWMA_WINDOW = 20                # Zorluk ayarlaması için incelenen geçmiş blok sayısı
     INITIAL_DIFFICULTY = 3          # Başlangıç (Genesis / blok < 1304) PoW zorluğu (hex sıfır sayısı)
     POW_HARDENING_HEIGHT = 1304     # v2.21.0: Sertleştirilmiş PoW zorluk tabanının aktifleştiği blok yüksekliği
+    V3_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V3_CONSENSUS_HEIGHT", "1500"))  # v2.30.0: Block v3 signature-committed Merkle & strict ECDSA activation height
     HARDENED_BASE_DIFFICULTY = 5    # Blok >= 1304 için taban PoW zorluğu (~1.05M hash / blok)
     HARDENED_MIN_DIFFICULTY = 4     # Blok >= 1304 için acil durum (stall) dahil asla düşülmeyen minimum zorluk (~65.5K hash)
     MAX_DIFFICULTY = 8              # LWMA dinamik zorluk tavanı (~4.3B hash)

@@ -120,6 +120,7 @@ MAX_TRANSACTION = float(getattr(Config, "MAX_TRANSACTION", 10_000_000.0))      #
 TARGET_BLOCK_TIME = getattr(Config, "TARGET_BLOCK_TIME", 20.0)                 # 20 seconds target block time
 LWMA_WINDOW = getattr(Config, "LWMA_WINDOW", 20)                              # 20 blocks window for difficulty adjustment
 POW_HARDENING_HEIGHT = int(getattr(Config, "POW_HARDENING_HEIGHT", 1304))     # v2.21.0 fork-safe PoW hardening activation block
+V3_CONSENSUS_HEIGHT = int(getattr(Config, "V3_CONSENSUS_HEIGHT", 1500))       # v2.30.0 Block v3 signature-committed Merkle & strict ECDSA activation height
 HARDENED_BASE_DIFFICULTY = int(getattr(Config, "HARDENED_BASE_DIFFICULTY", 5))
 HARDENED_MIN_DIFFICULTY = int(getattr(Config, "HARDENED_MIN_DIFFICULTY", 4))
 MAX_DIFFICULTY = int(getattr(Config, "MAX_DIFFICULTY", 8))
@@ -206,6 +207,7 @@ class Transaction:
         self.tx_type = tx_type
         self.extra_data = extra_data or {}
         self._cached_hash: str = ""
+        self._cached_v3_hash: str = ""
         self._cached_dict: Optional[dict] = None
 
     def to_dict(self) -> dict:
@@ -228,8 +230,11 @@ class Transaction:
         self._cached_dict = d
         return d
 
-    def hash(self) -> str:
-        if self._cached_hash:
+    def hash(self, include_signature: bool = False) -> str:
+        if include_signature:
+            if self._cached_v3_hash:
+                return self._cached_v3_hash
+        elif self._cached_hash:
             return self._cached_hash
         d = {
             "sender": self.sender,
@@ -239,11 +244,17 @@ class Transaction:
             "timestamp": self.timestamp,
             "tx_type": self.tx_type
         }
+        if include_signature:
+            d["signature"] = self.signature
         if self.extra_data:
             d["extra_data"] = self.extra_data
         data = json.dumps(d, sort_keys=True)
-        self._cached_hash = hashlib.sha256(data.encode()).hexdigest()
-        return self._cached_hash
+        digest = hashlib.sha256(data.encode()).hexdigest()
+        if include_signature:
+            self._cached_v3_hash = digest
+        else:
+            self._cached_hash = digest
+        return digest
 
 
 HEX_64_PATTERN = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -357,7 +368,9 @@ class Block:
         self.nonce = nonce
         self.miner = miner or "Genesis-Validator"
         self.version = int(version)
-        self.merkle_root = merkle_root or compute_merkle_root([tx.hash() for tx in self.transactions])
+        self.merkle_root = merkle_root or compute_merkle_root(
+            [tx.hash(include_signature=(self.version >= 3)) for tx in self.transactions]
+        )
         self.attestations_count = int(attestations_count or 0)
         self.finalized = bool(finalized)
         self._raw_tx_dicts = raw_tx_dicts
@@ -425,7 +438,9 @@ class Block:
         return h
 
     def mine(self, difficulty: int):
-        self.merkle_root = compute_merkle_root([tx.hash() for tx in self.transactions])
+        self.merkle_root = compute_merkle_root(
+            [tx.hash(include_signature=(self.version >= 3)) for tx in self.transactions]
+        )
         tx_dicts = [tx.to_dict() for tx in self.transactions]
         target = "0" * difficulty
         sentinel = -(10**15 + secrets.randbelow(10**12))
@@ -581,6 +596,7 @@ class Blockchain:
         self.slashed_validators: Dict[str, dict] = {}
         self._attestations_by_validator: Dict[str, str] = {}
         self._pending_auth_nonces: Dict[str, int] = {}
+        self._verified_sig_proofs: Dict[str, Tuple[str, str]] = {}
         self._stop_sequencer: Optional[threading.Event] = None
         self._sequencer_thread: Optional[threading.Thread] = None
 
@@ -1019,6 +1035,10 @@ class Blockchain:
 
         # Full-history on-chain & mempool signature replay protection (O(1) two-tier lookup across all blocks #0..tip)
         clean_sig = _canonical_sig(signature)
+        if len(self._verified_sig_proofs) > 10000:
+            for old_k in list(self._verified_sig_proofs.keys())[:2000]:
+                self._verified_sig_proofs.pop(old_k, None)
+        self._verified_sig_proofs[clean_sig] = (pub_hex, payload)
         self._ensure_ledger_index()
         if self._is_signature_used(clean_sig):
             return False, "Replay transaction signature rejected (already used on-chain or in mempool)!"
@@ -1212,6 +1232,7 @@ class Blockchain:
                 },
             )
 
+            self._attach_v3_sig_proof(tx)
             self.pending_transactions.append(tx)
             self.total_transactions += 1
 
@@ -1246,6 +1267,27 @@ class Blockchain:
                 "status": "confirmed" if block else "mempool",
             }
 
+    def _attach_v3_sig_proof(self, tx: Transaction) -> None:
+        """Embeds verified (public_key, signed_payload) in tx.extra_data so independent P2P nodes can verify ECDSA."""
+        if not tx or not tx.signature:
+            return
+        proof = self._verified_sig_proofs.get(_canonical_sig(tx.signature))
+        if not proof:
+            return
+        if not isinstance(tx.extra_data, dict):
+            tx.extra_data = {}
+        changed = False
+        if not tx.extra_data.get("public_key"):
+            tx.extra_data["public_key"] = proof[0]
+            changed = True
+        if not tx.extra_data.get("signed_payload"):
+            tx.extra_data["signed_payload"] = proof[1]
+            changed = True
+        if changed:
+            tx._cached_hash = ""
+            tx._cached_v3_hash = ""
+            tx._cached_dict = None
+
     def _admit_or_evict_mempool(self, tx: Transaction) -> Tuple[bool, str]:
         """
         v2.5.0 Dynamic Mempool Admission & Replace-By-Fee (RBF) Eviction:
@@ -1255,6 +1297,7 @@ class Blockchain:
         - If new tx offers higher fee, evicts lowest-fee tx.
         - Otherwise rejects with transparent fee threshold.
         """
+        self._attach_v3_sig_proof(tx)
         if len(self.pending_transactions) < MAX_GLOBAL_MEMPOOL_SIZE:
             self.pending_transactions.append(tx)
             return True, "Transaction admitted to mempool"
@@ -5542,11 +5585,13 @@ class Blockchain:
                     block_txs.extend(reward_txs)
 
                 diff = self.get_current_difficulty()
+                blk_ver = 3 if expected_idx >= V3_CONSENSUS_HEIGHT else 2
                 candidate_block = Block(
                     index=expected_idx,
                     transactions=block_txs,
                     previous_hash=expected_prev,
                     miner=clean_miner or "Genesis-Validator",
+                    version=blk_ver,
                 )
 
             # Phase 2: Compute Proof-of-Work
@@ -5643,12 +5688,13 @@ class Blockchain:
                 user_txs, clean_miner, block_index, fixed_timestamp=template_ts
             )
             candidate_txs = user_txs + reward_txs
+            blk_ver = 3 if block_index >= V3_CONSENSUS_HEIGHT else 2
             tx_dicts = [t.to_dict() for t in candidate_txs]
-            merkle_root = compute_merkle_root([t["tx_hash"] for t in tx_dicts])
+            merkle_root = compute_merkle_root([t.hash(include_signature=(blk_ver >= 3)) for t in candidate_txs])
 
             return True, "PoW block template ready.", {
                 "empty": False,
-                "version": 2,
+                "version": blk_ver,
                 "index": block_index,
                 "previous_hash": prev_hash,
                 "timestamp": template_ts,
@@ -5856,9 +5902,13 @@ class Blockchain:
                 return False, "Block reward distribution does not match protocol rules!", None
 
             # 4. Reconstruct candidate block and verify Merkle Root + SHA-256 Proof-of-Work
+            if expected_idx >= V3_CONSENSUS_HEIGHT and submitted_ver < 3:
+                return False, f"Block #{expected_idx} requires Block v3 (signature-committed Merkle root).", None
             final_txs = matched_user_txs + expected_reward_txs
             try:
-                expected_merkle = compute_merkle_root([t.hash() for t in final_txs])
+                expected_merkle = compute_merkle_root(
+                    [t.hash(include_signature=(submitted_ver >= 3)) for t in final_txs]
+                )
             except ValueError:
                 return False, "Merkle Root verification failed (duplicate or malformed transaction hash)!", None
             submitted_merkle = str(block_data.get("merkle_root", "") or "").strip().lower()
@@ -6465,31 +6515,46 @@ class Blockchain:
                     b_idx = indexed_tx.get("block_index") if isinstance(indexed_tx, dict) else None
                     if isinstance(b_idx, int) and 0 <= b_idx < len(self.chain):
                         b = self.chain[b_idx]
-                        tx_hashes = [tx.hash() for tx in b.transactions]
-                        if target in [h.lower() for h in tx_hashes]:
-                            proof = compute_merkle_proof(tx_hashes, target)
+                        use_v3 = b.version >= 3
+                        tx_hashes = [tx.hash(include_signature=use_v3) for tx in b.transactions]
+                        leaf_target = target
+                        if target not in [h.lower() for h in tx_hashes]:
+                            for tx in b.transactions:
+                                if tx.hash().lower() == target:
+                                    leaf_target = tx.hash(include_signature=use_v3).lower()
+                                    break
+                        if leaf_target in [h.lower() for h in tx_hashes]:
+                            proof = compute_merkle_proof(tx_hashes, leaf_target)
                             if proof is not None:
                                 return {
                                     "tx_hash": target,
+                                    "merkle_leaf_hash": leaf_target,
                                     "block_index": b.index,
                                     "block_version": b.version,
                                     "block_hash": b.hash,
                                     "merkle_root": b.merkle_root,
                                     "transaction_count": len(tx_hashes),
                                     "proof": proof,
-                                    "verified": verify_merkle_proof(target, proof, b.merkle_root),
+                                    "verified": verify_merkle_proof(leaf_target, proof, b.merkle_root),
                                 }
                 except Exception:
                     pass
             for b in self.chain:
-                tx_hashes = [tx.hash() for tx in b.transactions]
-                if target in [h.lower() for h in tx_hashes]:
-                    proof = compute_merkle_proof(tx_hashes, target)
+                use_v3 = b.version >= 3
+                tx_hashes = [tx.hash(include_signature=use_v3) for tx in b.transactions]
+                leaf_target = None
+                for tx in b.transactions:
+                    if tx.hash().lower() == target or tx.hash(include_signature=use_v3).lower() == target:
+                        leaf_target = tx.hash(include_signature=use_v3).lower()
+                        break
+                if leaf_target and leaf_target in [h.lower() for h in tx_hashes]:
+                    proof = compute_merkle_proof(tx_hashes, leaf_target)
                     if proof is None:
                         return None
-                    verified = verify_merkle_proof(target, proof, b.merkle_root)
+                    verified = verify_merkle_proof(leaf_target, proof, b.merkle_root)
                     return {
                         "tx_hash": target,
+                        "merkle_leaf_hash": leaf_target,
                         "block_index": b.index,
                         "block_version": b.version,
                         "block_hash": b.hash,
@@ -6540,31 +6605,79 @@ class Blockchain:
                     self._chain_valid_cache = (len(self.chain), tip_hash, False)
                     return False
                 dt = cur_ts - prev_ts
-                hardened = i >= POW_HARDENING_HEIGHT
-                req_diff = max(self.difficulty, HARDENED_BASE_DIFFICULTY) if hardened else self.difficulty
-                min_lwma_floor = HARDENED_MIN_DIFFICULTY if hardened else 2
-                stall_floor = HARDENED_MIN_DIFFICULTY if hardened else 1
-                if i >= LWMA_WINDOW:
-                    recent = self.chain[i - LWMA_WINDOW:i]
-                    time_diffs = [
-                        max(0.1, min(float(recent[k].timestamp) - float(recent[k - 1].timestamp), TARGET_BLOCK_TIME * 6.0))
-                        for k in range(1, len(recent))
-                    ]
-                    if time_diffs:
-                        w_sum = sum((idx + 1) * d for idx, d in enumerate(time_diffs))
-                        w_tot = sum(idx + 1 for idx in range(len(time_diffs)))
-                        avg_solve = w_sum / max(1.0, w_tot)
-                        if avg_solve > (TARGET_BLOCK_TIME * 1.8) and req_diff > min_lwma_floor:
-                            req_diff = max(min_lwma_floor, req_diff - 1)
-                if dt > (TARGET_BLOCK_TIME * 6.0):
-                    stall_drop = int((dt - (TARGET_BLOCK_TIME * 6.0)) // 60.0) + 1
-                    req_diff = max(stall_floor, req_diff - stall_drop)
-                req_target = "0" * max(stall_floor, req_diff)
+                is_v3_block = i >= V3_CONSENSUS_HEIGHT
+                if is_v3_block:
+                    if current.version < 3:
+                        self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                        return False
+                    req_diff = self.compute_lwma_difficulty(self.chain[:i], now_ts=cur_ts)
+                    req_target = "0" * req_diff
+                else:
+                    hardened = i >= POW_HARDENING_HEIGHT
+                    req_diff = max(self.difficulty, HARDENED_BASE_DIFFICULTY) if hardened else self.difficulty
+                    min_lwma_floor = HARDENED_MIN_DIFFICULTY if hardened else 2
+                    stall_floor = HARDENED_MIN_DIFFICULTY if hardened else 1
+                    if i >= LWMA_WINDOW:
+                        recent = self.chain[i - LWMA_WINDOW:i]
+                        time_diffs = [
+                            max(0.1, min(float(recent[k].timestamp) - float(recent[k - 1].timestamp), TARGET_BLOCK_TIME * 6.0))
+                            for k in range(1, len(recent))
+                        ]
+                        if time_diffs:
+                            w_sum = sum((idx + 1) * d for idx, d in enumerate(time_diffs))
+                            w_tot = sum(idx + 1 for idx in range(len(time_diffs)))
+                            avg_solve = w_sum / max(1.0, w_tot)
+                            if avg_solve > (TARGET_BLOCK_TIME * 1.8) and req_diff > min_lwma_floor:
+                                req_diff = max(min_lwma_floor, req_diff - 1)
+                    if dt > (TARGET_BLOCK_TIME * 6.0):
+                        stall_drop = int((dt - (TARGET_BLOCK_TIME * 6.0)) // 60.0) + 1
+                        req_diff = max(stall_floor, req_diff - stall_drop)
+                    req_target = "0" * max(stall_floor, req_diff)
                 if not current.hash.startswith(req_target):
                     self._chain_valid_cache = (len(self.chain), tip_hash, False)
                     return False
+
+                # v3 Consensus: verify ECDSA signatures & reward ceilings on all blocks >= V3_CONSENSUS_HEIGHT
+                if is_v3_block:
+                    v3_sys_types = {
+                        "genesis", "reward", "mining_reward", "validator_reward",
+                        "observer_reward", "attestation_reward", "bridge_unlock",
+                        "bridge_vault_deposit", "frontend_release",
+                    }
+                    rew_u = 0
+                    obs_cnt = 0
+                    fee_u_tot = 0
+                    for tx in current.transactions:
+                        if tx.tx_type in ("mining_reward", "validator_reward", "observer_reward", "reward"):
+                            if tx.sender != TREASURY_ADDRESS:
+                                self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                                return False
+                            rew_u += _to_units(tx.amount)
+                            if tx.tx_type == "observer_reward":
+                                obs_cnt += 1
+                        else:
+                            fee_u_tot += _to_units(tx.fee)
+                            if tx.tx_type == "validator_unstake" or tx.tx_type not in v3_sys_types:
+                                ex = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+                                pub_h = str(ex.get("public_key", "") or "").strip()
+                                signed_pl = ex.get("signed_payload")
+                                expected_signer = normalize_bct_address(tx.receiver if tx.tx_type == "validator_unstake" else tx.sender)
+                                if (
+                                    not pub_h
+                                    or not signed_pl
+                                    or not tx.signature
+                                    or public_key_to_address(pub_h) != expected_signer
+                                    or not verify_signature(pub_h, str(signed_pl), tx.signature)
+                                ):
+                                    self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                                    return False
+                    max_rew_u = _to_units(BLOCK_REWARD) + fee_u_tot + (obs_cnt * _to_units(0.25)) + 100
+                    if rew_u > max_rew_u:
+                        self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                        return False
+
                 # CVE-2012-2459 Defense: Block must not contain duplicate transaction hashes
-                blk_hashes = [tx.hash() for tx in current.transactions]
+                blk_hashes = [tx.hash(include_signature=(current.version >= 3)) for tx in current.transactions]
                 if len(blk_hashes) != len(set(blk_hashes)):
                     self._chain_valid_cache = (len(self.chain), tip_hash, False)
                     return False
@@ -7916,6 +8029,7 @@ class Blockchain:
                 },
             )
 
+            self._attach_v3_sig_proof(tx)
             self.pending_transactions.append(tx)
             self.total_transactions += 1
 
