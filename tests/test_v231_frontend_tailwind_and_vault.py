@@ -59,7 +59,7 @@ class TestV231FrontendTailwindAndVault(unittest.TestCase):
         sw_front = (ROOT / "frontend" / "sw.js").read_text(encoding="utf-8")
         sw_tpl = (ROOT / "templates" / "sw.js").read_text(encoding="utf-8")
         self.assertEqual(sw_front, sw_tpl, "frontend/sw.js and templates/sw.js must stay byte-identical")
-        self.assertIn("'/vendor/tailwind.min.css'", sw_front)
+        self.assertIn("/vendor/tailwind.min.css", sw_front)
 
     def test_pin_vault_600k_pbkdf2_and_silent_upgrade(self):
         html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")

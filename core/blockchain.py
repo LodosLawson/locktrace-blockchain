@@ -1288,7 +1288,8 @@ class Blockchain:
                     f"This wallet still has {active_stake:.4f} BCT locked in the Staking Vault. Please unstake all collateral before burning your wallet.",
                     None,
                 )
-            # Protect escrowed BNS offers: require cancelling or reclaiming expired escrows before permanent wallet burn
+            # Protect escrowed BNS offers: refresh BNS index and block burn if ANY unreleased escrowed offer or pending BNS tx exists
+            self._load_in_memory_bns_index()
             for _bns_n, _bns_rec in self.bns_records.items():
                 _offers = _bns_rec.get("offers", {}) if isinstance(_bns_rec, dict) else {}
                 if isinstance(_offers, dict):
@@ -1298,13 +1299,23 @@ class Blockchain:
                             and normalize_bct_address(_off.get("bidder", "")) == clean_addr
                             and bool(_off.get("escrowed"))
                             and not bool(_off.get("escrow_released"))
-                            and _off.get("status") == "active"
                         ):
                             return (
                                 False,
                                 "Cannot burn wallet while active escrowed BNS offers exist. Cancel or reclaim your offers first.",
                                 None,
                             )
+            has_pending_bns_op = any(
+                str(t.tx_type or "").startswith("bns_")
+                and (
+                    normalize_bct_address(t.sender) == clean_addr
+                    or normalize_bct_address(t.receiver) == clean_addr
+                    or (isinstance(t.extra_data, dict) and normalize_bct_address(t.extra_data.get("bidder", "")) == clean_addr)
+                )
+                for t in self.pending_transactions
+            )
+            if has_pending_bns_op:
+                return False, "A BNS transaction is pending in the mempool. Wait for confirmation before burning.", None
             has_pending_stake_op = any(
                 t.tx_type in ("validator_stake", "validator_unstake")
                 and (normalize_bct_address(t.sender) == clean_addr or normalize_bct_address(t.receiver) == clean_addr)
@@ -4015,7 +4026,7 @@ class Blockchain:
                 return False, "Offer has no unreleased escrow to reclaim.", None
 
             expires_at = target_offer.get("expires_at")
-            if expires_at is None or time.time() <= float(expires_at):
+            if expires_at is None or time.time() < float(expires_at):
                 return False, "Offer has not expired yet.", None
 
             owner = rec.get("owner", "")
@@ -4072,7 +4083,7 @@ class Blockchain:
         with self.lock:
             self._load_state()
             clean_name = self._normalize_bns_name(name) if name else ""
-            clean_addr = (address or "").strip()
+            clean_addr = normalize_bct_address(address) if address else ""
 
             if clean_name:
                 rec = self.bns_records.get(clean_name, {})
@@ -4767,7 +4778,7 @@ class Blockchain:
         with self.lock:
             self._load_state()
             clean_sender = normalize_bct_address(sender)
-            if clean_sender in self.slashed_validators:
+            if self._is_validator_slashed(clean_sender):
                 return False, "Slashed address is permanently barred from staking collateral.", None
             if not is_valid_bct_address(clean_sender):
                 return False, f"Invalid validator wallet address: '{clean_sender}'", None
@@ -4857,7 +4868,7 @@ class Blockchain:
         with self.lock:
             self._load_state()
             clean_sender = normalize_bct_address(sender)
-            if clean_sender in self.slashed_validators:
+            if self._is_validator_slashed(clean_sender):
                 return False, "Slashed address has forfeited all staking collateral (100% slashed).", None
             if not is_valid_bct_address(clean_sender):
                 return False, f"Invalid validator wallet address: '{clean_sender}'", None
@@ -5174,7 +5185,12 @@ class Blockchain:
                 break
         return deduped
 
-    def get_eligible_observers(self, active_validator_addrs: Optional[set] = None, exclude_addrs: Optional[set] = None) -> List[Tuple[str, int]]:
+    def get_eligible_observers(
+        self,
+        active_validator_addrs: Optional[set] = None,
+        exclude_addrs: Optional[set] = None,
+        include_local_slashed: bool = True,
+    ) -> List[Tuple[str, int]]:
         """
         Returns list of eligible observer stakers (address, staked_units) who participate
         in the 10% Observer Staking Pool pro-rata to their locked stake.
@@ -5188,8 +5204,9 @@ class Blockchain:
         excludes.add(TREASURY_ADDRESS)
         excludes.add(VALIDATOR_STAKE_VAULT_ADDRESS)
         excludes.add(BNS_ESCROW_VAULT_ADDRESS)
-        for s in self.slashed_validators:
-            excludes.add(normalize_bct_address(s))
+        if include_local_slashed:
+            for s in self.slashed_validators:
+                excludes.add(normalize_bct_address(s))
 
         with self.lock:
             self._ensure_ledger_index()
@@ -5533,6 +5550,7 @@ class Blockchain:
             observers = self.get_eligible_observers(
                 active_validator_addrs=active_validator_addrs,
                 exclude_addrs=slashed_set,
+                include_local_slashed=False,
             )[:25]
         else:
             validators = self.get_eligible_validators(exclude_miner=clean_miner, block_index=block_index, now=det_ts)
@@ -6511,6 +6529,8 @@ class Blockchain:
         """
         if tx.tx_type != "validator_slash":
             return False, "Not a validator_slash transaction."
+        if _to_units(tx.amount) <= 0 or _to_units(tx.fee) != 0:
+            return False, "validator_slash must confiscate a positive amount with zero fee."
         if normalize_bct_address(tx.sender) != VALIDATOR_STAKE_VAULT_ADDRESS or normalize_bct_address(tx.receiver) != TREASURY_ADDRESS:
             return False, "Invalid slash vault/treasury routing."
         ex = tx.extra_data if isinstance(tx.extra_data, dict) else {}
@@ -6684,7 +6704,7 @@ class Blockchain:
 
             if not clean_id or not is_valid_bct_address(clean_miner) or clean_miner == TREASURY_ADDRESS:
                 return False, "Invalid node ID or wallet address.", None
-            if clean_miner in self.slashed_validators:
+            if self._is_validator_slashed(clean_miner):
                 return False, "Validator has been slashed and cannot attest blocks.", None
             if self.is_wallet_burned(clean_miner):
                 return False, "Permanently burned wallet cannot attest blocks.", None
@@ -6706,8 +6726,8 @@ class Blockchain:
             if not verify_signature(clean_pub, msg, signature):
                 return False, "Invalid validator ECDSA signature!", None
 
-            # LT-01 Hardening: Strictly require minimum locked validator stake in vault
-            val_stake = self.get_validator_stake(clean_miner)
+            # LT-01 Hardening: Strictly require minimum CONFIRMED locked validator stake in vault
+            val_stake = self.get_validator_stake(clean_miner, confirmed_only=True)
             if val_stake < MIN_VALIDATOR_STAKE:
                 return False, f"Insufficient staked collateral ({val_stake:.2f} BCT). Minimum {MIN_VALIDATOR_STAKE:.2f} BCT must be locked in the validator stake vault to attest blocks.", None
 
@@ -10578,6 +10598,13 @@ class Blockchain:
             ]
 
             self.chain = new_chain
+            if self._snapshot_base is None:
+                try:
+                    loaded_snap = storage.load_snapshot_base()
+                    if isinstance(loaded_snap, dict):
+                        self._snapshot_base = loaded_snap
+                except Exception:
+                    pass
             self.finalized_height = max(self.finalized_height, int(state.get("finalized_height", 0) or 0))
             if isinstance(state.get("observer_pending_units"), dict):
                 self.observer_pending_units = dict(state["observer_pending_units"])
@@ -11010,11 +11037,11 @@ class Blockchain:
                 "bridge_unlock_keys": set(merged_bridge_keys),
                 "chain_len": len(self.chain),
             }
-            self._bns_index_key = (
-                len(self.chain),
-                tip_hash,
-                tuple(tx.hash() for tx in self.pending_transactions),
-            )
+            self._bns_index_key = None
+            self._confirmed_bns_len = 0
+            self._confirmed_bns_tip = ""
+            self._confirmed_bns_records = {}
+            self._confirmed_bns_reverse = {}
             self._confirmed_units_map = dict(snap_units)
             self._confirmed_nonces_map = dict(snap_nonces)
             self._confirmed_used_sigs = set(merged_used_sigs)
@@ -11038,5 +11065,9 @@ class Blockchain:
                 tuple(tx.hash() for tx in self.pending_transactions),
             )
             self._load_in_memory_bns_index()
+            try:
+                self._get_storage().save_snapshot_base(self._snapshot_base)
+            except Exception:
+                pass
             self._save_state()
             return True, "Verified state snapshot applied successfully."

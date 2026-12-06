@@ -1707,7 +1707,8 @@ class LockTraceNode:
             new_idx = prev_idx + 1
 
         now_ts = time.time()
-        user_tx["tx_hash"] = calculate_tx_hash_dict(user_tx)
+        blk_ver = 3 if new_idx >= V3_CONSENSUS_HEIGHT else 2
+        user_tx["tx_hash"] = calculate_tx_hash_dict(user_tx, include_signature=(blk_ver >= 3))
         txs = [user_tx]
 
         # Standard 0.05 BCT + 50% fee reward from Treasury if Treasury has funds
@@ -1724,14 +1725,14 @@ class LockTraceNode:
                 "timestamp": now_ts,
                 "tx_type": "mining_reward",
             }
-            rew_tx["tx_hash"] = calculate_tx_hash_dict(rew_tx)
+            rew_tx["tx_hash"] = calculate_tx_hash_dict(rew_tx, include_signature=(blk_ver >= 3))
             txs.append(rew_tx)
 
         req_diff = HARDENED_MIN_DIFFICULTY if new_idx >= POW_HARDENING_HEIGHT else 3
         merkle = compute_merkle_root([t["tx_hash"] for t in txs])
         candidate = {
             "index": new_idx,
-            "version": 2,
+            "version": blk_ver,
             "merkle_root": merkle,
             "miner": self.wallet_address,
             "transactions": txs,
@@ -1906,11 +1907,16 @@ class LockTraceNode:
                     "success": False,
                     "message": "Network seed and P2P peers are temporarily unreachable. Node is in safe read-only mode to prevent solo-fork double-spends.",
                 }
-            author = str(payload.get("author", "")).strip()
-            content = str(payload.get("content", "")).strip()[:280]
-            if not content:
-                return 400, {"success": False, "message": "Post content cannot be empty."}
-            ok, err = self._verify_client_action_sig(payload, author, [f"{author}:{content}"])
+            author = _normalize_bct_address(str(payload.get("author", "")).strip())
+            content = str(payload.get("content", "")).strip()
+            bns_name = str(payload.get("bns_name", "") or "").strip()
+            if not content or len(content) > 280:
+                return 400, {"success": False, "message": "Post content must be between 1 and 280 characters."}
+            post_variants = (
+                [f"SPACE_POST:{author}:{bns_name}:{content}", f"SPACE_POST:{author}:{content}:{bns_name}", f"{author}:{content}:{bns_name}"]
+                if bns_name else [f"SPACE_POST:{author}:{content}", f"{author}:{content}"]
+            )
+            ok, err = self._verify_client_action_sig(payload, author, post_variants)
             if not ok:
                 return 403, {"success": False, "message": err}
             bal, _, _ = self.local_calc_balance_and_nonce(author)
@@ -1926,15 +1932,20 @@ class LockTraceNode:
                 "signature": payload["signature"],
                 "timestamp": time.time(),
                 "tx_type": "space_post",
-                "extra_data": {"post_id": pid, "content": content},
+                "extra_data": {"post_id": pid, "content": content, "bns_name": bns_name},
             }
             blk = self._mine_autonomous_p2p_block(tx)
             return 201, {"success": True, "message": "Post sealed into local PoW block!", "data": {"post_id": pid, "block_index": blk["index"]}}
 
         if path == "/api/v1/space/like":
-            liker = str(payload.get("liker", "")).strip()
+            if not autonomous_allowed:
+                return 503, {
+                    "success": False,
+                    "message": "Network seed and P2P peers are temporarily unreachable. Node is in safe read-only mode to prevent solo-fork double-spends.",
+                }
+            liker = _normalize_bct_address(str(payload.get("liker", "")).strip())
             pid = str(payload.get("post_id", "")).strip()
-            ok, err = self._verify_client_action_sig(payload, liker, [f"LIKE:{pid}:{liker}", f"{liker}:{pid}"])
+            ok, err = self._verify_client_action_sig(payload, liker, [f"SPACE_LIKE:{liker}:{pid}", f"LIKE:{pid}:{liker}", f"{liker}:{pid}"])
             if not ok:
                 return 403, {"success": False, "message": err}
             bal, _, _ = self.local_calc_balance_and_nonce(liker)
@@ -1960,12 +1971,22 @@ class LockTraceNode:
             return 200, {"success": True, "message": "Like sealed into local PoW block!", "data": {"post_id": pid, "block_index": blk["index"], "status": "confirmed"}}
 
         if path == "/api/v1/space/comment":
-            commenter = str(payload.get("commenter", "")).strip()
+            if not autonomous_allowed:
+                return 503, {
+                    "success": False,
+                    "message": "Network seed and P2P peers are temporarily unreachable. Node is in safe read-only mode to prevent solo-fork double-spends.",
+                }
+            commenter = _normalize_bct_address(str(payload.get("commenter", "")).strip())
             pid = str(payload.get("post_id", "")).strip()
-            content = str(payload.get("content", "")).strip()[:140]
-            if not content:
-                return 400, {"success": False, "message": "Comment content cannot be empty."}
-            ok, err = self._verify_client_action_sig(payload, commenter, [f"COMMENT:{pid}:{commenter}:{content}", f"{commenter}:{pid}:{content}"])
+            content = str(payload.get("content", "")).strip()
+            bns_name = str(payload.get("bns_name", "") or "").strip()
+            if not content or len(content) > 140:
+                return 400, {"success": False, "message": "Comment content must be between 1 and 140 characters."}
+            cmt_variants = (
+                [f"SPACE_COMMENT:{commenter}:{pid}:{bns_name}:{content}", f"SPACE_COMMENT:{commenter}:{pid}:{content}:{bns_name}", f"{commenter}:{pid}:{content}:{bns_name}"]
+                if bns_name else [f"SPACE_COMMENT:{commenter}:{pid}:{content}", f"COMMENT:{pid}:{commenter}:{content}", f"{commenter}:{pid}:{content}"]
+            )
+            ok, err = self._verify_client_action_sig(payload, commenter, cmt_variants)
             if not ok:
                 return 403, {"success": False, "message": err}
             bal, _, _ = self.local_calc_balance_and_nonce(commenter)
@@ -1984,14 +2005,19 @@ class LockTraceNode:
                 "signature": payload.get("signature", ""),
                 "timestamp": time.time(),
                 "tx_type": "space_comment",
-                "extra_data": {"post_id": pid, "comment_id": cid, "author": posts[pid].get("author", ""), "commenter": commenter, "content": content, "author_cut": 0.004, "treasury_cut": 0.014}
+                "extra_data": {"post_id": pid, "comment_id": cid, "author": posts[pid].get("author", ""), "commenter": commenter, "content": content, "bns_name": bns_name, "author_cut": 0.004, "treasury_cut": 0.014}
             }
             blk = self._mine_autonomous_p2p_block(tx)
             return 200, {"success": True, "message": "Comment sealed into local PoW block!", "data": {"post_id": pid, "block_index": blk["index"], "status": "confirmed"}}
 
         if path == "/api/v1/space/follow":
-            follower = str(payload.get("follower", "")).strip()
-            target = str(payload.get("target", "")).strip()
+            if not autonomous_allowed:
+                return 503, {
+                    "success": False,
+                    "message": "Network seed and P2P peers are temporarily unreachable. Node is in safe read-only mode to prevent solo-fork double-spends.",
+                }
+            follower = _normalize_bct_address(str(payload.get("follower", "")).strip())
+            target = _normalize_bct_address(str(payload.get("target", "")).strip())
             if not follower or not target:
                 return 400, {"success": False, "message": "Fields 'follower' and 'target' are required."}
             if follower == target:
@@ -2254,7 +2280,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-hAkMPBCisHez1B+AqkO7Yvm1etSyMOpOlHugr1nllOw=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' 'sha256-joxqsHcRjy29ycAaa2p5nS3iJBd14e7kUARbYjCLPQs='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -2835,6 +2861,9 @@ class LockTraceNode:
                 except Exception:
                     self._send_json(400, {"success": False, "message": "Invalid JSON"})
                     return
+                if not isinstance(payload, dict):
+                    self._send_json(400, {"success": False, "message": "JSON payload must be an object"})
+                    return
 
                 if path == "/p2p/gossip/block":
                     blk = payload.get("block") or {}
@@ -2938,8 +2967,15 @@ class LockTraceNode:
     def verify_single_block(self, blk: dict, base_difficulty: int = 3, from_gossip: bool = False) -> bool:
         if not isinstance(blk, dict):
             return False
-        b_idx = int(blk.get("index", -1))
-        b_ver = int(blk.get("version", 1))
+        raw_idx = blk.get("index", -1)
+        raw_ver = blk.get("version", 1)
+        if isinstance(raw_idx, bool) or isinstance(raw_ver, bool):
+            return False
+        try:
+            b_idx = int(raw_idx)
+            b_ver = int(raw_ver)
+        except (ValueError, TypeError):
+            return False
         b_hash = str(blk.get("hash", "")).lower()
         if b_idx < 0 or not b_hash:
             return False
@@ -3418,8 +3454,18 @@ class LockTraceNode:
         sorted_balances = sorted((k, round(float(v), 8)) for k, v in balances.items())
         sorted_wallets = sorted((k, int(w.get("nonce", 0))) for k, w in wallets.items() if isinstance(w, dict))
         sorted_bns = sorted((k, str(v.get("owner", ""))) for k, v in bns.items() if isinstance(v, dict))
+        sorted_stakes = sorted((str(k), int(v)) for k, v in (snap.get("stakes") or {}).items() if int(v) > 0)
+        sorted_burned = sorted({_normalize_bct_address(str(a)) for a in (snap.get("burned_wallets") or []) if a})
+        sorted_slashed = sorted({_normalize_bct_address(str(a)) for a in (snap.get("slashed_validators") or []) if a})
 
-        payload = {"balances": sorted_balances, "wallets": sorted_wallets, "bns": sorted_bns}
+        payload = {
+            "balances": sorted_balances,
+            "wallets": sorted_wallets,
+            "bns": sorted_bns,
+            "stakes": sorted_stakes,
+            "burned_wallets": sorted_burned,
+            "slashed_validators": sorted_slashed,
+        }
         calc_root = hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
         if calc_root != declared_root:

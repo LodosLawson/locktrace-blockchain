@@ -129,8 +129,8 @@
     crossorigin="anonymous" defer></script>
 
   <!-- Stitch Simplified Mobile UI Module (Modular Pro / Simple Mode) -->
-  <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=2.35.0" integrity="sha256-P0LzscXOdmmxCuMLdAUoSfxpfCkECHz1dqgw9oB1Bns=" crossorigin="anonymous" />
-  <script src="/simple-mode/simple-mode.js?v=2.35.0" integrity="sha256-Ed8JcLUn1AoWdILygyaSs9CCjogKaGIcrzrWeUVpflE=" crossorigin="anonymous" defer></script>
+  <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=2.35.0" integrity="sha256-BGGKkuXah0jZPF32EAV8R6wYFFRaoYujw4iDOtjY/2g=" crossorigin="anonymous" />
+  <script src="/simple-mode/simple-mode.js?v=2.35.0" integrity="sha256-SbPlAmO2KfZbS+mkh5yQInfyIIpjz1aXPcOICK5kf0M=" crossorigin="anonymous" defer></script>
 
   <!-- Self-hosted Precompiled Tailwind CSS (Exact Stitch Design Tokens, SRI Verified) -->
   <link rel="stylesheet" href="/vendor/tailwind.min.css?v=2.35.0" integrity="sha256-Psabu4JTsjvuxSQ4DwycNDY0diVgJmnW5V/WxipAdZc=" crossorigin="anonymous" />
@@ -8421,7 +8421,7 @@
             class="flex-1 bg-surface-container rounded-lg px-3 py-2 text-xs font-mono text-on-surface placeholder:text-outline focus:outline-none border border-outline-variant/20"
             id="vaultPinInput" inputmode="numeric" maxlength="12"
             data-lt-keydown="lt_keydown_93cbcff885"
-            placeholder="Set 4-12 digit PIN" type="password" />
+            placeholder="Set 6-12 digit PIN" type="password" />
           <button
             class="px-3.5 py-2 rounded-lg bg-primary text-on-primary font-label-sm text-label-sm font-semibold shrink-0"
             data-lt-click="lt_click_21f236cd08" type="button">
@@ -12461,16 +12461,20 @@
       const KEY_ID = 'device_aes_gcm_v4';
       let _cachedKey = null;
       let _pendingPromise = null;
-      let _idbBroken = false;
+      let _idbRetryAfterTs = 0;
 
       function isAvailable() {
         return Boolean(
-          !_idbBroken &&
+          Date.now() >= _idbRetryAfterTs &&
           typeof indexedDB !== 'undefined' &&
           window.crypto &&
           window.crypto.subtle &&
           window.crypto.getRandomValues
         );
+      }
+
+      function _markTransientFailure() {
+        _idbRetryAfterTs = Date.now() + 10000;
       }
 
       function _openDb() {
@@ -12479,7 +12483,7 @@
           const timer = setTimeout(() => {
             if (!settled) {
               settled = true;
-              _idbBroken = true;
+              _markTransientFailure();
               reject(new Error('IndexedDB open timed out'));
             }
           }, 5000);
@@ -12488,7 +12492,7 @@
             req = indexedDB.open(DB_NAME, 1);
           } catch (err) {
             clearTimeout(timer);
-            _idbBroken = true;
+            _markTransientFailure();
             reject(err);
             return;
           }
@@ -12502,24 +12506,26 @@
             if (!settled) {
               settled = true;
               clearTimeout(timer);
-              _idbBroken = true;
+              _markTransientFailure();
               reject(new Error('IndexedDB open blocked by another tab'));
             }
           };
           req.onsuccess = () => {
+            const db = req.result;
+            db.onversionchange = () => { try { db.close(); } catch (_e) { } };
             if (!settled) {
               settled = true;
               clearTimeout(timer);
-              resolve(req.result);
+              resolve(db);
             } else {
-              try { req.result.close(); } catch (_e) { }
+              try { db.close(); } catch (_e) { }
             }
           };
           req.onerror = () => {
             if (!settled) {
               settled = true;
               clearTimeout(timer);
-              _idbBroken = true;
+              _markTransientFailure();
               reject(req.error || new Error('IndexedDB open failed'));
             }
           };
@@ -12537,7 +12543,7 @@
 
       async function getOrCreateKey() {
         if (_cachedKey) return _cachedKey;
-        if (_idbBroken) throw new Error('IndexedDB keystore unavailable');
+        if (Date.now() < _idbRetryAfterTs) throw new Error('IndexedDB keystore temporarily unavailable');
         if (_pendingPromise) return _pendingPromise;
         _pendingPromise = (async () => {
           const db = await _openDb();
@@ -12572,7 +12578,7 @@
                   return winner;
                 }
               }
-              _idbBroken = true;
+              _markTransientFailure();
               throw addErr;
             }
           } finally {
@@ -12734,22 +12740,32 @@
             await persistDeviceEnvelopeV4(currentAccount);
           }
         }
-        // Also migrate any other legacy v3/v2 wallets in the multi-wallet vault to v4
-        const list = getSavedWalletsList();
-        let listChanged = false;
-        for (const item of list) {
-          if (item && !item.vaultEncrypted && item.deviceEncryptedEnvelope && !String(item.deviceEncryptedEnvelope).startsWith('v4:')) {
+        // Also migrate any other legacy v3/v2 wallets in the multi-wallet vault to v4 (merge into fresh list after awaits to avoid lost-update race)
+        const snapshotList = getSavedWalletsList();
+        const upgrades = new Map();
+        for (const item of snapshotList) {
+          if (item && item.address && !item.vaultEncrypted && item.deviceEncryptedEnvelope && !String(item.deviceEncryptedEnvelope).startsWith('v4:')) {
             const dec = decryptDeviceSecrets(item.deviceEncryptedEnvelope);
             if (dec && (dec.k || dec.m)) {
               const envV4 = await encryptDeviceSecretsV4({ k: String(dec.k || ''), m: String(dec.m || '') });
               if (envV4) {
-                item.deviceEncryptedEnvelope = envV4;
-                listChanged = true;
+                upgrades.set(String(item.address).toLowerCase(), envV4);
               }
             }
           }
         }
-        if (listChanged) _saveWalletsListRaw(list);
+        if (upgrades.size > 0) {
+          const latestList = getSavedWalletsList();
+          let listChanged = false;
+          for (const item of latestList) {
+            const kAddr = item && item.address ? String(item.address).toLowerCase() : '';
+            if (kAddr && upgrades.has(kAddr) && !item.vaultEncrypted && item.deviceEncryptedEnvelope && !String(item.deviceEncryptedEnvelope).startsWith('v4:')) {
+              item.deviceEncryptedEnvelope = upgrades.get(kAddr);
+              listChanged = true;
+            }
+          }
+          if (listChanged) _saveWalletsListRaw(latestList);
+        }
         _cleanupLegacyDeviceEntropyIfMigrated();
       } catch (_e) { }
     }
@@ -13649,8 +13665,9 @@
         showToast('Please enter a PIN with at least 6 characters', 'warning', true);
         return;
       }
-      const priv = (sessionUnlockedKeys && sessionUnlockedKeys.private_key) || currentAccount.private_key || '';
-      const mnem = (sessionUnlockedKeys && sessionUnlockedKeys.mnemonic) || currentAccount.mnemonic || '';
+      const unlocked = await ensureSigningUnlocked();
+      const priv = (unlocked && unlocked.private_key) || (sessionUnlockedKeys && sessionUnlockedKeys.private_key) || currentAccount.private_key || '';
+      const mnem = (unlocked && unlocked.mnemonic) || (sessionUnlockedKeys && sessionUnlockedKeys.mnemonic) || currentAccount.mnemonic || '';
       if (!priv && !mnem) {
         showToast('No private key found to encrypt', 'error', true);
         return;
@@ -13663,11 +13680,13 @@
           public_key: currentAccount.public_key || (priv ? LockTraceCrypto.derivePublicKeyHex(priv) : ''),
           balance: currentAccount.balance || 0,
           nonce: currentAccount.nonce || 0,
+          bns_name: currentAccount.bns_name || '',
           vaultEncrypted: true,
           vaultBundle: bundle
         };
         if (pinInput) pinInput.value = '';
         saveWalletState(updated);
+        _clearSensitiveKeyDisplayDOM();
         showToast('Wallet encrypted with AES-256-GCM PIN Vault!', 'shield_lock');
       } catch (err) {
         showToast(err.message || 'PIN encryption failed', 'error', true);
@@ -15597,6 +15616,7 @@
       }
 
       if (cleanVal.includes('.') || !cleanVal.startsWith('BCT')) {
+        lastResolvedBnsRecipient = null;
         badge.textContent = 'Resolving handle...';
         badge.className = 'font-label-sm text-label-sm text-amber-400 font-mono';
         if (bnsLookupTimer) clearTimeout(bnsLookupTimer);
@@ -19193,17 +19213,25 @@
         window.location.hostname === '127.0.0.1' ||
         window.location.hostname === '0.0.0.0'
       );
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return;
+      }
       try {
         let info = null;
         const nocacheParam = '?_nc=' + Date.now();
-        const res = await apiFetch('/frontend/integrity' + nocacheParam);
-        if (res.ok && res.body && res.body.data) {
-          info = res.body.data;
-        } else {
+        // Query origin integrity endpoint directly (avoid false tamper alerts when an alternate RPC peer is selected)
+        try {
+          const originRes = await fetch('/api/v1/frontend/integrity' + nocacheParam, { cache: 'no-store' });
+          if (originRes.ok) {
+            const originJson = await originRes.json().catch(() => null);
+            if (originJson && originJson.data) info = originJson.data;
+          }
+        } catch (_e) { }
+        if (!info) {
           const staticRes = await fetch('/integrity.json' + nocacheParam, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
           if (staticRes) info = Object.assign({}, staticRes);
         }
-        // Fail-closed on non-localhost when integrity manifest cannot be fetched
+        // Fail-closed on non-localhost when integrity manifest cannot be fetched while online
         if (!info) {
           if (!isLocalHost) {
             rpcState.integrityStatus = { verified: false, devMode: false, sigValid: false, version: '2.35.0', sha256: '--', ipfsCid: '--', onchainBlock: null };
@@ -19227,18 +19255,18 @@
           sigValid = false;
         }
 
-        // Locally hash fetched '/' and '/sw.js' bytes and compare against signed manifest hashes
+        // Fail-closed local SHA-256 verification of fetched '/' and '/sw.js' bytes against signed manifest hashes
         let localIndexMatches = true;
         let localSwMatches = true;
         if (!isLocalHost && expectedIndexSha && /^[0-9a-f]{64}$/.test(expectedIndexSha)) {
           const localIndexSha = await _sha256NormalizedText('/' + nocacheParam);
-          if (localIndexSha && localIndexSha !== expectedIndexSha) {
+          if (!localIndexSha || localIndexSha !== expectedIndexSha) {
             localIndexMatches = false;
           }
         }
         if (!isLocalHost && expectedSwSha && /^[0-9a-f]{64}$/.test(expectedSwSha)) {
           const localSwSha = await _sha256NormalizedText('/sw.js' + nocacheParam);
-          if (localSwSha && localSwSha !== expectedSwSha) {
+          if (!localSwSha || localSwSha !== expectedSwSha) {
             localSwMatches = false;
           }
         }
@@ -23098,9 +23126,11 @@
         showToast(`⭐ '@${cleanName}' successfully set as your primary identity!`, 'verified');
         await fetchAndSyncMyBnsHandles();
         renderBnsMyHandles();
+        return true;
       } catch (err) {
         console.error('setPrimaryBnsHandle error:', err);
         showToast(err.message || 'Failed to set primary name', 'error', true);
+        return false;
       }
     }
 
@@ -23308,11 +23338,12 @@
         return;
       }
       const myAddr = currentAccount.address;
-      if (owner && owner === myAddr) {
+      if (owner && String(owner).toLowerCase() === String(myAddr).toLowerCase()) {
         showToast('You cannot make an offer on your own handle', 'warning', true);
         return;
       }
-      pendingBnsOfferName = name;
+      const normOfferBase = String(name || '').trim().toLowerCase().replace(/^@/, '').replace(/\.bct$/, '');
+      pendingBnsOfferName = normOfferBase ? (normOfferBase + '.bct') : String(name || '').trim().toLowerCase();
       pendingBnsOfferOwner = owner || '';
       const nameEl = document.getElementById('bnsOfferModalName');
       const ownerEl = document.getElementById('bnsOfferModalOwner');
@@ -23343,7 +23374,8 @@
       if (!currentAccount || !currentAccount.address) return;
       const input = document.getElementById('bnsOfferInputAmount');
       const ttlSelect = document.getElementById('bnsOfferTtlSelect');
-      const amount = Number(input ? input.value : 0) || 0;
+      const rawAmt = Number(String(input ? input.value : '0').replace(',', '.')) || 0;
+      const amount = Math.round(rawAmt * 10000) / 10000;
       const ttlSeconds = Number(ttlSelect ? ttlSelect.value : 604800) || 604800;
 
       if (amount < 0.1) {
@@ -29838,7 +29870,9 @@
     function accountCenterToggleReels() {
       const isSimple = document.documentElement.classList.contains('bloctag-simple-mode') || document.body.classList.contains('simple-mode-active');
       closeAccountControlCenter();
-      if (isSimple && window.BlocTagSimpleMode && typeof window.BlocTagSimpleMode.openReels === 'function') {
+      if (isSimple && window.BlocTagSimpleMode && typeof window.BlocTagSimpleMode.toggleFeedLayout === 'function') {
+        window.BlocTagSimpleMode.toggleFeedLayout();
+      } else if (isSimple && window.BlocTagSimpleMode && typeof window.BlocTagSimpleMode.openReels === 'function') {
         window.BlocTagSimpleMode.openReels();
       } else if (typeof toggleProSpaceReelsMode === 'function') {
         if (typeof closeUserProfile === 'function') closeUserProfile(true);
@@ -29875,7 +29909,7 @@
       }
       if (typeof closeUserProfile === 'function') closeUserProfile(true);
       if (typeof switchTab === 'function') {
-        if (dest === 'send') switchTab('transfer');
+        if (dest === 'send') switchTab('para-gonder');
         else if (dest === 'rooms') switchTab('rooms');
         else if (dest === 'bns') switchTab('bns');
         else if (dest === 'staking') switchTab('dugum-paneli');

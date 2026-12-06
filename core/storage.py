@@ -422,7 +422,12 @@ class SQLiteStorage:
                     pass
 
             att_rows = conn.execute(
-                "SELECT block_index, COUNT(*) AS cnt FROM block_attestations GROUP BY block_index;"
+                """
+                SELECT ba.block_index, COUNT(DISTINCT ba.miner_address) AS cnt
+                FROM block_attestations ba
+                INNER JOIN blocks b ON b.block_index = ba.block_index AND LOWER(ba.block_hash) = LOWER(b.hash)
+                GROUP BY ba.block_index;
+                """
             ).fetchall()
             attestation_counts: Dict[int, int] = {int(r["block_index"]): int(r["cnt"]) for r in att_rows}
 
@@ -547,7 +552,12 @@ class SQLiteStorage:
                     pass
 
             att_rows = conn.execute(
-                "SELECT block_index, COUNT(*) AS cnt FROM block_attestations GROUP BY block_index;"
+                """
+                SELECT ba.block_index, COUNT(DISTINCT ba.miner_address) AS cnt
+                FROM block_attestations ba
+                INNER JOIN blocks b ON b.block_index = ba.block_index AND LOWER(ba.block_hash) = LOWER(b.hash)
+                GROUP BY ba.block_index;
+                """
             ).fetchall()
             attestation_counts: Dict[int, int] = {int(r["block_index"]): int(r["cnt"]) for r in att_rows}
 
@@ -904,6 +914,22 @@ class SQLiteStorage:
                     str(signature or ""),
                 ),
             )
+            if signature:
+                conn.execute(
+                    """
+                    UPDATE attestation_ledger
+                    SET node_id = ?, timestamp_str = ?, signature = ?
+                    WHERE miner_address = ? AND block_index = ? AND block_hash = ? AND signature = '';
+                    """,
+                    (
+                        str(node_id or ""),
+                        str(timestamp_str or ""),
+                        str(signature),
+                        str(miner_address),
+                        int(block_index),
+                        str(block_hash).lower(),
+                    ),
+                )
             conn.execute("COMMIT;")
             return prev
         except Exception:
@@ -944,6 +970,61 @@ class SQLiteStorage:
                 (cutoff,),
             ).fetchall()
             return {r["tx_hash"] for r in rows}
+        finally:
+            conn.close()
+
+    def save_snapshot_base(self, snapshot_base: Optional[dict]) -> None:
+        """Persists verified _snapshot_base in SQLite meta so fast-synced state survives restarts."""
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            if snapshot_base is None:
+                conn.execute("DELETE FROM meta WHERE key = 'snapshot_base_json';")
+            else:
+                serializable = {}
+                for k, v in snapshot_base.items():
+                    if isinstance(v, set):
+                        if k == "bridge_unlock_keys":
+                            serializable[k] = sorted(f"{h}:{'' if li is None else li}" for (h, li) in v)
+                        else:
+                            serializable[k] = sorted(v)
+                    else:
+                        serializable[k] = v
+                conn.execute(
+                    "INSERT OR REPLACE INTO meta (key, value) VALUES ('snapshot_base_json', ?);",
+                    (json.dumps(serializable),),
+                )
+            conn.execute("COMMIT;")
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+            raise
+        finally:
+            conn.close()
+
+    def load_snapshot_base(self) -> Optional[dict]:
+        """Restores verified _snapshot_base from SQLite meta if previously applied."""
+        conn = self._connect()
+        try:
+            row = conn.execute("SELECT value FROM meta WHERE key = 'snapshot_base_json';").fetchone()
+            if not row or not row["value"]:
+                return None
+            raw = json.loads(row["value"])
+            if not isinstance(raw, dict):
+                return None
+            for set_k in ("used_signatures", "burned_wallets", "rewarded_wallets", "slashed_validators"):
+                if set_k in raw and isinstance(raw[set_k], list):
+                    raw[set_k] = set(raw[set_k])
+            if "bridge_unlock_keys" in raw and isinstance(raw["bridge_unlock_keys"], list):
+                parsed_bk = set()
+                for item in raw["bridge_unlock_keys"]:
+                    if isinstance(item, str) and ":" in item:
+                        eh, li_s = item.rsplit(":", 1)
+                        parsed_bk.add((eh.strip().lower(), int(li_s) if li_s.strip() != "" else None))
+                raw["bridge_unlock_keys"] = parsed_bk
+            return raw
+        except Exception:
+            return None
         finally:
             conn.close()
 

@@ -735,8 +735,11 @@ class LiveOnChainExecutor:
             logger.warning(f"[DEVRE KESİCİ] Günlük maksimum işlem limitine ({self.config['MAX_DAILY_TXS']}) ulaşıldı.")
             return False
 
-        # Güvenlik 2: Tek işlem USD tavanı (canlı havuz fiyatıyla doğrulanır — statik fiyat bypass engeli)
+        # Güvenlik 2: Tek işlem USD tavanı (canlı havuz fiyatıyla doğrulanır — statik fiyat bypass & fail-closed)
         live_price = self.get_live_pool_wbct_price_usd()
+        if live_price is None or live_price <= 0:
+            logger.warning("[FAIL-CLOSED] Canlı havuz fiyatı alınamadı; swap döngüsü güvenli şekilde atlandı.")
+            return False
         actual_usd = round(wbct_amount * live_price, 6)
         if usd_amount <= 0 or actual_usd <= 0 or actual_usd > self.config["MAX_SINGLE_TRADE_USD"]:
             logger.error(

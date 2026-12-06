@@ -69,7 +69,7 @@ def verify_local_frontend() -> bool:
     expected_sw_sha = manifest.get("sw_js_sha256") or manifest.get("sw_sha256", "")
     expected_cid = manifest.get("ipfs_cid_v1", "")
 
-    if pub != RELEASE_AUTHORITY_PUBKEY or public_key_to_address(pub) != RELEASE_AUTHORITY_ADDRESS:
+    if pub.strip().lower() != RELEASE_AUTHORITY_PUBKEY.lower() or public_key_to_address(pub) != RELEASE_AUTHORITY_ADDRESS:
         print("⛔ UYARI: İmza yetkili açık anahtarı (Release Authority) geçersiz!")
         return False
 
@@ -255,7 +255,7 @@ def sign_release(version: str, key_file: str):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="LockTrace Frontend SHA-256 & ECDSA Release Signer")
-    parser.add_argument("--version", default="2.12.2", help="Frontend release version string")
+    parser.add_argument("--version", default="2.35.0", help="Frontend release version string")
     parser.add_argument(
         "--key-file",
         default=os.path.expanduser("~/.locktrace/release_signing_key.json"),

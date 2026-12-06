@@ -79,7 +79,7 @@ class TestWave1CriticalFixes(unittest.TestCase):
         # Closed static callback allowlist
         self.assertIn("_LT_ALLOWED_CALLBACKS", html)
         # DeviceKeyStore hardened against overwrite & IDB hangs
-        self.assertIn("_idbBroken", html)
+        self.assertIn("_idbRetryAfterTs", html)
         self.assertIn("objectStore(STORE_NAME).add(generated, KEY_ID)", html)
         self.assertIn("_walletSessionEpoch", html)
         self.assertIn("_verifySecretsMatchAddress", html)

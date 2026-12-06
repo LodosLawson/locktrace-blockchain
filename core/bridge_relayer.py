@@ -456,10 +456,12 @@ class BridgeRelayer:
             except Exception as check_err:
                 logger.debug(f"Could not check processedL1Transactions on contract: {check_err}")
 
-            # Phase 2 (#15) & Wave 2C: Match WrappedBlocTag.sol keccak256(abi.encode(to, amount, canonicalL1TxHash))
+            # Phase 2 (#15) & Wave 4: Match WrappedBlocTag.sol _canonicalizeTxHash (32 raw bytes) + keccak256(abi.encode(to, amount, bytes32))
             try:
                 if hasattr(self.contract.functions, "hasRelayerApproved") and hasattr(self.w3, "codec"):
-                    canonical_l1_hash = Web3.keccak(text=clean_l1_hash)
+                    if not re.fullmatch(r"[0-9a-f]{64}", clean_l1_hash):
+                        return None
+                    canonical_l1_hash = bytes.fromhex(clean_l1_hash)
                     payload_hash = Web3.keccak(
                         self.w3.codec.encode(["address", "uint256", "bytes32"], [dest, int(amount_wei), canonical_l1_hash])
                     )

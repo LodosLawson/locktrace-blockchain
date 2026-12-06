@@ -31,6 +31,7 @@ def sync_local_templates():
     pairs = [
         ("frontend/index.html", "templates/index.html"),
         ("frontend/sw.js", "templates/sw.js"),
+        ("frontend/manifest.json", "templates/manifest.json"),
     ]
     if os.path.isdir("frontend/simple-mode"):
         os.makedirs("templates/simple-mode", exist_ok=True)
@@ -93,6 +94,12 @@ def _run_deploy_with_tarball(tar_path: str, protocol_version: str):
     with tarfile.open(tar_path, "w:gz") as tar:
         tar.add("frontend/index.html", arcname="frontend/index.html")
         tar.add("frontend/sw.js", arcname="frontend/sw.js")
+        if os.path.exists("frontend/manifest.json"):
+            tar.add("frontend/manifest.json", arcname="frontend/manifest.json")
+        if os.path.exists("wsgi.py"):
+            tar.add("wsgi.py", arcname="wsgi.py")
+        if os.path.exists("scripts/wbct_market_maker.py"):
+            tar.add("scripts/wbct_market_maker.py", arcname="scripts/wbct_market_maker.py")
         if os.path.exists("frontend/integrity.json"):
             tar.add("frontend/integrity.json", arcname="frontend/integrity.json")
         if os.path.exists("frontend/node_integrity.json"):
@@ -235,7 +242,7 @@ sleep 3
 sudo systemctl reload nginx
 
 echo "[*] Verifying integrity endpoint..."
-curl -s http://127.0.0.1:5000/api/v1/frontend/integrity | head -c 250
+curl -fsS --max-time 10 http://127.0.0.1:5000/api/v1/frontend/integrity | cut -c 1-250 || true
 echo ""
 echo "[*] Checking blockchaint service status..."
 sleep 2

@@ -467,6 +467,16 @@ html.bloctag-simple-mode.bloctag-simple-light .simple-app-frame {
   color: #191c1e !important;
 }
 
+:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) #bloctag-mobile-gate-overlay {
+  background-color: #f7f9fb !important;
+  background-image: none !important;
+  color: #191c1e !important;
+}
+
+:is(html.bloctag-simple-mode.bloctag-simple-light, html.bloctag-pro-mobile-light, html.bloctag-web-light) .text-sky-300 {
+  color: #0369a1 !important;
+}
+
 html.bloctag-simple-mode.bloctag-simple-light .simple-top-header {
   background-color: rgba(247, 249, 251, 0.92) !important;
   color: #191c1e !important;

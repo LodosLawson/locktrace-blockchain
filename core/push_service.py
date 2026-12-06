@@ -465,7 +465,7 @@ class PushNotificationService:
                     return False, "Subscription not found."
                 db_wallet, db_auth = row[0], row[1]
                 if sig_verified:
-                    if db_wallet != clean_addr:
+                    if normalize_bct_address(str(db_wallet or "")) != clean_addr:
                         return False, "Endpoint does not belong to this wallet."
                 else:
                     if not secrets.compare_digest(str(db_auth), str(clean_auth)):

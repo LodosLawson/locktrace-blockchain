@@ -1,11 +1,14 @@
-const CACHE_NAME = 'locktrace-pwa-v132';
+const CACHE_NAME = 'locktrace-pwa-v133';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/vendor/tailwind.min.css',
-  '/simple-mode/simple-mode.css',
-  '/simple-mode/simple-mode.js',
+  '/vendor/tailwind.min.css?v=2.35.0',
+  '/vendor/html5-qrcode.min.js',
+  '/vendor/ethers.umd.min.js',
+  '/vendor/metamask-sdk.js',
+  '/simple-mode/simple-mode.css?v=2.35.0',
+  '/simple-mode/simple-mode.js?v=2.35.0',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-192.png',
@@ -44,8 +47,15 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
 
-  // 1. Never intercept or cache API or P2P RPC requests, nor integrity metadata
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/p2p/') || url.pathname.includes('integrity.json')) {
+  // 1. Never intercept or cache API/P2P RPC, integrity metadata, node_runner.py, sw.js itself, or cache-busted ?_nc= probes
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/p2p/') ||
+    url.pathname === '/node_runner.py' ||
+    url.pathname === '/sw.js' ||
+    url.pathname.includes('integrity.json') ||
+    url.searchParams.has('_nc')
+  ) {
     return;
   }
 

@@ -5375,13 +5375,13 @@
     executeSend: async () => {
       const amtInp = document.getElementById('simple-send-amount');
       const recInp = document.getElementById('simple-send-recipient');
-      const amt = String(amtInp ? amtInp.value : '').trim();
+      const rawAmt = String(amtInp ? amtInp.value : '').trim().replace(',', '.').replace(/[^0-9.]/g, '');
       const rec = String(recInp ? recInp.value : '').trim();
-      if (!amt || !rec) {
+      if (!rawAmt || !rec) {
         if (typeof window.showToast === 'function') window.showToast(t('send_fields_required', 'Please enter amount and recipient address'), 'warning', true);
         return;
       }
-      const numAmt = Number(amt);
+      const numAmt = Number(rawAmt);
       if (!Number.isFinite(numAmt) || numAmt < 3.0) {
         if (typeof window.showToast === 'function') window.showToast(t('send_min_limit_notice', 'Minimum Layer-1 transfer is 3.00 BCT (temporary anti-spam limit; will be adjusted in the future).'), 'warning', true);
         return;
@@ -5389,14 +5389,16 @@
       const proAmt = document.getElementById('sendAmountInput');
       const proRec = document.getElementById('sendRecipientInput');
       if (proAmt && proRec && typeof window.executeSendTransaction === 'function') {
-        proAmt.value = amt;
+        proAmt.value = rawAmt;
         proRec.value = rec;
         if (typeof window.sanitizeAndPreviewSendAmount === 'function') window.sanitizeAndPreviewSendAmount(proAmt);
-        if (typeof window.validateRecipientInput === 'function') await window.validateRecipientInput();
-        await window.executeSendTransaction();
-        simpleState.sendPrefillAmount = '';
-        simpleState.sendPrefillRecipient = '';
-        navigateToSimpleScreen('SCR-WLT-HOME');
+        if (typeof window.validateRecipientInput === 'function') window.validateRecipientInput();
+        const sentOk = await window.executeSendTransaction();
+        if (sentOk !== false) {
+          simpleState.sendPrefillAmount = '';
+          simpleState.sendPrefillRecipient = '';
+          navigateToSimpleScreen('SCR-WLT-HOME');
+        }
       }
     },
 
@@ -6269,7 +6271,7 @@
       } finally {
         window.BlocTagSimpleMode._inFlightSimpleLikes.delete(key);
         if (btn) btn.style.opacity = '';
-        renderSimpleMode(true);
+        renderSimpleMode(false);
       }
     },
 
@@ -6356,29 +6358,28 @@
     setPrimaryHandle: async (cleanName) => {
       if (!cleanName) return;
       try {
-        try {
-          localStorage.setItem('locktrace_primary_bns', cleanName);
-        } catch (_e) { }
-        if (typeof currentBnsHandle !== 'undefined') {
-          currentBnsHandle = cleanName;
-        }
         const acc = getActiveWallet();
-        if (acc) {
-          acc.bns_name = cleanName;
-        }
+        let ok = false;
         if (typeof window.setPrimaryBnsHandle === 'function') {
-          await window.setPrimaryBnsHandle(cleanName);
-        } else if (typeof window.apiFetch === 'function') {
-          if (acc && acc.address) {
-            const authFields = (typeof window.buildSignedAuthPayload === 'function')
-              ? await window.buildSignedAuthPayload(`BNS_SET_PRIMARY:${cleanName}:${acc.address}`)
-              : {};
-            await window.apiFetch('/bns/set-primary', {
-              method: 'POST',
-              body: JSON.stringify(Object.assign({ name: cleanName, owner: acc.address }, authFields))
-            });
-          }
+          const res = await window.setPrimaryBnsHandle(cleanName);
+          ok = (res !== false);
+        } else if (typeof window.apiFetch === 'function' && acc && acc.address) {
+          const authFields = (typeof window.buildSignedAuthPayload === 'function')
+            ? await window.buildSignedAuthPayload(`BNS_SET_PRIMARY:${cleanName}:${acc.address}`)
+            : {};
+          const { ok: apiOk, body } = await window.apiFetch('/bns/set-primary', {
+            method: 'POST',
+            body: JSON.stringify(Object.assign({ name: cleanName, owner: acc.address }, authFields))
+          });
+          ok = Boolean(apiOk && body && body.success);
         }
+        if (!ok) {
+          renderSimpleMode(false);
+          return;
+        }
+        try { localStorage.setItem('locktrace_primary_bns', cleanName); } catch (_e) { }
+        if (typeof currentBnsHandle !== 'undefined') currentBnsHandle = cleanName;
+        if (acc) acc.bns_name = cleanName;
         if (typeof window.fetchAndSyncMyBnsHandles === 'function') {
           await window.fetchAndSyncMyBnsHandles();
         }
@@ -6390,7 +6391,7 @@
         console.error('setPrimaryHandle error:', err);
         renderSimpleMode(false);
         if (typeof window.showToast === 'function') {
-          window.showToast(`⭐ '@${cleanName}' ${t('bns_selected_toast', 'selected as active identity')}`, 'info');
+          window.showToast(err.message || 'Primary handle update failed', 'error', true);
         }
       }
     },

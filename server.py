@@ -562,7 +562,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-hAkMPBCisHez1B+AqkO7Yvm1etSyMOpOlHugr1nllOw=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' 'sha256-joxqsHcRjy29ycAaa2p5nS3iJBd14e7kUARbYjCLPQs='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -978,7 +978,7 @@ def api_notifications_subscribe():
     if not check_rate_limit("push_sub", limit=20, window_seconds=60):
         return api_response(False, message="Too many subscription attempts. Please wait.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     wallet_address = str(data.get("wallet_address", "") or "").strip()
     public_key = str(data.get("public_key", "") or "").strip()
     subscription = data.get("subscription")
@@ -1009,7 +1009,7 @@ def api_notifications_unsubscribe():
         return api_response(False, message="Web Push service not available on this node", status=503)
     if not check_rate_limit("push_unsub", limit=10, window_seconds=60):
         return api_response(False, message="Too many unsubscribe attempts. Please wait.", status=429)
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     endpoint = str(data.get("endpoint", "") or "").strip()
     if not endpoint or len(endpoint) > 512:
         return api_response(False, message="Valid endpoint (<= 512 chars) is required", status=400)
@@ -1050,7 +1050,7 @@ def api_notifications_preferences():
     if not check_rate_limit("push_prefs", limit=20, window_seconds=60):
         return api_response(False, message="Rate limit exceeded.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     wallet_address = str(data.get("wallet_address", "") or "").strip()
     public_key = str(data.get("public_key", "") or "").strip()
     signature = str(data.get("signature", "") or "").strip()
@@ -1081,7 +1081,7 @@ def api_notifications_test_push():
     if not check_rate_limit("push_test", limit=5, window_seconds=60):
         return api_response(False, message="Rate limit exceeded for test push. Please wait.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     wallet_address = normalize_bct_address(str(data.get("wallet_address", "") or "").strip())
     if not wallet_address or not is_valid_bct_address(wallet_address):
         return api_response(False, message="Valid BCT wallet address required.", status=400)
@@ -1768,7 +1768,7 @@ def api_wallet_burn():
     if not check_rate_limit("wallet_burn", limit=5, window_seconds=60):
         return api_response(False, message="Too many wallet burn requests. Please wait.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     address = str(data.get("address") or "").strip()
     if not address:
         return api_response(False, message="Field 'address' is required.", status=400)
@@ -1799,7 +1799,7 @@ def api_transaction():
     if not check_rate_limit("tx_submit", limit=30, window_seconds=60):
         return api_response(False, message="Too many transfer requests. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     sender = str(data.get("sender", "") or "").strip()
     receiver = str(data.get("receiver", "") or "").strip()
     amount_raw = data.get("amount")
@@ -2413,7 +2413,7 @@ def api_p2p_gossip_compact_block():
     if not check_rate_limit("p2p_compact_gossip", limit=60, window_seconds=60):
         return api_response(False, message="Compact block gossip rate limit exceeded.", status=429)
 
-    payload = request.get_json(silent=True) or {}
+    payload = get_json_object()
     compact_data = payload.get("compact_block") or {}
     header = compact_data.get("header") or {}
 
@@ -2456,7 +2456,7 @@ def api_p2p_getblocktxn():
     if not check_rate_limit("p2p_getblocktxn", limit=60, window_seconds=60):
         return api_response(False, message="Block transaction request rate limit exceeded.", status=429)
 
-    payload = request.get_json(silent=True) or {}
+    payload = get_json_object()
     block_hash = str(payload.get("block_hash", "")).strip().lower()
     indices = payload.get("indices", [])
     if not block_hash or not isinstance(indices, list) or len(indices) == 0:
@@ -2534,7 +2534,7 @@ def api_register_node():
     if not check_rate_limit("node_register", limit=25, window_seconds=60):
         return api_response(False, message="Too many node registration requests.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     node_id = str(data.get("node_id", "") or "").strip()
     name = str(data.get("name", "") or "").strip()
     endpoint = str(data.get("endpoint", "") or "").strip()
@@ -2586,7 +2586,7 @@ def api_ping_node():
     if not check_rate_limit("node_ping", limit=45, window_seconds=60):
         return api_response(False, message="Rate limit exceeded", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     node_id = str(data.get("node_id", "") or "").strip()
     if not node_id:
         return api_response(False, message="Node ID required", status=400)
@@ -2693,7 +2693,7 @@ def api_validator_stake():
     # AUD17-06: Enforce rate limit on validator staking endpoint
     if not check_rate_limit("validator_stake", limit=15, window_seconds=60):
         return api_response(False, message="Too many validator stake requests. Please wait.", status=429)
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     sender = str(data.get("sender", "") or "").strip()
     amount_raw = data.get("amount")
     amount = safe_float(amount_raw, default=0.0)
@@ -2760,7 +2760,7 @@ def api_validator_unstake():
     # AUD17-06: Enforce rate limit on validator unstaking endpoint
     if not check_rate_limit("validator_unstake", limit=15, window_seconds=60):
         return api_response(False, message="Too many validator unstake requests. Please wait.", status=429)
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     sender = str(data.get("sender", "") or "").strip()
     amount_raw = data.get("amount")
     amount = safe_float(amount_raw, default=0.0)
@@ -3049,10 +3049,6 @@ def api_space_create_post():
     if not content:
         return api_response(False, message="Post content cannot be empty", status=400)
 
-    cd_err = check_wallet_cooldown(author, "space_post")
-    if cd_err:
-        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
-
     bns_name = str(data.get("bns_name", "") or "").strip()
     if bns_name:
         canonical = [
@@ -3070,6 +3066,10 @@ def api_space_create_post():
     )
     if not auth_ok:
         return api_response(False, message=auth_err, status=auth_status)
+
+    cd_err = check_wallet_cooldown(author, "space_post")
+    if cd_err:
+        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
 
     success, message, result = blockchain.create_space_post(
         author=author,
@@ -3119,16 +3119,16 @@ def api_space_like():
     if not liker or not post_id:
         return api_response(False, message="Fields 'liker' and 'post_id' are required.", status=400)
 
-    cd_err = check_wallet_cooldown(liker, "space_like")
-    if cd_err:
-        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
-
     canonical = [f"SPACE_LIKE:{liker}:{post_id}", f"{liker}:{post_id}"]
     auth_ok, auth_status, auth_err, signature, pub_key, signed_payload = resolve_authenticated_action(
         data, liker, canonical
     )
     if not auth_ok:
         return api_response(False, message=auth_err, status=auth_status)
+
+    cd_err = check_wallet_cooldown(liker, "space_like")
+    if cd_err:
+        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
 
     success, message, result = blockchain.like_space_post(
         liker=liker,
@@ -3174,10 +3174,6 @@ def api_space_comment():
     if not commenter or not post_id or not content:
         return api_response(False, message="Fields 'commenter', 'post_id', and 'content' are required.", status=400)
 
-    cd_err = check_wallet_cooldown(commenter, "space_comment")
-    if cd_err:
-        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
-
     bns_name = str(data.get("bns_name", "") or "").strip()
     if bns_name:
         canonical = [
@@ -3192,6 +3188,10 @@ def api_space_comment():
     )
     if not auth_ok:
         return api_response(False, message=auth_err, status=auth_status)
+
+    cd_err = check_wallet_cooldown(commenter, "space_comment")
+    if cd_err:
+        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
 
     success, message, result = blockchain.comment_space_post(
         commenter=commenter,
@@ -3248,7 +3248,7 @@ def api_space_follow():
     if not check_rate_limit("space_follow", limit=20, window_seconds=60):
         return api_response(False, message="Following too fast. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     follower = str(data.get("follower", "") or "").strip()
     target = str(data.get("target", "") or "").strip()
 
@@ -3361,7 +3361,7 @@ def api_avatars_mint():
     if not check_rate_limit("avatar_mint", limit=15, window_seconds=60):
         return api_response(False, message="Too many avatar mint requests. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     buyer = str(data.get("buyer", "") or "").strip()
     base_id = str(data.get("base_id", "") or "").strip().upper()
     bg_color = str(data.get("bg_color", "#FFFFFF") or "#FFFFFF").strip().upper()
@@ -3415,7 +3415,7 @@ def api_avatars_equip():
     if not check_rate_limit("avatar_equip", limit=30, window_seconds=60):
         return api_response(False, message="Too many avatar equip requests. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     owner = str(data.get("owner", "") or "").strip()
     variant_id = str(data.get("variant_id", "") or "").strip().upper()
 
@@ -3481,7 +3481,7 @@ def api_rooms_create():
     if not check_rate_limit("room_create", limit=10, window_seconds=60):
         return api_response(False, message="Too many room creation requests. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     creator = str(data.get("creator", "") or "").strip()
     name = str(data.get("name", "") or "").strip()
     description = str(data.get("description", "") or "").strip()
@@ -3556,7 +3556,7 @@ def api_rooms_verify(room_id):
     """
     if not check_rate_limit("rooms_verify", limit=15, window_seconds=60):
         return api_response(False, message="Too many room verification requests.", status=429)
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     authority = str(data.get("authority", "") or "").strip()
     verified = bool(data.get("verified", True))
 
@@ -3595,7 +3595,7 @@ def api_rooms_set_avatar(room_id):
     if not check_rate_limit("room_set_avatar", limit=10, window_seconds=60):
         return api_response(False, message="Too many avatar seal requests. Please wait.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     creator = str(data.get("creator", "") or "").strip()
     avatar_base_id = str(data.get("avatar_base_id", "") or "").strip().upper()
     avatar_bg_color = str(data.get("avatar_bg_color", "#FFFFFF") or "#FFFFFF").strip().upper()
@@ -3647,7 +3647,7 @@ def api_space_post_royalty_transfer(post_id):
     if not check_rate_limit("space_royalty_transfer", limit=10, window_seconds=60):
         return api_response(False, message="Too many royalty transfer requests. Please wait.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     from_address = str(data.get("from_address") or data.get("holder") or data.get("author") or "").strip()
     to_address = str(data.get("to_address") or "").strip()
 
@@ -3724,7 +3724,7 @@ def api_space_post_royalty_transfer_all():
     if not check_rate_limit("space_royalty_transfer_all", limit=5, window_seconds=60):
         return api_response(False, message="Too many bulk royalty transfer requests. Please wait.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     from_address = str(data.get("from_address") or data.get("holder") or data.get("author") or "").strip()
     to_address = str(data.get("to_address") or "").strip()
 
@@ -3797,7 +3797,7 @@ def api_asset_transfer_accept(proposal_id):
     """Recipient explicitly accepts and signs an incoming .bct / Room / Royalty transfer proposal."""
     if not check_rate_limit("asset_transfer_accept", limit=15, window_seconds=60):
         return api_response(False, message="Too many accept requests. Please wait.", status=429)
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     recipient = str(data.get("recipient") or data.get("address") or data.get("to_address") or "").strip()
     if not recipient:
         return api_response(False, message="Field 'recipient' is required.", status=400)
@@ -3839,7 +3839,7 @@ def api_asset_transfer_reject(proposal_id):
     """Recipient explicitly rejects an unwanted incoming transfer proposal (0 fee charged)."""
     if not check_rate_limit("asset_transfer_reject", limit=20, window_seconds=60):
         return api_response(False, message="Too many reject requests. Please wait.", status=429)
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     recipient = str(data.get("recipient") or data.get("address") or data.get("to_address") or "").strip()
     if not recipient:
         return api_response(False, message="Field 'recipient' is required.", status=400)
@@ -3868,7 +3868,7 @@ def api_asset_transfer_cancel(proposal_id):
     """Sender cancels their own still-pending transfer proposal."""
     if not check_rate_limit("asset_transfer_cancel", limit=20, window_seconds=60):
         return api_response(False, message="Too many cancel requests. Please wait.", status=429)
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     sender = str(data.get("sender") or data.get("address") or data.get("from_address") or "").strip()
     if not sender:
         return api_response(False, message="Field 'sender' is required.", status=400)
@@ -3901,7 +3901,7 @@ def api_rooms_transfer(room_id):
     if not check_rate_limit("room_transfer", limit=10, window_seconds=60):
         return api_response(False, message="Too many room transfer requests. Please wait.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     from_address = str(data.get("from_address") or data.get("creator") or "").strip()
     to_address = str(data.get("to_address") or "").strip()
 
@@ -3965,7 +3965,7 @@ def api_rooms_create_topic(room_id):
     if not check_rate_limit("room_topic", limit=15, window_seconds=60):
         return api_response(False, message="Posting topics too fast. Please wait.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     author = str(data.get("author", "") or "").strip()
     title = str(data.get("title", "") or "").strip()
     content = str(data.get("content", "") or "").strip()
@@ -4050,7 +4050,7 @@ def api_rooms_create_reply(topic_id):
     if not check_rate_limit("room_reply", limit=30, window_seconds=60):
         return api_response(False, message="Replying too fast. Please wait.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     author = str(data.get("author", "") or "").strip()
     content = str(data.get("content", "") or "").strip()
     parent_reply_id = str(data.get("parent_reply_id", "") or "").strip()[:32]
@@ -4144,7 +4144,7 @@ def api_rooms_upvote_topic(topic_id):
     if not check_rate_limit("room_upvote", limit=60, window_seconds=60):
         return api_response(False, message="Upvoting too fast. Please wait.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     voter = str(data.get("voter", "") or "").strip()
     if not voter:
         return api_response(False, message="Field 'voter' is required.", status=400)
@@ -4250,7 +4250,7 @@ def api_bns_register():
     if not check_rate_limit("bns_reg", limit=10, window_seconds=60):
         return api_response(False, message="Too many registration requests. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     name = str(data.get("name", "") or "").strip()
     owner = str(data.get("owner", "") or "").strip()
 
@@ -4301,7 +4301,7 @@ def api_bns_transfer():
     if not check_rate_limit("bns_transfer", limit=10, window_seconds=60):
         return api_response(False, message="Too many transfer requests. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     name = str(data.get("name", "") or "").strip()
     current_owner = str(data.get("from_address", "") or "").strip()
     to_address = str(data.get("to_address", "") or "").strip()
@@ -4353,7 +4353,7 @@ def api_bns_market_list():
     if not check_rate_limit("bns_list", limit=15, window_seconds=60):
         return api_response(False, message="Too many listing requests. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     name = str(data.get("name", "") or "").strip()
     owner = str(data.get("owner", "") or "").strip()
     price = safe_float(data.get("price", 0.0), default=0.0)
@@ -4401,7 +4401,7 @@ def api_bns_market_buy():
     if not check_rate_limit("bns_buy", limit=15, window_seconds=60):
         return api_response(False, message="Too many purchase requests. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     name = str(data.get("name", "") or "").strip()
     buyer = str(data.get("buyer", "") or "").strip()
 
@@ -4453,7 +4453,7 @@ def api_bns_set_primary():
     if not check_rate_limit("bns_set_primary", limit=15, window_seconds=60):
         return api_response(False, message="Too many requests. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     name = str(data.get("name", "") or "").strip()
     owner = str(data.get("owner", "") or "").strip()
 
@@ -4498,7 +4498,7 @@ def api_submit_slash_evidence():
     """
     if not check_rate_limit("slash_evidence", limit=15, window_seconds=60):
         return api_response(False, message="Too many slash evidence submissions.", status=429)
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     slashed_val = str(data.get("slashed_validator", "") or "").strip()
     pub_key = str(data.get("public_key", "") or "").strip()
     try:
@@ -4539,34 +4539,32 @@ def api_bns_offer():
     ttl_raw = data.get("ttl_seconds")
     ttl_seconds = None
     if ttl_raw is not None and str(ttl_raw).strip() != "":
+        if isinstance(ttl_raw, bool):
+            return api_response(False, message="Field 'ttl_seconds' must be an integer.", status=400)
         try:
             ttl_seconds = int(ttl_raw)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             return api_response(False, message="Field 'ttl_seconds' must be an integer.", status=400)
 
-    cd_err = check_wallet_cooldown(bidder, "bns_offer")
-    if cd_err:
-        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
-
     norm = blockchain._normalize_bns_name(name)
-    canonical_variants = [
-        f"BNS_OFFER:{norm}:{bidder}:{amount}",
-        f"BNS_OFFER:{norm}:{bidder}:{int(amount)}",
-        f"BNS_OFFER:{norm}:{bidder}:{amount:.1f}",
-        f"BNS_OFFER:{norm}:{bidder}:{amount:.2f}",
-        f"BNS_OFFER:{name}:{bidder}:{amount}",
-    ]
-    if ttl_seconds is not None:
-        canonical_variants.extend([
-            f"BNS_OFFER:{norm}:{bidder}:{amount}:{ttl_seconds}",
-            f"BNS_OFFER:{norm}:{bidder}:{amount:.2f}:{ttl_seconds}",
-            f"BNS_OFFER:{name}:{bidder}:{amount}:{ttl_seconds}",
-        ])
+    amt_forms = [f"{amount}", f"{amount:.1f}", f"{amount:.2f}"]
+    if amount == int(amount):
+        amt_forms.insert(1, str(int(amount)))
+    canonical_variants = []
+    for nm in dict.fromkeys([norm, name]):
+        for af in dict.fromkeys(amt_forms):
+            canonical_variants.append(f"BNS_OFFER:{nm}:{bidder}:{af}")
+            if ttl_seconds is not None:
+                canonical_variants.append(f"BNS_OFFER:{nm}:{bidder}:{af}:{ttl_seconds}")
     auth_ok, auth_status, auth_err, signature, pub_key, signed_payload = resolve_authenticated_action(
         data, bidder, canonical_variants
     )
     if not auth_ok:
         return api_response(False, message=auth_err, status=auth_status)
+
+    cd_err = check_wallet_cooldown(bidder, "bns_offer")
+    if cd_err:
+        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
 
     success, message, result = blockchain.bns_make_offer(
         name=norm,
@@ -4607,7 +4605,7 @@ def api_bns_offer_accept():
     if not check_rate_limit("bns_offer_accept", limit=15, window_seconds=60):
         return api_response(False, message="Too many requests. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     name = str(data.get("name", "") or "").strip()
     owner = str(data.get("owner", "") or "").strip()
     offer_id = str(data.get("offer_id", "") or "").strip()
@@ -4677,7 +4675,7 @@ def api_bns_offer_cancel():
     if not check_rate_limit("bns_offer_cancel", limit=20, window_seconds=60):
         return api_response(False, message="Too many requests. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     name = str(data.get("name", "") or "").strip()
     actor = str(data.get("actor", "") or "").strip()
     offer_id = str(data.get("offer_id", "") or "").strip()
@@ -4746,7 +4744,7 @@ def api_bns_offer_expire():
     if not check_rate_limit("bns_offer_expire", limit=20, window_seconds=60):
         return api_response(False, message="Too many requests. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     name = str(data.get("name", "") or "").strip()
     actor = str(data.get("actor", "") or "").strip()
     offer_id = str(data.get("offer_id", "") or "").strip()
@@ -4893,7 +4891,7 @@ def api_thirdweb_claim_erc1155():
     if not _require_admin_api_key():
         return api_response(False, message="Unauthorized: Valid X-API-Key header is required.", status=401)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     contract_address = str(data.get("contract_address", "") or "").strip()
     to_address = str(data.get("to", data.get("to_address", "")) or "").strip()
     token_id = safe_int(data.get("token_id", 0), default=-1)
@@ -5117,7 +5115,7 @@ def api_bridge_create_order():
     if not check_rate_limit("bridge_create", limit=15, window_seconds=60):
         return api_response(False, message="Too many bridge requests. Please wait.", status=429)
 
-    payload = request.get_json(silent=True) or {}
+    payload = get_json_object()
     direction = str(payload.get("direction", "L1_TO_EVM")).strip().upper()
     bct_address = str(payload.get("bct_address", "")).strip()
     if bct_address.upper().startswith("BCT") and len(bct_address) == 43:
@@ -5255,7 +5253,7 @@ def api_bridge_confirm():
     if not check_rate_limit("bridge_confirm", limit=20, window_seconds=60):
         return api_response(False, message="Too many bridge confirmation requests. Please wait.", status=429)
 
-    payload = request.get_json(silent=True) or {}
+    payload = get_json_object()
     bridge_id = str(payload.get("bridge_id", "")).strip()
     tx_hash = str(payload.get("tx_hash", "")).strip().lower()
     if not bridge_id or not tx_hash:
@@ -5307,7 +5305,7 @@ def api_bridge_claim_burn():
     if not check_rate_limit("bridge_claim_burn", limit=30, window_seconds=60):
         return api_response(False, message="Too many unlock requests. Please wait.", status=429)
 
-    payload = request.get_json(silent=True) or {}
+    payload = get_json_object()
     evm_tx_hash = str(payload.get("evm_tx_hash", "")).strip().lower()
     bct_address = str(payload.get("bct_address", "")).strip()
     if bct_address.upper().startswith("BCT") and len(bct_address) == 43:
@@ -5339,7 +5337,7 @@ def api_bridge_claim_burn():
         except (TypeError, ValueError):
             return api_response(False, message="Invalid evm_log_index (non-negative integer required).", status=400)
 
-    claim_key = (evm_tx_hash, req_log_idx)
+    claim_key = (evm_tx_hash, req_log_idx if req_log_idx is not None else 0)
     # Concurrency Lock (LT-02 Race-Condition & Double-Spend Defense)
     with _BRIDGE_CLAIM_LOCK:
         if claim_key in _BRIDGE_CLAIMS_IN_FLIGHT:

@@ -66,7 +66,7 @@ class TestWave3FrontendUxAndBnsUi(unittest.TestCase):
         self.assertIn('m.add("__version__", "2.35.0")?;', librs)
 
         sw = (ROOT / "frontend" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("locktrace-pwa-v132", sw)
+        self.assertIn("locktrace-pwa-v133", sw)
 
         for doc in ("README.md", "docs/WHITEPAPER.md", "frontend/docs/WHITEPAPER.md", "docs/LOCKTRACE_NOTION_WORKSPACE.md"):
             txt = (ROOT / doc).read_text(encoding="utf-8")
