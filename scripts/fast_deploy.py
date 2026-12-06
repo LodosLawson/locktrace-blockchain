@@ -188,7 +188,7 @@ sudo install -m 644 "$STAGE_DIR/templates/sw.js" /opt/blockchaint/templates/sw.j
 sudo cp "$STAGE_DIR/scripts/sign_frontend.py" /opt/blockchaint/scripts/sign_frontend.py
 if [ -f "$STAGE_DIR/deploy/nginx_ssl.conf" ]; then
     sudo install -m 644 "$STAGE_DIR/deploy/nginx_ssl.conf" /etc/nginx/sites-available/blockchaint
-    sudo nginx -t && sudo systemctl reload nginx
+    sudo nginx -t && sudo systemctl restart nginx
 fi
 
 # Install updated dependencies (cryptography)
@@ -239,7 +239,7 @@ sudo chmod -R a+rX,go-w /var/www/locktrace /opt/blockchaint/frontend /opt/blockc
 sudo systemctl restart blockchaint.service
 sudo systemctl restart blockchaint-relayer.service
 sleep 3
-sudo systemctl reload nginx
+sudo systemctl restart nginx
 
 echo "[*] Verifying integrity endpoint..."
 curl -fsS --max-time 10 http://127.0.0.1:5000/api/v1/frontend/integrity | cut -c 1-250 || true
