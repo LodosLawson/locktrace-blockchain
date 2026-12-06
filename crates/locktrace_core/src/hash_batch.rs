@@ -96,7 +96,7 @@ pub fn verify_chain_links_batch(
     for i in 1..blocks.len() {
         let prev = &blocks[i - 1];
         let curr = &blocks[i];
-        if curr.0 != prev.0.saturating_add(1) {
+        if prev.0.checked_add(1) != Some(curr.0) {
             return Ok((
                 false,
                 format!("Block index discontinuity: {} followed by {}", prev.0, curr.0),

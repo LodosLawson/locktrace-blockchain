@@ -30,8 +30,13 @@ try:
     _HAS_CRYPTOGRAPHY = True
 except ImportError:
     _HAS_CRYPTOGRAPHY = False
+
+try:
     from ecdsa import SigningKey, VerifyingKey, SECP256k1, BadSignatureError
     from ecdsa.util import sigencode_string, sigdecode_string
+    _HAS_ECDSA = True
+except ImportError:
+    _HAS_ECDSA = False
 
 
 class Wallet:
@@ -66,6 +71,7 @@ class Wallet:
         self._priv_hex = pk_hex
         priv_bytes = binascii.unhexlify(pk_hex)
 
+        self._ecdsa_sk = SigningKey.from_string(priv_bytes, curve=SECP256k1) if _HAS_ECDSA else None
         if _HAS_CRYPTOGRAPHY:
             priv_int = int.from_bytes(priv_bytes, "big")
             self._crypto_priv = ec.derive_private_key(priv_int, ec.SECP256K1())
@@ -73,7 +79,7 @@ class Wallet:
             pn = self._crypto_pub.public_numbers()
             self._pub_bytes = pn.x.to_bytes(32, "big") + pn.y.to_bytes(32, "big")
         else:
-            self.private_key = SigningKey.from_string(priv_bytes, curve=SECP256k1)
+            self.private_key = self._ecdsa_sk
             self.public_key = self.private_key.get_verifying_key()
             self._pub_bytes = self.public_key.to_string()
 
@@ -86,16 +92,11 @@ class Wallet:
         return f"BCT{second_hash[:40]}"
 
     def sign(self, data: str) -> str:
-        """Deterministically sign data with private key using SHA-256 ECDSA (SECP256k1) with canonical Low-S."""
+        """Deterministically sign data with private key using RFC 6979 SHA-256 ECDSA (SECP256k1) with canonical Low-S."""
         msg_bytes = data.encode("utf-8")
-        if _HAS_CRYPTOGRAPHY:
-            der_sig = self._crypto_priv.sign(msg_bytes, ec.ECDSA(hashes.SHA256()))
-            r, s = decode_dss_signature(der_sig)
-            if s > HALF_SECP256K1_N:
-                s = SECP256K1_N - s
-            sig_bytes = r.to_bytes(32, "big") + s.to_bytes(32, "big")
-        else:
-            sig_bytes = self.private_key.sign_deterministic(
+        if self._ecdsa_sk is not None:
+            # RFC 6979 deterministic ECDSA signing (eliminates nonce-reuse key recovery risk)
+            sig_bytes = self._ecdsa_sk.sign_deterministic(
                 msg_bytes,
                 hashfunc=hashlib.sha256,
                 sigencode=sigencode_string,
@@ -106,6 +107,12 @@ class Wallet:
                 if s > HALF_SECP256K1_N:
                     s = SECP256K1_N - s
                     sig_bytes = r.to_bytes(32, "big") + s.to_bytes(32, "big")
+        else:
+            der_sig = self._crypto_priv.sign(msg_bytes, ec.ECDSA(hashes.SHA256()))
+            r, s = decode_dss_signature(der_sig)
+            if s > HALF_SECP256K1_N:
+                s = SECP256K1_N - s
+            sig_bytes = r.to_bytes(32, "big") + s.to_bytes(32, "big")
         return binascii.hexlify(sig_bytes).decode()
 
     def get_public_key_hex(self) -> str:
@@ -124,13 +131,19 @@ class Wallet:
 
 
 def restore_wallet(private_key_hex: str) -> Wallet:
-    """Restore wallet from private key hex."""
-    return Wallet(private_key_hex=private_key_hex)
+    """Restore wallet from private key hex (rejects empty input)."""
+    clean = (private_key_hex or "").strip()
+    if not clean:
+        raise ValueError("Private key hex is required to restore a wallet.")
+    return Wallet(private_key_hex=clean)
 
 
 def restore_wallet_from_mnemonic(mnemonic: str) -> Wallet:
-    """Restore wallet from 12-word mnemonic phrase."""
-    return Wallet(mnemonic=mnemonic)
+    """Restore wallet from 12-word mnemonic phrase (rejects empty input)."""
+    clean = (mnemonic or "").strip()
+    if not clean:
+        raise ValueError("Mnemonic phrase is required to restore a wallet.")
+    return Wallet(mnemonic=clean)
 
 
 def _normalize_uncompressed_pubkey_bytes(public_key_hex: str) -> bytes:

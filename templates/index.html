@@ -18541,7 +18541,9 @@
         let selectedBns = handleSelect ? String(handleSelect.value || '').trim() : '';
         if (selectedBns === 'address') selectedBns = '';
 
-        const canonical = `${currentAccount.address}:${content}`;
+        const canonical = selectedBns
+          ? `SPACE_POST:${currentAccount.address}:${selectedBns}:${content}`
+          : `SPACE_POST:${currentAccount.address}:${content}`;
         const authFields = await buildSignedAuthPayload(canonical);
 
         const { ok, body } = await apiFetch('/space/post', {
@@ -18590,7 +18592,7 @@
       inFlightLikes.add(postId);
       let didOptimisticUpdate = false;
       try {
-        const canonical = `${currentAccount.address}:${postId}`;
+        const canonical = `SPACE_LIKE:${currentAccount.address}:${postId}`;
         let authFields = await buildSignedAuthPayload(canonical);
 
         // Instant Optimistic UX: Immediately reflect heart and count in UI
@@ -18677,7 +18679,9 @@
         let selectedBns = handleSelect ? String(handleSelect.value || '').trim() : '';
         if (selectedBns === 'address' || selectedBns === '__register_bns__' || selectedBns === 'wallet') selectedBns = '';
 
-        const canonical = `${currentAccount.address}:${activeDetailPostId}:${content}`;
+        const canonical = selectedBns
+          ? `SPACE_COMMENT:${currentAccount.address}:${activeDetailPostId}:${selectedBns}:${content}`
+          : `SPACE_COMMENT:${currentAccount.address}:${activeDetailPostId}:${content}`;
         const authFields = await buildSignedAuthPayload(canonical);
         const { ok, body } = await apiFetch('/space/comment', {
           method: 'POST',
@@ -23867,7 +23871,9 @@
       }
 
       try {
-        const canonical = `${currentAccount.address}:${content}`;
+        const canonical = authorBns
+          ? `SPACE_POST:${currentAccount.address}:${authorBns}:${content}`
+          : `SPACE_POST:${currentAccount.address}:${content}`;
         const authFields = await buildSignedAuthPayload(canonical);
 
         const { ok, body } = await apiFetch('/space/post', {

@@ -121,11 +121,30 @@ class ThirdwebService:
                     return {"success": False, "error": "Thirdweb engine operation failed"}
 
             try:
-                safe_stdout = _mask_text(stdout, known_secrets)
-                parsed_out = json.loads(safe_stdout)
+                parsed_out = json.loads(stdout)
                 if not isinstance(parsed_out, dict):
                     return {"success": False, "error": "Unexpected Thirdweb engine response format"}
-                return parsed_out
+                # Sanitize known secrets recursively WITHOUT corrupting legitimate 64-hex transactionHash / blockHash fields
+                _SAFE_HASH_KEYS = {"transactionHash", "transaction_hash", "txHash", "tx_hash", "blockHash", "block_hash", "hash"}
+
+                def _scrub_obj(obj, parent_key: str = ""):
+                    if isinstance(obj, dict):
+                        return {k: _scrub_obj(v, str(k)) for k, v in obj.items()}
+                    if isinstance(obj, list):
+                        return [_scrub_obj(item, parent_key) for item in obj]
+                    if isinstance(obj, str):
+                        val = obj
+                        for s in known_secrets:
+                            if s and len(str(s)) >= 6:
+                                val = val.replace(str(s), "***REDACTED***")
+                        val = re.sub(r"(bearer\s+)[a-zA-Z0-9_\-\.]+", r"\1***REDACTED***", val, flags=re.IGNORECASE)
+                        if parent_key not in _SAFE_HASH_KEYS:
+                            val = re.sub(r"\b0[xX][a-fA-F0-9]{64}\b", "0x***REDACTED_PRIVKEY***", val)
+                            val = re.sub(r"\b[a-fA-F0-9]{64}\b", "***REDACTED_PRIVKEY***", val)
+                        return val
+                    return obj
+
+                return _scrub_obj(parsed_out)
             except Exception:
                 safe_raw = _mask_text(stdout[:200], known_secrets)
                 logger.error(f"Non-JSON Thirdweb CLI output: {safe_raw}")

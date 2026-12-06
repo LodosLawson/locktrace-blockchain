@@ -98,7 +98,12 @@ HEX_64_PATTERN = re.compile(r"^[0-9a-fA-F]{64}$")
 MAX_SPV_DEPTH = 32
 
 
-def fast_verify_spv_proof(target_hash: str, merkle_root: str, proof_steps: List[Tuple[str, str]]) -> bool:
+def fast_verify_spv_proof(
+    target_hash: str,
+    merkle_root: str,
+    proof_steps: List[Tuple[str, str]],
+    tx_count: Optional[int] = None,
+) -> bool:
     """Verifies SPV Merkle inclusion proof in microseconds using Rust engine or Python fallback."""
     t_clean = (target_hash or "").strip().lower()
     r_clean = (merkle_root or "").strip().lower()
@@ -113,7 +118,9 @@ def fast_verify_spv_proof(target_hash: str, merkle_root: str, proof_steps: List[
         return False
 
     if not proof_steps:
-        # In single-transaction blocks, leaf == root (proof path is empty)
+        # Empty proof is ONLY valid for a single-transaction block (tx_count == 1)
+        if tx_count is not None and int(tx_count) != 1:
+            return False
         return t_clean == r_clean
 
     # DoS protection: prevent unbounded proof steps

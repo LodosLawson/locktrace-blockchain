@@ -595,8 +595,8 @@ class LiveOnChainExecutor:
         self._cached_pool_price: Optional[float] = None
         self._cached_pool_price_at: float = 0.0
 
-    def get_live_pool_wbct_price_usd(self, max_age_seconds: float = 45.0) -> float:
-        """v2.27.0: Queries live Uniswap V4 StateView.getSlot0(poolId) for dynamic slippage pricing with safe fallback."""
+    def get_live_pool_wbct_price_usd(self, max_age_seconds: float = 45.0, fail_closed: bool = True) -> Optional[float]:
+        """v2.34.0: Queries live Uniswap V4 StateView.getSlot0(poolId); fails closed (returns None) on RPC/zero-price errors."""
         now = time.time()
         if self._cached_pool_price is not None and (now - self._cached_pool_price_at) < max_age_seconds:
             return self._cached_pool_price
@@ -605,14 +605,17 @@ class LiveOnChainExecutor:
             pool_id_bytes = bytes.fromhex(pool_id_hex[2:] if pool_id_hex.startswith("0x") else pool_id_hex)
             slot0 = self.state_view_contract.functions.getSlot0(pool_id_bytes).call()
             sqrt_price_x96 = int(slot0[0])
+            if sqrt_price_x96 <= 0:
+                logger.warning("[V4 SLOT0 FAIL-CLOSED] Zero sqrtPriceX96 returned; aborting swap pricing.")
+                return None if fail_closed else float(self.config["WBCT_UNIT_PRICE_USD"])
             live_price = compute_wbct_price_from_sqrt_price_x96(sqrt_price_x96)
-            if live_price is not None:
+            if live_price is not None and live_price > 0:
                 self._cached_pool_price = live_price
                 self._cached_pool_price_at = now
                 return live_price
         except Exception as e:
-            logger.debug(f"[V4 SLOT0 FALLBACK] Canlı havuz fiyatı okunamadı ({type(e).__name__}); varsayılan fiyat kullanılıyor.")
-        return float(self.config["WBCT_UNIT_PRICE_USD"])
+            logger.warning(f"[V4 SLOT0 FAIL-CLOSED] Canlı havuz fiyatı okunamadı ({type(e).__name__}); işlem iptal ediliyor.")
+        return None if fail_closed else float(self.config["WBCT_UNIT_PRICE_USD"])
 
     def check_permit2_allowance(self, owner: str, token_addr: str, required_raw_amount: int) -> Tuple[bool, str]:
         """v2.27.1: Verifies both ERC-20 -> Permit2 allowance and Permit2 -> Universal Router allowance & expiration."""
@@ -799,8 +802,17 @@ class LiveOnChainExecutor:
         account = Account.from_key(key)
 
         try:
+            if live_price is None or live_price <= 0:
+                logger.warning("[FAIL-CLOSED] Canlı havuz fiyatı yok; swap iptal edildi.")
+                return False
+            # Avoid queuing behind stuck pending nonces on the selected wallet
+            confirmed_nonce = self.w3.eth.get_transaction_count(address, "latest")
+            pending_nonce = self.w3.eth.get_transaction_count(address, "pending")
+            if pending_nonce > confirmed_nonce:
+                logger.warning(f"[STUCK NONCE GUARD] {name} has {pending_nonce - confirmed_nonce} pending tx(s); skipping cycle.")
+                return False
             calldata = self.build_v4_swap_calldata(action, wbct_amount, address, live_price_usd=live_price)
-            nonce = self.w3.eth.get_transaction_count(address, "pending")
+            nonce = confirmed_nonce
             max_fee = int(gas_price * 1.5)
             priority_fee = min(max_fee, max(1_000_000, int(gas_price * 0.1)))
             tx = {
@@ -833,7 +845,8 @@ class LiveOnChainExecutor:
                 f"Parça {slice_info['slice_no']}/{slice_info['slice_total']} | "
                 f"{action} ({wbct_amount:.2f} wBCT / ${usd_amount:.4f}) | Tx: {tx_hex}"
             )
-            rc = self.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=45)
+            # Wait timeout >= swap deadline (120s) + 15s buffer so mined swaps are never misclassified as timed out
+            rc = self.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=135)
             if rc.get("status") == 1:
                 self.daily_tx_count += 1
                 logger.info(
@@ -843,8 +856,10 @@ class LiveOnChainExecutor:
             logger.error(f"[AMM POOL SWAP REVERTED] Tx status 0: {tx_hex}")
             return False
         except Exception as e:
-            # Private key asla loglanmaz
-            logger.error(f"[ON-CHAIN ERROR] {name} işlem hatası: {type(e).__name__}: {str(e)[:160]}")
+            # Private key ve RPC URL/API key asla loglanmaz
+            safe_err = re.sub(r"https?://[^\s'\"]+", "[RPC_URL_REDACTED]", str(e))
+            safe_err = re.sub(r"\b0?[xX]?[0-9a-fA-F]{64}\b", "[HEX64_REDACTED]", safe_err)
+            logger.error(f"[ON-CHAIN ERROR] {name} işlem hatası: {type(e).__name__}: {safe_err[:160]}")
             return False
 
 

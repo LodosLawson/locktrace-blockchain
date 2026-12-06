@@ -270,7 +270,7 @@ def verify_evm_burn_receipt(
     return True, "Verified", matched_event
 
 _TRANSIENT_BRIDGE_MARKERS = (
-    "pending", "mempool", "not yet", "confirmation", "reorg security",
+    "pending", "mempool", "not yet", "confirmation", "reorg",
     "network_error", "timeout", "timed out", "rpc", "connect",
     "insufficient locked balance", "bekleniyor",
 )

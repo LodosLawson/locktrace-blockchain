@@ -140,7 +140,21 @@ class SQLiteStorage:
                     miner_address TEXT NOT NULL,
                     block_index INTEGER NOT NULL,
                     block_hash TEXT NOT NULL,
+                    node_id TEXT NOT NULL DEFAULT '',
+                    timestamp_str TEXT NOT NULL DEFAULT '',
+                    signature TEXT NOT NULL DEFAULT '',
                     PRIMARY KEY (miner_address, block_index, block_hash)
+                );
+            """)
+            # Backward-compatible migration for existing attestation_ledger tables
+            att_cols = {r["name"] for r in conn.execute("PRAGMA table_info(attestation_ledger);").fetchall()}
+            for col_name in ("node_id", "timestamp_str", "signature"):
+                if col_name not in att_cols:
+                    conn.execute(f"ALTER TABLE attestation_ledger ADD COLUMN {col_name} TEXT NOT NULL DEFAULT '';")
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS mempool_tombstones (
+                    tx_hash TEXT PRIMARY KEY,
+                    removed_at REAL NOT NULL
                 );
             """)
             conn.execute("""
@@ -815,8 +829,8 @@ class SQLiteStorage:
                 conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('state_revision', ?);", (str(next_rev),))
                 inserted = True
             cnt_row = conn.execute(
-                "SELECT COUNT(DISTINCT miner_address) AS cnt FROM block_attestations WHERE block_index = ?;",
-                (int(block_index),),
+                "SELECT COUNT(DISTINCT miner_address) AS cnt FROM block_attestations WHERE block_index = ? AND LOWER(block_hash) = LOWER(?);",
+                (int(block_index), str(block_hash)),
             ).fetchone()
             conn.execute("COMMIT;")
             return inserted, int(cnt_row["cnt"]) if cnt_row else 0
@@ -838,8 +852,36 @@ class SQLiteStorage:
         finally:
             conn.close()
 
-    def record_validator_attestation(self, miner_address: str, block_index: int, block_hash: str) -> List[str]:
-        """F-03: Persist every (wallet, height, hash) a validator signed; returns previously signed hashes for that height."""
+    def get_validator_attestation_proofs(self, miner_address: str, block_index: int) -> List[dict]:
+        """Read-only lookup of signed attestation proofs previously recorded for equivocation evidence."""
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                "SELECT node_id, block_hash, timestamp_str, signature FROM attestation_ledger WHERE miner_address = ? AND block_index = ?;",
+                (str(miner_address), int(block_index)),
+            ).fetchall()
+            return [
+                {
+                    "node_id": r["node_id"],
+                    "block_hash": r["block_hash"],
+                    "timestamp": r["timestamp_str"],
+                    "signature": r["signature"],
+                }
+                for r in rows if r["signature"]
+            ]
+        finally:
+            conn.close()
+
+    def record_validator_attestation(
+        self,
+        miner_address: str,
+        block_index: int,
+        block_hash: str,
+        node_id: str = "",
+        timestamp_str: str = "",
+        signature: str = "",
+    ) -> List[str]:
+        """F-03: Persist every (wallet, height, hash, proof) a validator signed; returns previously signed hashes for that height."""
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE;")
@@ -848,8 +890,19 @@ class SQLiteStorage:
                 (str(miner_address), int(block_index)),
             ).fetchall()]
             conn.execute(
-                "INSERT OR IGNORE INTO attestation_ledger (miner_address, block_index, block_hash) VALUES (?, ?, ?);",
-                (str(miner_address), int(block_index), str(block_hash).lower()),
+                """
+                INSERT OR IGNORE INTO attestation_ledger (
+                    miner_address, block_index, block_hash, node_id, timestamp_str, signature
+                ) VALUES (?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    str(miner_address),
+                    int(block_index),
+                    str(block_hash).lower(),
+                    str(node_id or ""),
+                    str(timestamp_str or ""),
+                    str(signature or ""),
+                ),
             )
             conn.execute("COMMIT;")
             return prev
@@ -857,6 +910,40 @@ class SQLiteStorage:
             if conn.in_transaction:
                 conn.execute("ROLLBACK;")
             raise
+        finally:
+            conn.close()
+
+    def save_mempool_tombstones(self, tx_hashes: List[str], ttl_seconds: float = 3600.0) -> None:
+        """Persists removed/evicted mempool tx hashes with TTL pruning so stale workers cannot re-admit them."""
+        if not tx_hashes:
+            return
+        now = time.time()
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            conn.execute("DELETE FROM mempool_tombstones WHERE removed_at < ?;", (now - float(ttl_seconds),))
+            conn.executemany(
+                "INSERT OR REPLACE INTO mempool_tombstones (tx_hash, removed_at) VALUES (?, ?);",
+                [(str(h).lower(), now) for h in tx_hashes if h],
+            )
+            conn.execute("COMMIT;")
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+            raise
+        finally:
+            conn.close()
+
+    def load_mempool_tombstones(self, ttl_seconds: float = 3600.0) -> set:
+        """Loads active mempool tombstone hashes within TTL."""
+        cutoff = time.time() - float(ttl_seconds)
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                "SELECT tx_hash FROM mempool_tombstones WHERE removed_at >= ?;",
+                (cutoff,),
+            ).fetchall()
+            return {r["tx_hash"] for r in rows}
         finally:
             conn.close()
 

@@ -222,7 +222,23 @@ class PushNotificationService:
             else:
                 self.vapid_obj = Vapid()
                 self.vapid_obj.generate_keys()
-                self.vapid_obj.save_key(self.vapid_key_path)
+                # Atomic 0600 key file creation to prevent world-readable window on POSIX hosts
+                tmp_path = f"{self.vapid_key_path}.tmp.{os.getpid()}"
+                try:
+                    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                    os.close(fd)
+                    self.vapid_obj.save_key(tmp_path)
+                    try:
+                        os.chmod(tmp_path, 0o600)
+                    except Exception:
+                        pass
+                    os.replace(tmp_path, self.vapid_key_path)
+                finally:
+                    if os.path.exists(tmp_path):
+                        try:
+                            os.unlink(tmp_path)
+                        except Exception:
+                            pass
                 try:
                     os.chmod(self.vapid_key_path, 0o600)
                 except Exception:

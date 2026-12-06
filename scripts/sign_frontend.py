@@ -216,6 +216,9 @@ def sign_release(version: str, key_file: str):
     node_sha256 = ""
     if os.path.exists(node_runner_path):
         node_bytes = canonical_file_bytes(node_runner_path)
+        # Ensure node_runner.py is persisted with canonical LF line endings so VPS SHA-256 matches exactly
+        with open(node_runner_path, "wb") as nf_out:
+            nf_out.write(node_bytes)
         node_sha256 = hashlib.sha256(node_bytes).hexdigest()
         node_payload = f"LOCKTRACE_NODE_RELEASE:{version}:{node_sha256}"
         node_sig = signer.sign(node_payload)
@@ -258,7 +261,7 @@ if __name__ == "__main__":
         default=os.path.expanduser("~/.locktrace/release_signing_key.json"),
         help="Path to Release Authority private key JSON",
     )
-    parser.add_argument("--verify-only", action="store_true", help="Verify local frontend without signing")
+    parser.add_argument("--verify-only", "--verify", dest="verify_only", action="store_true", help="Verify local frontend without signing")
     args = parser.parse_args()
 
     if args.verify_only:

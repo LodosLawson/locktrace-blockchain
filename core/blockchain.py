@@ -205,7 +205,7 @@ class Transaction:
             self.signature = str(signature)
         else:
             self.signature = ""
-        self.timestamp = timestamp or time.time()
+        self.timestamp = float(timestamp) if timestamp is not None else time.time()
         self.tx_type = tx_type
         self.extra_data = extra_data or {}
         self._cached_hash: str = ""
@@ -366,7 +366,7 @@ class Block:
         self.index = index
         self.transactions = transactions
         self.previous_hash = previous_hash
-        self.timestamp = timestamp or time.time()
+        self.timestamp = float(timestamp) if timestamp is not None else time.time()
         self.nonce = nonce
         self.miner = miner or "Genesis-Validator"
         self.version = int(version)
@@ -485,8 +485,14 @@ class Block:
 
     def to_dict(self) -> dict:
         att_cnt = getattr(self, "attestations_count", 0)
+        is_fin = bool(getattr(self, "finalized", False))
         cached = getattr(self, "_cached_dict", None)
-        if cached is not None and cached.get("attestations_count") == att_cnt and cached.get("hash") == self.hash:
+        if (
+            cached is not None
+            and cached.get("attestations_count") == att_cnt
+            and cached.get("finalized") == is_fin
+            and cached.get("hash") == self.hash
+        ):
             return cached
         d = {
             "index": self.index,
@@ -4664,15 +4670,32 @@ class Blockchain:
             stakers.sort(key=lambda x: (-x["staked_amount"], x["address"]))
             return stakers
 
+    def _is_validator_slashed(self, address: str) -> bool:
+        """Unified slashing check covering both local DB slashed_validators and confirmed on-chain validator_slash txs."""
+        clean = normalize_bct_address(address)
+        if not clean:
+            return False
+        if clean in self.slashed_validators:
+            return True
+        self._ensure_ledger_index()
+        if clean in self._confirmed_slashed_validators:
+            return True
+        if clean in {normalize_bct_address(a) for a in getattr(Config, "SLASHED_MALICIOUS_VALIDATORS", [])}:
+            return True
+        return False
+
     def is_active_validator(self, address: str) -> bool:
         """
-        Returns True if the address has locked >= MIN_VALIDATOR_STAKE in VALIDATOR_STAKE_VAULT
+        Returns True if the address has locked >= MIN_VALIDATOR_STAKE (confirmed on-chain) in VALIDATOR_STAKE_VAULT
         and is an active registered node or committee validator.
         """
         clean = normalize_bct_address(address)
-        if not clean or clean in self.slashed_validators:
+        if not clean or self._is_validator_slashed(clean):
             return False
-        staked = self.get_validator_stake(clean)
+        try:
+            staked = self.get_validator_stake(clean, confirmed_only=True)
+        except TypeError:
+            staked = self.get_validator_stake(clean)
         if staked < MIN_VALIDATOR_STAKE:
             return False
         with self.lock:
@@ -4681,11 +4704,12 @@ class Blockchain:
                 for n in self.nodes.values()
             )
 
-    def get_validator_stake(self, address: str) -> float:
+    def get_validator_stake(self, address: str, confirmed_only: bool = False) -> float:
         """
         Returns the active on-chain BCT amount locked by the validator in VALIDATOR_STAKE_VAULT.
         Uses the O(1) incremental confirmed stake index (`_confirmed_stakes_map`), bounded by
-        the confirmed balance of VALIDATOR_STAKE_VAULT, plus any mempool stake minus any pending unstake.
+        the confirmed balance of VALIDATOR_STAKE_VAULT, plus any mempool stake minus any pending unstake
+        (unless `confirmed_only=True`, which excludes unconfirmed mempool stakes).
         """
         clean = normalize_bct_address(address)
         if not clean:
@@ -4697,11 +4721,12 @@ class Blockchain:
                 staked_u = 0
             else:
                 staked_u = min(int(self._confirmed_stakes_map.get(clean, 0)), vault_units)
-            for tx in self.pending_transactions:
-                if tx.receiver == VALIDATOR_STAKE_VAULT_ADDRESS and normalize_bct_address(tx.sender) == clean and tx.tx_type == "validator_stake":
-                    staked_u += _to_units(tx.amount)
-                elif tx.sender == VALIDATOR_STAKE_VAULT_ADDRESS and normalize_bct_address(tx.receiver) == clean and tx.tx_type == "validator_unstake":
-                    staked_u -= _to_units(tx.amount)
+            if not confirmed_only:
+                for tx in self.pending_transactions:
+                    if tx.receiver == VALIDATOR_STAKE_VAULT_ADDRESS and normalize_bct_address(tx.sender) == clean and tx.tx_type == "validator_stake":
+                        staked_u += _to_units(tx.amount)
+                    elif tx.sender == VALIDATOR_STAKE_VAULT_ADDRESS and normalize_bct_address(tx.receiver) == clean and tx.tx_type == "validator_unstake":
+                        staked_u -= _to_units(tx.amount)
             staked = float(Decimal(max(0, staked_u)) / Decimal(ATOMIC_UNIT))
             if clean in self.slashed_validators:
                 try:
@@ -5989,10 +6014,13 @@ class Blockchain:
 
                 diff = self.get_current_difficulty()
                 blk_ver = 3 if expected_idx >= V3_CONSENSUS_HEIGHT else 2
+                prev_ts = float(self.chain[-1].timestamp) if self.chain else 0.0
+                clamped_ts = max(time.time(), prev_ts + 0.001) if self.chain else time.time()
                 candidate_block = Block(
                     index=expected_idx,
                     transactions=block_txs,
                     previous_hash=expected_prev,
+                    timestamp=clamped_ts,
                     miner=clean_miner or "Genesis-Validator",
                     version=blk_ver,
                 )
@@ -6049,7 +6077,7 @@ class Blockchain:
             if not is_valid_bct_address(clean_miner) or clean_miner.upper() in (TREASURY_ADDRESS, "GENESIS_VAULT"):
                 return False, "Invalid miner wallet address.", None
 
-            if clean_miner in self.slashed_validators:
+            if self._is_validator_slashed(clean_miner):
                 return False, "Slashed validator address cannot produce blocks or earn rewards.", None
 
             if not self.is_active_validator(clean_miner):
@@ -6085,8 +6113,18 @@ class Blockchain:
                         "difficulty": diff,
                     }
 
-            template_ts = round(time.time(), 3)
+            prev_ts = float(self.chain[-1].timestamp) if self.chain else 0.0
+            template_ts = round(max(time.time(), prev_ts + 0.001) if self.chain else time.time(), 3)
             user_txs = list(self._filter_valid_mempool_transactions_for_block()[:100])
+            if not user_txs:
+                if getattr(self, "_removed_mempool_hashes", None):
+                    self._save_state()
+                return False, "No valid transactions remaining in mempool.", {
+                    "empty": True,
+                    "block_index": block_index,
+                    "previous_hash": prev_hash,
+                    "difficulty": diff,
+                }
             reward_txs, breakdown = self._build_reward_transactions(
                 user_txs, clean_miner, block_index, fixed_timestamp=template_ts
             )
@@ -6680,9 +6718,16 @@ class Blockchain:
                     self.pending_transactions = kept_pending
                     if hasattr(self, "_removed_mempool_hashes"):
                         self._removed_mempool_hashes.extend(purged_hashes)
-                # v2.32.0 / v2.33.0: If prior signed attestation proof is available and validator has positive
-                # confirmed stake with no pending/on-chain slash yet, automatically enqueue on-chain validator_slash tx!
+                # v2.32.0 / v2.34.0: Fall back to persisted SQLite attestation_ledger proofs if in-memory cache was cleared on restart
                 prior_ev = self._attestation_proofs.get((clean_miner, block_index))
+                if not prior_ev or prior_ev.get("block_hash") == clean_hash:
+                    try:
+                        for row_ev in storage.get_validator_attestation_proofs(clean_miner, block_index):
+                            if row_ev.get("block_hash") and row_ev.get("block_hash").lower() != clean_hash.lower():
+                                prior_ev = row_ev
+                                break
+                    except Exception:
+                        pass
                 cur_ev = {"node_id": clean_id, "block_hash": clean_hash, "timestamp": ts_str, "signature": signature}
                 already_pending_slash = any(
                     t.tx_type == "validator_slash"
@@ -6726,12 +6771,18 @@ class Blockchain:
             if canonical_hash != clean_hash:
                 prior_hashes = [h.lower() for h in storage.get_validator_attestations(clean_miner, block_index)]
                 if canonical_hash in prior_hashes:
-                    storage.record_validator_attestation(clean_miner, block_index, clean_hash)
+                    storage.record_validator_attestation(
+                        clean_miner, block_index, clean_hash,
+                        node_id=clean_id, timestamp_str=ts_str, signature=signature,
+                    )
                     _slash_validator(canonical_hash, clean_hash)
                     return False, f"Equivocation detected on block #{block_index}! Validator stake has been slashed.", None
                 return False, "Block hash mismatch against canonical chain! (Fork or corrupted data)", None
 
-            prev_hashes = storage.record_validator_attestation(clean_miner, block_index, clean_hash)
+            prev_hashes = storage.record_validator_attestation(
+                clean_miner, block_index, clean_hash,
+                node_id=clean_id, timestamp_str=ts_str, signature=signature,
+            )
             conflicting = [h for h in prev_hashes if h.lower() != clean_hash.lower()]
             if conflicting:
                 _slash_validator(conflicting[0], clean_hash)
@@ -7554,6 +7605,12 @@ class Blockchain:
         client_ip: str = "",
         require_auth_for_new: bool = False,
     ) -> dict:
+        # Perform DNS / peer endpoint safety check OUTSIDE self.lock to prevent holding global lock during DNS latency
+        prechecked_endpoint = self._sanitize_node_field(endpoint, 120)
+        if prechecked_endpoint and prechecked_endpoint.lower().startswith(("http://", "https://")):
+            if not self._is_safe_peer_endpoint(prechecked_endpoint):
+                prechecked_endpoint = "p2p-client"
+
         with self.lock:
             self._load_state()
             raw_id = re.sub(r'[^a-zA-Z0-9._-]', '', (node_id or "").strip())[:64]
@@ -7561,10 +7618,15 @@ class Blockchain:
 
             existing = self.nodes.get(clean_id)
             if existing and existing.get("is_genesis"):
+                if require_auth_for_new:
+                    raise PermissionError("Genesis node identity cannot be modified externally.")
                 existing["last_seen"] = time.time()
                 existing["block_height"] = len(self.chain)
                 self._get_storage().save_nodes_only(self.nodes)
-                return dict(existing)
+                pub_genesis = dict(existing)
+                pub_genesis.pop("owner_public_key", None)
+                pub_genesis.pop("client_ip", None)
+                return pub_genesis
 
             clean_miner = normalize_bct_address(miner_address)
             if clean_miner and not is_valid_bct_address(clean_miner):
@@ -7619,10 +7681,7 @@ class Blockchain:
             }
 
             safe_name = self._sanitize_node_field(name, 64)
-            safe_endpoint = self._sanitize_node_field(endpoint, 120)
-            if safe_endpoint and safe_endpoint.lower().startswith(("http://", "https://")):
-                if not self._is_safe_peer_endpoint(safe_endpoint):
-                    safe_endpoint = "p2p-client"
+            safe_endpoint = prechecked_endpoint
             safe_role = self._sanitize_node_field(role, 48)
             safe_location = self._sanitize_node_field(location, 64)
             safe_version = self._sanitize_node_field(version, 24)
@@ -7663,7 +7722,10 @@ class Blockchain:
             self.nodes[clean_id] = node_info
             self._prune_stale_nodes_locked(time.time())
             self._get_storage().save_nodes_only(self.nodes)
-            return dict(node_info)
+            public_copy = dict(node_info)
+            public_copy.pop("owner_public_key", None)
+            public_copy.pop("client_ip", None)
+            return public_copy
 
     def _prune_stale_nodes_locked(self, now: float) -> int:
         """Write-path stale node cleanup (> 600s inactive), safely beyond 90s/180s active validator windows."""
@@ -10693,23 +10755,47 @@ class Blockchain:
             if k not in ("GENESIS_VAULT", "GENESIS")
         }
 
+    def _build_state_root_payload(
+        self,
+        balances: dict,
+        wallets: dict,
+        bns: dict,
+        stakes: Optional[dict] = None,
+        burned_wallets: Optional[list] = None,
+        slashed_validators: Optional[list] = None,
+    ) -> dict:
+        sorted_balances = sorted((k, round(float(v), 8)) for k, v in balances.items())
+        sorted_wallets = sorted((k, int(w.get("nonce", 0))) for k, w in wallets.items() if isinstance(w, dict))
+        sorted_bns = sorted((k, str(v.get("owner", ""))) for k, v in bns.items() if isinstance(v, dict))
+        sorted_stakes = sorted((str(k), int(v)) for k, v in (stakes or {}).items() if int(v) > 0)
+        sorted_burned = sorted({normalize_bct_address(str(a)) for a in (burned_wallets or []) if a})
+        sorted_slashed = sorted({normalize_bct_address(str(a)) for a in (slashed_validators or []) if a})
+        return {
+            "balances": sorted_balances,
+            "wallets": sorted_wallets,
+            "bns": sorted_bns,
+            "stakes": sorted_stakes,
+            "burned_wallets": sorted_burned,
+            "slashed_validators": sorted_slashed,
+        }
+
     def compute_state_root(self) -> str:
         """
-        Computes deterministic SHA-256 state root over canonical confirmed balances, nonces, and BNS records.
-        Guarantees zero-trust state integrity across all decentralized nodes.
+        Computes deterministic SHA-256 state root over canonical confirmed balances, nonces, BNS records,
+        validator stakes, burned wallets, and slashed validators.
         """
         with self.lock:
             self._load_state()
+            self._ensure_ledger_index()
             canonical_bals = self._canonical_confirmed_balances()
-            sorted_balances = sorted((k, round(float(v), 8)) for k, v in canonical_bals.items())
-            sorted_wallets = sorted((k, int(w.get("nonce", 0))) for k, w in self.wallets.items() if isinstance(w, dict))
-            sorted_bns = sorted((k, str(v.get("owner", ""))) for k, v in self.bns_records.items() if isinstance(v, dict))
-
-            payload = {
-                "balances": sorted_balances,
-                "wallets": sorted_wallets,
-                "bns": sorted_bns,
-            }
+            payload = self._build_state_root_payload(
+                balances=canonical_bals,
+                wallets=self.wallets,
+                bns=self.bns_records,
+                stakes=self._confirmed_stakes_map,
+                burned_wallets=list(self._confirmed_burned_wallets),
+                slashed_validators=list(self._confirmed_slashed_validators),
+            )
             canonical_bytes = json.dumps(payload, sort_keys=True).encode("utf-8")
             return hashlib.sha256(canonical_bytes).hexdigest()
 
@@ -10825,15 +10911,14 @@ class Blockchain:
             if total_non_genesis_units > max_supply_units:
                 return False, "Snapshot rejected: circulating balances exceed TOTAL_SUPPLY."
 
-            sorted_balances = sorted((k, round(float(v), 8)) for k, v in sanitized_balances.items())
-            sorted_wallets = sorted((k, int(w.get("nonce", 0))) for k, w in wallets.items() if isinstance(w, dict))
-            sorted_bns = sorted((k, str(v.get("owner", ""))) for k, v in bns.items() if isinstance(v, dict))
-
-            payload = {
-                "balances": sorted_balances,
-                "wallets": sorted_wallets,
-                "bns": sorted_bns,
-            }
+            payload = self._build_state_root_payload(
+                balances=sanitized_balances,
+                wallets=wallets,
+                bns=bns,
+                stakes=snapshot_data.get("stakes") or {},
+                burned_wallets=snapshot_data.get("burned_wallets") or [],
+                slashed_validators=snapshot_data.get("slashed_validators") or [],
+            )
             calc_root = hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
             if calc_root != declared_root:
@@ -10861,10 +10946,14 @@ class Blockchain:
                 na = normalize_bct_address(str(a))
                 if na:
                     merged_slashed.add(na)
-            merged_stakes = dict(self._confirmed_stakes_map)
+            # Replace (do not union-keep stale stakes) when snapshot provides authoritative stakes map
+            if "stakes" in snapshot_data and isinstance(snapshot_data.get("stakes"), dict):
+                merged_stakes = {}
+            else:
+                merged_stakes = dict(self._confirmed_stakes_map)
             for a, u in (snapshot_data.get("stakes") or {}).items():
                 na = normalize_bct_address(str(a))
-                if na and int(u) >= 0:
+                if na and int(u) > 0:
                     merged_stakes[na] = int(u)
             merged_stake_ts = dict(getattr(self, "_confirmed_stake_timestamps", {}))
             for a, tsv in (snapshot_data.get("stake_timestamps") or {}).items():
@@ -10928,5 +11017,6 @@ class Blockchain:
                 tip_hash,
                 tuple(tx.hash() for tx in self.pending_transactions),
             )
+            self._load_in_memory_bns_index()
             self._save_state()
             return True, "Verified state snapshot applied successfully."

@@ -7,6 +7,9 @@ pub fn compute_merkle_root(tx_hashes: &[String]) -> Result<String, String> {
     if tx_hashes.is_empty() {
         return Ok("0".repeat(64));
     }
+    if tx_hashes.len() > 50_000 {
+        return Err(format!("Merkle tree leaf count ({}) exceeds maximum bound (50000)", tx_hashes.len()));
+    }
 
     let mut clean = Vec::with_capacity(tx_hashes.len());
     let mut unique_check = HashSet::with_capacity(tx_hashes.len());

@@ -6,6 +6,7 @@ After=network.target
 Type=simple
 User=bct-mm
 Group=bct-mm
+UMask=0077
 WorkingDirectory=/opt/blockchaint
 EnvironmentFile=/etc/locktrace-mm/bot_secrets.env
 NoNewPrivileges=true

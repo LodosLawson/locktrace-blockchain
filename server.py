@@ -207,8 +207,14 @@ def get_client_ip() -> str:
 
 
 def check_rate_limit(scope: str, limit: int, window_seconds: int = 60) -> bool:
-    ip = get_client_ip()
+    ip = _normalize_rate_limit_ip(get_client_ip())
     return rate_limiter.allow(f"{scope}:{ip}", limit, window_seconds)
+
+
+def get_json_object() -> dict:
+    """Safely parses JSON request body and guarantees a dict (prevents AttributeError on JSON list/scalar)."""
+    payload = request.get_json(silent=True)
+    return payload if isinstance(payload, dict) else {}
 
 
 def check_wallet_cooldown(wallet: str, action: str) -> Optional[Tuple[bool, str, int]]:
@@ -256,10 +262,13 @@ def safe_float(val, default: Optional[float] = None) -> Optional[float]:
 
 
 def safe_int(val, default: int = 0, min_val: Optional[int] = None, max_val: Optional[int] = None) -> int:
-    try:
-        num = int(val)
-    except (ValueError, TypeError):
+    if isinstance(val, bool):
         num = default
+    else:
+        try:
+            num = int(val)
+        except (ValueError, TypeError, OverflowError):
+            num = default
     if min_val is not None:
         num = max(min_val, num)
     if max_val is not None:
@@ -353,13 +362,27 @@ def resolve_authenticated_action(data: dict, expected_address: str, canonical_pa
 
         if (require_nonce or client_nonce is not None) and hasattr(blockchain, "_pending_auth_nonces"):
             norm_sig = client_sig[2:].lower() if client_sig.startswith(("0x", "0X")) else client_sig.lower()
+            now_nonce_ts = time.time()
             with blockchain.lock:
+                ts_map = getattr(blockchain, "_pending_auth_nonce_ts", None)
+                if ts_map is None:
+                    ts_map = {}
+                    blockchain._pending_auth_nonce_ts = ts_map
+                # TTL-prune stale auth nonces older than 600s
+                if ts_map and (len(blockchain._pending_auth_nonces) > 256):
+                    cutoff_ts = now_nonce_ts - 600.0
+                    stale_sigs = [k for k, t in list(ts_map.items()) if t < cutoff_ts]
+                    for k_old in stale_sigs:
+                        blockchain._pending_auth_nonces.pop(k_old, None)
+                        ts_map.pop(k_old, None)
                 if len(blockchain._pending_auth_nonces) > 10000:
                     # Evict oldest half instead of wiping all in-flight nonces
                     drop_n = len(blockchain._pending_auth_nonces) // 2
                     for k_old in list(blockchain._pending_auth_nonces.keys())[:drop_n]:
                         blockchain._pending_auth_nonces.pop(k_old, None)
+                        ts_map.pop(k_old, None)
                 blockchain._pending_auth_nonces[norm_sig] = expected_nonce
+                ts_map[norm_sig] = now_nonce_ts
 
         return True, 200, "", client_sig, pub_hex, signed_payload
 
@@ -399,7 +422,9 @@ def _is_tor_exit_ip(ip: str) -> bool:
                     _TOR_EXIT_MTIME = mt
         except Exception:
             pass
-    return ip in _TOR_EXIT_SET
+    norm_ip = _normalize_rate_limit_ip(ip)
+    raw_clean = (ip or "").strip()
+    return (raw_clean in _TOR_EXIT_SET) or (norm_ip in _TOR_EXIT_SET)
 
 
 def _normalize_rate_limit_ip(ip: str) -> str:
@@ -533,15 +558,16 @@ def after_request(response):
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=(self)"
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-hdwc6rEXhuYggfeiY9EpkSomih+a/6jEWW5yglRGVsc=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' 'sha256-wdV8+8Ffiizc3NSIB1QIVPar/q4e8a5g3FUDWm5g43g='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
         "connect-src 'self' https://bloctag.space https://www.bloctag.space https://locktrace.space https://www.locktrace.space https://basescan.org https://mainnet.base.org https://base-rpc.publicnode.com https://*.api.cx.metamask.io wss://*.api.cx.metamask.io https://*.rpc.thirdweb.com https://*.thirdweb.com wss://*.thirdweb.com https://api.coinbase.com https://api.geckoterminal.com https://api.dexscreener.com http://127.0.0.1:* http://localhost:*; "
+        "frame-src 'self' https://dexscreener.com https://*.dexscreener.com https://www.geckoterminal.com https://geckoterminal.com; "
         "frame-ancestors 'self'; "
         "base-uri 'self'; "
         "form-action 'self';"
@@ -1101,10 +1127,24 @@ _stats_cache = {"key": None, "ts": 0.0, "data": None}
 _stats_cache_lock = threading.Lock()
 
 
+_health_solvency_cache = {"key": None, "ts": 0.0, "ok": True, "neg": []}
+_health_solvency_lock = threading.Lock()
+
+
 @app.route("/api/v1/health", methods=["GET"])
 def api_health():
     check = _inspect_local_frontend_integrity()
-    sol_ok, _sol_neg = blockchain.check_solvency_quick()
+    tip_key = (len(blockchain.chain), blockchain.chain[-1].hash if blockchain.chain else "")
+    now_h = time.time()
+    with _health_solvency_lock:
+        if _health_solvency_cache["key"] == tip_key and (now_h - _health_solvency_cache["ts"]) < 5.0:
+            sol_ok = _health_solvency_cache["ok"]
+        else:
+            sol_ok, _sol_neg = blockchain.check_solvency_quick()
+            _health_solvency_cache["key"] = tip_key
+            _health_solvency_cache["ts"] = now_h
+            _health_solvency_cache["ok"] = sol_ok
+            _health_solvency_cache["neg"] = _sol_neg
     return api_response(True, data={
         "status": "healthy",
         "version": Config.PROTOCOL_VERSION,
@@ -1593,7 +1633,7 @@ def api_create_wallet():
     if not check_rate_limit("wallet_create_min", limit=5, window_seconds=60) or not check_rate_limit("wallet_create_hr", limit=20, window_seconds=3600):
         return api_response(False, message="Wallet creation rate limit reached. Please try again later.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     ip = get_client_ip()
 
     # Enforce API-level human verification (blocks blind direct-API bot scripts)
@@ -1625,18 +1665,22 @@ def api_create_wallet():
                 if allow_bonus:
                     _WALLET_BONUS_IP_HISTORY.setdefault(norm_ip, []).append(now_reserve)
 
+            existed_before = client_address in blockchain.wallets
+            bal_before = blockchain.get_balance(client_address)
             success, message = blockchain.register_wallet(client_address, client_pubkey, grant_welcome_bonus=allow_bonus)
             if success:
+                bal_after = blockchain.get_balance(client_address)
+                bonus_actually_granted = bool(allow_bonus and (not existed_before) and (bal_after > bal_before))
                 with _HUMAN_CHALLENGE_LOCK:
                     _WALLET_CREATE_IP_HISTORY.setdefault(norm_ip, []).append(time.time())
-                final_msg = message if allow_bonus else "Wallet registered! Free 1.00 BCT welcome bonus is limited to 1 per IP every 24h to prevent abuse."
-                logger.info(f"Non-Custodial Account Registered: {client_address} (ip={norm_ip}, bonus={allow_bonus})")
+                final_msg = message if bonus_actually_granted else (message if existed_before else "Wallet registered! Free 1.00 BCT welcome bonus is limited to 1 per IP every 24h to prevent abuse.")
+                logger.info(f"Non-Custodial Account Registered: {client_address} (ip={norm_ip}, bonus={bonus_actually_granted})")
                 return api_response(True, message=final_msg, data={
                     "address": client_address,
                     "public_key": client_pubkey,
-                    "balance": blockchain.get_balance(client_address),
+                    "balance": bal_after,
                     "nonce": blockchain.get_account_nonce(client_address),
-                    "welcome_bonus_granted": allow_bonus,
+                    "welcome_bonus_granted": bonus_actually_granted,
                 }, status=201)
             if allow_bonus:
                 with _HUMAN_CHALLENGE_LOCK:
@@ -1662,26 +1706,26 @@ def api_import_wallet():
     if not check_rate_limit("wallet_import", limit=15, window_seconds=60):
         return api_response(False, message="Too many import attempts. Please wait 1 minute.", status=429)
 
-    data = request.get_json(silent=True) or {}
-    client_address = str(data.get("address", "") or "").strip()
+    data = get_json_object()
+    client_address = normalize_bct_address(str(data.get("address", "") or "").strip())
     client_pubkey = str(data.get("public_key", "") or "").strip()
     mnemonic_phrase = str(data.get("mnemonic", "") or "").strip()
     private_key_hex = str(data.get("private_key", "") or "").strip()
 
     try:
-        # Zero-Knowledge Client-Side Key Import (secrets stay in browser!)
+        # Zero-Knowledge Client-Side Key Import (secrets stay in browser! Read-only for unknown addresses)
         if client_address and client_pubkey and not mnemonic_phrase and not private_key_hex:
             if public_key_to_address(client_pubkey) != client_address:
                 return api_response(False, message="Public key does not match wallet address.", status=400)
-            # Never mint free Treasury welcome bonus on wallet import (closes Sybil import-farming loophole)
-            ok, msg = blockchain.register_wallet(client_address, client_pubkey, grant_welcome_bonus=False)
-            if not ok:
-                return api_response(False, message=msg, status=400)
+            if blockchain.is_wallet_burned(client_address):
+                return api_response(False, message="This wallet has been permanently burned and closed on-chain.", status=403)
+            # Read-only verification: do NOT mutate state or bloat wallets table for unknown addresses
             return api_response(True, message="Wallet successfully verified and connected!", data={
                 "address": client_address,
                 "public_key": client_pubkey,
                 "balance": blockchain.get_balance(client_address),
                 "nonce": blockchain.get_account_nonce(client_address),
+                "exists": client_address in blockchain.wallets,
             })
 
         # Direct transmission of credentials over network is strictly rejected
@@ -1698,7 +1742,7 @@ def api_import_wallet():
 # ── Balance ──────────────────────────────────────────────────
 @app.route("/api/v1/balance/<address>", methods=["GET"])
 def api_balance(address):
-    clean_addr = address.strip()
+    clean_addr = normalize_bct_address(address)
     if not is_valid_bct_address(clean_addr):
         return api_response(False, message="Invalid address syntax", status=400)
 
@@ -2118,7 +2162,11 @@ def api_explorer_search():
                     if len(prefix_matches) >= 20:
                         break
             if len(prefix_matches) < 20:
+                scanned_blocks = 0
                 for blk in reversed(blockchain.chain):
+                    scanned_blocks += 1
+                    if scanned_blocks > 2000:
+                        break
                     for btx in blk.transactions:
                         if btx.hash().lower().startswith(q_low):
                             td = btx.to_dict()
@@ -2451,9 +2499,9 @@ def api_get_nodes():
         "online_nodes": online_count,
         "verified_nodes": verified_count,
         "reward_model": {
-            "proposer_share": round(getattr(Config, "REWARD_PROPOSER_PERCENT", 50) / 100.0, 2),
-            "validator_pool_share": round(getattr(Config, "REWARD_VALIDATOR_POOL_PERCENT", 40) / 100.0, 2),
-            "observer_pool_share": round(getattr(Config, "REWARD_OBSERVER_POOL_PERCENT", 10) / 100.0, 2),
+            "proposer_share": round(getattr(Config, "REWARD_MINER_PERCENT", 50) / 100.0, 2),
+            "validator_pool_share": round(getattr(Config, "REWARD_VALIDATOR_PERCENT", 40) / 100.0, 2),
+            "observer_pool_share": round(getattr(Config, "REWARD_OBSERVER_PERCENT", 10) / 100.0, 2),
         },
         "nodes": nodes,
     })
@@ -2595,7 +2643,7 @@ def api_attest_block():
     if not check_rate_limit("node_attest", limit=60, window_seconds=60):
         return api_response(False, message="Attestation rate limit exceeded", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     node_id = str(data.get("node_id", "") or "").strip()
     miner_address = str(data.get("miner_address", "") or "").strip()
     block_index = safe_int(data.get("block_index", -1), default=-1)
@@ -2608,7 +2656,19 @@ def api_attest_block():
     if ts is None:
         return api_response(False, message="Valid timestamp is required.", status=400)
     ts_exact = str(raw_ts).strip()
-    if sig and not rate_limiter.register_signature_once(sig):
+    norm_pub = pub_key[2:] if pub_key.lower().startswith("0x") else pub_key
+    norm_sig = sig[2:] if sig.lower().startswith("0x") else sig
+    if not (len(norm_pub) == 128 and all(c in "0123456789abcdefABCDEF" for c in norm_pub)):
+        return api_response(False, message="Valid 128-hex public_key is required.", status=400)
+    if not (len(norm_sig) == 128 and all(c in "0123456789abcdefABCDEF" for c in norm_sig)):
+        return api_response(False, message="Valid 128-hex ECDSA signature is required.", status=400)
+
+    # Verify ECDSA signature BEFORE burning it in the replay cache (prevents pre-auth replay poisoning)
+    clean_nid = re.sub(r'[^a-zA-Z0-9._-]', '', node_id)[:64]
+    attest_msg = f"ATTEST:{clean_nid}:{block_index}:{block_hash.lower()}:{ts_exact}"
+    if not verify_signature(pub_key, attest_msg, sig):
+        return api_response(False, message="Invalid ECDSA attestation signature!", status=403)
+    if not rate_limiter.register_signature_once(sig):
         return api_response(False, message="Replay verification signature rejected.", status=409)
 
     ok, msg, res = blockchain.attest_block(
@@ -2877,14 +2937,29 @@ def api_mining_submit():
     if not check_rate_limit("mining_submit", limit=30, window_seconds=60):
         return api_response(False, message="Block submission rate limit exceeded.", status=429)
 
-    data = request.get_json(silent=True) or {}
-    block_data = data.get("block") or {}
+    data = get_json_object()
+    block_data = data.get("block") if isinstance(data.get("block"), dict) else {}
     node_id = str(data.get("node_id", "") or "").strip()
     pub_key = str(data.get("public_key", "") or "").strip()
     sig = str(data.get("signature", "") or "").strip()
     hashrate_hs = safe_float(data.get("hashrate_hs", 0.0), default=0.0) or 0.0
 
-    if sig and not rate_limiter.register_signature_once(sig):
+    norm_pub = pub_key[2:] if pub_key.lower().startswith("0x") else pub_key
+    norm_sig = sig[2:] if sig.lower().startswith("0x") else sig
+    if not (len(norm_pub) == 128 and all(c in "0123456789abcdefABCDEF" for c in norm_pub)):
+        return api_response(False, message="Valid 128-hex public_key is required.", status=400)
+    if not (len(norm_sig) == 128 and all(c in "0123456789abcdefABCDEF" for c in norm_sig)):
+        return api_response(False, message="Valid 128-hex ECDSA signature is required.", status=400)
+
+    # Verify ECDSA signature BEFORE burning in replay cache (prevents pre-auth replay cache pollution)
+    blk_hash_cand = str(block_data.get("hash", "") or "").strip().lower()
+    blk_idx_cand = block_data.get("index")
+    blk_nonce_cand = block_data.get("nonce")
+    blk_miner_cand = normalize_bct_address(str(block_data.get("miner", "") or "").strip())
+    submit_msg = f"SUBMIT_BLOCK:{blk_idx_cand}:{blk_hash_cand}:{blk_nonce_cand}:{blk_miner_cand}"
+    if not verify_signature(pub_key, submit_msg, sig):
+        return api_response(False, message="Invalid block proposer ECDSA signature!", status=403)
+    if not rate_limiter.register_signature_once(sig):
         return api_response(False, message="Replay block signature rejected.", status=409)
 
     ok, msg, receipt = blockchain.submit_mined_block(
@@ -2965,7 +3040,7 @@ def api_space_create_post():
     if not check_rate_limit("space_post", limit=15, window_seconds=60):
         return api_response(False, message="Posting too fast. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     author = str(data.get("author", "") or "").strip()
     content = str(data.get("content", "") or "").strip()
 
@@ -2974,17 +3049,27 @@ def api_space_create_post():
     if not content:
         return api_response(False, message="Post content cannot be empty", status=400)
 
+    cd_err = check_wallet_cooldown(author, "space_post")
+    if cd_err:
+        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
+
     bns_name = str(data.get("bns_name", "") or "").strip()
-    canonical = [f"{author}:{content}", f"{author}:{content}:{bns_name}"] if bns_name else f"{author}:{content}"
+    if bns_name:
+        canonical = [
+            f"SPACE_POST:{author}:{bns_name}:{content}",
+            f"SPACE_POST:{author}:{content}:{bns_name}",
+            f"{author}:{content}:{bns_name}",
+        ]
+    else:
+        canonical = [f"SPACE_POST:{author}:{content}"]
+        # Allow legacy unprefixed post signature only when content cannot collide with a post_id (prevents cross-action replay)
+        if not re.match(r"^post_[0-9a-f]{12,}$", content, re.IGNORECASE):
+            canonical.append(f"{author}:{content}")
     auth_ok, auth_status, auth_err, signature, pub_key, signed_payload = resolve_authenticated_action(
         data, author, canonical
     )
     if not auth_ok:
         return api_response(False, message=auth_err, status=auth_status)
-
-    cd_err = check_wallet_cooldown(author, "space_post")
-    if cd_err:
-        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
 
     success, message, result = blockchain.create_space_post(
         author=author,
@@ -3027,23 +3112,23 @@ def api_space_like():
     if not check_rate_limit("space_like", limit=60, window_seconds=60):
         return api_response(False, message="Liking too fast. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     liker = str(data.get("liker", "") or "").strip()
     post_id = str(data.get("post_id", "") or "").strip()
 
     if not liker or not post_id:
         return api_response(False, message="Fields 'liker' and 'post_id' are required.", status=400)
 
-    canonical = f"{liker}:{post_id}"
+    cd_err = check_wallet_cooldown(liker, "space_like")
+    if cd_err:
+        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
+
+    canonical = [f"SPACE_LIKE:{liker}:{post_id}", f"{liker}:{post_id}"]
     auth_ok, auth_status, auth_err, signature, pub_key, signed_payload = resolve_authenticated_action(
         data, liker, canonical
     )
     if not auth_ok:
         return api_response(False, message=auth_err, status=auth_status)
-
-    cd_err = check_wallet_cooldown(liker, "space_like")
-    if cd_err:
-        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
 
     success, message, result = blockchain.like_space_post(
         liker=liker,
@@ -3081,7 +3166,7 @@ def api_space_comment():
     if not check_rate_limit("space_comment", limit=20, window_seconds=60):
         return api_response(False, message="Commenting too fast. Please wait a moment.", status=429)
 
-    data = request.get_json(silent=True) or {}
+    data = get_json_object()
     commenter = str(data.get("commenter", "") or "").strip()
     post_id = str(data.get("post_id", "") or "").strip()
     content = str(data.get("content", "") or "").strip()
@@ -3089,17 +3174,24 @@ def api_space_comment():
     if not commenter or not post_id or not content:
         return api_response(False, message="Fields 'commenter', 'post_id', and 'content' are required.", status=400)
 
+    cd_err = check_wallet_cooldown(commenter, "space_comment")
+    if cd_err:
+        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
+
     bns_name = str(data.get("bns_name", "") or "").strip()
-    canonical = [f"{commenter}:{post_id}:{content}", f"{commenter}:{post_id}:{content}:{bns_name}"] if bns_name else f"{commenter}:{post_id}:{content}"
+    if bns_name:
+        canonical = [
+            f"SPACE_COMMENT:{commenter}:{post_id}:{bns_name}:{content}",
+            f"SPACE_COMMENT:{commenter}:{post_id}:{content}:{bns_name}",
+            f"{commenter}:{post_id}:{content}:{bns_name}",
+        ]
+    else:
+        canonical = [f"SPACE_COMMENT:{commenter}:{post_id}:{content}", f"{commenter}:{post_id}:{content}"]
     auth_ok, auth_status, auth_err, signature, pub_key, signed_payload = resolve_authenticated_action(
         data, commenter, canonical
     )
     if not auth_ok:
         return api_response(False, message=auth_err, status=auth_status)
-
-    cd_err = check_wallet_cooldown(commenter, "space_comment")
-    if cd_err:
-        return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
 
     success, message, result = blockchain.comment_space_post(
         commenter=commenter,
@@ -4736,13 +4828,13 @@ def api_trade_sell():
 @app.route("/api/v1/trade/orders/<address>", methods=["GET"])
 def api_trade_orders(address: str):
     """Returns buy & sell order history for a specific wallet address."""
-    clean_addr = address.strip()
+    clean_addr = normalize_bct_address(address)
     if not is_valid_bct_address(clean_addr):
         return api_response(False, message="Invalid address syntax", status=400)
     orders = []
     with blockchain.lock:
         blockchain._load_state()
-        for b in blockchain.chain:
+        for b in reversed(blockchain.chain):
             for tx in b.transactions:
                 if (tx.sender == clean_addr or tx.receiver == clean_addr) and tx.tx_type in ("fiat_buy", "token_sell"):
                     orders.append({
@@ -4754,6 +4846,10 @@ def api_trade_orders(address: str):
                         "timestamp": tx.timestamp,
                         "signature": tx.signature,
                     })
+                    if len(orders) >= 200:
+                        break
+            if len(orders) >= 200:
+                break
     return api_response(True, data={"address": clean_addr, "orders": orders})
 
 
@@ -4770,10 +4866,13 @@ def _require_admin_api_key() -> bool:
 
 @app.route("/api/v1/thirdweb/info", methods=["GET"])
 def api_thirdweb_info():
-    """Returns non-sensitive Thirdweb backend readiness info."""
+    """Returns non-sensitive Thirdweb backend readiness info (omits internal engine_url & server_wallet)."""
     if not check_rate_limit("tw_info", limit=15, window_seconds=60):
         return api_response(False, message="Rate limit exceeded", status=429)
-    return api_response(True, data=thirdweb_service.get_info())
+    info = dict(thirdweb_service.get_info() or {})
+    info.pop("engine_url", None)
+    info.pop("server_wallet", None)
+    return api_response(True, data=info)
 
 
 @app.route("/api/v1/thirdweb/claim-erc1155", methods=["POST"])

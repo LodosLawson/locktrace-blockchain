@@ -78,6 +78,17 @@ def main():
             sys.exit(1)
 
     tar_path = "pwa_bundle.tar.gz"
+    try:
+        _run_deploy_with_tarball(tar_path, protocol_version)
+    finally:
+        if os.path.exists(tar_path):
+            try:
+                os.unlink(tar_path)
+            except Exception:
+                pass
+
+
+def _run_deploy_with_tarball(tar_path: str, protocol_version: str):
     print("[*] Creating compressed tarball...")
     with tarfile.open(tar_path, "w:gz") as tar:
         tar.add("frontend/index.html", arcname="frontend/index.html")
@@ -123,46 +134,53 @@ def main():
     print(f"[+] Bundle ready: {bundle_mb} MB (optimized)")
 
     print("[*] Uploading bundle in single SCP stream...")
-    subprocess.run(["ssh", "-i", SSH_KEY, "-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=yes", "-o", "ConnectTimeout=30", VPS_HOST, "rm -f /tmp/pwa_bundle.tar.gz"], check=False, timeout=30)
+    remote_stage = f"/tmp/locktrace_deploy_{os.getpid()}"
+    subprocess.run(
+        ["ssh", "-i", SSH_KEY, "-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=yes", "-o", "ConnectTimeout=30",
+         VPS_HOST, f"rm -rf {remote_stage} && mkdir -p -m 700 {remote_stage}"],
+        check=True, timeout=30
+    )
     scp_cmd = [
         "scp", "-i", SSH_KEY,
         "-o", "StrictHostKeyChecking=accept-new",
         "-o", "BatchMode=yes",
         "-o", "ConnectTimeout=30",
-        tar_path, f"{VPS_HOST}:/tmp/pwa_bundle.tar.gz"
+        tar_path, f"{VPS_HOST}:{remote_stage}/pwa_bundle.tar.gz"
     ]
     if not run_cmd(scp_cmd, timeout=180):
         print("[!] SCP bundle failed")
         sys.exit(1)
 
     print("[*] Installing, signing frontend, sealing on-chain, and restarting services...")
-    remote_script = """
-set -e
-tar -xzf /tmp/pwa_bundle.tar.gz -C /tmp/
-sudo cp -r /tmp/core/* /opt/blockchaint/core/
+    remote_script = f"""
+set -euo pipefail
+STAGE_DIR="{remote_stage}"
+trap 'rm -rf "$STAGE_DIR"' EXIT
+tar -xzf "$STAGE_DIR/pwa_bundle.tar.gz" -C "$STAGE_DIR/"
+sudo cp -r "$STAGE_DIR/core/"* /opt/blockchaint/core/
 sudo mkdir -p /opt/blockchaint/docs /var/www/locktrace/docs /opt/blockchaint/frontend/docs
-sudo cp -r /tmp/docs/* /opt/blockchaint/docs/
-sudo cp -r /tmp/docs/* /var/www/locktrace/docs/
-sudo cp -r /tmp/docs/* /opt/blockchaint/frontend/docs/
-sudo cp /tmp/docs/LockTrace_Whitepaper.pdf /opt/blockchaint/LockTrace_Whitepaper.pdf || true
-sudo cp /tmp/docs/LockTrace_Whitepaper.pdf /var/www/locktrace/LockTrace_Whitepaper.pdf || true
-sudo cp /tmp/docs/LockTrace_Whitepaper.pdf /opt/blockchaint/frontend/LockTrace_Whitepaper.pdf || true
-sudo cp /tmp/server.py /opt/blockchaint/server.py
-if [ -d /tmp/crates ]; then
+sudo cp -r "$STAGE_DIR/docs/"* /opt/blockchaint/docs/
+sudo cp -r "$STAGE_DIR/docs/"* /var/www/locktrace/docs/
+sudo cp -r "$STAGE_DIR/docs/"* /opt/blockchaint/frontend/docs/
+sudo cp "$STAGE_DIR/docs/LockTrace_Whitepaper.pdf" /opt/blockchaint/LockTrace_Whitepaper.pdf || true
+sudo cp "$STAGE_DIR/docs/LockTrace_Whitepaper.pdf" /var/www/locktrace/LockTrace_Whitepaper.pdf || true
+sudo cp "$STAGE_DIR/docs/LockTrace_Whitepaper.pdf" /opt/blockchaint/frontend/LockTrace_Whitepaper.pdf || true
+sudo cp "$STAGE_DIR/server.py" /opt/blockchaint/server.py
+if [ -d "$STAGE_DIR/crates" ]; then
     sudo mkdir -p /opt/blockchaint/crates
-    sudo cp -r /tmp/crates/* /opt/blockchaint/crates/
+    sudo cp -r "$STAGE_DIR/crates/"* /opt/blockchaint/crates/
 fi
-sudo cp /tmp/node_runner.py /opt/blockchaint/node_runner.py
-sudo cp /tmp/README.md /opt/blockchaint/README.md
-sudo cp /tmp/requirements.txt /opt/blockchaint/requirements.txt
-sudo cp /tmp/config.py /opt/blockchaint/config.py
-sudo install -m 644 /tmp/frontend/index.html /opt/blockchaint/frontend/index.html
-sudo install -m 644 /tmp/frontend/sw.js /opt/blockchaint/frontend/sw.js
-sudo install -m 644 /tmp/templates/index.html /opt/blockchaint/templates/index.html
-sudo install -m 644 /tmp/templates/sw.js /opt/blockchaint/templates/sw.js
-sudo cp /tmp/scripts/sign_frontend.py /opt/blockchaint/scripts/sign_frontend.py
-if [ -f /tmp/deploy/nginx_ssl.conf ]; then
-    sudo cp /tmp/deploy/nginx_ssl.conf /etc/nginx/sites-available/blockchaint
+sudo cp "$STAGE_DIR/node_runner.py" /opt/blockchaint/node_runner.py
+sudo cp "$STAGE_DIR/README.md" /opt/blockchaint/README.md
+sudo cp "$STAGE_DIR/requirements.txt" /opt/blockchaint/requirements.txt
+sudo cp "$STAGE_DIR/config.py" /opt/blockchaint/config.py
+sudo install -m 644 "$STAGE_DIR/frontend/index.html" /opt/blockchaint/frontend/index.html
+sudo install -m 644 "$STAGE_DIR/frontend/sw.js" /opt/blockchaint/frontend/sw.js
+sudo install -m 644 "$STAGE_DIR/templates/index.html" /opt/blockchaint/templates/index.html
+sudo install -m 644 "$STAGE_DIR/templates/sw.js" /opt/blockchaint/templates/sw.js
+sudo cp "$STAGE_DIR/scripts/sign_frontend.py" /opt/blockchaint/scripts/sign_frontend.py
+if [ -f "$STAGE_DIR/deploy/nginx_ssl.conf" ]; then
+    sudo install -m 644 "$STAGE_DIR/deploy/nginx_ssl.conf" /etc/nginx/sites-available/blockchaint
     sudo nginx -t && sudo systemctl reload nginx
 fi
 
@@ -171,35 +189,35 @@ sudo /opt/blockchaint/venv/bin/pip install -q -r /opt/blockchaint/requirements.t
 
 # 1. Install offline-signed manifests & verify cryptographically on VPS (zero release private key on server)
 cd /opt/blockchaint
-sudo install -m 644 /tmp/frontend/integrity.json /opt/blockchaint/frontend/integrity.json
-sudo install -m 644 /tmp/frontend/integrity.json /opt/blockchaint/templates/integrity.json
-if [ -f /tmp/frontend/node_integrity.json ]; then
-    sudo install -m 644 /tmp/frontend/node_integrity.json /opt/blockchaint/frontend/node_integrity.json
-    sudo install -m 644 /tmp/frontend/node_integrity.json /opt/blockchaint/templates/node_integrity.json
+sudo install -m 644 "$STAGE_DIR/frontend/integrity.json" /opt/blockchaint/frontend/integrity.json
+sudo install -m 644 "$STAGE_DIR/frontend/integrity.json" /opt/blockchaint/templates/integrity.json
+if [ -f "$STAGE_DIR/frontend/node_integrity.json" ]; then
+    sudo install -m 644 "$STAGE_DIR/frontend/node_integrity.json" /opt/blockchaint/frontend/node_integrity.json
+    sudo install -m 644 "$STAGE_DIR/frontend/node_integrity.json" /opt/blockchaint/templates/node_integrity.json
 fi
 sudo /opt/blockchaint/venv/bin/python3 scripts/sign_frontend.py --verify
 
-# 2. Publish to Nginx document root
+# 2. Publish to Nginx document root (root:root read-only static assets)
 sudo mkdir -p /var/www/locktrace /var/www/locktrace/icons /opt/blockchaint/frontend/icons
-sudo cp -r /tmp/frontend/icons/* /opt/blockchaint/frontend/icons/
-sudo cp -r /tmp/frontend/icons/* /var/www/locktrace/icons/
-if [ -d /tmp/frontend/avatars ]; then
+sudo cp -r "$STAGE_DIR/frontend/icons/"* /opt/blockchaint/frontend/icons/
+sudo cp -r "$STAGE_DIR/frontend/icons/"* /var/www/locktrace/icons/
+if [ -d "$STAGE_DIR/frontend/avatars" ]; then
     sudo mkdir -p /opt/blockchaint/frontend/avatars /var/www/locktrace/avatars
-    sudo cp -r /tmp/frontend/avatars/* /opt/blockchaint/frontend/avatars/
-    sudo cp -r /tmp/frontend/avatars/* /var/www/locktrace/avatars/
+    sudo cp -r "$STAGE_DIR/frontend/avatars/"* /opt/blockchaint/frontend/avatars/
+    sudo cp -r "$STAGE_DIR/frontend/avatars/"* /var/www/locktrace/avatars/
 fi
 sudo mkdir -p /opt/blockchaint/frontend/vendor /var/www/locktrace/vendor
-sudo cp -r /tmp/frontend/vendor/* /opt/blockchaint/frontend/vendor/
-sudo cp -r /tmp/frontend/vendor/* /var/www/locktrace/vendor/
-if [ -d /tmp/frontend/simple-mode ]; then
+sudo cp -r "$STAGE_DIR/frontend/vendor/"* /opt/blockchaint/frontend/vendor/
+sudo cp -r "$STAGE_DIR/frontend/vendor/"* /var/www/locktrace/vendor/
+if [ -d "$STAGE_DIR/frontend/simple-mode" ]; then
     sudo mkdir -p /opt/blockchaint/frontend/simple-mode /opt/blockchaint/templates/simple-mode /var/www/locktrace/simple-mode
-    sudo cp -r /tmp/frontend/simple-mode/* /opt/blockchaint/frontend/simple-mode/
-    sudo cp -r /tmp/frontend/simple-mode/* /opt/blockchaint/templates/simple-mode/
-    sudo cp -r /tmp/frontend/simple-mode/* /var/www/locktrace/simple-mode/
+    sudo cp -r "$STAGE_DIR/frontend/simple-mode/"* /opt/blockchaint/frontend/simple-mode/
+    sudo cp -r "$STAGE_DIR/frontend/simple-mode/"* /opt/blockchaint/templates/simple-mode/
+    sudo cp -r "$STAGE_DIR/frontend/simple-mode/"* /var/www/locktrace/simple-mode/
 fi
-if [ -f /tmp/frontend/favicon.ico ]; then
-    sudo cp /tmp/frontend/favicon.ico /opt/blockchaint/frontend/favicon.ico
-    sudo cp /tmp/frontend/favicon.ico /var/www/locktrace/favicon.ico
+if [ -f "$STAGE_DIR/frontend/favicon.ico" ]; then
+    sudo cp "$STAGE_DIR/frontend/favicon.ico" /opt/blockchaint/frontend/favicon.ico
+    sudo cp "$STAGE_DIR/frontend/favicon.ico" /var/www/locktrace/favicon.ico
 fi
 sudo install -m 644 /opt/blockchaint/frontend/index.html /var/www/locktrace/index.html
 sudo install -m 644 /opt/blockchaint/frontend/sw.js /var/www/locktrace/sw.js
@@ -207,13 +225,8 @@ sudo install -m 644 /opt/blockchaint/frontend/integrity.json /var/www/locktrace/
 if [ -f /opt/blockchaint/frontend/node_integrity.json ]; then
     sudo install -m 644 /opt/blockchaint/frontend/node_integrity.json /var/www/locktrace/node_integrity.json
 fi
-sudo chown -R www-data:www-data /var/www/locktrace
-if id -u bct-app >/dev/null 2>&1; then
-    sudo chown -R bct-app:bct-data /opt/blockchaint/frontend /opt/blockchaint/templates
-    sudo chmod -R a+rX /opt/blockchaint/frontend /opt/blockchaint/templates
-else
-    sudo chown -R www-data:www-data /opt/blockchaint/frontend
-fi
+sudo chown -R root:root /var/www/locktrace /opt/blockchaint/frontend /opt/blockchaint/templates
+sudo chmod -R a+rX,go-w /var/www/locktrace /opt/blockchaint/frontend /opt/blockchaint/templates
 
 # 3. Restart Services
 sudo systemctl restart blockchaint.service

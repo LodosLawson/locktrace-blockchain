@@ -25,6 +25,13 @@ logger = logging.getLogger("LockTrace.Relayer")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 
 BASE_RPC_URL = os.environ.get("BASE_RPC_URL", "https://mainnet.base.org")
+BASE_RPC_FALLBACKS = [
+    u for u in dict.fromkeys([
+        BASE_RPC_URL,
+        "https://mainnet.base.org",
+        "https://base-rpc.publicnode.com",
+    ]) if u
+]
 _DEPRECATED_WBCT = {
     "0xa3c743113a41cfd0146917065d4578337bb77254",
     "0x5e5d957b240c9e4a51613f58c6c242b710519b41",
@@ -128,12 +135,12 @@ WBCT_ABI = [
     {
         "anonymous": False,
         "inputs": [
+            {"indexed": True, "internalType": "bytes32", "name": "canonicalL1TxHash", "type": "bytes32"},
             {"indexed": True, "internalType": "address", "name": "relayer", "type": "address"},
-            {"indexed": True, "internalType": "address", "name": "to", "type": "address"},
+            {"indexed": True, "internalType": "address", "name": "recipient", "type": "address"},
             {"indexed": False, "internalType": "uint256", "name": "amount", "type": "uint256"},
-            {"indexed": False, "internalType": "string", "name": "locktraceTxHash", "type": "string"},
-            {"indexed": False, "internalType": "uint256", "name": "approvals", "type": "uint256"},
-            {"indexed": False, "internalType": "uint256", "name": "required", "type": "uint256"}
+            {"indexed": False, "internalType": "uint256", "name": "currentApprovals", "type": "uint256"},
+            {"indexed": False, "internalType": "uint256", "name": "requiredApprovals", "type": "uint256"}
         ],
         "name": "BridgeMintAttested",
         "type": "event"
@@ -449,11 +456,12 @@ class BridgeRelayer:
             except Exception as check_err:
                 logger.debug(f"Could not check processedL1Transactions on contract: {check_err}")
 
-            # Phase 2 (#15): Avoid duplicate M-of-N attestation gas waste if this relayer already attested payloadHash
+            # Phase 2 (#15) & Wave 2C: Match WrappedBlocTag.sol keccak256(abi.encode(to, amount, canonicalL1TxHash))
             try:
                 if hasattr(self.contract.functions, "hasRelayerApproved") and hasattr(self.w3, "codec"):
+                    canonical_l1_hash = Web3.keccak(text=clean_l1_hash)
                     payload_hash = Web3.keccak(
-                        self.w3.codec.encode(["address", "uint256", "string"], [dest, int(amount_wei), clean_l1_hash])
+                        self.w3.codec.encode(["address", "uint256", "bytes32"], [dest, int(amount_wei), canonical_l1_hash])
                     )
                     if self.contract.functions.hasRelayerApproved(payload_hash, self.account.address).call():
                         logger.info(f"Relayer {self.account.address} already attested L1 tx {clean_l1_hash[:12]}; awaiting M-of-N quorum.")
@@ -735,8 +743,23 @@ class BridgeRelayer:
             return 0
 
         scan_from = last_scanned + 1
-        scan_to = min(safe_tip, scan_from + max(1, int(max_blocks_per_cycle)) - 1)
-        ok, events = scan_base_burn_logs(scan_from, scan_to, rpc_url=BASE_RPC_URL, wbct_contract=WBCT_CONTRACT)
+        span = max(1, int(max_blocks_per_cycle))
+        scan_to = min(safe_tip, scan_from + span - 1)
+        ok, events = False, []
+        # Dynamic eth_getLogs block-range halving + Base RPC failover on RPC range/rate limits
+        cur_span = scan_to - scan_from + 1
+        while cur_span >= 1:
+            cur_to = min(safe_tip, scan_from + cur_span - 1)
+            for rpc_candidate in BASE_RPC_FALLBACKS:
+                ok, events = scan_base_burn_logs(scan_from, cur_to, rpc_url=rpc_candidate, wbct_contract=WBCT_CONTRACT)
+                if ok:
+                    scan_to = cur_to
+                    break
+            if ok:
+                break
+            if cur_span <= 25:
+                break
+            cur_span = max(25, cur_span // 2)
         if not ok:
             logger.debug(f"Base eth_getLogs scan failed for blocks {scan_from}..{scan_to}; will retry next cycle.")
             return 0

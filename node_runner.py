@@ -260,10 +260,11 @@ class LockTraceMinerEngine:
                 h_hex = h_ctx.hexdigest()
                 local_count += 1
                 if h_hex.startswith(target_prefix):
-                    if not found_flag.is_set():
-                        found_flag.set()
-                        result_box["nonce"] = n
-                        result_box["hash"] = h_hex
+                    with hashes_lock:
+                        if not found_flag.is_set():
+                            found_flag.set()
+                            result_box["nonce"] = n
+                            result_box["hash"] = h_hex
                     break
             with hashes_lock:
                 total_hashes[0] += local_count
@@ -430,6 +431,8 @@ class PureSecp256k1:
     def generate_keypair(cls, private_key_hex: str = "") -> dict:
         if private_key_hex:
             d = int(private_key_hex.strip(), 16)
+            if d <= 0 or d >= cls.N:
+                raise ValueError("Private key out of SECP256k1 bounds (must satisfy 1 <= d < N)")
         else:
             d = secrets.randbelow(cls.N - 1) + 1
         priv_hex = f"{d:064x}"
@@ -1047,7 +1050,7 @@ class LockTraceNode:
             return False
         try:
             parsed = urllib.parse.urlparse(url.strip())
-            if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
                 return False
             allow_local = os.environ.get("ALLOW_LOCAL_PEERS", "0") == "1"
             host = parsed.hostname
@@ -1056,10 +1059,12 @@ class LockTraceNode:
             infos = socket.getaddrinfo(host, parsed.port or 80, proto=socket.IPPROTO_TCP)
             for info in infos:
                 ip_obj = ipaddress.ip_address(info[4][0])
+                if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped:
+                    ip_obj = ip_obj.ipv4_mapped
                 if ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_unspecified:
                     if not (allow_local and ip_obj.is_loopback):
                         return False
-                if ip_obj.is_private and not allow_local:
+                if (ip_obj.is_private or not ip_obj.is_global) and not (allow_local and ip_obj.is_loopback):
                     return False
             return True
         except Exception:
@@ -1412,22 +1417,69 @@ class LockTraceNode:
         return posts
 
     def local_holders(self, page: int = 1, limit: int = 10) -> dict:
-        """Computes rich list of accounts holding BCT from archival chain."""
-        addrs = set()
+        """Computes rich list of accounts holding BCT from archival chain in a single O(T) pass."""
+        balances: Dict[str, float] = {}
+        burned_wallets: set = set()
         with self.chain_lock:
-            for blk in self.chain_by_index.values():
+            for idx in sorted(self.chain_by_index.keys()):
+                blk = self.chain_by_index[idx]
                 for tx in blk.get("transactions", []):
-                    for k in (tx.get("sender", ""), tx.get("receiver", "")):
-                        if k and k.startswith("BCT"):
-                            addrs.add(k)
-                    ed = tx.get("extra_data") or {}
-                    for ek in (ed.get("author", ""), ed.get("target", ""), ed.get("bidder", ""), ed.get("seller", "")):
-                        if ek and str(ek).startswith("BCT"):
-                            addrs.add(str(ek))
-        balances = {}
-        for a in addrs:
-            bal, _, _ = self.local_calc_balance_and_nonce(a)
-            balances[a] = bal
+                    ttype = str(tx.get("tx_type", "transfer"))
+                    snd = str(tx.get("sender", "") or "")
+                    rcv = str(tx.get("receiver", "") or "")
+                    amt = float(tx.get("amount", 0.0) or 0.0)
+                    fee = float(tx.get("fee", 0.0) or 0.0)
+                    ed = tx.get("extra_data") if isinstance(tx.get("extra_data"), dict) else {}
+                    if ttype == "wallet_burn" and snd:
+                        burned_wallets.add(snd)
+                        balances[snd] = 0.0
+                        if rcv:
+                            balances[rcv] = round(balances.get(rcv, 0.0) + amt, 8)
+                        continue
+                    if ttype in ("bns_offer", "bns_cancel_offer", "bns_expire_offer", "bns_accept_offer", "bns_buy", "bns_transfer"):
+                        if ttype == "bns_offer":
+                            if snd:
+                                balances[snd] = round(balances.get(snd, 0.0) - amt - fee, 8)
+                            if rcv:
+                                balances[rcv] = round(balances.get(rcv, 0.0) + amt, 8)
+                            if fee > 0:
+                                balances[TREASURY_ADDRESS] = round(balances.get(TREASURY_ADDRESS, 0.0) + fee, 8)
+                        elif ttype in ("bns_cancel_offer", "bns_expire_offer"):
+                            bidder = str(ed.get("bidder", "") or "")
+                            refund_amt = float(ed.get("refund_amount", 0.0) or 0.0)
+                            if snd and fee > 0:
+                                balances[snd] = round(balances.get(snd, 0.0) - fee, 8)
+                            if refund_amt > 0 and bidder:
+                                balances[bidder] = round(balances.get(bidder, 0.0) + refund_amt, 8)
+                        else:
+                            if snd and rcv:
+                                net_amt = float(ed.get("net_amount", amt - fee) or 0.0)
+                                buyer = str(ed.get("buyer", ed.get("bidder", snd)) or snd)
+                                seller = str(ed.get("seller", rcv) or rcv)
+                                if ttype == "bns_accept_offer":
+                                    if not ed.get("escrowed"):
+                                        balances[buyer] = round(balances.get(buyer, 0.0) - amt, 8)
+                                    balances[seller] = round(balances.get(seller, 0.0) + net_amt, 8)
+                                elif ttype == "bns_buy":
+                                    balances[buyer] = round(balances.get(buyer, 0.0) - amt, 8)
+                                    balances[seller] = round(balances.get(seller, 0.0) + net_amt, 8)
+                                elif ttype == "bns_transfer":
+                                    balances[snd] = round(balances.get(snd, 0.0) - amt - fee, 8)
+                            for ref in (ed.get("escrow_refunds") or []):
+                                if isinstance(ref, dict) and ref.get("bidder"):
+                                    balances[str(ref["bidder"])] = round(
+                                        balances.get(str(ref["bidder"]), 0.0) + float(ref.get("amount", 0.0) or 0.0), 8
+                                    )
+                        continue
+                    if snd and snd not in ("GENESIS", "GENESIS_VAULT"):
+                        balances[snd] = round(balances.get(snd, 0.0) - amt - fee, 8)
+                    if rcv:
+                        balances[rcv] = round(balances.get(rcv, 0.0) + amt, 8)
+                    if ttype in ("space_like", "space_comment") and ed.get("author"):
+                        acut = float(ed.get("author_cut", 0.002 if ttype == "space_like" else 0.004) or 0.0)
+                        balances[str(ed["author"])] = round(balances.get(str(ed["author"]), 0.0) + acut, 8)
+        for bw in burned_wallets:
+            balances[bw] = 0.0
 
         records, reverse = self.local_bns_state()
         holders = []
@@ -2202,7 +2254,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-hdwc6rEXhuYggfeiY9EpkSomih+a/6jEWW5yglRGVsc=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' 'sha256-wdV8+8Ffiizc3NSIB1QIVPar/q4e8a5g3FUDWm5g43g='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -2706,12 +2758,16 @@ class LockTraceNode:
                         self._send_bytes(200, nf.read(), "text/x-python; charset=utf-8")
                     return
 
-                # Serve static PWA assets safely from frontend_dir (sw.js, manifest.json, integrity.json, icons/*)
+                # Serve static PWA assets safely from frontend_dir (canonical realpath prevents /./index.html & /./sw.js bypasses)
                 rel = path.lstrip("/")
-                safe_base = os.path.abspath(node_ref.frontend_dir)
-                candidate_file = os.path.abspath(os.path.join(safe_base, rel))
+                safe_base = os.path.realpath(node_ref.frontend_dir)
+                candidate_file = os.path.realpath(os.path.join(safe_base, rel))
                 if candidate_file.startswith(safe_base + os.sep) and os.path.isfile(candidate_file):
-                    if rel == "sw.js":
+                    canonical_rel = os.path.relpath(candidate_file, safe_base).replace("\\", "/").lower()
+                    if canonical_rel == "index.html":
+                        self._serve_verified_web_shell()
+                        return
+                    if canonical_rel == "sw.js":
                         check = node_ref.verify_frontend_integrity(allow_bootstrap=False)
                         if not check.get("verified"):
                             self._send_bytes(403, b"// Blocked by LockTrace SHA-256 Guard", "application/javascript")
@@ -3509,6 +3565,32 @@ class LockTraceNode:
             if tip_idx <= self.last_attested_index:
                 return
             tip_hash = str(self.chain_by_index[tip_idx]["hash"]).lower()
+
+        # Anti-Self-Equivocation Lockfile: persist (height -> block_hash) BEFORE signing so restarts never double-sign a height
+        att_lock_path = os.path.join(self.home_dir, "attested_heights.json")
+        attested_map: Dict[str, str] = {}
+        try:
+            if os.path.exists(att_lock_path):
+                with open(att_lock_path, "r", encoding="utf-8") as af:
+                    loaded_att = json.load(af)
+                    if isinstance(loaded_att, dict):
+                        attested_map = loaded_att
+        except Exception:
+            attested_map = {}
+        prev_signed_hash = attested_map.get(str(tip_idx))
+        if prev_signed_hash and prev_signed_hash.lower() != tip_hash:
+            return  # Refuse to sign conflicting block hash at same height (protects validator stake from slashing!)
+        attested_map[str(tip_idx)] = tip_hash
+        if len(attested_map) > 5000:
+            keep_keys = sorted(attested_map.keys(), key=lambda k: int(k) if str(k).isdigit() else 0)[-2000:]
+            attested_map = {k: attested_map[k] for k in keep_keys}
+        try:
+            tmp_att = f"{att_lock_path}.tmp"
+            with open(tmp_att, "w", encoding="utf-8") as af:
+                json.dump(attested_map, af)
+            os.replace(tmp_att, att_lock_path)
+        except Exception:
+            pass
 
         ts = round(time.time(), 3)
         msg = f"ATTEST:{self.node_id}:{tip_idx}:{tip_hash}:{ts}"

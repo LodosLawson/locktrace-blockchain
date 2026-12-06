@@ -12,6 +12,9 @@ pub fn parse_verifying_key(pub_hex: &str) -> Option<VerifyingKey> {
         .strip_prefix("0x")
         .or_else(|| trimmed.strip_prefix("0X"))
         .unwrap_or(trimmed);
+    if clean.len() > 130 || (clean.len() != 66 && clean.len() != 128 && clean.len() != 130) {
+        return None;
+    }
     let bytes = hex::decode(clean).ok()?;
     let sec1_bytes = if bytes.len() == 64 {
         let mut s = Vec::with_capacity(65);
@@ -68,6 +71,9 @@ pub fn verify_signature(pub_hex: &str, data: &str, sig_hex: &str) -> bool {
         .strip_prefix("0x")
         .or_else(|| trimmed_sig.strip_prefix("0X"))
         .unwrap_or(trimmed_sig);
+    if clean_sig.len() != 128 {
+        return false;
+    }
     let sig_bytes = match hex::decode(clean_sig) {
         Ok(b) if b.len() == 64 => b,
         _ => return false,
