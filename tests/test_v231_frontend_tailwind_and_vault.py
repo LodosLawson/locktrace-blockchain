@@ -112,6 +112,18 @@ class TestV231FrontendTailwindAndVault(unittest.TestCase):
         self.assertIn("script-src 'self'", csp)
         self.assertNotIn("cdn.tailwindcss.com", csp)
 
+    def test_custom_style_does_not_override_tailwind_hidden_or_desktop_landscape(self):
+        html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+        m = re.search(r"<style>(.*?)</style>", html, flags=re.S)
+        self.assertIsNotNone(m)
+        custom_css = m.group(1)
+        # Bare .hidden { display: none; } after tailwind.min.css breaks hidden md:flex / hidden lg:flex
+        self.assertIsNone(
+            re.search(r"(?:^|\n)\s*\.hidden\s*\{\s*display\s*:\s*none\s*;?\s*\}", custom_css),
+            "Bare .hidden rule in <style> overrides Tailwind responsive md:flex/lg:flex utilities!",
+        )
+        self.assertIn("(orientation: landscape) and (max-height: 550px) and (max-width: 960px)", custom_css)
+
 
 if __name__ == "__main__":
     unittest.main()

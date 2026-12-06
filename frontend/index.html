@@ -313,7 +313,7 @@
       padding-right: env(safe-area-inset-right, 0px);
     }
 
-    @media (orientation: landscape) and (max-height: 550px), (max-height: 500px) and (min-aspect-ratio: 13/9) {
+    @media (orientation: landscape) and (max-height: 550px) and (max-width: 960px), (max-height: 500px) and (max-width: 960px) and (min-aspect-ratio: 13/9) {
       /* 1. Ensure Desktop Sidebar and Desktop Header stay hidden on mobile landscape */
       aside#desktopSidebar,
       header#desktopTopHeader,
@@ -887,13 +887,9 @@
 
     /* =========================================================================
        ZERO-FOUC / ZERO-FOUT CRITICAL BOOT SHIELD
-       Prevents unstyled giant headings, hidden modals flashing before Tailwind
-       Play CDN compiles, and raw Material Symbols ligature text spinning.
+       Prevents raw Material Symbols ligature text flash while fonts load.
+       (Self-hosted tailwind.min.css already provides .hidden before md:/lg: rules.)
        ========================================================================= */
-    .hidden {
-      display: none;
-    }
-
     html:not(.icons-ready) .material-symbols-outlined {
       color: transparent !important;
       width: 1em;
@@ -23349,9 +23345,11 @@
     // =========================================================================
     function syncMobileLandscapeState() {
       try {
-        const isLandscape =
-          (window.matchMedia && window.matchMedia('(orientation: landscape) and (max-height: 550px)').matches) ||
-          (window.innerHeight <= 520 && window.innerWidth > window.innerHeight);
+        const isNarrowPhone = window.innerWidth <= 960;
+        const isLandscape = isNarrowPhone && (
+          (window.matchMedia && window.matchMedia('(orientation: landscape) and (max-height: 550px) and (max-width: 960px)').matches) ||
+          (window.innerHeight <= 520 && window.innerWidth > window.innerHeight)
+        );
 
         document.documentElement.classList.toggle('is-mobile-landscape', !!isLandscape);
 
