@@ -21,6 +21,8 @@
 | **Resmi Telegram Duyuru Kanalı** | [@LOCKTRACESPACE](https://t.me/LOCKTRACESPACE) | 🟢 Aktif |
 | **Resmi Telegram Topluluk Grubu** | [https://t.me/+boFrw-gPj0g5ODEy](https://t.me/+boFrw-gPj0g5ODEy) | 🟢 Aktif |
 | **Resmi Instagram** | [@bloctag](https://www.instagram.com/bloctag) | 🟢 Aktif |
+| **Resmi YouTube** | [@bloctag](https://youtube.com/@bloctag) | 🟢 Aktif |
+| **Resmi TikTok** | [@bloctag](https://www.tiktok.com/@bloctag) | 🟢 Aktif |
 | **GitHub Kaynak Kodu** | [LodosLawson/locktrace-blockchain](https://github.com/LodosLawson/locktrace-blockchain) | 🟢 Açık Kaynak |
 | **Resmi İletişim E-Posta** | `locktracetoken@gmail.com` / `locktracetoken+space@gmail.com` | 🟢 Aktif |
 
