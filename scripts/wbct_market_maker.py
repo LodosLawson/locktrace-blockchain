@@ -24,6 +24,7 @@ import logging
 import math
 import os
 import random
+import re
 import sys
 import time
 import urllib.error
@@ -247,7 +248,12 @@ class PriceFeed:
                 sym = str(item.get("symbol", ""))
                 for s in symbols:
                     if sym == f"{s}USDT":
-                        prices[s] = float(item["price"])
+                        try:
+                            val = float(item["price"])
+                            if math.isfinite(val) and val > 0:
+                                prices[s] = val
+                        except (TypeError, ValueError):
+                            pass
             if len(prices) == len(symbols):
                 return prices
 
@@ -256,7 +262,12 @@ class PriceFeed:
         for s in symbols:
             cb = cls._http_json(f"https://api.coinbase.com/v2/prices/{s}-USD/spot")
             if isinstance(cb, dict) and isinstance(cb.get("data"), dict) and "amount" in cb["data"]:
-                fallback[s] = float(cb["data"]["amount"])
+                try:
+                    val = float(cb["data"]["amount"])
+                    if math.isfinite(val) and val > 0:
+                        fallback[s] = val
+                except (TypeError, ValueError):
+                    pass
         if len(fallback) == len(symbols):
             return fallback
 
@@ -950,14 +961,17 @@ def run_live_loop():
 
     try:
         while True:
-            now = time.time()
-            prices = PriceFeed.get_basket_prices(CONFIG["BASKET_SYMBOLS"])
-            if prices is not None:
-                status, slice_info = engine.evaluate_market(prices, now)
-                if status == "EXECUTE_SLICE" and slice_info is not None:
-                    ok = executor.execute_live_order(slice_info)
-                    if ok:
-                        engine.commit_slice(slice_info)
+            try:
+                now = time.time()
+                prices = PriceFeed.get_basket_prices(CONFIG["BASKET_SYMBOLS"])
+                if prices is not None:
+                    status, slice_info = engine.evaluate_market(prices, now)
+                    if status == "EXECUTE_SLICE" and slice_info is not None:
+                        ok = executor.execute_live_order(slice_info)
+                        if ok:
+                            engine.commit_slice(slice_info)
+            except Exception as loop_err:
+                logger.error(f"Canlı döngü hatası (devam ediliyor): {type(loop_err).__name__}: {loop_err}")
             sleep_time = CONFIG["POLL_INTERVAL_SECONDS"] + random.uniform(-1.0, 2.0)
             time.sleep(max(3.0, sleep_time))
     except KeyboardInterrupt:

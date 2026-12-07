@@ -178,12 +178,17 @@ def _normalize_uncompressed_pubkey_bytes(public_key_hex: str) -> bytes:
 
 
 def normalize_bct_address(addr: str) -> str:
-    """Normalize a 43-char BCT hex address so its 40-char hex suffix is always canonical lowercase (`BCT` + lowercase hex)."""
+    """Normalize a 43-char BCT hex address to canonical `BCT` + lowercase hex, and named system vaults to uppercase."""
     if not addr or not isinstance(addr, str):
         return ""
     clean = addr.strip()
     if len(clean) == 43 and clean[:3].upper() == "BCT" and all(c in "0123456789abcdefABCDEF" for c in clean[3:]):
         return "BCT" + clean[3:].lower()
+    upper = clean.upper()
+    if upper in ("GENESIS", "GENESIS_VAULT") or upper.startswith((
+        "BCT_HAZINE_", "BCT_TREASURY_", "BCT_BURN_", "BCT_BRIDGE_VAULT_", "BCT_STAKE_VAULT_", "BCT_BNS_ESCROW_",
+    )):
+        return upper
     return clean
 
 

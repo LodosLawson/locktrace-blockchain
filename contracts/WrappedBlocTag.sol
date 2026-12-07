@@ -261,10 +261,11 @@ contract WrappedBlocTag is Context, IERC20Metadata, Ownable2Step {
         require(_totalSupply + amount <= MAX_SUPPLY, "wBCT: Max supply exceeded");
 
         bytes32 payloadHash = keccak256(abi.encode(to, amount, canonicalHash));
-        require(!hasRelayerApproved[payloadHash][_msgSender()], "wBCT: Relayer already attested this L1 tx");
-
-        hasRelayerApproved[payloadHash][_msgSender()] = true;
-        _payloadApprovers[payloadHash].push(_msgSender());
+        bool alreadyApproved = hasRelayerApproved[payloadHash][_msgSender()];
+        if (!alreadyApproved) {
+            hasRelayerApproved[payloadHash][_msgSender()] = true;
+            _payloadApprovers[payloadHash].push(_msgSender());
+        }
 
         // Count only currently-active authorized relayers (invalidates stale votes from revoked relayers)
         address[] storage approvers = _payloadApprovers[payloadHash];
@@ -277,7 +278,12 @@ contract WrappedBlocTag is Context, IERC20Metadata, Ownable2Step {
         }
         payloadApprovalCount[payloadHash] = activeApprovals;
 
-        emit BridgeMintAttested(canonicalHash, _msgSender(), to, amount, activeApprovals, requiredApprovals);
+        // If relayer already approved, allow call only when quorum is now met (e.g. after quorum reduction)
+        if (alreadyApproved) {
+            require(activeApprovals >= requiredApprovals, "wBCT: Relayer already attested this L1 tx");
+        } else {
+            emit BridgeMintAttested(canonicalHash, _msgSender(), to, amount, activeApprovals, requiredApprovals);
+        }
 
         if (activeApprovals >= requiredApprovals) {
             processedL1TxHashes[canonicalHash] = true;

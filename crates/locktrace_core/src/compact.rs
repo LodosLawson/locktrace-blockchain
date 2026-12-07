@@ -117,13 +117,21 @@ impl NativeCompactBlock {
             let serialized_tx = match &p.tx {
                 serde_json::Value::Object(_) => serde_json::to_string(&p.tx).unwrap_or_default(),
                 serde_json::Value::String(s) => {
-                    if serde_json::from_str::<serde_json::Value>(s).is_err() {
-                        return Err(format!(
-                            "Prefilled transaction at index {} contains malformed JSON",
-                            p.index
-                        ));
+                    match serde_json::from_str::<serde_json::Value>(s) {
+                        Ok(serde_json::Value::Object(_)) => s.clone(),
+                        Ok(_) => {
+                            return Err(format!(
+                                "Prefilled transaction at index {} must be a JSON object",
+                                p.index
+                            ));
+                        }
+                        Err(_) => {
+                            return Err(format!(
+                                "Prefilled transaction at index {} contains malformed JSON",
+                                p.index
+                            ));
+                        }
                     }
-                    s.clone()
                 }
                 _ => {
                     return Err(format!(

@@ -292,6 +292,7 @@ VALIDATOR_STAKE_VAULT_ADDRESS = "BCT_STAKE_VAULT_0000000000000000000000000000000
 BLOCK_REWARD = 0.05
 POW_HARDENING_HEIGHT = 1304
 V3_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V3_CONSENSUS_HEIGHT", "1500"))
+V4_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V4_CONSENSUS_HEIGHT", str(V3_CONSENSUS_HEIGHT)))
 ALLOW_AUTONOMOUS_MINING = os.environ.get("LOCKTRACE_ALLOW_AUTONOMOUS_MINING", "0") == "1"
 HARDENED_BASE_DIFFICULTY = 5
 HARDENED_MIN_DIFFICULTY = 4
@@ -407,13 +408,30 @@ class PureSecp256k1:
         return result
 
     @classmethod
+    def _normalize_pubkey_hex(cls, pub_hex: str) -> str:
+        clean = (pub_hex or "").strip()
+        if clean.lower().startswith("0x"):
+            clean = clean[2:]
+        if len(clean) == 130 and clean.startswith("04"):
+            clean = clean[2:]
+        elif len(clean) == 66 and clean[:2] in ("02", "03"):
+            x = int(clean[2:], 16)
+            if x >= cls.P:
+                return ""
+            rhs = (pow(x, 3, cls.P) + 7) % cls.P
+            y = pow(rhs, (cls.P + 1) // 4, cls.P)
+            if (y * y) % cls.P != rhs:
+                return ""
+            want_odd = clean[:2] == "03"
+            if (y & 1) != (1 if want_odd else 0):
+                y = cls.P - y
+            clean = f"{x:064x}{y:064x}"
+        return clean if len(clean) == 128 else ""
+
+    @classmethod
     def public_key_to_address(cls, pub_hex: str) -> str:
         try:
-            clean = (pub_hex or "").strip()
-            if clean.lower().startswith("0x"):
-                clean = clean[2:]
-            if len(clean) == 130 and clean.startswith("04"):
-                clean = clean[2:]
+            clean = cls._normalize_pubkey_hex(pub_hex)
             if len(clean) != 128:
                 return ""
             px = int(clean[:64], 16)
@@ -486,11 +504,7 @@ class PureSecp256k1:
     @classmethod
     def verify_sha256(cls, pub_hex: str, message: str, sig_hex: str) -> bool:
         try:
-            clean_pub = (pub_hex or "").strip()
-            if clean_pub.lower().startswith("0x"):
-                clean_pub = clean_pub[2:]
-            if len(clean_pub) == 130 and clean_pub.startswith("04"):
-                clean_pub = clean_pub[2:]
+            clean_pub = cls._normalize_pubkey_hex(pub_hex)
             clean_sig = (sig_hex or "").strip()
             if clean_sig.lower().startswith("0x"):
                 clean_sig = clean_sig[2:]
@@ -1185,17 +1199,48 @@ class LockTraceNode:
                             nonce += 1
                         continue
 
+                    if tx_type == "bns_offer" and extra.get("escrowed"):
+                        offer_cost_u = _to_units(extra.get("offer_fee", 0.05))
+                        if sender == clean_addr:
+                            exists = True
+                            units -= (amt_u + offer_cost_u)
+                            nonce += 1
+                        if receiver == clean_addr:
+                            exists = True
+                            units += amt_u
+                        if clean_addr == TREASURY_ADDRESS and offer_cost_u > 0:
+                            units += offer_cost_u
+                        continue
+
+                    if tx_type == "bns_expire_offer":
+                        actor_addr = _normalize_bct_address(str(extra.get("actor", "")))
+                        if receiver == clean_addr:
+                            exists = True
+                            units += amt_u
+                        if sender == clean_addr:
+                            exists = True
+                            units -= amt_u
+                        if actor_addr and actor_addr == clean_addr:
+                            exists = True
+                            nonce += 1
+                        continue
+
                     if tx_type == "bns_accept_offer":
                         if extra and extra.get("seller") and sender == _normalize_bct_address(str(extra.get("seller"))):
-                            if receiver == clean_addr:
-                                exists = True
-                                units -= amt_u
+                            if not extra.get("escrowed"):
+                                if receiver == clean_addr:
+                                    exists = True
+                                    units -= amt_u
                             if sender == clean_addr:
                                 exists = True
                                 units += (amt_u - fee_u)
                                 nonce += 1
                             if clean_addr == TREASURY_ADDRESS and fee_u > 0:
                                 units += fee_u
+                            for ref in (extra.get("escrow_refunds") or []):
+                                if isinstance(ref, dict) and _normalize_bct_address(str(ref.get("bidder", ""))) == clean_addr:
+                                    exists = True
+                                    units += _to_units(ref.get("amount", 0.0))
                         continue
 
                     if receiver == clean_addr:
@@ -1234,15 +1279,15 @@ class LockTraceNode:
                             exists = True
                             units += _to_units(extra.get("creator_cut", 0.0))
                     elif tx_type in ("room_topic", "room_reply", "room_upvote"):
-                        rc_addr = _normalize_bct_address(str(extra.get("room_creator", "")))
+                        rc_addr = _normalize_bct_address(str(extra.get("room_creator_royalty_recipient") or extra.get("room_creator") or ""))
                         if rc_addr and rc_addr == clean_addr:
                             exists = True
                             units += _to_units(extra.get("room_creator_cut", 0.0))
-                        ta_addr = _normalize_bct_address(str(extra.get("topic_author", "")))
+                        ta_addr = _normalize_bct_address(str(extra.get("topic_author_royalty_recipient") or extra.get("topic_author") or ""))
                         if ta_addr and ta_addr == clean_addr:
                             exists = True
                             units += _to_units(extra.get("topic_author_cut", 0.0))
-                        au_addr = _normalize_bct_address(str(extra.get("author", "")))
+                        au_addr = _normalize_bct_address(str(extra.get("author_royalty_recipient") or extra.get("author") or ""))
                         if au_addr and au_addr == clean_addr and tx_type == "room_upvote":
                             exists = True
                             units += _to_units(extra.get("author_cut", 0.0))
@@ -1708,7 +1753,7 @@ class LockTraceNode:
 
         now_ts = time.time()
         blk_ver = 3 if new_idx >= V3_CONSENSUS_HEIGHT else 2
-        user_tx["tx_hash"] = calculate_tx_hash_dict(user_tx, include_signature=(blk_ver >= 3))
+        user_tx["tx_hash"] = calculate_tx_hash_dict(user_tx, include_signature=False)
         txs = [user_tx]
 
         # Standard 0.05 BCT + 50% fee reward from Treasury if Treasury has funds
@@ -1725,11 +1770,11 @@ class LockTraceNode:
                 "timestamp": now_ts,
                 "tx_type": "mining_reward",
             }
-            rew_tx["tx_hash"] = calculate_tx_hash_dict(rew_tx, include_signature=(blk_ver >= 3))
+            rew_tx["tx_hash"] = calculate_tx_hash_dict(rew_tx, include_signature=False)
             txs.append(rew_tx)
 
-        req_diff = HARDENED_MIN_DIFFICULTY if new_idx >= POW_HARDENING_HEIGHT else 3
-        merkle = compute_merkle_root([t["tx_hash"] for t in txs])
+        req_diff = HARDENED_BASE_DIFFICULTY if new_idx >= POW_HARDENING_HEIGHT else 3
+        merkle = compute_merkle_root([calculate_tx_hash_dict(t, include_signature=(blk_ver >= 3)) for t in txs])
         candidate = {
             "index": new_idx,
             "version": blk_ver,
@@ -1751,7 +1796,8 @@ class LockTraceNode:
                 break
             start_n += 2_000_000
 
-        self._verify_and_store_blocks([candidate])
+        if not self._verify_and_store_blocks([candidate]):
+            raise RuntimeError(f"Autonomous block #{new_idx} failed local consensus verification")
         self.blocks_mined += 1
         self.gossip_block_to_peers(candidate)
         return candidate
@@ -3058,13 +3104,13 @@ class LockTraceNode:
         system_tx_types = {
             "genesis", "reward", "mining_reward", "validator_reward",
             "observer_reward", "attestation_reward", "bridge_unlock",
-            "bridge_vault_deposit", "validator_unstake", "validator_slash",
-            "frontend_release", "fiat_buy", "treasury_buy", "faucet"
+            "validator_unstake", "validator_slash", "frontend_release",
         }
         deprecated_system_types = {"fiat_buy", "treasury_buy", "faucet"}
         reward_total_u = 0
         observer_reward_count = 0
         welcome_count = 0
+        welcome_recs = set()
         fee_total_u = 0
         if len(txs) > 5000:
             return False
@@ -3113,8 +3159,9 @@ class LockTraceNode:
             if is_v3 and ttype == "attestation_reward":
                 return False
             if ttype == "reward":
-                if str(t.get("sender", "")) != TREASURY_ADDRESS or amt_u <= 0 or amt_u > _to_units(1.0):
+                if str(t.get("sender", "")) != TREASURY_ADDRESS or amt_u <= 0 or amt_u > _to_units(1.0) or not rec or rec in welcome_recs:
                     return False
+                welcome_recs.add(rec)
                 welcome_count += 1
                 if welcome_count > 25:
                     return False
@@ -3207,7 +3254,7 @@ class LockTraceNode:
                             return False
 
         # Each observer_reward may carry up to 0.25 BCT of dust accrued across prior blocks before v4 activation
-        is_v4_blk = b_idx >= V3_CONSENSUS_HEIGHT
+        is_v4_blk = b_idx >= V4_CONSENSUS_HEIGHT
         obs_slack_u = 0 if is_v4_blk else (observer_reward_count * _to_units(0.25))
         max_allowed_reward_u = _to_units(BLOCK_REWARD) + fee_total_u + obs_slack_u + 100
         if b_idx > 0 and reward_total_u > max_allowed_reward_u:
@@ -3327,7 +3374,6 @@ class LockTraceNode:
             self.network_height = max(self.network_height, self.local_height)
         self._persist_local_chain()
         self.gossip_block_to_peers(blk)
-        threading.Thread(target=self.submit_latest_attestation, daemon=True).start()
         return True
 
     # ── P2P Registration, Peer Discovery, Sync & Attestations ────

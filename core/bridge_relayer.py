@@ -753,6 +753,15 @@ class BridgeRelayer:
         while cur_span >= 1:
             cur_to = min(safe_tip, scan_from + cur_span - 1)
             for rpc_candidate in BASE_RPC_FALLBACKS:
+                if rpc_candidate != BASE_RPC_URL:
+                    fb_tip = _call_base_rpc({"jsonrpc": "2.0", "method": "eth_blockNumber", "params": [], "id": 11}, primary_rpc=rpc_candidate, timeout=6)
+                    if not fb_tip or not fb_tip.get("result"):
+                        continue
+                    try:
+                        if int(fb_tip["result"], 16) - min_confs < cur_to:
+                            continue
+                    except Exception:
+                        continue
                 ok, events = scan_base_burn_logs(scan_from, cur_to, rpc_url=rpc_candidate, wbct_contract=WBCT_CONTRACT)
                 if ok:
                     scan_to = cur_to

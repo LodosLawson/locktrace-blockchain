@@ -477,6 +477,7 @@ class SQLiteStorage:
                 "observer_pending_units": obs_pending_units,
                 "pending_asset_transfers": pending_asset_transfers,
                 "slashed_validators": slashed_validators,
+                "snapshot_base_json": meta.get("snapshot_base_json", ""),
                 "wallets": wallets,
                 "nodes": nodes,
                 "total_transactions": int(meta.get("total_transactions", "0")),
@@ -608,6 +609,7 @@ class SQLiteStorage:
                 "observer_pending_units": obs_pending_units,
                 "pending_asset_transfers": pending_asset_transfers,
                 "slashed_validators": slashed_validators,
+                "snapshot_base_json": meta.get("snapshot_base_json", ""),
                 "wallets": wallets,
                 "nodes": nodes,
                 "total_transactions": int(meta.get("total_transactions", "0")),
@@ -688,12 +690,18 @@ class SQLiteStorage:
             if pending_dicts is not None or removed_mempool_hashes:
                 # 1. Remove any mempool transactions that are now confirmed in tx_lookup (mined by this or another worker)
                 conn.execute("DELETE FROM mempool WHERE tx_hash IN (SELECT tx_hash FROM tx_lookup);")
-                # 2. Remove explicitly evicted/dropped mempool hashes (e.g. RBF eviction)
+                # 2. Remove explicitly evicted/dropped mempool hashes (e.g. RBF eviction) and record tombstones
                 if removed_mempool_hashes:
+                    now_tomb = time.time()
                     for rm_h in removed_mempool_hashes:
                         if rm_h:
                             conn.execute("DELETE FROM mempool WHERE tx_hash = ?;", (str(rm_h),))
-                # 3. Insert only unconfirmed pending transactions without deleting concurrent workers' unmined entries
+                            conn.execute(
+                                "INSERT OR REPLACE INTO mempool_tombstones (tx_hash, removed_at) VALUES (?, ?);",
+                                (str(rm_h).lower(), now_tomb),
+                            )
+                    conn.execute("DELETE FROM mempool_tombstones WHERE removed_at < ?;", (now_tomb - 3600.0,))
+                # 3. Insert only unconfirmed, non-tombstoned pending transactions without deleting concurrent workers' unmined entries
                 if pending_dicts:
                     for p_tx in pending_dicts:
                         tx_h = str(p_tx.get("tx_hash") or "")
@@ -704,10 +712,15 @@ class SQLiteStorage:
                             (tx_h,),
                         ).fetchone()
                         if already_mined is None:
-                            conn.execute(
-                                "INSERT OR IGNORE INTO mempool (tx_hash, tx_json, created_at) VALUES (?, ?, ?);",
-                                (tx_h, json.dumps(p_tx, ensure_ascii=False), float(p_tx.get("timestamp", time.time()))),
-                            )
+                            tombstoned = conn.execute(
+                                "SELECT 1 FROM mempool_tombstones WHERE tx_hash = ? LIMIT 1;",
+                                (tx_h.lower(),),
+                            ).fetchone()
+                            if tombstoned is None:
+                                conn.execute(
+                                    "INSERT OR IGNORE INTO mempool (tx_hash, tx_json, created_at) VALUES (?, ?, ?);",
+                                    (tx_h, json.dumps(p_tx, ensure_ascii=False), float(p_tx.get("timestamp", time.time()))),
+                                )
 
             wallets_to_upsert = dirty_wallets if dirty_wallets is not None else wallets
             for addr, w_info in wallets_to_upsert.items():

@@ -3054,8 +3054,9 @@ def api_space_create_post():
         canonical = [
             f"SPACE_POST:{author}:{bns_name}:{content}",
             f"SPACE_POST:{author}:{content}:{bns_name}",
-            f"{author}:{content}:{bns_name}",
         ]
+        if not re.match(r"^post_[0-9a-f]{12,}$", content, re.IGNORECASE):
+            canonical.append(f"{author}:{content}:{bns_name}")
     else:
         canonical = [f"SPACE_POST:{author}:{content}"]
         # Allow legacy unprefixed post signature only when content cannot collide with a post_id (prevents cross-action replay)

@@ -7,6 +7,7 @@ Enables seamless wrapping to wBCT and decentralized trading on Uniswap / Pancake
 """
 
 import os
+import re
 import sys
 import math
 import time
@@ -466,8 +467,12 @@ class BridgeManager:
         if not (clean_bct.startswith("BCT") and len(clean_bct) == 43):
             return {"success": False, "error": "Invalid LockTrace BCT address format"}
 
-        if not (clean_evm.startswith("0x") and len(clean_evm) == 42):
-            return {"success": False, "error": "Invalid EVM destination address (0x... 42 chars required)"}
+        if not re.fullmatch(r"0x[0-9a-f]{40}", clean_evm):
+            return {"success": False, "error": "Invalid EVM destination address (0x + 40 hex chars required)"}
+
+        wbct_addr_lower = str(WBCT_OFFICIAL_CONTRACT or "").strip().lower()
+        if clean_evm == "0x0000000000000000000000000000000000000000" or clean_evm == wbct_addr_lower:
+            return {"success": False, "error": "Invalid EVM destination address (zero address or wBCT token contract not allowed)"}
 
         if not isinstance(amount_bct, (int, float)) or not math.isfinite(amount_bct):
             return {"success": False, "error": "Bridge amount must be a finite number"}
