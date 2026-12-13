@@ -1249,9 +1249,28 @@
       <div class="v2-page-head">
         <div>
           <h1 class="v2-page-title">Security &amp; Settings</h1>
-          <p class="v2-page-sub">Vault encryption, appearance, PWA install, health, and notifications.</p>
+          <p class="v2-page-sub">Wallet setup, vault encryption, appearance, PWA install, health, and notifications.</p>
         </div>
       </div>
+
+      <section class="v2-card hero v2-stack">
+        <div class="v2-row between wrap">
+          <div>
+            <div class="v2-card-title">Wallet Setup</div>
+            <div style="font-size:12px;color:var(--v2-text-muted);">Create a new 12-word wallet or import an existing key locally.</div>
+          </div>
+        </div>
+        <div class="v2-grid-2" style="gap:10px;">
+          <button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">
+            <span class="material-symbols-outlined">add_circle</span>
+            <span>Create Wallet</span>
+          </button>
+          <button type="button" class="v2-btn v2-btn-secondary sm" data-nav="create-wallet" data-sub="import">
+            <span class="material-symbols-outlined">download</span>
+            <span>Import Wallet</span>
+          </button>
+        </div>
+      </section>
 
       <section class="v2-card v2-stack">
         <div class="v2-card-title">Vault &amp; Signing Security</div>

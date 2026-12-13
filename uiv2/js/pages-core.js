@@ -35,56 +35,64 @@
   P.home = async function renderHome(container) {
     container.className = 'v2-container';
     container.innerHTML = `
-      <div class="v2-page-head">
-        <div>
-          <h1 class="v2-page-title">Welcome</h1>
-          <p class="v2-page-sub">Everything on the LockTrace network in one calm, simple place.</p>
-        </div>
-        <button type="button" class="v2-btn v2-btn-primary sm" data-nav="send">
-          <span class="material-symbols-outlined">north_east</span>
-          <span>Send BCT</span>
-        </button>
-      </div>
-
       <div id="v2-home-hero"></div>
 
-      <div class="v2-grid-4" id="v2-home-stats">
+      <div class="v2-grid-4 v2-compact-stats" id="v2-home-stats">
         <div class="v2-stat"><span class="v2-stat-lbl">Block Height</span><span class="v2-stat-val mono">—</span></div>
         <div class="v2-stat"><span class="v2-stat-lbl">BCT Price</span><span class="v2-stat-val mono">—</span></div>
         <div class="v2-stat"><span class="v2-stat-lbl">Total Wallets</span><span class="v2-stat-val mono">—</span></div>
         <div class="v2-stat"><span class="v2-stat-lbl">Transactions</span><span class="v2-stat-val mono">—</span></div>
       </div>
 
-      <div class="v2-grid-3">
-        <button type="button" class="v2-list-item clickable" data-nav="space" style="width:100%;text-align:left;">
-          <div class="v2-row">
-            <span class="v2-avatar"><span class="material-symbols-outlined">groups</span></span>
-            <div>
-              <div style="font-weight:600;">Space Feed</div>
-              <div style="font-size:12px;color:var(--v2-text-muted);">On-chain social stream</div>
+      <div class="v2-grid-3" style="gap:10px;">
+        <button type="button" class="v2-list-item clickable" data-nav="bns" style="width:100%;text-align:left;">
+          <div class="v2-row" style="min-width:0;">
+            <span class="v2-avatar"><span class="material-symbols-outlined">alternate_email</span></span>
+            <div style="min-width:0;">
+              <div class="v2-truncate" style="font-weight:600;">BNS (.bct)</div>
+              <div class="v2-truncate" style="font-size:11.5px;color:var(--v2-text-muted);">Register, trade &amp; bid</div>
             </div>
           </div>
           <span class="material-symbols-outlined" style="color:var(--v2-text-muted);">chevron_right</span>
         </button>
-        <button type="button" class="v2-list-item clickable" data-nav="bns" style="width:100%;text-align:left;">
-          <div class="v2-row">
-            <span class="v2-avatar"><span class="material-symbols-outlined">alternate_email</span></span>
-            <div>
-              <div style="font-weight:600;">BNS (.bct)</div>
-              <div style="font-size:12px;color:var(--v2-text-muted);">Register, trade &amp; bid</div>
+        <button type="button" class="v2-list-item clickable" data-nav="bridge" style="width:100%;text-align:left;">
+          <div class="v2-row" style="min-width:0;">
+            <span class="v2-avatar"><span class="material-symbols-outlined">sync_alt</span></span>
+            <div style="min-width:0;">
+              <div class="v2-truncate" style="font-weight:600;">Bridge</div>
+              <div class="v2-truncate" style="font-size:11.5px;color:var(--v2-text-muted);">BCT ↔ Base wBCT</div>
             </div>
           </div>
           <span class="material-symbols-outlined" style="color:var(--v2-text-muted);">chevron_right</span>
         </button>
         <button type="button" class="v2-list-item clickable" data-nav="explorer" style="width:100%;text-align:left;">
-          <div class="v2-row">
+          <div class="v2-row" style="min-width:0;">
             <span class="v2-avatar"><span class="material-symbols-outlined">explore</span></span>
-            <div>
-              <div style="font-weight:600;">Explorer</div>
-              <div style="font-size:12px;color:var(--v2-text-muted);">Live blocks &amp; txs</div>
+            <div style="min-width:0;">
+              <div class="v2-truncate" style="font-weight:600;">Explorer</div>
+              <div class="v2-truncate" style="font-size:11.5px;color:var(--v2-text-muted);">Live blocks &amp; txs</div>
             </div>
           </div>
           <span class="material-symbols-outlined" style="color:var(--v2-text-muted);">chevron_right</span>
+        </button>
+      </div>
+
+      <div class="v2-grid-2" style="gap:10px;">
+        <button type="button" class="v2-hub-tile" data-nav="system-wallets">
+          <span class="material-symbols-outlined">account_balance</span>
+          <span>System Wallets</span>
+        </button>
+        <button type="button" class="v2-hub-tile" data-nav="nodes">
+          <span class="material-symbols-outlined">dns</span>
+          <span>Nodes &amp; Staking</span>
+        </button>
+        <button type="button" class="v2-hub-tile" data-nav="api-docs">
+          <span class="material-symbols-outlined">code</span>
+          <span>API &amp; Dev</span>
+        </button>
+        <button type="button" class="v2-hub-tile" data-nav="settings">
+          <span class="material-symbols-outlined">tune</span>
+          <span>Security &amp; Settings</span>
         </button>
       </div>
 
@@ -140,8 +148,12 @@
               <div class="v2-balance-amount" style="text-align:left;margin-top:4px;">${V2.esc(bal)}</div>
               <div class="v2-balance-sub">${usd ? V2.esc(usd) + ' · ' : ''}${V2.esc(w.primary_bns || V2.shortAddr(w.address))}</div>
             </div>
-            <div class="v2-row wrap">
-              <button type="button" class="v2-btn v2-btn-primary sm" data-nav="wallet">Open Wallet</button>
+            <div class="v2-row wrap" style="gap:8px;">
+              <button type="button" class="v2-btn v2-btn-secondary sm" data-nav="wallet">Open Wallet</button>
+              <button type="button" class="v2-btn v2-btn-primary sm" data-nav="send">
+                <span class="material-symbols-outlined" style="font-size:16px;">north_east</span>
+                <span>Send BCT</span>
+              </button>
               <button type="button" class="v2-btn v2-btn-secondary sm" data-action="open-receive">Receive</button>
             </div>
           </div>
@@ -398,21 +410,111 @@
     });
 
     container.querySelector('#v2-w-refresh').addEventListener('click', loadWalletData);
-    container.querySelector('#v2-w-burn-btn').addEventListener('click', async (ev) => {
-      if (!global.confirm('Are you sure you want to PERMANENTLY burn this wallet? This cannot be undone!')) return;
-      const btn = ev.currentTarget;
-      btn.disabled = true;
-      try {
-        const auth = await V2.signAction(`WALLET_BURN:${w.address}:PERMANENT_IRREVERSIBLE_DESTROY`, true);
-        const r = await V2.apiPost('/api/v1/wallet/burn', { address: w.address, ...auth });
-        if (r.success === false) throw new Error(r.message || 'Burn failed');
-        V2.toast('Wallet permanently burned.');
-        await loadWalletData();
-      } catch (err) {
-        V2.toast(err.message || 'Burn failed', true);
-      } finally {
-        btn.disabled = false;
-      }
+    container.querySelector('#v2-w-burn-btn').addEventListener('click', () => {
+      V2.openModal('Confirm Permanent Wallet Burn', `
+        <form class="v2-stack" id="v2-burn-guard-form">
+          <div class="v2-card compact" style="border-color:rgba(239,68,68,0.4);background:rgba(239,68,68,0.08);">
+            <div style="font-size:12.5px;color:var(--v2-text);">
+              <strong style="color:var(--v2-error);">Irreversible Action:</strong> Burning <span class="mono">${V2.esc(V2.shortAddr(w.address, 10, 8))}</span> permanently closes this wallet on-chain and destroys its remaining balance.
+            </div>
+          </div>
+
+          <div class="v2-field" id="v2-burn-secret-wrap">
+            <label class="v2-label" for="v2-burn-secret">Enter Wallet Secret Key (64-char Private Key or 12-Word Phrase)</label>
+            <textarea class="v2-textarea mono" id="v2-burn-secret" placeholder="Paste your private key or 12-word recovery phrase to verify ownership" style="min-height:68px;" autocomplete="off"></textarea>
+            <div id="v2-burn-key-status" style="font-size:11.5px;color:var(--v2-text-muted);">Key is verified locally on your device and never sent to any server.</div>
+          </div>
+
+          <label class="v2-row" style="cursor:pointer;font-size:12.5px;color:var(--v2-text-secondary);">
+            <input type="checkbox" id="v2-burn-nokey-cb" style="width:16px;height:16px;accent-color:var(--v2-error);">
+            <span>I don't have my secret key handy (confirm by typing <strong class="mono">BURN</strong>)</span>
+          </label>
+
+          <div class="v2-field" id="v2-burn-word-wrap" hidden>
+            <label class="v2-label" for="v2-burn-word">Type <strong class="mono" style="color:var(--v2-error);">BURN</strong> in uppercase to continue</label>
+            <input class="v2-input mono" id="v2-burn-word" type="text" placeholder="Type BURN" autocomplete="off">
+          </div>
+
+          <button type="submit" class="v2-btn v2-btn-danger block" id="v2-burn-confirm-submit" disabled>
+            <span class="material-symbols-outlined">local_fire_department</span>
+            <span>Permanently Burn Wallet</span>
+          </button>
+        </form>
+      `);
+
+      const form = document.getElementById('v2-burn-guard-form');
+      const secWrap = document.getElementById('v2-burn-secret-wrap');
+      const secInp = document.getElementById('v2-burn-secret');
+      const keyStatus = document.getElementById('v2-burn-key-status');
+      const noKeyCb = document.getElementById('v2-burn-nokey-cb');
+      const wordWrap = document.getElementById('v2-burn-word-wrap');
+      const wordInp = document.getElementById('v2-burn-word');
+      const subBtn = document.getElementById('v2-burn-confirm-submit');
+
+      let verifiedMatch = false;
+
+      const evaluate = () => {
+        if (noKeyCb.checked) {
+          subBtn.disabled = wordInp.value.trim() !== 'BURN';
+          return;
+        }
+        const raw = secInp.value.trim();
+        verifiedMatch = false;
+        if (!raw) {
+          keyStatus.style.color = 'var(--v2-text-muted)';
+          keyStatus.textContent = 'Key is verified locally on your device and never sent to any server.';
+          subBtn.disabled = true;
+          return;
+        }
+        try {
+          const words = raw.split(/\s+/).filter(Boolean);
+          const derived = words.length >= 12
+            ? V2.deriveWalletFromMnemonic(raw)
+            : V2.deriveWalletFromPrivateKey(raw);
+          if (derived && derived.address && derived.address.toLowerCase() === w.address.toLowerCase()) {
+            verifiedMatch = true;
+            keyStatus.style.color = 'var(--v2-primary)';
+            keyStatus.textContent = 'Secret key matches this wallet. You may proceed.';
+            subBtn.disabled = false;
+          } else {
+            keyStatus.style.color = 'var(--v2-error)';
+            keyStatus.textContent = 'Secret key does not match this wallet address.';
+            subBtn.disabled = true;
+          }
+        } catch (_e) {
+          keyStatus.style.color = 'var(--v2-error)';
+          keyStatus.textContent = 'Invalid private key or 12-word phrase format.';
+          subBtn.disabled = true;
+        }
+      };
+
+      noKeyCb.addEventListener('change', () => {
+        secWrap.hidden = noKeyCb.checked;
+        wordWrap.hidden = !noKeyCb.checked;
+        evaluate();
+      });
+      secInp.addEventListener('input', evaluate);
+      wordInp.addEventListener('input', evaluate);
+
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        if (!noKeyCb.checked && !verifiedMatch) return;
+        if (noKeyCb.checked && wordInp.value.trim() !== 'BURN') return;
+        subBtn.disabled = true;
+        subBtn.textContent = 'Signing & Burning…';
+        try {
+          const auth = await V2.signAction(`WALLET_BURN:${w.address}:PERMANENT_IRREVERSIBLE_DESTROY`, true);
+          const r = await V2.apiPost('/api/v1/wallet/burn', { address: w.address, ...auth });
+          if (r.success === false) throw new Error(r.message || 'Burn failed');
+          V2.closeModal();
+          V2.toast('Wallet permanently burned.');
+          await loadWalletData();
+        } catch (err) {
+          V2.toast(err.message || 'Burn failed', true);
+          subBtn.disabled = false;
+          subBtn.innerHTML = '<span class="material-symbols-outlined">local_fire_department</span><span>Permanently Burn Wallet</span>';
+        }
+      });
     });
 
     await loadWalletData();

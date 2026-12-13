@@ -686,6 +686,58 @@ button.v2-stat.clickable:active {
   transform: scale(0.98);
 }
 
+/* Compact Home Network Stats & Hub Tiles */
+.v2-compact-stats {
+  gap: 8px;
+}
+
+.v2-compact-stats .v2-stat {
+  padding: 10px 12px;
+  gap: 2px;
+  border-radius: var(--v2-radius-md);
+}
+
+.v2-compact-stats .v2-stat-lbl {
+  font-size: 11px;
+}
+
+.v2-compact-stats .v2-stat-val {
+  font-size: 15px;
+}
+
+.v2-hub-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 14px 10px;
+  border-radius: var(--v2-radius-lg);
+  border: 1px solid var(--v2-border);
+  background: var(--v2-surface-low);
+  color: var(--v2-text);
+  font-family: var(--v2-font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  transition: background var(--v2-ease-fast), border-color var(--v2-ease-fast), transform var(--v2-ease-fast);
+}
+
+.v2-hub-tile .material-symbols-outlined {
+  font-size: 22px;
+  color: var(--v2-primary);
+}
+
+.v2-hub-tile:hover {
+  background: var(--v2-surface);
+  border-color: var(--v2-primary);
+}
+
+.v2-hub-tile:active {
+  transform: scale(0.97);
+}
+
 .v2-stat-val {
   font-size: 20px;
   font-weight: 700;
