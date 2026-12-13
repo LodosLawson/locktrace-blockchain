@@ -54,7 +54,7 @@ from typing import Optional
 logger = logging.getLogger("LockTraceNode")
 
 DEFAULT_SEED = "https://www.locktrace.space"
-FALLBACK_SEED = "http://129.151.205.219"
+FALLBACK_SEED = "https://locktrace.space"
 VERSION = "2.35.0"
 
 # ═════════════════════════════════════════════════════════════════════
@@ -2326,7 +2326,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' 'sha256-joxqsHcRjy29ycAaa2p5nS3iJBd14e7kUARbYjCLPQs='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-FjKDC621Cz4tF9Vms3a4zu4kaS76A6qD1NkvCsSpJl8=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -3034,6 +3034,8 @@ class LockTraceNode:
             blk_ts = float(blk.get("timestamp", 0.0))
         except (ValueError, TypeError):
             return False
+        if not math.isfinite(blk_ts):
+            return False
         if b_idx > 0 and blk_ts > (time.time() + 120.0):
             return False
 
@@ -3244,6 +3246,14 @@ class LockTraceNode:
                         derived = PureSecp256k1.public_key_to_address(pub_hex)
                         if not derived or derived != expected_signer:
                             return False
+                        # Y3 Hardening: bind signed_payload to expected signer and transfer receiver
+                        spl_low = str(signed_pl).lower()
+                        if expected_signer.lower() not in spl_low:
+                            return False
+                        if ttype == "transfer":
+                            rec_norm = _normalize_bct_address(str(t.get("receiver", ""))).lower()
+                            if rec_norm and rec_norm not in spl_low:
+                                return False
                         if not PureSecp256k1.verify_sha256(pub_hex, str(signed_pl), sig_hex):
                             return False
                     elif pub_hex:
@@ -3260,12 +3270,16 @@ class LockTraceNode:
         if b_idx > 0 and reward_total_u > max_allowed_reward_u:
             return False
 
-        if computed_tx_hashes and blk.get("merkle_root"):
+        # Y6 Hardening: non-empty blocks MUST provide a valid 64-hex merkle_root matching computed_tx_hashes
+        if computed_tx_hashes:
+            raw_mr = str(blk.get("merkle_root") or "").strip().lower()
+            if len(raw_mr) != 64 or not all(c in "0123456789abcdef" for c in raw_mr):
+                return False
             try:
                 calc_m = compute_merkle_root(computed_tx_hashes)
             except ValueError:
                 return False
-            if calc_m != str(blk["merkle_root"]).lower():
+            if calc_m != raw_mr:
                 return False
 
         return True
@@ -3275,13 +3289,38 @@ class LockTraceNode:
         added = False
         with self.chain_lock:
             for blk in ordered:
-                if not self.verify_single_block(blk, base_difficulty=3):
+                try:
+                    idx = int(blk.get("index", -1))
+                except (ValueError, TypeError):
                     self.integrity_ok = False
                     return False
-                idx = int(blk["index"])
-                if idx not in self.chain_by_index or self.chain_by_index[idx]["hash"] != blk["hash"]:
+                if idx < 0:
+                    self.integrity_ok = False
+                    return False
+                # Y4 Hardening: pin genesis block once loaded; never allow overwriting genesis with a different hash
+                if idx == 0 and 0 in self.chain_by_index:
+                    if str(self.chain_by_index[0].get("hash", "")).lower() != str(blk.get("hash", "")).lower():
+                        self.integrity_ok = False
+                        return False
+                    continue
+                # Y4 Hardening: enforce contiguous parent linkage (no arbitrary height gaps)
+                if idx > 0 and self.chain_by_index:
+                    prev_blk = self.chain_by_index.get(idx - 1)
+                    if prev_blk is None:
+                        self.integrity_ok = False
+                        return False
+                    if str(blk.get("previous_hash", "")).lower() != str(prev_blk.get("hash", "")).lower():
+                        self.integrity_ok = False
+                        return False
+                if not self.verify_single_block(blk, base_difficulty=difficulty):
+                    self.integrity_ok = False
+                    return False
+                if idx not in self.chain_by_index:
                     self.chain_by_index[idx] = blk
                     added = True
+                elif str(self.chain_by_index[idx].get("hash", "")).lower() != str(blk.get("hash", "")).lower():
+                    # Do not silently overwrite an already-verified block at the same height
+                    continue
             if self.chain_by_index:
                 self.local_height = max(self.chain_by_index.keys()) + 1
             self.integrity_ok = True
@@ -3944,15 +3983,19 @@ class LockTraceNode:
         tick = 0
         try:
             while self._running:
-                self.sync_chain()
-                if self.enable_web:
-                    self.verify_frontend_integrity(allow_bootstrap=False)
-                self.mine_template_locally()
-                if tick % 2 == 0:
-                    self.heartbeat()
-                if tick % 5 == 0:
-                    self.discover_peers()
-                self.print_status()
+                try:
+                    self.sync_chain()
+                    if self.enable_web:
+                        self.verify_frontend_integrity(allow_bootstrap=False)
+                    self.mine_template_locally()
+                    if tick % 2 == 0:
+                        self.heartbeat()
+                    if tick % 5 == 0:
+                        self.discover_peers()
+                    self.print_status()
+                except Exception as loop_err:
+                    # O12 Hardening: malformed peer/seed responses must never crash the node daemon
+                    logger.warning(f"[NODE_LOOP] Recovered from tick error: {loop_err}")
                 tick += 1
                 time.sleep(5)
         except KeyboardInterrupt:
@@ -4043,7 +4086,8 @@ if __name__ == "__main__":
     elif args.host:
         bind_host = args.host
     else:
-        bind_host = "0.0.0.0"
+        # O14 Hardening: default to localhost-only unless --server or explicit --host is passed
+        bind_host = "127.0.0.1"
 
     daemon = LockTraceNode(
         name=args.name,

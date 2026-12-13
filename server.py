@@ -547,8 +547,9 @@ def before_request():
 @app.after_request
 def after_request(response):
     if request.path.startswith(("/api/", "/p2p/")):
-        # Do not penalize retryable 409 conflict responses (nonce races, bridge polling, stale PoW) with IP-wide NAT jails
-        if response.status_code != 409:
+        # Do not penalize retryable 409 conflicts or legitimate entity-not-found 404s on matched routes (O6 hardening)
+        is_matched_route_404 = (response.status_code == 404 and request.url_rule is not None)
+        if response.status_code != 409 and not is_matched_route_404:
             _record_abuse_signal(get_client_ip(), response.status_code)
     duration = time.time() - getattr(g, "start_time", time.time())
     response.headers["X-Request-ID"] = getattr(g, "request_id", "unknown")
@@ -562,7 +563,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' 'sha256-joxqsHcRjy29ycAaa2p5nS3iJBd14e7kUARbYjCLPQs='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-FjKDC621Cz4tF9Vms3a4zu4kaS76A6qD1NkvCsSpJl8=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -1483,11 +1484,13 @@ def api_market_bot_wallet_detail(address):
 # ── Wallet Mnemonic Preview & Creation ───────────────────────
 @app.route("/api/v1/wallet/mnemonic-preview", methods=["GET"])
 def api_mnemonic_preview():
-    """Generates a 12-word BIP-39 phrase in memory without minting a block or spending Treasury funds."""
-    if not check_rate_limit("mnemonic_preview", limit=20, window_seconds=60):
-        return api_response(False, message="Too many mnemonic generation requests. Please wait 1 minute.", status=429)
-    phrase = generate_mnemonic()
-    return api_response(True, data={"mnemonic": phrase})
+    """Disabled for strict non-custodial security (D2): mnemonics must be generated exclusively client-side."""
+    return api_response(
+        False,
+        message="Server-side mnemonic generation is disabled. Generate BIP-39 phrases locally in the client wallet.",
+        code="NON_CUSTODIAL_DISABLED",
+        status=410,
+    )
 
 
 # ── Anti-Abuse Human Challenge (Adaptive API PoW + Cloudflare Turnstile Hook + 1-Bonus/IP/24h) ──
@@ -3086,16 +3089,18 @@ def api_space_create_post():
     logger.info(f"Space Post Created: by {author[:8]}... (0.10 BCT)")
     if push_service:
         try:
-            tagged_users = blockchain.resolve_tagged_wallets(content)
+            # O23 Hardening: cap mentions per post to 5 and use fixed anti-phishing template
+            tagged_users = blockchain.resolve_tagged_wallets(content)[:5]
+            seen_targets = set()
             for item in tagged_users:
                 target_w = item["wallet"]
-                if target_w and target_w != author:
-                    snippet = content[:65].replace('"', "'")
+                if target_w and target_w != author and target_w not in seen_targets:
+                    seen_targets.add(target_w)
                     display_sender = f"@{bns_name}" if bns_name else f"{author[:8]}..."
                     push_service.send_push_to_wallet(
                         target_w,
-                        title="💬 Space'te Etiketlendiniz!",
-                        body=f"{display_sender} sizden bahsetti: \"{snippet}...\"",
+                        title="💬 Space Mention",
+                        body=f"{display_sender} mentioned you in a Space post.",
                         url="/#space",
                         category="comments"
                     )
@@ -4421,11 +4426,13 @@ def api_bns_market_buy():
 
     canonical_variants = [
         f"BNS_BUY:{norm}:{buyer}:{seller}:{sale_price}",
-        f"BNS_BUY:{norm}:{buyer}:{seller}:{int(sale_price)}",
         f"BNS_BUY:{norm}:{buyer}:{seller}:{sale_price:.1f}",
         f"BNS_BUY:{norm}:{buyer}:{seller}:{sale_price:.2f}",
         f"BNS_BUY:{name}:{buyer}:{seller}:{sale_price}",
     ]
+    # D1 Hardening: only allow integer string variant when sale_price is an exact integer
+    if float(sale_price).is_integer():
+        canonical_variants.append(f"BNS_BUY:{norm}:{buyer}:{seller}:{int(sale_price)}")
     auth_ok, auth_status, auth_err, signature, pub_key, signed_payload = resolve_authenticated_action(
         data, buyer, canonical_variants
     )
@@ -5295,6 +5302,8 @@ def api_bridge_confirm():
 
 _BRIDGE_CLAIM_LOCK = threading.Lock()
 _BRIDGE_CLAIMS_IN_FLIGHT = set()
+_BRIDGE_CLAIM_SEMAPHORE = threading.BoundedSemaphore(3)  # O5: prevent RPC verification from starving all gunicorn threads
+_BRIDGE_CLAIM_NEG_CACHE: Dict[str, Tuple[float, str]] = {}  # evm_tx_hash -> (expires_at, reason)
 
 
 @app.route("/api/v1/bridge/claim_burn", methods=["POST"])
@@ -5339,11 +5348,27 @@ def api_bridge_claim_burn():
             return api_response(False, message="Invalid evm_log_index (non-negative integer required).", status=400)
 
     claim_key = (evm_tx_hash, req_log_idx if req_log_idx is not None else 0)
-    # Concurrency Lock (LT-02 Race-Condition & Double-Spend Defense)
+    now_ts = time.time()
+    # Concurrency Lock + Negative Cache (LT-02 & O5 DoS Defense)
     with _BRIDGE_CLAIM_LOCK:
+        neg_entry = _BRIDGE_CLAIM_NEG_CACHE.get(evm_tx_hash)
+        if neg_entry and neg_entry[0] > now_ts:
+            return api_response(False, message=neg_entry[1], status=400)
+        if len(_BRIDGE_CLAIM_NEG_CACHE) > 2000:
+            _BRIDGE_CLAIM_NEG_CACHE.clear()
         if claim_key in _BRIDGE_CLAIMS_IN_FLIGHT:
             return api_response(False, message="This EVM burn transaction is currently being processed.", status=409)
         _BRIDGE_CLAIMS_IN_FLIGHT.add(claim_key)
+
+    acquired_sem = _BRIDGE_CLAIM_SEMAPHORE.acquire(blocking=False)
+    if not acquired_sem:
+        with _BRIDGE_CLAIM_LOCK:
+            _BRIDGE_CLAIMS_IN_FLIGHT.discard(claim_key)
+        return api_response(
+            False,
+            message="Bridge verification queue is busy. Please retry in a few seconds.",
+            status=503,
+        )
 
     try:
         # 1. Cryptographic On-Chain Verification on Base Mainnet BEFORE writing to DB (prevents front-running DB poisoning)
@@ -5419,7 +5444,10 @@ def api_bridge_claim_burn():
                     "required": event_data.get("required", 12)
                 }, message=f"Base onayları bekleniyor ({v_msg}). İşleminiz kayıt altına alındı ve relayer tarafından otomatik tamamlanacaktır.", status=409)
             else:
-                return api_response(False, message=f"Burn could not be verified on Base Mainnet: {v_msg}", status=400)
+                err_msg = f"Burn could not be verified on Base Mainnet: {v_msg}"
+                with _BRIDGE_CLAIM_LOCK:
+                    _BRIDGE_CLAIM_NEG_CACHE[evm_tx_hash] = (time.time() + 15.0, err_msg)
+                return api_response(False, message=err_msg, status=400)
         else:
             verified_sender = str(event_data.get("sender") or "").strip().lower()
             if verified_sender.startswith("0x") and len(verified_sender) == 42:
@@ -5489,10 +5517,14 @@ def api_bridge_claim_burn():
             "message": msg
         }, status=200)
     finally:
+        if acquired_sem:
+            _BRIDGE_CLAIM_SEMAPHORE.release()
         with _BRIDGE_CLAIM_LOCK:
             _BRIDGE_CLAIMS_IN_FLIGHT.discard(claim_key)
 
 
 
 if __name__ == "__main__":
-    app.run(host=Config.HOST, port=Config.PORT, debug=Config.DEBUG)
+    # D4 Hardening: never bind Werkzeug debugger to 0.0.0.0 when DEBUG is enabled
+    run_host = "127.0.0.1" if Config.DEBUG else Config.HOST
+    app.run(host=run_host, port=Config.PORT, debug=Config.DEBUG)

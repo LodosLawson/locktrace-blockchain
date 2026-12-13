@@ -33,22 +33,99 @@ BASE_RPC_FALLBACKS = [
 ]
 
 
-def _call_base_rpc(payload: dict, primary_rpc: str = "https://mainnet.base.org", timeout: int = 10) -> Optional[Dict[str, Any]]:
-    """Helper to query Base RPC with automatic failover across fallback endpoints."""
+def _extract_rpc_consensus_key(method: str, res: dict) -> Optional[str]:
+    """Produces a deterministic fingerprint of an RPC result for multi-provider quorum verification."""
+    val = res.get("result")
+    if method == "eth_getTransactionReceipt":
+        if not isinstance(val, dict):
+            return "NULL"
+        logs_fp = [
+            (
+                str(lg.get("address", "")).lower(),
+                [str(t).lower() for t in (lg.get("topics") or [])],
+                str(lg.get("data", "")).lower(),
+                str(lg.get("logIndex", "")).lower(),
+            )
+            for lg in (val.get("logs") or [])
+        ]
+        return json.dumps({
+            "status": str(val.get("status", "")).lower(),
+            "blockNumber": str(val.get("blockNumber", "")).lower(),
+            "blockHash": str(val.get("blockHash", "")).lower(),
+            "to": str(val.get("to", "")).lower(),
+            "logs": logs_fp,
+        }, sort_keys=True)
+    if method == "eth_getBlockByNumber":
+        if not isinstance(val, dict):
+            return "NULL"
+        return str(val.get("hash", "")).strip().lower()
+    if method == "eth_blockNumber":
+        return "BLK" if isinstance(val, str) and val.startswith("0x") else None
+    return json.dumps(val, sort_keys=True)
+
+
+def _call_base_rpc(
+    payload: dict,
+    primary_rpc: str = "https://mainnet.base.org",
+    timeout: int = 10,
+    require_quorum: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """
+    Helper to query Base RPC with automatic failover and optional multi-provider quorum (Y2 hardening).
+    When require_quorum=True on public RPC endpoints, at least 2 independent providers must agree
+    on the cryptographic receipt/blockHash; conflicting responses fail closed.
+    """
     endpoints = [primary_rpc] + [ep for ep in BASE_RPC_FALLBACKS if ep != primary_rpc]
     req_bytes = json.dumps(payload).encode("utf-8")
     headers = {"Content-Type": "application/json", "User-Agent": "LockTraceBridge/2.0"}
+    method = str(payload.get("method", ""))
 
+    # Private/authenticated RPCs (non-public URL) can satisfy single-source trust when configured via BASE_RPC_URL
+    is_private_primary = bool(primary_rpc) and primary_rpc not in BASE_RPC_FALLBACKS
+    min_quorum = int(os.environ.get("BRIDGE_RPC_QUORUM", "2"))
+    need_quorum = require_quorum and not is_private_primary and min_quorum >= 2 and len(endpoints) >= 2
+
+    if not need_quorum:
+        for ep in endpoints:
+            try:
+                req = urllib.request.Request(ep, data=req_bytes, headers=headers)
+                with urllib.request.urlopen(req, timeout=timeout) as response:
+                    res = json.loads(response.read().decode("utf-8"))
+                    if res and "result" in res:
+                        return res
+            except Exception as e:
+                logger.debug(f"RPC {ep} attempt failed: {e}")
+                continue
+        return None
+
+    votes: Dict[str, List[Tuple[str, Dict[str, Any]]]] = {}
     for ep in endpoints:
         try:
             req = urllib.request.Request(ep, data=req_bytes, headers=headers)
             with urllib.request.urlopen(req, timeout=timeout) as response:
                 res = json.loads(response.read().decode("utf-8"))
-                if res and "result" in res:
-                    return res
+                if not (res and "result" in res):
+                    continue
+                fp = _extract_rpc_consensus_key(method, res)
+                if fp is None:
+                    continue
+                votes.setdefault(fp, []).append((ep, res))
+                if len(votes[fp]) >= min_quorum:
+                    # Reject if another independent provider already returned a conflicting non-null result
+                    non_null_fps = [k for k in votes.keys() if k != "NULL"]
+                    if len(non_null_fps) > 1:
+                        logger.error(f"[BRIDGE_QUORUM] Conflicting Base RPC responses for {method}: aborting fail-closed")
+                        return None
+                    if method == "eth_blockNumber":
+                        # Use the conservative minimum block height across agreeing providers
+                        heights = [int(r["result"], 16) for _, r in votes[fp]]
+                        return {"jsonrpc": "2.0", "id": payload.get("id", 1), "result": hex(min(heights))}
+                    return votes[fp][0][1]
         except Exception as e:
-            logger.debug(f"RPC {ep} attempt failed: {e}")
+            logger.debug(f"RPC {ep} quorum attempt failed: {e}")
             continue
+
+    logger.warning(f"[BRIDGE_QUORUM] Could not reach {min_quorum}-provider consensus for {method}")
     return None
 
 
@@ -100,6 +177,7 @@ def decode_burn_log_entry(log: dict, target_contract: str = WBCT_OFFICIAL_CONTRA
             "block_hash": str(log.get("blockHash") or "").strip().lower(),
             "sender": sender_addr,
             "amount_wei": amount_wei,
+            "amount_bct_decimal": str((Decimal(amount_wei) / Decimal(10 ** 18)).quantize(Decimal("0.00000001"), rounding=_RD)),
             "amount_bct": float((Decimal(amount_wei) / Decimal(10 ** 18)).quantize(Decimal("0.00000001"), rounding=_RD)),
             "recipient": recip_str,
         }
@@ -167,7 +245,8 @@ def verify_evm_burn_receipt(
     res_data = _call_base_rpc(
         {"jsonrpc": "2.0", "method": "eth_getTransactionReceipt", "params": [clean_hash], "id": 1},
         primary_rpc=rpc_url or "https://mainnet.base.org",
-        timeout=12
+        timeout=12,
+        require_quorum=True,
     )
 
     if not res_data:
@@ -204,7 +283,8 @@ def verify_evm_burn_receipt(
         b_data = _call_base_rpc(
             {"jsonrpc": "2.0", "method": "eth_blockNumber", "params": [], "id": 2},
             primary_rpc=rpc_url or "https://mainnet.base.org",
-            timeout=8
+            timeout=8,
+            require_quorum=True,
         )
         if not b_data:
             return False, "Could not verify Base EVM confirmation depth; RPC failed.", {"network_error": True}
@@ -245,11 +325,12 @@ def verify_evm_burn_receipt(
             meta = pre_ev if pre_ev else {"confirmations": confs, "required": min_confs}
             return False, f"EVM transaction has {confs} confirmation(s); at least {min_confs} required for reorg security.", meta
 
-        # 2c. Verify receipt.blockHash matches the canonical Base block at receipt_block height
+        # 2c. Verify receipt.blockHash matches the canonical Base block at receipt_block height (multi-RPC quorum)
         canon_blk_res = _call_base_rpc(
             {"jsonrpc": "2.0", "method": "eth_getBlockByNumber", "params": [hex(rb_int), False], "id": 3},
             primary_rpc=rpc_url or "https://mainnet.base.org",
-            timeout=8
+            timeout=8,
+            require_quorum=True,
         )
         canon_blk = (canon_blk_res or {}).get("result") if isinstance(canon_blk_res, dict) else None
         if not isinstance(canon_blk, dict) or not canon_blk.get("hash"):

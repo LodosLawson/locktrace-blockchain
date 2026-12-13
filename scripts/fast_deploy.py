@@ -142,14 +142,21 @@ def _run_deploy_with_tarball(tar_path: str, protocol_version: str):
 
     print("[*] Uploading bundle in single SCP stream...")
     remote_stage = f"/tmp/locktrace_deploy_{os.getpid()}"
+    # Y9 Hardening: enforce StrictHostKeyChecking=yes when a pinned known_hosts file is available
+    known_hosts_file = os.environ.get("LOCKTRACE_KNOWN_HOSTS", "").strip()
+    ssh_host_opts = (
+        ["-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known_hosts_file}"]
+        if known_hosts_file and os.path.exists(known_hosts_file)
+        else ["-o", "StrictHostKeyChecking=accept-new"]
+    )
     subprocess.run(
-        ["ssh", "-i", SSH_KEY, "-o", "StrictHostKeyChecking=accept-new", "-o", "BatchMode=yes", "-o", "ConnectTimeout=30",
+        ["ssh", "-i", SSH_KEY] + ssh_host_opts + ["-o", "BatchMode=yes", "-o", "ConnectTimeout=30",
          VPS_HOST, f"rm -rf {remote_stage} && mkdir -p -m 700 {remote_stage}"],
         check=True, timeout=30
     )
     scp_cmd = [
         "scp", "-i", SSH_KEY,
-        "-o", "StrictHostKeyChecking=accept-new",
+        *ssh_host_opts,
         "-o", "BatchMode=yes",
         "-o", "ConnectTimeout=30",
         tar_path, f"{VPS_HOST}:{remote_stage}/pwa_bundle.tar.gz"
@@ -187,8 +194,16 @@ sudo install -m 644 "$STAGE_DIR/templates/index.html" /opt/blockchaint/templates
 sudo install -m 644 "$STAGE_DIR/templates/sw.js" /opt/blockchaint/templates/sw.js
 sudo cp "$STAGE_DIR/scripts/sign_frontend.py" /opt/blockchaint/scripts/sign_frontend.py
 if [ -f "$STAGE_DIR/deploy/nginx_ssl.conf" ]; then
+    # O28 Hardening: backup existing nginx config and auto-rollback if nginx -t fails
+    sudo cp /etc/nginx/sites-available/blockchaint /etc/nginx/sites-available/blockchaint.bak 2>/dev/null || true
     sudo install -m 644 "$STAGE_DIR/deploy/nginx_ssl.conf" /etc/nginx/sites-available/blockchaint
-    sudo nginx -t && sudo systemctl restart nginx
+    if sudo nginx -t; then
+        sudo systemctl restart nginx
+    else
+        echo "[!] nginx -t FAILED! Rolling back previous config..."
+        sudo mv /etc/nginx/sites-available/blockchaint.bak /etc/nginx/sites-available/blockchaint 2>/dev/null || true
+        exit 1
+    fi
 fi
 
 # Install updated dependencies (cryptography)
@@ -251,7 +266,7 @@ systemctl is-active blockchaint-relayer.service
 """
     ssh_cmd = [
         "ssh", "-i", SSH_KEY,
-        "-o", "StrictHostKeyChecking=accept-new",
+        *ssh_host_opts,
         "-o", "BatchMode=yes",
         "-o", "ConnectTimeout=15",
         VPS_HOST, remote_script

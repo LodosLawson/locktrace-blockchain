@@ -39,6 +39,7 @@ jobs:
       - name: Configure SSH key
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
           if [ -z "$VPS_SSH_KEY" ]; then
             echo "::error::VPS_SSH_KEY secret is not configured in GitHub repository settings."
@@ -47,12 +48,19 @@ jobs:
           mkdir -p "$HOME/.ssh"
           printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/vps.key"
           chmod 600 "$HOME/.ssh/vps.key"
+          if [ -n "$VPS_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+            chmod 600 "$HOME/.ssh/known_hosts"
+          fi
 
       - name: Deploy via fast_deploy.py
         env:
           LOCKTRACE_SSH_HOST: ${{ secrets.VPS_SSH_HOST || 'ubuntu@129.151.205.219' }}
         run: |
           export LOCKTRACE_SSH_KEY="$HOME/.ssh/vps.key"
+          if [ -f "$HOME/.ssh/known_hosts" ]; then
+            export LOCKTRACE_KNOWN_HOSTS="$HOME/.ssh/known_hosts"
+          fi
           python scripts/fast_deploy.py
 
       - name: Collect VPS service logs on failure
@@ -61,7 +69,11 @@ jobs:
           VPS_SSH_HOST: ${{ secrets.VPS_SSH_HOST || 'ubuntu@129.151.205.219' }}
         run: |
           if [ -f "$HOME/.ssh/vps.key" ]; then
-            ssh -i "$HOME/.ssh/vps.key" -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=15 "$VPS_SSH_HOST" \
+            SSH_OPTS="-o StrictHostKeyChecking=accept-new"
+            if [ -f "$HOME/.ssh/known_hosts" ]; then
+              SSH_OPTS="-o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+            fi
+            ssh -i "$HOME/.ssh/vps.key" $SSH_OPTS -o BatchMode=yes -o ConnectTimeout=15 "$VPS_SSH_HOST" \
               "sudo systemctl status blockchaint.service blockchaint-relayer.service --no-pager || true; echo '--- blockchaint.service ---'; sudo journalctl -u blockchaint.service -n 80 --no-pager || true; echo '--- blockchaint-relayer.service ---'; sudo journalctl -u blockchaint-relayer.service -n 50 --no-pager || true"
           fi
 

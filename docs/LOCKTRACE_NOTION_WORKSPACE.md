@@ -218,7 +218,7 @@ Reklam çalışmalarında, sosyal medya gönderilerinde, influencer işbirlikler
 
 | Parametre | Değer | Açıklama |
 | :--- | :--- | :--- |
-| **Ağ Sürümü** | `v2.18.0` | Tam Paylaşım Sahiplik Devri & Zincir Üstü Yolculuk (`Detaylar`), Çift Aşamalı Alıcı Onaylı Varlık Devri, Staking Güvenlik Sertleştirmesi, Adaptive Abuse Shield |
+| **Ağ Sürümü** | `v2.35.0` | Multi-RPC Köprü Uzlaşması, Node Runner Doğrulama Sertleştirmesi, Adaptive Abuse Shield & Non-Custodial Güvenlik Denetimi |
 | **Konsensüs** | `pow-v2-merkle-quorum` | %50 SHA-256 PoW + %40 ECDSA Validator Quorum + %10 Gözlemci (Observer) Staking |
 | **Validator Teminatı** | `1.000,0 BCT` (Min 100 BCT Gözlemci) | %40 Quorum (1.000+ BCT + Düğüm) ve %10 Gözlemci Staking Havuzu |
 | **Transfer Ücreti** | `%1.0` | %50 Hazine Havuzu Kilidi, %35 Madenci, %15 Doğrulayıcılar |

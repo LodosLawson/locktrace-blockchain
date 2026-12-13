@@ -8,7 +8,8 @@ User=bct-relayer
 Group=bct-data
 UMask=0007
 WorkingDirectory=/opt/blockchaint
-EnvironmentFile=-/opt/blockchaint/.env
+# Y10 Hardening: keep relayer hot secrets isolated in root/bct-relayer-only env file
+EnvironmentFile=-/etc/locktrace-relayer/relayer.env
 Environment="PYTHONPATH=/opt/blockchaint"
 Environment="RELAYER_KEY_PATH=/etc/locktrace-relayer/relayer_wallet.json"
 NoNewPrivileges=true

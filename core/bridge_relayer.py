@@ -64,9 +64,9 @@ except Exception:  # standalone execution fallback
         return any(k in low for k in ("pending", "mempool", "not yet", "confirmation", "reorg security",
                                       "network_error", "timeout", "rpc", "connect", "insufficient locked balance"))
 
-# Conservative default circuit-breaker ceilings (override via .env MAX_MINT_PER_TX_BCT / DAILY_MINT_LIMIT_BCT)
-MAX_MINT_PER_TX_BCT = Decimal(os.environ.get("MAX_MINT_PER_TX_BCT", "100000"))
-DAILY_MINT_LIMIT_BCT = Decimal(os.environ.get("DAILY_MINT_LIMIT_BCT", "500000"))
+# Conservative default circuit-breaker ceilings aligned with bridge limits (override via .env)
+MAX_MINT_PER_TX_BCT = Decimal(os.environ.get("MAX_MINT_PER_TX_BCT", "5000"))
+DAILY_MINT_LIMIT_BCT = Decimal(os.environ.get("DAILY_MINT_LIMIT_BCT", "50000"))
 
 WBCT_ABI = [
     {
@@ -977,7 +977,15 @@ class BridgeRelayer:
                             logger.info(f"Bridge {bridge_id} EVM->L1 unlock SUCCESS: {amt} BCT to {bct_dest}")
                         else:
                             msg = str(resp_json.get("message", ""))
-                            if "daha önce" in msg or "already" in msg:
+                            low_msg = msg.lower()
+                            err_code = str(resp_json.get("code", "")).upper()
+                            if (
+                                err_code in ("ALREADY_UNLOCKED", "ALREADY_PROCESSED", "DUPLICATE_UNLOCK")
+                                or "already unlocked" in low_msg
+                                or "already processed" in low_msg
+                                or "already claimed" in low_msg
+                                or "daha önce işlendi" in low_msg
+                            ):
                                 self._mark_completed(bridge_id, evm_hash)
                                 logger.info(f"Bridge {bridge_id} was already processed on L1. Marked COMPLETED.")
                             elif is_transient_bridge_error(msg):
@@ -1000,7 +1008,13 @@ class BridgeRelayer:
                         msg = err_json.get("message", err_body)
                     except Exception:
                         pass
-                    if "daha önce" in msg or "already" in msg:
+                    low_msg = str(msg or "").lower()
+                    if (
+                        "already unlocked" in low_msg
+                        or "already processed" in low_msg
+                        or "already claimed" in low_msg
+                        or "daha önce işlendi" in low_msg
+                    ):
                         self._mark_completed(bridge_id, evm_hash)
                     elif http_err.code in (400, 403, 422):
                         # AUD18-02: Do NOT mark FAILED if transaction is waiting for EVM confirmations or temporary network/reorg state

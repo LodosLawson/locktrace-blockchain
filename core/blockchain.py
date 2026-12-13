@@ -2211,6 +2211,7 @@ class Blockchain:
             self.total_transactions += 1
             self.total_fees_collected = round(self.total_fees_collected + POST_ROYALTY_POOL_CUT, 8)
 
+            self._invalidate_asset_proposals("post_royalty", pid, reason="transferred_directly")
             self._invalidate_asset_proposals("space_post", pid, reason="transferred_directly")
             block = self._seal_or_queue_mempool()
             self._load_in_memory_space_index()
@@ -2425,6 +2426,7 @@ class Blockchain:
             self.total_fees_collected = round(self.total_fees_collected + BULK_POOL_CUT, 8)
 
             for ep_id in eligible_pids:
+                self._invalidate_asset_proposals("post_royalty", ep_id, reason="transferred_directly")
                 self._invalidate_asset_proposals("space_post", ep_id, reason="transferred_directly")
             block = self._seal_or_queue_mempool()
             self._load_in_memory_space_index()
@@ -6558,12 +6560,21 @@ class Blockchain:
 
             if node_id and node_id in self.nodes and not self.nodes[node_id].get("is_genesis"):
                 n_entry = self.nodes[node_id]
-                n_entry["auth_verified"] = True
-                n_entry["owner_public_key"] = clean_pub
-                n_entry["last_seen"] = time.time()
-                n_entry["attested_height"] = expected_idx
-                if reported_hashrate > 0:
-                    n_entry["hashrate_hs"] = round(min(float(reported_hashrate), 1e9), 2)
+                existing_owner_pub = str(n_entry.get("owner_public_key", "") or "").strip().lower()
+                existing_miner_addr = normalize_bct_address(str(n_entry.get("miner_address", "") or ""))
+                # O3 Hardening: prevent hijacking another validator's node identity
+                owner_matches = (
+                    (not existing_owner_pub or existing_owner_pub == clean_pub.lower())
+                    and (not existing_miner_addr or existing_miner_addr == clean_miner)
+                )
+                if owner_matches:
+                    n_entry["auth_verified"] = True
+                    n_entry["owner_public_key"] = clean_pub
+                    n_entry["miner_address"] = clean_miner
+                    n_entry["last_seen"] = time.time()
+                    n_entry["attested_height"] = expected_idx
+                    if reported_hashrate > 0:
+                        n_entry["hashrate_hs"] = round(min(float(reported_hashrate), 1e9), 2)
 
             self._apply_reward_accounting(clean_miner, breakdown)
             self._load_in_memory_bns_index()
@@ -7416,18 +7427,29 @@ class Blockchain:
             if cached_len == len(self.chain) and cached_tip == tip_hash:
                 return cached_valid
 
-            base_target = "0" * self.difficulty
-            genesis = self.chain[0]
-            try:
-                gen_merkle = compute_merkle_root([tx.hash() for tx in genesis.transactions])
-            except ValueError:
-                self._chain_valid_cache = (len(self.chain), tip_hash, False)
-                return False
-            if genesis.merkle_root != gen_merkle:
-                self._chain_valid_cache = (len(self.chain), tip_hash, False)
-                return False
-            seen_bridge_unlocks = set()
-            for i in range(1, len(self.chain)):
+            # O1 Hardening: Incremental validation when only new blocks were appended onto a previously verified prefix
+            incremental = (
+                cached_valid is True
+                and 0 < cached_len < len(self.chain)
+                and self.chain[cached_len - 1].hash == cached_tip
+                and hasattr(self, "_verified_bridge_unlocks")
+            )
+            if incremental:
+                start_idx = cached_len
+                seen_bridge_unlocks = set(self._verified_bridge_unlocks)
+            else:
+                start_idx = 1
+                genesis = self.chain[0]
+                try:
+                    gen_merkle = compute_merkle_root([tx.hash() for tx in genesis.transactions])
+                except ValueError:
+                    self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                    return False
+                if genesis.merkle_root != gen_merkle:
+                    self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                    return False
+                seen_bridge_unlocks = set()
+            for i in range(start_idx, len(self.chain)):
                 current = self.chain[i]
                 previous = self.chain[i - 1]
                 if current.index != previous.index + 1:
@@ -7595,6 +7617,7 @@ class Blockchain:
                 if current.merkle_root != expected_merkle:
                     self._chain_valid_cache = (len(self.chain), tip_hash, False)
                     return False
+            self._verified_bridge_unlocks = seen_bridge_unlocks
             self._chain_valid_cache = (len(self.chain), tip_hash, True)
             return True
 
@@ -9827,11 +9850,21 @@ class Blockchain:
                 return None
             room = self.rooms.get(t["room_id"])
             out = dict(t)
-            out["author_avatar"] = None if t.get("is_anonymous") else self.avatar_equipped.get(t["author"])
+            if t.get("is_anonymous"):
+                out["author"] = "anonymous"
+                out["author_bns"] = "anonymous"
+                out["author_avatar"] = None
+            else:
+                out["author_avatar"] = self.avatar_equipped.get(t["author"])
             enriched_replies = []
             for r in t.get("replies", []):
                 rc = dict(r)
-                rc["author_avatar"] = None if r.get("is_anonymous") else self.avatar_equipped.get(r["author"])
+                if r.get("is_anonymous"):
+                    rc["author"] = "anonymous"
+                    rc["author_bns"] = "anonymous"
+                    rc["author_avatar"] = None
+                else:
+                    rc["author_avatar"] = self.avatar_equipped.get(r["author"])
                 enriched_replies.append(rc)
             out["replies"] = enriched_replies
             out["room"] = {
@@ -9902,7 +9935,10 @@ class Blockchain:
                 room_name = room.get("name", rid) if room else topic.get("room_name", rid)
                 room_owner = normalize_bct_address(room.get("creator", "")) if room else ""
                 t_author = normalize_bct_address(topic.get("author", ""))
-                t_author_lbl = (f"@{topic['author_bns']}" if topic.get("author_bns") and topic.get("author_bns") != "anonymous" else f"{t_author[:8]}...")
+                if topic.get("is_anonymous"):
+                    t_author_lbl = "Anonymous"
+                else:
+                    t_author_lbl = (f"@{topic['author_bns']}" if topic.get("author_bns") and topic.get("author_bns") != "anonymous" else f"{t_author[:8]}...")
 
                 if t_author != clean_addr:
                     if room_owner == clean_addr:
