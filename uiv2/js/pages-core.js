@@ -266,11 +266,23 @@
         <div class="v2-card-head">
           <h2 class="v2-card-title">Recent Activity</h2>
           <div class="v2-row">
-            <div class="v2-pills">
-              <button type="button" class="v2-pill active" data-w-filter="all">All</button>
-              <button type="button" class="v2-pill" data-w-filter="in">In</button>
-              <button type="button" class="v2-pill" data-w-filter="out">Out</button>
-              <button type="button" class="v2-pill" data-w-filter="space">Space</button>
+            <div class="v2-pills v2-morph-tabs" role="tablist">
+              <button type="button" class="v2-icon-pill active" data-w-filter="all" aria-label="All" title="All">
+                <span class="material-symbols-outlined">list</span>
+                <span class="v2-ip-lbl">All</span>
+              </button>
+              <button type="button" class="v2-icon-pill" data-w-filter="in" aria-label="Received" title="Received">
+                <span class="material-symbols-outlined">south_west</span>
+                <span class="v2-ip-lbl">In</span>
+              </button>
+              <button type="button" class="v2-icon-pill" data-w-filter="out" aria-label="Sent" title="Sent">
+                <span class="material-symbols-outlined">north_east</span>
+                <span class="v2-ip-lbl">Out</span>
+              </button>
+              <button type="button" class="v2-icon-pill" data-w-filter="space" aria-label="Space" title="Space">
+                <span class="material-symbols-outlined">forum</span>
+                <span class="v2-ip-lbl">Space</span>
+              </button>
             </div>
             <button type="button" class="v2-icon-btn" id="v2-w-refresh" style="width:32px;height:32px;" aria-label="Refresh">
               <span class="material-symbols-outlined" style="font-size:16px;">refresh</span>
@@ -631,9 +643,15 @@
           <h1 class="v2-page-title">Wallet Setup</h1>
           <p class="v2-page-sub">Keys are generated strictly on your device and encrypted with AES-256-GCM.</p>
         </div>
-        <div class="v2-pills" role="tablist">
-          <button type="button" class="v2-pill ${initialMode === 'create' ? 'active' : ''}" data-cw-tab="create">Create New</button>
-          <button type="button" class="v2-pill ${initialMode === 'import' ? 'active' : ''}" data-cw-tab="import">Import</button>
+        <div class="v2-pills v2-morph-tabs" role="tablist">
+          <button type="button" class="v2-icon-pill ${initialMode === 'create' ? 'active' : ''}" data-cw-tab="create" aria-label="Create New" title="Create New">
+            <span class="material-symbols-outlined">add_circle</span>
+            <span class="v2-ip-lbl">Create New</span>
+          </button>
+          <button type="button" class="v2-icon-pill ${initialMode === 'import' ? 'active' : ''}" data-cw-tab="import" aria-label="Import Wallet" title="Import Wallet">
+            <span class="material-symbols-outlined">download</span>
+            <span class="v2-ip-lbl">Import</span>
+          </button>
         </div>
       </div>
 
@@ -775,20 +793,20 @@
           <h1 class="v2-page-title">Space</h1>
           <p class="v2-page-sub">On-chain social stream · 20% creator royalties</p>
         </div>
-        <div class="v2-pills" role="tablist">
-          <button type="button" class="v2-icon-pill active" data-sp-tab="for_you" aria-label="For You">
+        <div class="v2-pills v2-morph-tabs" role="tablist">
+          <button type="button" class="v2-icon-pill active" data-sp-tab="for_you" aria-label="For You" title="For You">
             <span class="material-symbols-outlined">auto_awesome</span>
             <span class="v2-ip-lbl">For You</span>
           </button>
-          <button type="button" class="v2-icon-pill" data-sp-tab="latest" aria-label="Latest">
+          <button type="button" class="v2-icon-pill" data-sp-tab="latest" aria-label="Latest" title="Latest">
             <span class="material-symbols-outlined">schedule</span>
             <span class="v2-ip-lbl">Latest</span>
           </button>
-          <button type="button" class="v2-icon-pill" data-sp-tab="mine" aria-label="My Posts">
+          <button type="button" class="v2-icon-pill" data-sp-tab="mine" aria-label="My Posts" title="My Posts">
             <span class="material-symbols-outlined">person</span>
             <span class="v2-ip-lbl">My Posts</span>
           </button>
-          <button type="button" class="v2-icon-pill" data-sp-tab="tags" aria-label="Trending">
+          <button type="button" class="v2-icon-pill" data-sp-tab="tags" aria-label="Trending" title="Trending">
             <span class="material-symbols-outlined">local_fire_department</span>
             <span class="v2-ip-lbl">Trending</span>
           </button>

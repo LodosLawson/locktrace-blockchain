@@ -9,6 +9,7 @@
 - **Primary Brand:** `#4edea3` (mint accent), `#10b981` (primary CTA), `#12d594` (hover)
 - **Typography:** `Geist` (UI/headings) + `JetBrains Mono` (addresses, hashes, numbers) + `Material Symbols Outlined`
 - **Grid & Radii:** 8px spacing rhythm, `20px–24px` card radii, `9999px` pill buttons & segmented controls
+- **Morph Tabs (`.v2-morph-tabs` + `.v2-icon-pill`):** Standard UI v2 compact navigation control used across Space, Profile, Wallet, Explorer, BNS, Bridge, Wallet Setup, and Settings. Inactive items render as clean icon-only pills (with desktop hover tooltips); tapping/activating morphs the active item into `[Icon + Label]` to save horizontal space without sacrificing clarity.
 
 ## 2. Ultra-Simple Page Map (13 Complete Pages — Core + Pro)
 ### Core Pages

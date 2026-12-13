@@ -669,6 +669,23 @@ body.v2-modal-open {
   overflow: hidden;
 }
 
+button.v2-stat.clickable {
+  text-align: left;
+  color: inherit;
+  font-family: var(--v2-font-sans);
+  cursor: pointer;
+  transition: border-color var(--v2-ease-fast), background var(--v2-ease-fast), transform var(--v2-ease-fast);
+}
+
+button.v2-stat.clickable:hover {
+  border-color: var(--v2-primary);
+  background: var(--v2-surface);
+}
+
+button.v2-stat.clickable:active {
+  transform: scale(0.98);
+}
+
 .v2-stat-val {
   font-size: 20px;
   font-weight: 700;
@@ -821,10 +838,15 @@ body.v2-modal-open {
   font-weight: 600;
 }
 
-/* Expandable Icon Pills (Icon-only when inactive; Icon + Label when active) */
+/* Morph Tabs — Expandable Icon Pills (Icon-only when inactive; Icon + Label when active) */
+.v2-morph-tabs {
+  gap: 2px;
+}
+
 .v2-icon-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   padding: 7px 10px;
   border-radius: var(--v2-radius-full);
@@ -837,6 +859,11 @@ body.v2-modal-open {
   cursor: pointer;
   white-space: nowrap;
   transition: background var(--v2-ease-fast), color var(--v2-ease-fast), padding var(--v2-ease-fast);
+}
+
+.v2-icon-pill:hover:not(.active) {
+  background: var(--v2-surface-high);
+  color: var(--v2-text);
 }
 
 .v2-icon-pill .material-symbols-outlined {

@@ -18,10 +18,19 @@
           <h1 class="v2-page-title">BNS Domains (.bct)</h1>
           <p class="v2-page-sub">Register permanent <span class="mono">.bct</span> handles, browse the marketplace, or bid on existing names.</p>
         </div>
-        <div class="v2-pills" role="tablist">
-          <button type="button" class="v2-pill active" data-bns-tab="search">Search &amp; Register</button>
-          <button type="button" class="v2-pill" data-bns-tab="market">Marketplace</button>
-          <button type="button" class="v2-pill" data-bns-tab="mine">My Domains</button>
+        <div class="v2-pills v2-morph-tabs" role="tablist">
+          <button type="button" class="v2-icon-pill active" data-bns-tab="search" aria-label="Register" title="Search & Register">
+            <span class="material-symbols-outlined">search</span>
+            <span class="v2-ip-lbl">Register</span>
+          </button>
+          <button type="button" class="v2-icon-pill" data-bns-tab="market" aria-label="Marketplace" title="Marketplace">
+            <span class="material-symbols-outlined">storefront</span>
+            <span class="v2-ip-lbl">Marketplace</span>
+          </button>
+          <button type="button" class="v2-icon-pill" data-bns-tab="mine" aria-label="My Domains" title="My Domains">
+            <span class="material-symbols-outlined">badge</span>
+            <span class="v2-ip-lbl">My Domains</span>
+          </button>
         </div>
       </div>
 
@@ -51,9 +60,15 @@
 
       <div id="v2-bns-pane-market" class="v2-stack" hidden>
         <div class="v2-row between wrap">
-          <div class="v2-pills">
-            <button type="button" class="v2-pill active" data-bns-mfilter="sale">For Sale</button>
-            <button type="button" class="v2-pill" data-bns-mfilter="all">All Registered (Make Offer)</button>
+          <div class="v2-pills v2-morph-tabs" role="tablist">
+            <button type="button" class="v2-icon-pill active" data-bns-mfilter="sale" aria-label="For Sale" title="For Sale">
+              <span class="material-symbols-outlined">sell</span>
+              <span class="v2-ip-lbl">For Sale</span>
+            </button>
+            <button type="button" class="v2-icon-pill" data-bns-mfilter="all" aria-label="All Registered (Bid)" title="All Registered (Make Offer)">
+              <span class="material-symbols-outlined">gavel</span>
+              <span class="v2-ip-lbl">All (Bid)</span>
+            </button>
           </div>
           <span class="v2-chip" id="v2-bns-count">—</span>
         </div>
@@ -443,11 +458,23 @@
           <h1 class="v2-page-title">Network &amp; Explorer</h1>
           <p class="v2-page-sub">Search blocks, tx hashes, addresses, or <span class="mono">.bct</span> handles.</p>
         </div>
-        <div class="v2-pills">
-          <button type="button" class="v2-pill active" data-ex-tab="blocks">Blocks</button>
-          <button type="button" class="v2-pill" data-ex-tab="txs">Transactions</button>
-          <button type="button" class="v2-pill" data-ex-tab="holders">Top Holders</button>
-          <button type="button" class="v2-pill" data-ex-tab="base">Base wBCT</button>
+        <div class="v2-pills v2-morph-tabs" role="tablist">
+          <button type="button" class="v2-icon-pill active" data-ex-tab="blocks" aria-label="Blocks" title="Blocks">
+            <span class="material-symbols-outlined">deployed_code</span>
+            <span class="v2-ip-lbl">Blocks</span>
+          </button>
+          <button type="button" class="v2-icon-pill" data-ex-tab="txs" aria-label="Transactions" title="Transactions">
+            <span class="material-symbols-outlined">receipt_long</span>
+            <span class="v2-ip-lbl">Transactions</span>
+          </button>
+          <button type="button" class="v2-icon-pill" data-ex-tab="holders" aria-label="Top Holders" title="Top Holders">
+            <span class="material-symbols-outlined">leaderboard</span>
+            <span class="v2-ip-lbl">Top Holders</span>
+          </button>
+          <button type="button" class="v2-icon-pill" data-ex-tab="base" aria-label="Base wBCT" title="Base wBCT">
+            <span class="material-symbols-outlined">hub</span>
+            <span class="v2-ip-lbl">Base wBCT</span>
+          </button>
         </div>
       </div>
 
@@ -611,15 +638,45 @@
         const txs = V2.unwrapList(res, 'transactions');
         listEl.innerHTML = !txs.length
           ? `<div class="v2-empty"><div class="v2-empty-title">No Base L2 transactions available</div></div>`
-          : txs.slice(0, 20).map((t) => `
-              <a href="https://basescan.org/tx/${V2.esc(t.hash || t.tx_hash || '')}" target="_blank" rel="noopener" class="v2-list-item clickable" style="text-decoration:none;color:inherit;">
-                <div>
-                  <div class="mono" style="font-size:12.5px;font-weight:600;">${V2.esc(V2.shortAddr(t.from || t.sender))} → ${V2.esc(V2.shortAddr(t.to || t.receiver))}</div>
-                  <div style="font-size:11.5px;color:var(--v2-text-muted);">Base L2 · ${V2.esc(V2.timeAgo(t.timestamp || t.timeStamp))}</div>
-                </div>
-                <span class="mono" style="font-weight:600;color:var(--v2-primary);">${V2.esc(V2.fmtNum(t.amount ?? t.value ?? 0, 4))} wBCT</span>
-              </a>
-            `).join('');
+          : txs.slice(0, 20).map((t) => {
+              const dir = String(t.direction || 'L1_TO_EVM').toUpperCase();
+              const isToL1 = dir.startsWith('EVM');
+              const fromAddr = isToL1
+                ? (t.evm_address || t.from || t.sender || '')
+                : (t.bct_address || t.from || t.sender || '');
+              const toAddr = isToL1
+                ? (t.bct_address || t.to || t.receiver || '')
+                : (t.evm_address || t.to || t.receiver || '');
+              const fromChain = isToL1 ? 'Base' : 'L1';
+              const toChain = isToL1 ? 'L1' : 'Base';
+              const evmHash = t.tx_hash_evm || t.hash || t.tx_hash || '';
+              const href = t.basescan_tx_url || (evmHash ? ('https://basescan.org/tx/' + evmHash) : 'https://basescan.org/token/0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28');
+              const ts = t.created_at || t.updated_at || t.timestamp || t.timeStamp;
+              const displayAmt = t.net_amount ?? t.amount ?? t.value ?? 0;
+              const statusTxt = String(t.status || 'COMPLETED').toUpperCase();
+              const evLabel = t.event_type || (isToL1 ? 'Base Burn → L1 Unlock' : 'L1 Lock → Base Mint');
+              return `
+                <a href="${V2.esc(href)}" target="_blank" rel="noopener" class="v2-list-item clickable" style="text-decoration:none;color:inherit;">
+                  <div class="v2-row" style="min-width:0;flex:1;">
+                    <span class="v2-avatar" style="width:34px;height:34px;background:${isToL1 ? 'var(--v2-primary-tint)' : 'rgba(59,130,246,0.14)'};color:${isToL1 ? 'var(--v2-primary)' : '#60a5fa'};">
+                      <span class="material-symbols-outlined" style="font-size:17px;">${isToL1 ? 'call_received' : 'call_made'}</span>
+                    </span>
+                    <div style="min-width:0;flex:1;">
+                      <div class="mono v2-truncate" style="font-size:12.5px;font-weight:600;">
+                        <span style="color:var(--v2-text-muted);">${fromChain}</span> ${V2.esc(V2.shortAddr(fromAddr, 8, 6))} → <span style="color:var(--v2-text-muted);">${toChain}</span> ${V2.esc(V2.shortAddr(toAddr, 8, 6))}
+                      </div>
+                      <div class="v2-truncate" style="font-size:11.5px;color:var(--v2-text-muted);">
+                        ${V2.esc(evLabel)} · ${V2.esc(statusTxt)} · ${V2.esc(V2.timeAgo(ts))}
+                      </div>
+                    </div>
+                  </div>
+                  <div style="text-align:right;flex-shrink:0;">
+                    <div class="mono" style="font-weight:600;color:var(--v2-primary);">${V2.esc(V2.fmtNum(displayAmt, 4))} wBCT</div>
+                    <div class="mono" style="font-size:10.5px;color:var(--v2-text-muted);">BaseScan ↗</div>
+                  </div>
+                </a>
+              `;
+            }).join('');
       } catch (_e) { listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load Base L2 feed.</div></div>`; }
     };
 
@@ -796,9 +853,15 @@
           <h1 class="v2-page-title">Bridge</h1>
           <p class="v2-page-sub">1:1 bridge between LockTrace (BCT) and Base Mainnet (wBCT).</p>
         </div>
-        <div class="v2-pills" role="tablist">
-          <button type="button" class="v2-pill active" data-br-dir="l1_to_evm">BCT → Base</button>
-          <button type="button" class="v2-pill" data-br-dir="evm_to_l1">Base → BCT</button>
+        <div class="v2-pills v2-morph-tabs" role="tablist">
+          <button type="button" class="v2-icon-pill active" data-br-dir="l1_to_evm" aria-label="BCT to Base" title="BCT → Base">
+            <span class="material-symbols-outlined">call_made</span>
+            <span class="v2-ip-lbl">BCT → Base</span>
+          </button>
+          <button type="button" class="v2-icon-pill" data-br-dir="evm_to_l1" aria-label="Base to BCT" title="Base → BCT">
+            <span class="material-symbols-outlined">call_received</span>
+            <span class="v2-ip-lbl">Base → BCT</span>
+          </button>
         </div>
       </div>
 
@@ -1218,9 +1281,15 @@
             <div style="font-weight:600;font-size:14px;">Theme</div>
             <div style="font-size:12px;color:var(--v2-text-muted);">Obsidian Dark (Stitch v2) or Light</div>
           </div>
-          <div class="v2-pills">
-            <button type="button" class="v2-pill ${currentTheme === 'dark' ? 'active' : ''}" data-set-theme="dark">Dark</button>
-            <button type="button" class="v2-pill ${currentTheme === 'light' ? 'active' : ''}" data-set-theme="light">Light</button>
+          <div class="v2-pills v2-morph-tabs" role="tablist">
+            <button type="button" class="v2-icon-pill ${currentTheme === 'dark' ? 'active' : ''}" data-set-theme="dark" aria-label="Dark Theme" title="Dark Theme">
+              <span class="material-symbols-outlined">dark_mode</span>
+              <span class="v2-ip-lbl">Dark</span>
+            </button>
+            <button type="button" class="v2-icon-pill ${currentTheme === 'light' ? 'active' : ''}" data-set-theme="light" aria-label="Light Theme" title="Light Theme">
+              <span class="material-symbols-outlined">light_mode</span>
+              <span class="v2-ip-lbl">Light</span>
+            </button>
           </div>
         </div>
       </section>

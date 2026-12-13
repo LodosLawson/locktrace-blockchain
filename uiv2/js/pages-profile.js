@@ -44,11 +44,29 @@
       <section class="v2-card hero v2-stack" id="v2-prof-header">${V2.skeletonRows(2)}</section>
 
       <div style="display:flex;max-width:100%;">
-        <div class="v2-pills" role="tablist">
-          <button type="button" class="v2-pill active" data-pr-tab="posts">Posts</button>
-          ${isOwn ? `<button type="button" class="v2-pill" data-pr-tab="avatars">Avatars Studio</button>` : ''}
-          <button type="button" class="v2-pill" data-pr-tab="social">Followers &amp; Following</button>
-          <button type="button" class="v2-pill" data-pr-tab="handles">Handles${isOwn ? ' &amp; Transfers' : ''}</button>
+        <div class="v2-pills v2-morph-tabs" role="tablist">
+          <button type="button" class="v2-icon-pill active" data-pr-tab="posts" aria-label="Posts" title="Posts">
+            <span class="material-symbols-outlined">article</span>
+            <span class="v2-ip-lbl">Posts</span>
+          </button>
+          <button type="button" class="v2-icon-pill" data-pr-tab="followers" aria-label="Followers" title="Followers">
+            <span class="material-symbols-outlined">group</span>
+            <span class="v2-ip-lbl">Followers</span>
+          </button>
+          <button type="button" class="v2-icon-pill" data-pr-tab="following" aria-label="Following" title="Following">
+            <span class="material-symbols-outlined">person_check</span>
+            <span class="v2-ip-lbl">Following</span>
+          </button>
+          ${isOwn ? `
+            <button type="button" class="v2-icon-pill" data-pr-tab="avatars" aria-label="Avatar Studio" title="Avatar Studio">
+              <span class="material-symbols-outlined">face_retouching_natural</span>
+              <span class="v2-ip-lbl">Avatars</span>
+            </button>
+          ` : ''}
+          <button type="button" class="v2-icon-pill" data-pr-tab="handles" aria-label="Handles" title="Handles">
+            <span class="material-symbols-outlined">badge</span>
+            <span class="v2-ip-lbl">Handles</span>
+          </button>
         </div>
       </div>
 
@@ -112,9 +130,9 @@
 
           <div class="v2-grid-4">
             <div class="v2-stat"><span class="v2-stat-lbl">Balance</span><span class="v2-stat-val mono" style="font-size:15px;">${V2.esc(V2.fmtNum(balance, 2))} BCT</span></div>
-            <div class="v2-stat"><span class="v2-stat-lbl">Followers</span><span class="v2-stat-val mono" style="font-size:15px;">${followers.length}</span></div>
-            <div class="v2-stat"><span class="v2-stat-lbl">Following</span><span class="v2-stat-val mono" style="font-size:15px;">${following.length}</span></div>
-            <div class="v2-stat"><span class="v2-stat-lbl">Posts</span><span class="v2-stat-val mono" style="font-size:15px;">${posts.length}</span></div>
+            <button type="button" class="v2-stat clickable" data-jump-tab="followers" title="View Followers"><span class="v2-stat-lbl">Followers</span><span class="v2-stat-val mono" style="font-size:15px;">${followers.length}</span></button>
+            <button type="button" class="v2-stat clickable" data-jump-tab="following" title="View Following"><span class="v2-stat-lbl">Following</span><span class="v2-stat-val mono" style="font-size:15px;">${following.length}</span></button>
+            <button type="button" class="v2-stat clickable" data-jump-tab="posts" title="View Posts"><span class="v2-stat-lbl">Posts</span><span class="v2-stat-val mono" style="font-size:15px;">${posts.length}</span></button>
           </div>
         `;
 
@@ -139,6 +157,17 @@
             V2.navigate('send', { prefillTo: targetAddr });
           });
         }
+
+        headerEl.querySelectorAll('[data-jump-tab]').forEach((statBtn) => {
+          statBtn.addEventListener('click', () => {
+            const tabKey = statBtn.getAttribute('data-jump-tab');
+            const targetTab = container.querySelector(`[data-pr-tab="${tabKey}"]`);
+            if (targetTab) {
+              targetTab.click();
+              targetTab.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+          });
+        });
       } catch (_e) {
         headerEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load profile header.</div></div>`;
       }
@@ -258,20 +287,25 @@
       }
     };
 
-    /* ── Tab 3: Followers & Following (Clickable to Open Profiles) ── */
-    const renderSocialTab = () => {
-      const followers = (profData && Array.isArray(profData.followers)) ? profData.followers : [];
-      const following = (profData && Array.isArray(profData.following)) ? profData.following : [];
+    /* ── Tab 3 & 4: Followers / Following (Clickable to Open Profiles) ── */
+    const renderFollowListTab = (mode) => {
+      const list = (profData && Array.isArray(profData[mode])) ? profData[mode] : [];
+      const title = mode === 'followers' ? 'Followers' : 'Following';
+      const emptyMsg = mode === 'followers' ? 'No followers yet.' : 'Not following anyone yet.';
       const row = (f) => {
         const addr = typeof f === 'string' ? f : (f.address || '');
-        const nm = typeof f === 'string' ? V2.shortAddr(f) : (f.primary_bns || f.bns_name || V2.shortAddr(addr));
+        const nm = typeof f === 'string' ? V2.shortAddr(f) : (f.primary_bns || f.bns_name || f.name || V2.shortAddr(addr));
+        const avUrl = (typeof f === 'object' && f) ? (f.avatar_url || (f.avatar && f.avatar.image_url) || '') : '';
+        const avBg = (typeof f === 'object' && f && (f.avatar_bg || (f.avatar && f.avatar.bg_color))) || 'var(--v2-surface-high)';
         return `
           <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(addr)}" style="width:100%;text-align:left;">
-            <div class="v2-row">
-              <span class="v2-avatar" style="width:32px;height:32px;"><span class="material-symbols-outlined" style="font-size:16px;">person</span></span>
-              <div>
-                <div style="font-weight:600;font-size:13px;">${V2.esc(nm)}</div>
-                <div class="mono" style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(addr, 10, 8))}</div>
+            <div class="v2-row" style="min-width:0;flex:1;">
+              <span class="v2-avatar" style="width:34px;height:34px;background:${V2.esc(avBg)};">
+                ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">` : `<span class="material-symbols-outlined" style="font-size:17px;">person</span>`}
+              </span>
+              <div style="min-width:0;flex:1;">
+                <div class="v2-truncate" style="font-weight:600;font-size:13px;">${V2.esc(nm)}</div>
+                <div class="mono v2-truncate" style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(addr, 10, 8))}</div>
               </div>
             </div>
             <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);">chevron_right</span>
@@ -280,12 +314,13 @@
       };
       bodyEl.innerHTML = `
         <section class="v2-card v2-stack">
-          <div class="v2-card-title">Followers (${followers.length})</div>
-          ${!followers.length ? `<div class="v2-empty"><div class="v2-empty-desc">No followers yet.</div></div>` : followers.slice(0, 40).map(row).join('')}
-        </section>
-        <section class="v2-card v2-stack">
-          <div class="v2-card-title">Following (${following.length})</div>
-          ${!following.length ? `<div class="v2-empty"><div class="v2-empty-desc">Not following anyone yet.</div></div>` : following.slice(0, 40).map(row).join('')}
+          <div class="v2-row between">
+            <span class="v2-card-title">${title} (${list.length})</span>
+            <span class="v2-chip">Tap user to view profile</span>
+          </div>
+          ${!list.length
+            ? `<div class="v2-empty"><span class="material-symbols-outlined">${mode === 'followers' ? 'group' : 'person_check'}</span><div class="v2-empty-desc">${emptyMsg}</div></div>`
+            : list.slice(0, 60).map(row).join('')}
         </section>
       `;
     };
@@ -332,8 +367,9 @@
         container.querySelectorAll('[data-pr-tab]').forEach((b) => b.classList.toggle('active', b === btn));
         const t = btn.getAttribute('data-pr-tab');
         if (t === 'posts') renderPostsTab();
+        else if (t === 'followers') renderFollowListTab('followers');
+        else if (t === 'following') renderFollowListTab('following');
         else if (t === 'avatars') renderAvatarsTab();
-        else if (t === 'social') renderSocialTab();
         else renderHandlesTab();
       });
     });
