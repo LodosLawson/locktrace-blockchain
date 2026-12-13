@@ -112,21 +112,10 @@
     href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
     rel="stylesheet" />
   <link
-    href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block"
+    href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL@24,400..600,0..1&display=block"
     rel="stylesheet" />
 
-  <!-- QR Code Scanner Library (SRI Verified) -->
-  <script src="/vendor/html5-qrcode.min.js"
-    integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous"
-    defer></script>
-  <!-- Ethers.js v6 for EVM Web3 & Bridge Operations (SRI Verified, deferred for instant FCP) -->
-  <script src="/vendor/ethers.umd.min.js"
-    integrity="sha384-NRAZj94DQk3dgtsOZzVYHbYVV1DFkF5QhL5RRxF0ILZLi6OQ7CsMlun748D42JbO"
-    crossorigin="anonymous" defer></script>
-  <!-- MetaMask SDK (Standalone Browser IIFE for Direct Native Mobile Signing, SRI Verified) -->
-  <script src="/vendor/metamask-sdk.js"
-    integrity="sha384-APyW4MCJ2G4Cnacr4Q/43rc+q6obrWBzL7wuGrEG/46+6jlE22jqhZYlOYTbUv0a"
-    crossorigin="anonymous" defer></script>
+  <!-- Heavy Web3/QR vendor libs (html5-qrcode, ethers, metamask-sdk) are SRI-verified & lazy-loaded on demand (-2.37 MB initial payload) -->
 
   <!-- Stitch Simplified Mobile UI Module (Modular Pro / Simple Mode) -->
   <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=2.36.1" integrity="sha256-zq7OKwNwVMnXbyGVw8iMjAHKKFs+0RkavS5wvqp6etE=" crossorigin="anonymous" />
@@ -981,6 +970,24 @@
       0% { transform: translateX(-110%); }
       100% { transform: translateX(240%); }
     }
+
+    /* UI Performance: skip off-screen layout/paint for inactive panels & modals */
+    .tab-panel.hidden,
+    .view-section.hidden,
+    [id^="view-"].hidden {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 600px;
+    }
+
+    /* Accessibility & Battery: respect OS reduced-motion preference */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
   </style>
 </head>
 
@@ -1443,7 +1450,7 @@
               class="px-3 py-1.5 rounded-full bg-primary-container text-on-primary-container font-label-sm text-label-sm font-semibold"
               data-lt-click="lt_click_cdbd4c72bb" type="button">Install</button>
             <button class="w-7 h-7 rounded-full text-outline hover:text-on-surface flex items-center justify-center"
-              data-lt-click="lt_click_72cc1cfc06" type="button">
+              data-lt-click="lt_click_72cc1cfc06" type="button" aria-label="Close">
               <span class="material-symbols-outlined notranslate text-[16px]" translate="no">close</span>
             </button>
           </div>
@@ -6652,12 +6659,12 @@
               <span class="text-on-surface-variant font-mono text-[11px]" id="bridgePageTxsCountLabel">Showing 0 transactions</span>
               <div class="flex items-center gap-1.5">
                 <button type="button" id="btnBridgePageTxsPrev" data-lt-click="lt_click_fadc4fab35"
-                  class="p-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface disabled:opacity-30 disabled:pointer-events-none cursor-pointer border border-outline-variant/20">
+                  class="p-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface disabled:opacity-30 disabled:pointer-events-none cursor-pointer border border-outline-variant/20" aria-label="Chevron Left">
                   <span class="material-symbols-outlined notranslate text-[16px]" translate="no">chevron_left</span>
                 </button>
                 <span class="px-2.5 py-0.5 font-mono text-[11px] text-on-surface font-semibold" id="bridgePageTxsPageLabel">1 / 1</span>
                 <button type="button" id="btnBridgePageTxsNext" data-lt-click="lt_click_c0413bac35"
-                  class="p-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface disabled:opacity-30 disabled:pointer-events-none cursor-pointer border border-outline-variant/20">
+                  class="p-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface disabled:opacity-30 disabled:pointer-events-none cursor-pointer border border-outline-variant/20" aria-label="Chevron Right">
                   <span class="material-symbols-outlined notranslate text-[16px]" translate="no">chevron_right</span>
                 </button>
               </div>
@@ -7604,7 +7611,7 @@
                     class="w-full bg-surface-container rounded-xl pl-3.5 pr-10 py-2.5 text-sm font-mono text-on-surface placeholder:text-outline/50 border border-outline-variant/20 focus:outline-none focus:border-primary"
                     data-lt-keydown="lt_keydown_4548c1e739">
                   <button type="button" data-lt-click="lt_click_cea7e44b69"
-                    class="absolute right-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-primary">
+                    class="absolute right-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-primary" aria-label="Search">
                     <span class="material-symbols-outlined notranslate text-[19px]" translate="no">search</span>
                   </button>
                 </div>
@@ -7789,7 +7796,7 @@
             </button>
             <button
               class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors"
-              data-lt-click="lt_click_87f6db4c87" type="button">
+              data-lt-click="lt_click_87f6db4c87" type="button" aria-label="Close">
               <span class="material-symbols-outlined notranslate text-[20px]" translate="no">close</span>
             </button>
           </div>
@@ -8142,7 +8149,7 @@
         <span class="font-headline-sm text-headline-sm text-on-surface" id="modal-title">Transaction Details</span>
         <button
           class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface flex items-center justify-center transition-colors"
-          data-lt-click="lt_click_406f9aa1bc" type="button">
+          data-lt-click="lt_click_406f9aa1bc" type="button" aria-label="Close">
           <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
         </button>
       </div>
@@ -8361,7 +8368,7 @@
         </div>
         <button
           class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface flex items-center justify-center transition-colors"
-          data-lt-click="lt_click_544c336556" type="button">
+          data-lt-click="lt_click_544c336556" type="button" aria-label="Close">
           <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
         </button>
       </div>
@@ -9093,7 +9100,7 @@
         </div>
         <button
           class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface flex items-center justify-center transition-colors shrink-0"
-          data-lt-click="lt_click_1476f6f47e" type="button">
+          data-lt-click="lt_click_1476f6f47e" type="button" aria-label="Close">
           <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
         </button>
       </div>
@@ -9117,7 +9124,7 @@
         </div>
         <button
           class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface flex items-center justify-center transition-colors"
-          data-lt-click="lt_click_a1e6aa8439" type="button">
+          data-lt-click="lt_click_a1e6aa8439" type="button" aria-label="Close">
           <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
         </button>
       </div>
@@ -9152,7 +9159,7 @@
         </div>
         <button
           class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-          data-lt-click="lt_click_a54fd92a43" type="button">
+          data-lt-click="lt_click_a54fd92a43" type="button" aria-label="Close">
           <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
         </button>
       </div>
@@ -9286,7 +9293,7 @@
         </div>
         <button
           class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface flex items-center justify-center transition-colors"
-          data-lt-click="lt_click_84b2df3117" type="button">
+          data-lt-click="lt_click_84b2df3117" type="button" aria-label="Close">
           <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
         </button>
       </div>
@@ -9348,7 +9355,7 @@
         </div>
         <button
           class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface flex items-center justify-center transition-colors"
-          data-lt-click="lt_click_639e2826c1" type="button">
+          data-lt-click="lt_click_639e2826c1" type="button" aria-label="Close">
           <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
         </button>
       </div>
@@ -9397,7 +9404,7 @@
         </div>
         <button
           class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface flex items-center justify-center transition-colors"
-          data-lt-click="lt_click_6cdf5e424a" type="button">
+          data-lt-click="lt_click_6cdf5e424a" type="button" aria-label="Close">
           <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
         </button>
       </div>
@@ -9443,7 +9450,7 @@
         </div>
         <button
           class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface flex items-center justify-center transition-colors"
-          data-lt-click="lt_click_c68ac4f91c" type="button">
+          data-lt-click="lt_click_c68ac4f91c" type="button" aria-label="Close">
           <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
         </button>
       </div>
@@ -9503,7 +9510,7 @@
         </div>
         <button
           class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface flex items-center justify-center transition-colors"
-          data-lt-click="lt_click_6c40f24347" type="button">
+          data-lt-click="lt_click_6c40f24347" type="button" aria-label="Close">
           <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
         </button>
       </div>
@@ -9590,7 +9597,7 @@
         </div>
         <button
           class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface flex items-center justify-center transition-colors cursor-pointer"
-          data-lt-click="lt_click_7f213792f4" type="button">
+          data-lt-click="lt_click_7f213792f4" type="button" aria-label="Close">
           <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
         </button>
       </div>
@@ -9665,7 +9672,7 @@
         </div>
         <button
           class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface flex items-center justify-center transition-colors cursor-pointer"
-          data-lt-click="lt_click_c5413402cc" type="button">
+          data-lt-click="lt_click_c5413402cc" type="button" aria-label="Close">
           <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
         </button>
       </div>
@@ -10243,7 +10250,7 @@
           </div>
         </div>
         <button type="button" data-lt-click="lt_click_85221c5bdf"
-          class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center transition-colors cursor-pointer">
+          class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center transition-colors cursor-pointer" aria-label="Close">
           <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
         </button>
       </div>
@@ -10406,7 +10413,7 @@
             <span class="material-symbols-outlined notranslate text-[16px]" translate="no" id="botDetailRefreshIcon">sync</span>
           </button>
           <button type="button" data-lt-click="lt_click_7b5b5714d1"
-            class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center transition-colors cursor-pointer">
+            class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center transition-colors cursor-pointer" aria-label="Close">
             <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
           </button>
         </div>
@@ -10606,7 +10613,7 @@
             </button>
             <button
               class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors"
-              data-lt-click="lt_click_5fa618cb60" type="button">
+              data-lt-click="lt_click_5fa618cb60" type="button" aria-label="Close">
               <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
             </button>
           </div>
@@ -10846,7 +10853,7 @@
       </div>
       <button
         class="w-6 h-6 rounded-full text-on-surface-variant hover:text-on-surface flex items-center justify-center shrink-0 -mr-1 -mt-1"
-        data-lt-click="lt_click_fc002255c0" type="button">
+        data-lt-click="lt_click_fc002255c0" type="button" aria-label="Close">
         <span class="material-symbols-outlined notranslate text-[15px]" translate="no">close</span>
       </button>
     </div>
@@ -15742,6 +15749,50 @@
       }).join('');
     }
 
+    // ── On-Demand SRI-Verified Vendor Script Loader (-2.37 MB initial payload) ──
+    const _vendorScriptPromises = {};
+    function ensureVendorScript(src, integrity, globalCheck) {
+      if (typeof globalCheck === 'function' && globalCheck()) return Promise.resolve(true);
+      if (_vendorScriptPromises[src]) return _vendorScriptPromises[src];
+      _vendorScriptPromises[src] = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = src;
+        if (integrity) {
+          s.integrity = integrity;
+          s.crossOrigin = 'anonymous';
+        }
+        s.async = true;
+        s.onload = () => resolve(true);
+        s.onerror = () => {
+          delete _vendorScriptPromises[src];
+          reject(new Error('Failed to load ' + src));
+        };
+        document.head.appendChild(s);
+      });
+      return _vendorScriptPromises[src];
+    }
+    function ensureHtml5Qrcode() {
+      return ensureVendorScript(
+        '/vendor/html5-qrcode.min.js',
+        'sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+',
+        () => typeof Html5Qrcode !== 'undefined'
+      );
+    }
+    function ensureEthers() {
+      return ensureVendorScript(
+        '/vendor/ethers.umd.min.js',
+        'sha384-NRAZj94DQk3dgtsOZzVYHbYVV1DFkF5QhL5RRxF0ILZLi6OQ7CsMlun748D42JbO',
+        () => typeof window.ethers !== 'undefined'
+      );
+    }
+    function ensureMetaMaskSDK() {
+      return ensureVendorScript(
+        '/vendor/metamask-sdk.js',
+        'sha384-APyW4MCJ2G4Cnacr4Q/43rc+q6obrWBzL7wuGrEG/46+6jlE22jqhZYlOYTbUv0a',
+        () => typeof window.MetaMaskSDK !== 'undefined'
+      );
+    }
+
     async function openQrScannerModal() {
       const modal = document.getElementById('qr-scanner-modal');
       if (!modal) return;
@@ -15749,7 +15800,12 @@
       modal.classList.add('flex');
 
       if (typeof Html5Qrcode === 'undefined') {
-        showToast('QR camera module loading, please try again', 'warning', true);
+        try {
+          await ensureHtml5Qrcode();
+        } catch (_e) { }
+      }
+      if (typeof Html5Qrcode === 'undefined') {
+        showToast('QR camera module failed to load, please try again', 'warning', true);
         return;
       }
       try {
@@ -20511,6 +20567,10 @@
     async function checkForRecentOnChainBurn(userAddress, contractAddress, expectedDest = '', expectedAmountWei = null, minBlockNumber = 0) {
       try {
         if (!userAddress || !contractAddress) return null;
+        if (typeof window.ethers === 'undefined') {
+          await ensureEthers().catch(() => { });
+          if (typeof window.ethers === 'undefined') return null;
+        }
         const burnedTopic = ethers.id("BurnedToBridge(address,uint256,string)");
         const cleanSender = String(userAddress).trim().toLowerCase();
         const paddedSender = ethers.zeroPadValue(cleanSender, 32);
@@ -21058,6 +21118,9 @@
         resetMetaMaskSdkInstance(true);
       }
 
+      if (typeof window.MetaMaskSDK === 'undefined') {
+        await ensureMetaMaskSDK().catch(() => { });
+      }
       let sdk = getOrInitMetaMaskSDK();
       if (!sdk) {
         for (let wait = 0; wait < 8; wait++) {
@@ -21491,6 +21554,9 @@
       try {
         const hasPersisted = localStorage.getItem('.sdk-comm');
         if (!hasPersisted) return null;
+        if (typeof window.MetaMaskSDK === 'undefined') {
+          await ensureMetaMaskSDK().catch(() => { });
+        }
         const sdk = getOrInitMetaMaskSDK();
         if (!sdk) return null;
         if (typeof sdk.init === 'function' && !sdk._initialized) {
@@ -21915,7 +21981,10 @@
         }
 
         if (typeof window.ethers === 'undefined') {
-          showToast('Web3 engine is still initializing... Please try again in a moment.', 'warning');
+          await ensureEthers().catch(() => { });
+        }
+        if (typeof window.ethers === 'undefined') {
+          showToast('Web3 engine failed to load... Please try again in a moment.', 'warning');
           return;
         }
 
