@@ -44,7 +44,7 @@
         <div class="v2-stat"><span class="v2-stat-lbl">Transactions</span><span class="v2-stat-val mono">—</span></div>
       </div>
 
-      <div class="v2-grid-3" style="gap:10px;">
+      <div class="v2-grid-4" style="gap:10px;">
         <button type="button" class="v2-list-item clickable" data-nav="bns" style="width:100%;text-align:left;">
           <div class="v2-row" style="min-width:0;">
             <span class="v2-avatar"><span class="material-symbols-outlined">alternate_email</span></span>
@@ -75,21 +75,20 @@
           </div>
           <span class="material-symbols-outlined" style="color:var(--v2-text-muted);">chevron_right</span>
         </button>
-      </div>
-
-      <div class="v2-home-orbs-row">
-        <button type="button" class="v2-orb-item" data-switch-classic="pro" title="Switch to Pro Mode">
-          <span class="v2-orb-btn"><span class="material-symbols-outlined">terminal</span></span>
-          <span class="v2-orb-lbl">Pro</span>
-        </button>
-        <button type="button" class="v2-orb-item" data-switch-classic="simple" title="Switch to Simple Mode">
-          <span class="v2-orb-btn"><span class="material-symbols-outlined">bolt</span></span>
-          <span class="v2-orb-lbl">Simple</span>
-        </button>
-        <button type="button" class="v2-orb-item" data-toggle-theme title="Toggle Light / Dark Theme">
-          <span class="v2-orb-btn"><span class="material-symbols-outlined" data-theme-ico>${(document.documentElement.getAttribute('data-theme') || 'light') === 'dark' ? 'light_mode' : 'dark_mode'}</span></span>
-          <span class="v2-orb-lbl" data-theme-lbl>${(document.documentElement.getAttribute('data-theme') || 'light') === 'dark' ? 'Light' : 'Dark'}</span>
-        </button>
+        <div class="v2-list-item v2-home-orbs-card" aria-label="Mode and Theme Controls">
+          <button type="button" class="v2-orb-item" data-switch-classic="pro" title="Switch to Pro Mode">
+            <span class="v2-orb-btn"><span class="material-symbols-outlined">terminal</span></span>
+            <span class="v2-orb-lbl">Pro</span>
+          </button>
+          <button type="button" class="v2-orb-item" data-switch-classic="simple" title="Switch to Simple Mode">
+            <span class="v2-orb-btn"><span class="material-symbols-outlined">bolt</span></span>
+            <span class="v2-orb-lbl">Simple</span>
+          </button>
+          <button type="button" class="v2-orb-item" data-toggle-theme title="Toggle Light / Dark Theme">
+            <span class="v2-orb-btn"><span class="material-symbols-outlined" data-theme-ico>${(document.documentElement.getAttribute('data-theme') || 'light') === 'dark' ? 'light_mode' : 'dark_mode'}</span></span>
+            <span class="v2-orb-lbl" data-theme-lbl>${(document.documentElement.getAttribute('data-theme') || 'light') === 'dark' ? 'Light' : 'Dark'}</span>
+          </button>
+        </div>
       </div>
 
       <div class="v2-grid-2" style="gap:10px;">
