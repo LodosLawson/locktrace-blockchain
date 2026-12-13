@@ -1,0 +1,118 @@
+/* ==========================================================================
+   LockTrace / BlocTag UI v2 — Design Tokens
+   Extracted from Stitch: "MIGRATED COPY of Modern Crypto Wallet App" (v2)
+   Palette: Kinetic Minimalist Crypto (Obsidian Graphite + Mint Emerald)
+   ========================================================================== */
+
+:root {
+  /* Core Surfaces (Dark Obsidian Default — Stitch v2) */
+  --v2-bg: #131315;
+  --v2-surface: #131315;
+  --v2-surface-lowest: #0e0e10;
+  --v2-surface-low: #1b1b1d;
+  --v2-surface-container: #1f1f21;
+  --v2-surface-high: #2a2a2c;
+  --v2-surface-highest: #353437;
+  --v2-surface-glass: rgba(19, 19, 21, 0.85);
+
+  /* Brand & Accents */
+  --v2-primary: #4edea3;
+  --v2-primary-container: #10b981;
+  --v2-primary-hover: #12d594;
+  --v2-on-primary: #003824;
+  --v2-on-primary-container: #002819;
+  --v2-primary-tint: rgba(78, 222, 163, 0.12);
+
+  --v2-secondary: #adc6ff;
+  --v2-secondary-container: #0566d9;
+  --v2-secondary-tint: rgba(173, 198, 255, 0.12);
+
+  /* Text Hierarchy */
+  --v2-text: #e5e1e4;
+  --v2-text-secondary: #bbcabf;
+  --v2-text-muted: #86948a;
+
+  /* Borders & Outlines */
+  --v2-border: #2a2a2c;
+  --v2-border-subtle: #1f1f21;
+  --v2-outline-variant: #3c4a42;
+
+  /* Semantic Status */
+  --v2-success: #10b981;
+  --v2-success-tint: rgba(16, 185, 129, 0.14);
+  --v2-warning: #f59e0b;
+  --v2-warning-tint: rgba(245, 158, 11, 0.14);
+  --v2-error: #ffb4ab;
+  --v2-error-container: #93000a;
+  --v2-error-tint: rgba(239, 68, 68, 0.14);
+
+  /* Typography */
+  --v2-font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --v2-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Spacing (8px base grid) */
+  --v2-space-xs: 4px;
+  --v2-space-sm: 8px;
+  --v2-space-md: 16px;
+  --v2-space-lg: 24px;
+  --v2-space-xl: 32px;
+
+  /* Radii */
+  --v2-radius-sm: 6px;
+  --v2-radius-md: 10px;
+  --v2-radius-lg: 14px;
+  --v2-radius-xl: 20px;
+  --v2-radius-2xl: 24px;
+  --v2-radius-full: 9999px;
+
+  /* Layout Dimensions & PWA Safe Areas */
+  --v2-sidebar-w: 256px;
+  --v2-header-h: 58px;
+  --v2-bottom-nav-h: 68px;
+  --v2-safe-top: env(safe-area-inset-top, 0px);
+  --v2-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --v2-safe-left: env(safe-area-inset-left, 0px);
+  --v2-safe-right: env(safe-area-inset-right, 0px);
+
+  /* Motion */
+  --v2-ease-fast: 150ms ease-out;
+  --v2-ease-std: 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Shadows */
+  --v2-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.22);
+  --v2-shadow-xl: 0 18px 48px rgba(0, 0, 0, 0.55);
+}
+
+/* Optional Light Theme (Clean Neutral #f7f9fb from Stitch Neutral token) */
+html[data-theme="light"] {
+  --v2-bg: #f4f6f8;
+  --v2-surface: #f4f6f8;
+  --v2-surface-lowest: #ffffff;
+  --v2-surface-low: #ffffff;
+  --v2-surface-container: #eef1f4;
+  --v2-surface-high: #e4e9ee;
+  --v2-surface-highest: #d8dfe6;
+  --v2-surface-glass: rgba(244, 246, 248, 0.88);
+
+  --v2-primary: #059669;
+  --v2-primary-container: #10b981;
+  --v2-primary-hover: #059669;
+  --v2-on-primary: #ffffff;
+  --v2-on-primary-container: #ffffff;
+  --v2-primary-tint: rgba(16, 185, 129, 0.12);
+
+  --v2-secondary: #2563eb;
+  --v2-secondary-tint: rgba(37, 99, 235, 0.1);
+
+  --v2-text: #111827;
+  --v2-text-secondary: #4b5563;
+  --v2-text-muted: #6b7280;
+
+  --v2-border: #e2e8f0;
+  --v2-border-subtle: #edf2f7;
+  --v2-outline-variant: #cbd5e1;
+
+  --v2-error: #dc2626;
+  --v2-shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.06);
+  --v2-shadow-xl: 0 18px 48px rgba(15, 23, 42, 0.16);
+}

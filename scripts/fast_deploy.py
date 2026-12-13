@@ -110,6 +110,8 @@ def _run_deploy_with_tarball(tar_path: str, protocol_version: str):
         tar.add("frontend/vendor", arcname="frontend/vendor")
         if os.path.isdir("frontend/simple-mode"):
             tar.add("frontend/simple-mode", arcname="frontend/simple-mode")
+        if os.path.isdir("uiv2"):
+            tar.add("uiv2", arcname="uiv2")
         if os.path.exists("frontend/favicon.ico"):
             tar.add("frontend/favicon.ico", arcname="frontend/favicon.ico")
         tar.add("templates/index.html", arcname="templates/index.html")
@@ -190,6 +192,13 @@ sudo cp "$STAGE_DIR/server.py" /opt/blockchaint/server.py
 if [ -d "$STAGE_DIR/crates" ]; then
     sudo mkdir -p /opt/blockchaint/crates
     sudo cp -r "$STAGE_DIR/crates/"* /opt/blockchaint/crates/
+fi
+if [ -d "$STAGE_DIR/uiv2" ]; then
+    sudo rm -rf /opt/blockchaint/uiv2
+    sudo mkdir -p /opt/blockchaint/uiv2
+    sudo cp -r "$STAGE_DIR/uiv2/"* /opt/blockchaint/uiv2/
+    sudo chown -R root:root /opt/blockchaint/uiv2
+    sudo chmod -R a+rX,go-w /opt/blockchaint/uiv2
 fi
 sudo cp "$STAGE_DIR/node_runner.py" /opt/blockchaint/node_runner.py
 sudo cp "$STAGE_DIR/README.md" /opt/blockchaint/README.md

@@ -929,6 +929,37 @@ def serve_avatars(filename):
     return resp
 
 
+# ── UI v2 (Stitch v2 Ultra-Simple Web / Android / iOS PWA) ───
+@app.route("/uiv2", methods=["GET"])
+@app.route("/uiv2/", methods=["GET"])
+def serve_uiv2_index():
+    uiv2_dir = os.path.join(ROOT_DIR, "uiv2")
+    if not os.path.exists(os.path.join(uiv2_dir, "index.html")):
+        return api_response(False, message="UI v2 not installed.", status=404)
+    resp = send_from_directory(uiv2_dir, "index.html", mimetype="text/html")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.route("/uiv2/manifest.json", methods=["GET"])
+def serve_uiv2_manifest():
+    return send_from_directory(os.path.join(ROOT_DIR, "uiv2"), "manifest.json", mimetype="application/manifest+json")
+
+
+@app.route("/uiv2/sw.js", methods=["GET"])
+def serve_uiv2_sw():
+    resp = send_from_directory(os.path.join(ROOT_DIR, "uiv2"), "sw.js", mimetype="application/javascript")
+    resp.headers["Service-Worker-Allowed"] = "/uiv2/"
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return resp
+
+
+@app.route("/uiv2/<path:filename>", methods=["GET"])
+def serve_uiv2_assets(filename):
+    uiv2_dir = os.path.join(ROOT_DIR, "uiv2")
+    return send_from_directory(uiv2_dir, filename)
+
+
 @app.route("/api/v1/frontend/integrity", methods=["GET"])
 def api_frontend_integrity():
     check = _inspect_local_frontend_integrity()
