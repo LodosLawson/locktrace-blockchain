@@ -521,6 +521,7 @@
   };
 
   /* ── Router & Navigation History ── */
+  const ROOT_TABS = new Set(['wallet', 'space', 'send', 'rooms', 'home']);
   V2.state.navHistory = V2.state.navHistory || [];
   let _currentOpts = {};
 
@@ -546,10 +547,15 @@
     const prevPage = V2.state.page;
     const prevAddr = (_currentOpts && _currentOpts.address) || '';
     const nextAddr = (opts && opts.address) || '';
+    const isRootSwitch = ROOT_TABS.has(target) && !(opts && opts.prefillTo);
 
-    if (prevPage && !opts._isBack && (prevPage !== target || prevAddr !== nextAddr)) {
-      V2.state.navHistory.push({ page: prevPage, opts: { ..._currentOpts } });
-      if (V2.state.navHistory.length > 30) V2.state.navHistory.shift();
+    if (!opts._isBack) {
+      if (isRootSwitch) {
+        V2.state.navHistory = [];
+      } else if (prevPage && (prevPage !== target || prevAddr !== nextAddr)) {
+        V2.state.navHistory.push({ page: prevPage, opts: { ..._currentOpts } });
+        if (V2.state.navHistory.length > 30) V2.state.navHistory.shift();
+      }
     }
 
     V2.state.page = target;

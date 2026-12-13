@@ -1367,12 +1367,12 @@
     const loadRoomList = async () => {
       body.innerHTML = `
         <div class="v2-room-bar">
-          <div style="min-width:0;">
+          <div style="min-width:0;flex:1;">
             <div class="v2-room-bar-title">Rooms</div>
-            <div class="v2-room-bar-sub">Community rooms, on-chain topics &amp; replies</div>
+            <div class="v2-room-bar-sub v2-truncate">Community rooms, on-chain topics &amp; replies</div>
           </div>
-          <button type="button" class="v2-btn v2-btn-primary sm" id="v2-new-room-btn">
-            <span class="material-symbols-outlined">add</span>
+          <button type="button" class="v2-btn v2-btn-primary sm" id="v2-new-room-btn" style="white-space:nowrap;flex-shrink:0;">
+            <span class="material-symbols-outlined" style="font-size:17px;">add</span>
             <span>New Room</span>
           </button>
         </div>
@@ -1447,40 +1447,112 @@
           </section>
 
           ${V2.state.wallet ? `
-            <form class="v2-card compact v2-row" id="v2-topic-reply-form" hidden>
-              <input class="v2-input" id="v2-topic-reply-input" type="text" placeholder="Write a reply…" required style="flex:1;min-width:0;">
-              <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-topic-reply-btn">Reply</button>
+            <form class="v2-card compact v2-stack" id="v2-topic-reply-form" hidden>
+              <div class="v2-row between" id="v2-reply-target-bar" hidden>
+                <span class="v2-chip info" id="v2-reply-target-label" style="font-size:11.5px;">Replying…</span>
+                <button type="button" class="v2-icon-btn" id="v2-reply-target-clear" aria-label="Cancel Reply Target" style="width:24px;height:24px;">
+                  <span class="material-symbols-outlined" style="font-size:14px;">close</span>
+                </button>
+              </div>
+              <div class="v2-row">
+                <input class="v2-input" id="v2-topic-reply-input" type="text" placeholder="Write a reply…" required style="flex:1;min-width:0;">
+                <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-topic-reply-btn" style="white-space:nowrap;flex-shrink:0;">Reply</button>
+              </div>
             </form>
           ` : ''}
 
           <section class="v2-card v2-stack">
             <div class="v2-card-title">Replies (${replies.length})</div>
-            ${!replies.length ? `<div class="v2-empty"><div class="v2-empty-desc">No replies yet.</div></div>` : replies.map((rp) => `
-              <div class="v2-list-item" style="align-items:flex-start;">
-                <div style="min-width:0;flex:1;">
-                  <button type="button" data-open-profile="${V2.esc(rp.author || '')}" style="background:none;border:none;color:var(--v2-primary);font-weight:600;font-size:13px;cursor:pointer;padding:0;">
-                    ${V2.esc(rp.author_bns || V2.shortAddr(rp.author))}
-                  </button>
-                  <div style="font-size:13px;color:var(--v2-text-secondary);margin-top:2px;word-break:break-word;">${V2.esc(rp.content || '')}</div>
-                </div>
-                <span style="font-size:11px;color:var(--v2-text-muted);flex-shrink:0;">${V2.esc(V2.timeAgo(rp.timestamp || rp.created_at))}</span>
-              </div>
-            `).join('')}
+            ${!replies.length ? `<div class="v2-empty"><div class="v2-empty-desc">No replies yet.</div></div>` : (() => {
+              const byParent = new Map();
+              const topLevel = [];
+              const allIds = new Set(replies.map((r) => String(r.reply_id || r.id || '')));
+              replies.forEach((rp) => {
+                const pid = String(rp.parent_reply_id || '').trim();
+                if (pid && allIds.has(pid)) {
+                  if (!byParent.has(pid)) byParent.set(pid, []);
+                  byParent.get(pid).push(rp);
+                } else {
+                  topLevel.push(rp);
+                }
+              });
+              const renderReplyRow = (rp, isChild) => {
+                const rpid = String(rp.reply_id || rp.id || '');
+                const authorLabel = rp.author_bns || V2.shortAddr(rp.author);
+                const children = rpid ? (byParent.get(rpid) || []) : [];
+                return `
+                  <div class="${isChild ? 'v2-reply-child' : 'v2-stack'}" style="gap:6px;">
+                    <div class="v2-list-item" style="align-items:flex-start;">
+                      <div style="min-width:0;flex:1;">
+                        <div class="v2-row" style="gap:6px;">
+                          <button type="button" data-open-profile="${V2.esc(rp.author || '')}" style="background:none;border:none;color:var(--v2-primary);font-weight:600;font-size:13px;cursor:pointer;padding:0;">
+                            ${V2.esc(authorLabel)}
+                          </button>
+                          <span style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(rp.timestamp || rp.created_at))}</span>
+                        </div>
+                        <div style="font-size:13px;color:var(--v2-text-secondary);margin-top:3px;word-break:break-word;">${V2.esc(rp.content || '')}</div>
+                      </div>
+                      ${V2.state.wallet && rpid ? `
+                        <button type="button" class="v2-icon-btn" data-reply-to="${V2.esc(rpid)}" data-reply-author="${V2.esc(authorLabel)}" aria-label="Reply to ${V2.esc(authorLabel)}" title="Reply" style="width:28px;height:28px;flex-shrink:0;">
+                          <span class="material-symbols-outlined" style="font-size:16px;">reply</span>
+                        </button>
+                      ` : ''}
+                    </div>
+                    ${children.length ? `<div class="v2-reply-thread">${children.map((ch) => renderReplyRow(ch, true)).join('')}</div>` : ''}
+                  </div>
+                `;
+              };
+              return topLevel.map((rp) => renderReplyRow(rp, false)).join('');
+            })()}
           </section>
         `;
         body.querySelector('#v2-topic-back').addEventListener('click', () => loadRoomDetail(roomId));
         body.querySelector('#v2-topic-upvote').addEventListener('click', (ev) => {
           upvoteTopic(tid, ev.currentTarget);
         });
+        let activeParentReplyId = '';
         const toggleReply = body.querySelector('#v2-toggle-reply-btn');
         const rf = body.querySelector('#v2-topic-reply-form');
+        const targetBar = body.querySelector('#v2-reply-target-bar');
+        const targetLbl = body.querySelector('#v2-reply-target-label');
+        const targetClear = body.querySelector('#v2-reply-target-clear');
+        const setReplyTarget = (pid, authorName) => {
+          activeParentReplyId = pid || '';
+          if (targetBar && targetLbl) {
+            targetBar.hidden = !activeParentReplyId;
+            targetLbl.textContent = activeParentReplyId ? ('Replying to ' + authorName) : '';
+          }
+          if (rf) {
+            rf.hidden = false;
+            if (toggleReply) toggleReply.classList.add('active');
+            const inp = body.querySelector('#v2-topic-reply-input');
+            if (inp) {
+              inp.placeholder = activeParentReplyId ? ('Reply to ' + authorName + '…') : 'Write a reply…';
+              inp.focus();
+            }
+          }
+        };
+        if (targetClear) {
+          targetClear.addEventListener('click', () => {
+            activeParentReplyId = '';
+            if (targetBar) targetBar.hidden = true;
+            const inp = body.querySelector('#v2-topic-reply-input');
+            if (inp) inp.placeholder = 'Write a reply…';
+          });
+        }
+        body.querySelectorAll('[data-reply-to]').forEach((rb) => {
+          rb.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            setReplyTarget(rb.getAttribute('data-reply-to'), rb.getAttribute('data-reply-author') || 'user');
+          });
+        });
         if (toggleReply && rf) {
           toggleReply.addEventListener('click', () => {
-            rf.hidden = !rf.hidden;
-            toggleReply.classList.toggle('active', !rf.hidden);
-            if (!rf.hidden) {
-              const inp = body.querySelector('#v2-topic-reply-input');
-              if (inp) inp.focus();
+            if (!rf.hidden && !activeParentReplyId) {
+              rf.hidden = true;
+              toggleReply.classList.remove('active');
+            } else {
+              setReplyTarget('', '');
             }
           });
         }
@@ -1493,10 +1565,15 @@
             rBtn.disabled = true;
             try {
               const w = V2.state.wallet;
-              const auth = await V2.signAction(`ROOM_REPLY:${w.address}:${tid}:${txt}`, true);
-              const r = await V2.apiPost('/api/v1/rooms/topics/' + encodeURIComponent(tid) + '/replies', { author: w.address, content: txt, ...auth });
+              const canonical = activeParentReplyId
+                ? `ROOM_REPLY:${w.address}:${tid}:${txt}:${activeParentReplyId}`
+                : `ROOM_REPLY:${w.address}:${tid}:${txt}`;
+              const auth = await V2.signAction(canonical, true);
+              const payload = { author: w.address, content: txt, ...auth };
+              if (activeParentReplyId) payload.parent_reply_id = activeParentReplyId;
+              const r = await V2.apiPost('/api/v1/rooms/topics/' + encodeURIComponent(tid) + '/replies', payload);
               if (r.success === false) throw new Error(r.message || 'Reply failed');
-              V2.toast('Reply published!');
+              V2.toast(activeParentReplyId ? 'Reply sent!' : 'Reply published!');
               loadTopicDetail(roomId, tid);
             } catch (err) { V2.toast(err.message || 'Reply failed', true); }
             finally { rBtn.disabled = false; }

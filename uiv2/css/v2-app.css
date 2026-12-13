@@ -821,6 +821,46 @@ button.v2-stat.clickable:active {
   font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 20;
 }
 
+/* Nested Topic Reply Thread & Clickable Profile Avatar */
+.v2-reply-thread {
+  margin-left: 16px;
+  padding-left: 12px;
+  border-left: 2px solid var(--v2-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.v2-avatar-edit-wrap {
+  position: relative;
+  display: inline-flex;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.v2-avatar-edit-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: var(--v2-primary-container);
+  color: var(--v2-on-primary-container);
+  border: 2px solid var(--v2-surface-low);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.v2-avatar-edit-badge .material-symbols-outlined {
+  font-size: 13px;
+}
+
 .v2-stat-val {
   font-size: 20px;
   font-weight: 700;
@@ -852,6 +892,7 @@ button.v2-stat.clickable:active {
   font-family: var(--v2-font-sans);
   font-size: 14px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   text-decoration: none;
   transition: transform var(--v2-ease-fast), background var(--v2-ease-fast), border-color var(--v2-ease-fast), opacity var(--v2-ease-fast);

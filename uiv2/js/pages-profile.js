@@ -98,9 +98,18 @@
         headerEl.innerHTML = `
           <div class="v2-row between wrap">
             <div class="v2-row" style="min-width:0;">
-              <span class="v2-avatar" style="width:56px;height:56px;background:${V2.esc(avBg)};">
-                ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : `<span class="material-symbols-outlined" style="font-size:28px;">person</span>`}
-              </span>
+              ${isOwn ? `
+                <button type="button" class="v2-avatar-edit-wrap" id="v2-prof-own-avatar" data-jump-tab="avatars" aria-label="Change Avatar" title="Change Avatar">
+                  <span class="v2-avatar" style="width:56px;height:56px;background:${V2.esc(avBg)};">
+                    ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : `<span class="material-symbols-outlined" style="font-size:28px;">person</span>`}
+                  </span>
+                  <span class="v2-avatar-edit-badge"><span class="material-symbols-outlined">edit</span></span>
+                </button>
+              ` : `
+                <span class="v2-avatar" style="width:56px;height:56px;background:${V2.esc(avBg)};">
+                  ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : `<span class="material-symbols-outlined" style="font-size:28px;">person</span>`}
+                </span>
+              `}
               <div style="min-width:0;">
                 <div class="v2-row wrap" style="gap:6px;">
                   <span style="font-weight:700;font-size:17px;">${V2.esc(displayName)}</span>
