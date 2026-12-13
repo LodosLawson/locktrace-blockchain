@@ -106,7 +106,7 @@
           <span class="v2-net-pill" id="v2-net-pill">Connecting…</span>
         </div>
         <button type="button" class="v2-wallet-chip" id="v2-sidebar-wallet-btn">
-          <span class="v2-wallet-dot offline" id="v2-sidebar-wallet-dot"></span>
+          <span class="v2-avatar" id="v2-sidebar-wallet-av" style="width:30px;height:30px;font-size:13px;"><span class="v2-wallet-dot offline" id="v2-sidebar-wallet-dot"></span></span>
           <span class="v2-wallet-chip-meta">
             <span class="v2-wallet-chip-title" id="v2-sidebar-wallet-title">No Wallet Connected</span>
             <span class="v2-wallet-chip-sub" id="v2-sidebar-wallet-sub">Create or Import</span>
@@ -124,12 +124,12 @@
     <header class="v2-mobile-header">
       <div class="v2-mobile-header-inner">
         <div class="v2-mobile-title">
-          <span class="v2-brand-icon" style="width:30px;height:30px;border-radius:10px;" aria-hidden="true">
+          <button type="button" class="v2-avatar" id="v2-mobile-avatar-btn" data-nav="profile" aria-label="My Profile" style="width:32px;height:32px;cursor:pointer;padding:0;">
             <svg width="16" height="16" viewBox="0 0 36 36" fill="none">
               <path d="M18 4L30 11V25L18 32L6 25V11L18 4Z" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"></path>
               <circle cx="18" cy="18" r="3.4" fill="currentColor"></circle>
             </svg>
-          </span>
+          </button>
           <span id="v2-mobile-page-title">LockTrace</span>
           <span class="v2-pill-badge">v2</span>
         </div>

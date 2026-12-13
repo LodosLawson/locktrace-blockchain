@@ -153,22 +153,39 @@
     });
   };
 
-  /* ── Sync Sidebar & Mobile Wallet Chrome ── */
+  /* ── Sync Sidebar & Mobile Top-Left Avatar Chrome ── */
   V2.syncWalletChrome = function syncWalletChrome() {
     const w = V2.state.wallet;
-    const dot = document.getElementById('v2-sidebar-wallet-dot');
     const title = document.getElementById('v2-sidebar-wallet-title');
     const sub = document.getElementById('v2-sidebar-wallet-sub');
-    if (!dot || !title || !sub) return;
+    const sideAv = document.getElementById('v2-sidebar-wallet-av');
+    const mobAv = document.getElementById('v2-mobile-avatar-btn');
 
     if (w) {
-      dot.classList.remove('offline');
-      title.textContent = w.primary_bns || w.label || 'Active Wallet';
-      sub.textContent = V2.state.balance != null ? V2.fmtBct(V2.state.balance) : V2.shortAddr(w.address, 8, 6);
+      if (title) title.textContent = w.primary_bns || w.label || 'Active Wallet';
+      if (sub) sub.textContent = V2.state.balance != null ? V2.fmtBct(V2.state.balance) : V2.shortAddr(w.address, 8, 6);
+      const avHtml = w.avatar_url
+        ? `<img src="${V2.esc(w.avatar_url)}" alt="">`
+        : `<span style="font-weight:700;font-size:12px;">${V2.esc((w.primary_bns || w.address.slice(3)).slice(0, 2).toUpperCase())}</span>`;
+      if (sideAv) {
+        sideAv.style.background = w.avatar_bg || 'var(--v2-surface-high)';
+        sideAv.innerHTML = avHtml;
+      }
+      if (mobAv) {
+        mobAv.style.background = w.avatar_bg || 'var(--v2-surface-high)';
+        mobAv.innerHTML = avHtml;
+      }
     } else {
-      dot.classList.add('offline');
-      title.textContent = 'No Wallet Connected';
-      sub.textContent = 'Create or Import';
+      if (title) title.textContent = 'No Wallet Connected';
+      if (sub) sub.textContent = 'Create or Import';
+      if (sideAv) {
+        sideAv.style.background = 'var(--v2-surface-high)';
+        sideAv.innerHTML = '<span class="v2-wallet-dot offline"></span>';
+      }
+      if (mobAv) {
+        mobAv.style.background = 'var(--v2-surface-high)';
+        mobAv.innerHTML = '<svg width="16" height="16" viewBox="0 0 36 36" fill="none"><path d="M18 4L30 11V25L18 32L6 25V11L18 4Z" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"></path><circle cx="18" cy="18" r="3.4" fill="currentColor"></circle></svg>';
+      }
     }
   };
 
@@ -603,7 +620,30 @@
     if (mobileWalletBtn) mobileWalletBtn.addEventListener('click', V2.openWalletsModal);
 
     const mobileNotifBtn = document.getElementById('v2-mobile-notif-btn');
-    if (mobileNotifBtn) mobileNotifBtn.addEventListener('click', () => V2.navigate('space'));
+    if (mobileNotifBtn) {
+      mobileNotifBtn.addEventListener('click', async () => {
+        const w = V2.state.wallet;
+        if (!w) { V2.toast('Connect a wallet to view alerts.', true); return; }
+        V2.openModal('Alerts', V2.skeletonRows(3));
+        try {
+          const res = await V2.apiGet('/api/v1/rooms/notifications/' + encodeURIComponent(w.address), { force: true, ttl: 0 });
+          const items = V2.unwrapList(res, 'notifications');
+          modalBody().innerHTML = !items.length
+            ? `<div class="v2-empty"><span class="material-symbols-outlined">notifications_none</span><div class="v2-empty-title">No new alerts</div></div>`
+            : `<div class="v2-stack">${items.map((n) => `
+                <div class="v2-list-item">
+                  <div style="min-width:0;">
+                    <div style="font-weight:600;font-size:13.5px;">${V2.esc(n.title || n.type || 'Alert')}</div>
+                    <div style="font-size:12.5px;color:var(--v2-text-secondary);">${V2.esc(n.message || n.body || '')}</div>
+                  </div>
+                  <span style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(n.timestamp || n.created_at))}</span>
+                </div>
+              `).join('')}</div>`;
+        } catch (_e) {
+          modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load alerts.</div></div>`;
+        }
+      });
+    }
 
     const moreBtn = document.getElementById('v2-more-btn');
     if (moreBtn) moreBtn.addEventListener('click', V2.openAllPagesSheet);

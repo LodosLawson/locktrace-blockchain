@@ -734,9 +734,10 @@
     }
     try {
       const addr = V2.normalizeAddr(V2.state.wallet.address);
-      const [res, bnsRes] = await Promise.all([
+      const [res, bnsRes, profRes] = await Promise.all([
         V2.apiGet('/api/v1/balance/' + encodeURIComponent(addr), { ttl: 8000, force }),
-        V2.apiGet('/api/v1/bns/lookup/' + encodeURIComponent(addr), { ttl: 30000, force }).catch(() => null)
+        V2.apiGet('/api/v1/bns/lookup/' + encodeURIComponent(addr), { ttl: 30000, force }).catch(() => null),
+        V2.apiGet('/api/v1/profile/' + encodeURIComponent(addr), { ttl: 30000, force }).catch(() => null)
       ]);
       const d = res.data || res;
       V2.state.balance = Number(d.balance ?? 0);
@@ -745,6 +746,11 @@
       const bnsData = bnsRes && (bnsRes.data || bnsRes);
       if (bnsData && (bnsData.primary_name || bnsData.name)) {
         V2.state.wallet.primary_bns = bnsData.primary_name || bnsData.name;
+      }
+      const pd = profRes && (profRes.data || profRes);
+      if (pd) {
+        V2.state.wallet.avatar_url = pd.avatar_url || (pd.avatar && pd.avatar.image_url) || '';
+        V2.state.wallet.avatar_bg = (pd.avatar && pd.avatar.bg_color) || '';
       }
       if (typeof V2.syncWalletChrome === 'function') V2.syncWalletChrome();
       return d;

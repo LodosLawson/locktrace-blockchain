@@ -13,6 +13,24 @@
     return Number(n).toFixed(8).replace(/\.?0+$/, '') || '0';
   }
 
+  function txVisualMeta(tx, isOut) {
+    const t = String(tx.tx_type || tx.type || 'transfer').toLowerCase();
+    if (t.includes('like')) return { icon: 'favorite', label: 'Like', color: '#f43f5e' };
+    if (t.includes('comment') || t.includes('reply')) return { icon: 'chat_bubble', label: 'Comment', color: '#60a5fa' };
+    if (t.includes('space_post') || t.includes('post')) return { icon: 'edit_note', label: 'Space Post', color: 'var(--v2-primary)' };
+    if (t.includes('follow')) return { icon: 'person_add', label: 'Follow', color: '#a78bfa' };
+    if (t.includes('reward') || t.includes('mining') || t.includes('royalty') || t.includes('bonus')) return { icon: 'emoji_events', label: 'Reward', color: '#f59e0b' };
+    if (t.includes('stake') || t.includes('validator')) return { icon: 'verified_user', label: 'Staking', color: '#34d399' };
+    if (t.includes('bns')) return { icon: 'alternate_email', label: 'BNS', color: '#38bdf8' };
+    if (t.includes('avatar')) return { icon: 'face', label: 'Avatar', color: '#c084fc' };
+    if (t.includes('room') || t.includes('topic')) return { icon: 'forum', label: 'Room', color: '#818cf8' };
+    if (t.includes('bridge')) return { icon: 'sync_alt', label: 'Bridge', color: '#60a5fa' };
+    if (t.includes('burn')) return { icon: 'local_fire_department', label: 'Burn', color: '#ef4444' };
+    return isOut
+      ? { icon: 'north_east', label: 'Sent', color: 'var(--v2-text)' }
+      : { icon: 'south_west', label: 'Received', color: 'var(--v2-primary)' };
+  }
+
   /* ── 1. HOME ── */
   P.home = async function renderHome(container) {
     container.className = 'v2-container';
@@ -311,18 +329,18 @@
         const isOut = String(tx.sender || tx.from || '').toLowerCase() === w.address.toLowerCase();
         const peer = isOut ? (tx.receiver || tx.recipient || tx.to) : (tx.sender || tx.from);
         const sign = isOut ? '-' : '+';
-        const color = isOut ? 'var(--v2-text)' : 'var(--v2-primary)';
-        const tType = String(tx.tx_type || tx.type || 'transfer').toUpperCase();
+        const amtColor = isOut ? 'var(--v2-text)' : 'var(--v2-primary)';
+        const meta = txVisualMeta(tx, isOut);
         return `
           <button type="button" class="v2-list-item clickable" data-open-tx="${V2.esc(tx.tx_hash || tx.hash || '')}" style="width:100%;text-align:left;">
-            <div class="v2-row" style="min-width:0;">
-              <span class="v2-avatar"><span class="material-symbols-outlined" style="color:${color};">${isOut ? 'north_east' : 'south_west'}</span></span>
-              <div style="min-width:0;">
-                <div style="font-weight:600;font-size:13.5px;">${isOut ? 'Sent' : 'Received'} · ${V2.esc(tType)}</div>
-                <div class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(peer))} · ${V2.esc(V2.timeAgo(tx.timestamp))}</div>
+            <div class="v2-row" style="min-width:0;flex:1;">
+              <span class="v2-avatar"><span class="material-symbols-outlined" style="color:${meta.color};">${meta.icon}</span></span>
+              <div style="min-width:0;flex:1;">
+                <div class="v2-truncate" style="font-weight:600;font-size:13.5px;">${V2.esc(meta.label)}</div>
+                <div class="mono v2-truncate" style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(peer))} · ${V2.esc(V2.timeAgo(tx.timestamp))}</div>
               </div>
             </div>
-            <div class="mono" style="font-weight:600;color:${color};white-space:nowrap;">${sign}${V2.esc(V2.fmtBct(tx.amount || 0))}</div>
+            <div class="mono" style="font-weight:600;color:${amtColor};white-space:nowrap;">${sign}${V2.esc(V2.fmtBct(tx.amount || 0))}</div>
           </button>
         `;
       }).join('');
@@ -739,48 +757,69 @@
     genLocalWords();
   };
 
-  /* ── 5. SPACE (Rich Composer, Sort Tabs, Likes & Alerts — Avatars moved to Profile) ── */
+  /* ── 5. SPACE (Compact Header, Expandable Icon Pills, #Tag Composer + Right Publish) ── */
   P.space = async function renderSpace(container) {
     container.className = 'v2-container narrow';
     const w = V2.state.wallet;
     let currentSort = 'for_you';
+    const composerTags = [];
+
+    const myAvHtml = (w && w.avatar_url)
+      ? `<img src="${V2.esc(w.avatar_url)}" alt="">`
+      : `<span style="font-weight:700;font-size:12px;">${V2.esc(w ? (w.primary_bns || w.address.slice(3)).slice(0, 2).toUpperCase() : 'LT')}</span>`;
+    const myAvBg = (w && w.avatar_bg) || 'var(--v2-surface-high)';
 
     container.innerHTML = `
       <div class="v2-page-head">
         <div>
           <h1 class="v2-page-title">Space</h1>
-          <p class="v2-page-sub">Censorship-resistant on-chain thoughts with 20% creator royalties.</p>
+          <p class="v2-page-sub">On-chain social stream · 20% creator royalties</p>
         </div>
-        <div class="v2-pills">
-          <button type="button" class="v2-pill active" data-sp-tab="for_you">For You</button>
-          <button type="button" class="v2-pill" data-sp-tab="latest">Latest</button>
-          <button type="button" class="v2-pill" data-sp-tab="mine">My Posts</button>
-          <button type="button" class="v2-pill" data-sp-tab="tags">Trending</button>
-          <button type="button" class="v2-pill" data-sp-tab="notifs">Alerts</button>
+        <div class="v2-pills" role="tablist">
+          <button type="button" class="v2-icon-pill active" data-sp-tab="for_you" aria-label="For You">
+            <span class="material-symbols-outlined">auto_awesome</span>
+            <span class="v2-ip-lbl">For You</span>
+          </button>
+          <button type="button" class="v2-icon-pill" data-sp-tab="latest" aria-label="Latest">
+            <span class="material-symbols-outlined">schedule</span>
+            <span class="v2-ip-lbl">Latest</span>
+          </button>
+          <button type="button" class="v2-icon-pill" data-sp-tab="mine" aria-label="My Posts">
+            <span class="material-symbols-outlined">person</span>
+            <span class="v2-ip-lbl">My Posts</span>
+          </button>
+          <button type="button" class="v2-icon-pill" data-sp-tab="tags" aria-label="Trending">
+            <span class="material-symbols-outlined">local_fire_department</span>
+            <span class="v2-ip-lbl">Trending</span>
+          </button>
         </div>
       </div>
 
       ${w ? `
         <form class="v2-composer" id="v2-space-compose">
           <div class="v2-row between">
-            <button type="button" class="v2-row" data-nav="profile" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;">
-              <span class="v2-avatar" style="width:34px;height:34px;"><span class="material-symbols-outlined" style="font-size:18px;">person</span></span>
-              <div style="text-align:left;">
-                <div style="font-weight:600;font-size:13px;">${V2.esc(w.primary_bns || V2.shortAddr(w.address))}</div>
-                <div style="font-size:11px;color:var(--v2-text-muted);">0.10 BCT · 20% Creator Royalties</div>
+            <button type="button" class="v2-row" data-nav="profile" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;min-width:0;">
+              <span class="v2-avatar" style="width:36px;height:36px;background:${V2.esc(myAvBg)};">${myAvHtml}</span>
+              <div style="text-align:left;min-width:0;">
+                <div class="v2-truncate" style="font-weight:600;font-size:13.5px;">${V2.esc(w.primary_bns || V2.shortAddr(w.address))}</div>
+                <div style="font-size:11px;color:var(--v2-text-muted);">0.10 BCT · On-chain</div>
               </div>
             </button>
             <span class="mono" id="v2-space-char" style="font-size:11.5px;color:var(--v2-text-muted);">0 / 280</span>
           </div>
-          <textarea class="v2-composer-textarea" id="v2-space-text" maxlength="280" placeholder="What's happening on LockTrace? Use #tags or $BCT…"></textarea>
+          <textarea class="v2-composer-textarea" id="v2-space-text" maxlength="280" placeholder="Share a thought on LockTrace…"></textarea>
+          <div class="v2-row wrap" id="v2-space-selected-tags" hidden></div>
+          <div class="v2-row" id="v2-space-tag-drawer" hidden style="gap:6px;">
+            <input class="v2-input mono" id="v2-space-tag-input" type="text" maxlength="24" placeholder="Type tag (e.g. LockTrace)" style="flex:1;padding:7px 10px;font-size:16px;">
+            <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-space-tag-add">Add</button>
+          </div>
           <div class="v2-composer-bar">
             <div class="v2-row wrap" style="gap:6px;">
+              <button type="button" class="v2-tag-chip" id="v2-space-hash-btn" style="color:var(--v2-primary);border-color:var(--v2-outline-variant);"># Tag</button>
               <button type="button" class="v2-tag-chip" data-insert-tag="$BCT">$BCT</button>
-              <button type="button" class="v2-tag-chip" data-insert-tag="$ETH">$ETH</button>
-              <button type="button" class="v2-tag-chip" data-insert-tag="$BTC">$BTC</button>
               <button type="button" class="v2-tag-chip" data-insert-tag="#LockTrace">#LockTrace</button>
             </div>
-            <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-space-post-btn">
+            <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-space-post-btn" style="margin-left:auto;">
               <span class="material-symbols-outlined" style="font-size:17px;">send</span>
               <span>Publish</span>
             </button>
@@ -982,16 +1021,65 @@
 
     const spText = container.querySelector('#v2-space-text');
     const spChar = container.querySelector('#v2-space-char');
+    const selTagsBox = container.querySelector('#v2-space-selected-tags');
+    const tagDrawer = container.querySelector('#v2-space-tag-drawer');
+    const tagInput = container.querySelector('#v2-space-tag-input');
+
+    const renderSelectedTags = () => {
+      if (!selTagsBox) return;
+      selTagsBox.hidden = !composerTags.length;
+      selTagsBox.innerHTML = composerTags.map((tg, idx) => `
+        <button type="button" class="v2-chip ok" data-rm-tag="${idx}" style="border:none;cursor:pointer;">
+          <span class="mono">${V2.esc(tg)}</span>
+          <span class="material-symbols-outlined" style="font-size:14px;">close</span>
+        </button>
+      `).join('');
+    };
+
+    const addComposerTag = (raw) => {
+      const clean = String(raw || '').trim().replace(/\s+/g, '');
+      if (!clean) return;
+      const formatted = (clean.startsWith('#') || clean.startsWith('$')) ? clean : ('#' + clean);
+      if (!composerTags.includes(formatted) && composerTags.length < 6) {
+        composerTags.push(formatted);
+        renderSelectedTags();
+      }
+    };
+
+    if (selTagsBox) {
+      selTagsBox.addEventListener('click', (ev) => {
+        const rm = ev.target.closest('[data-rm-tag]');
+        if (rm) {
+          composerTags.splice(Number(rm.getAttribute('data-rm-tag')), 1);
+          renderSelectedTags();
+        }
+      });
+    }
+
+    const hashBtn = container.querySelector('#v2-space-hash-btn');
+    if (hashBtn && tagDrawer && tagInput) {
+      hashBtn.addEventListener('click', () => {
+        tagDrawer.hidden = !tagDrawer.hidden;
+        if (!tagDrawer.hidden) tagInput.focus();
+      });
+      container.querySelector('#v2-space-tag-add').addEventListener('click', () => {
+        addComposerTag(tagInput.value);
+        tagInput.value = '';
+        tagInput.focus();
+      });
+      tagInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          addComposerTag(tagInput.value);
+          tagInput.value = '';
+        }
+      });
+    }
+
     if (spText && spChar) {
       spText.addEventListener('input', () => { spChar.textContent = spText.value.length + ' / 280'; });
       container.querySelectorAll('[data-insert-tag]').forEach((chip) => {
-        chip.addEventListener('click', () => {
-          const tg = chip.getAttribute('data-insert-tag');
-          const sep = spText.value && !spText.value.endsWith(' ') ? ' ' : '';
-          spText.value = (spText.value + sep + tg + ' ').slice(0, 280);
-          spChar.textContent = spText.value.length + ' / 280';
-          spText.focus();
-        });
+        chip.addEventListener('click', () => addComposerTag(chip.getAttribute('data-insert-tag')));
       });
     }
 
@@ -1059,7 +1147,9 @@
     if (composeForm) {
       composeForm.addEventListener('submit', async (ev) => {
         ev.preventDefault();
-        const text = container.querySelector('#v2-space-text').value.trim();
+        const baseText = container.querySelector('#v2-space-text').value.trim();
+        const tagSuffix = composerTags.length ? (' ' + composerTags.join(' ')) : '';
+        const text = (baseText + tagSuffix).trim().slice(0, 280);
         if (!text) return;
         const btn = container.querySelector('#v2-space-post-btn');
         btn.disabled = true;
@@ -1068,6 +1158,9 @@
           const res = await V2.apiPost('/api/v1/space/post', { author: w.address, content: text, ...auth });
           if (res.success === false) throw new Error(res.message || 'Publish failed');
           container.querySelector('#v2-space-text').value = '';
+          composerTags.length = 0;
+          renderSelectedTags();
+          if (spChar) spChar.textContent = '0 / 280';
           V2.toast('Published to Space!');
           await loadFeed();
         } catch (err) {

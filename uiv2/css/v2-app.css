@@ -821,6 +821,42 @@ body.v2-modal-open {
   font-weight: 600;
 }
 
+/* Expandable Icon Pills (Icon-only when inactive; Icon + Label when active) */
+.v2-icon-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: var(--v2-radius-full);
+  border: none;
+  background: transparent;
+  color: var(--v2-text-secondary);
+  font-family: var(--v2-font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--v2-ease-fast), color var(--v2-ease-fast), padding var(--v2-ease-fast);
+}
+
+.v2-icon-pill .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.v2-icon-pill .v2-ip-lbl {
+  display: none;
+}
+
+.v2-icon-pill.active {
+  padding: 7px 13px;
+  background: var(--v2-primary-container);
+  color: var(--v2-on-primary-container);
+}
+
+.v2-icon-pill.active .v2-ip-lbl {
+  display: inline;
+}
+
 /* ── Form Inputs ── */
 .v2-field {
   display: flex;
@@ -1245,7 +1281,11 @@ body.v2-modal-open {
   }
 
   .v2-page-title {
-    font-size: 22px;
+    display: none; /* Mobile top bar already displays the active page title */
+  }
+
+  .v2-page-sub {
+    margin-top: 0;
   }
 
   .v2-balance-amount {
