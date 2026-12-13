@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="tr" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -8,8 +8,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="LockTrace v2">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="description" content="LockTrace (BCT) UI v2 — Web, Android ve iOS PWA için ultra sade Web3 cüzdan, Space, Explorer ve Pro araçlar.">
-  <title>LockTrace v2 — Sade Web3 Cüzdan &amp; Space</title>
+  <meta name="description" content="LockTrace (BCT) UI v2 — Minimalist Web, Android &amp; iOS PWA for Wallet, Space, Rooms, BNS, Explorer, Staking &amp; Bridge.">
+  <title>LockTrace v2 — Minimal Web3 Wallet &amp; Space</title>
 
   <link rel="manifest" href="/uiv2/manifest.json">
   <link rel="icon" type="image/png" href="/icons/icon-32.png">
@@ -24,8 +24,8 @@
 </head>
 <body>
   <div class="v2-shell">
-    <!-- Desktop Sidebar (Web & Tablet Landscape) -->
-    <aside class="v2-sidebar" aria-label="Ana Navigasyon">
+    <!-- Desktop Sidebar -->
+    <aside class="v2-sidebar" aria-label="Primary Navigation">
       <div>
         <div class="v2-brand-row">
           <button type="button" class="v2-brand" data-nav="home">
@@ -40,19 +40,19 @@
           <span class="v2-pill-badge">v2</span>
         </div>
 
-        <div class="v2-nav-group-label">Temel</div>
-        <nav class="v2-nav-list" aria-label="Temel Sayfalar">
+        <div class="v2-nav-group-label">Core</div>
+        <nav class="v2-nav-list" aria-label="Core Pages">
           <button type="button" class="v2-nav-btn" data-nav="home">
             <span class="material-symbols-outlined">home</span>
-            <span>Ana Sayfa</span>
+            <span>Home</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="wallet">
             <span class="material-symbols-outlined">account_balance_wallet</span>
-            <span>Cüzdanım</span>
+            <span>Wallet</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="send">
             <span class="material-symbols-outlined">north_east</span>
-            <span>Para Gönder</span>
+            <span>Send</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="space">
             <span class="material-symbols-outlined">groups</span>
@@ -60,63 +60,63 @@
           </button>
           <button type="button" class="v2-nav-btn" data-nav="rooms">
             <span class="material-symbols-outlined">forum</span>
-            <span>Odalar</span>
+            <span>Rooms</span>
           </button>
         </nav>
 
-        <div class="v2-nav-group-label">Pro (Sadeleştirilmiş)</div>
-        <nav class="v2-nav-list" aria-label="Sadeleştirilmiş Pro Sayfalar">
+        <div class="v2-nav-group-label">Pro (Simplified)</div>
+        <nav class="v2-nav-list" aria-label="Simplified Pro Pages">
           <button type="button" class="v2-nav-btn" data-nav="bns">
             <span class="material-symbols-outlined">alternate_email</span>
-            <span>BNS İsimler</span>
+            <span>BNS Domains</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="explorer">
             <span class="material-symbols-outlined">explore</span>
-            <span>Ağ &amp; Explorer</span>
+            <span>Explorer</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="nodes">
             <span class="material-symbols-outlined">dns</span>
-            <span>Düğüm &amp; Stake</span>
+            <span>Nodes &amp; Staking</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="bridge">
             <span class="material-symbols-outlined">sync_alt</span>
-            <span>Köprü</span>
+            <span>Bridge</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="system-wallets">
             <span class="material-symbols-outlined">account_balance</span>
-            <span>Sistem Cüzdanları</span>
+            <span>System Wallets</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="api-docs">
             <span class="material-symbols-outlined">code</span>
-            <span>API &amp; Geliştirici</span>
+            <span>API &amp; Dev</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="settings">
             <span class="material-symbols-outlined">tune</span>
-            <span>Güvenlik &amp; Ayarlar</span>
+            <span>Security &amp; Settings</span>
           </button>
         </nav>
       </div>
 
       <div class="v2-sidebar-footer">
         <div class="v2-row between" style="padding:0 4px 2px;">
-          <span class="v2-net-pill" id="v2-net-pill">Ağa bağlanıyor…</span>
+          <span class="v2-net-pill" id="v2-net-pill">Connecting…</span>
         </div>
         <button type="button" class="v2-wallet-chip" id="v2-sidebar-wallet-btn">
           <span class="v2-wallet-dot offline" id="v2-sidebar-wallet-dot"></span>
           <span class="v2-wallet-chip-meta">
-            <span class="v2-wallet-chip-title" id="v2-sidebar-wallet-title">Cüzdan Bağlı Değil</span>
-            <span class="v2-wallet-chip-sub" id="v2-sidebar-wallet-sub">Oluştur veya İçe Aktar</span>
+            <span class="v2-wallet-chip-title" id="v2-sidebar-wallet-title">No Wallet Connected</span>
+            <span class="v2-wallet-chip-sub" id="v2-sidebar-wallet-sub">Create or Import</span>
           </span>
           <span class="material-symbols-outlined" style="font-size:18px;color:var(--v2-text-muted)">unfold_more</span>
         </button>
         <a href="/" class="v2-nav-btn" style="text-decoration:none;font-size:13px;padding:8px 12px;">
           <span class="material-symbols-outlined" style="font-size:18px">undo</span>
-          <span>Klasik Arayüze Dön</span>
+          <span>Classic UI</span>
         </a>
       </div>
     </aside>
 
-    <!-- Mobile PWA Top Bar (Android & iOS) -->
+    <!-- Mobile PWA Top Bar -->
     <header class="v2-mobile-header">
       <div class="v2-mobile-header-inner">
         <div class="v2-mobile-title">
@@ -130,60 +130,60 @@
           <span class="v2-pill-badge">v2</span>
         </div>
         <div class="v2-mobile-actions">
-          <span class="v2-wallet-dot offline" id="v2-mobile-net-dot" title="Ağ durumu"></span>
-          <button type="button" class="v2-icon-btn" id="v2-mobile-notif-btn" aria-label="Bildirimler">
+          <span class="v2-wallet-dot offline" id="v2-mobile-net-dot" title="Network status"></span>
+          <button type="button" class="v2-icon-btn" id="v2-mobile-notif-btn" aria-label="Notifications">
             <span class="material-symbols-outlined">notifications</span>
           </button>
-          <button type="button" class="v2-icon-btn" id="v2-mobile-wallet-btn" aria-label="Cüzdanlar">
+          <button type="button" class="v2-icon-btn" id="v2-mobile-wallet-btn" aria-label="Wallets">
             <span class="material-symbols-outlined">account_balance_wallet</span>
           </button>
         </div>
       </div>
     </header>
 
-    <!-- Main Dynamic Page Canvas -->
+    <!-- Main Content -->
     <main class="v2-main" id="v2-main" tabindex="-1">
       <div class="v2-container" id="v2-view">
         <div class="v2-empty">
           <span class="material-symbols-outlined">hourglass_top</span>
-          <div class="v2-empty-title">LockTrace v2 yükleniyor...</div>
+          <div class="v2-empty-title">Loading LockTrace v2…</div>
         </div>
       </div>
     </main>
 
-    <!-- Mobile PWA Bottom Navigation (Redesigned Ergonomic 5-Slot Bar) -->
-    <nav class="v2-bottom-nav" aria-label="Alt Menü">
+    <!-- Mobile PWA Bottom Navigation -->
+    <nav class="v2-bottom-nav" aria-label="Bottom Navigation">
       <div class="v2-bottom-nav-inner">
         <button type="button" class="v2-bottom-btn" data-nav="wallet">
           <span class="v2-bnav-ico"><span class="material-symbols-outlined">account_balance_wallet</span></span>
-          <span>Cüzdan</span>
+          <span>Wallet</span>
         </button>
         <button type="button" class="v2-bottom-btn" data-nav="space">
           <span class="v2-bnav-ico"><span class="material-symbols-outlined">groups</span></span>
           <span>Space</span>
         </button>
-        <button type="button" class="v2-bottom-btn v2-bottom-center" data-nav="send" aria-label="Gönder & QR">
+        <button type="button" class="v2-bottom-btn v2-bottom-center" data-nav="send" aria-label="Send &amp; QR">
           <span class="v2-bnav-fab"><span class="material-symbols-outlined">north_east</span></span>
-          <span>Gönder</span>
+          <span>Send</span>
         </button>
         <button type="button" class="v2-bottom-btn" data-nav="rooms">
           <span class="v2-bnav-ico"><span class="material-symbols-outlined">forum</span></span>
-          <span>Odalar</span>
+          <span>Rooms</span>
         </button>
         <button type="button" class="v2-bottom-btn" id="v2-more-btn">
           <span class="v2-bnav-ico"><span class="material-symbols-outlined">grid_view</span></span>
-          <span>Menü</span>
+          <span>Menu</span>
         </button>
       </div>
     </nav>
   </div>
 
-  <!-- Shared Modal / Bottom Sheet Container -->
+  <!-- Shared Modal / Bottom Sheet -->
   <div class="v2-backdrop" id="v2-modal-backdrop" hidden>
     <div class="v2-modal" role="dialog" aria-modal="true" aria-labelledby="v2-modal-title">
       <div class="v2-modal-head">
-        <h2 class="v2-card-title" id="v2-modal-title" style="font-size:18px;"></h2>
-        <button type="button" class="v2-icon-btn" id="v2-modal-close" aria-label="Kapat">
+        <h2 class="v2-card-title" id="v2-modal-title" style="font-size:17px;"></h2>
+        <button type="button" class="v2-icon-btn" id="v2-modal-close" aria-label="Close">
           <span class="material-symbols-outlined">close</span>
         </button>
       </div>

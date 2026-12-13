@@ -1,15 +1,15 @@
 {
   "id": "/uiv2/",
-  "name": "LockTrace v2 — Sade Web3 Cüzdan & Space",
+  "name": "LockTrace v2 — Minimal Web3 Wallet & Space",
   "short_name": "LockTrace v2",
-  "description": "LockTrace (BCT) sadeleştirilmiş v2 Web, Android ve iOS PWA arayüzü.",
+  "description": "Ultra-simple LockTrace (BCT) v2 PWA for Web, Android, and iOS.",
   "start_url": "/uiv2/",
   "scope": "/uiv2/",
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#131315",
   "theme_color": "#131315",
-  "lang": "tr",
+  "lang": "en",
   "categories": ["finance", "social", "utilities"],
   "icons": [
     {

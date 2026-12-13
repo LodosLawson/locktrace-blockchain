@@ -1,7 +1,6 @@
 /* ==========================================================================
-   LockTrace UI v2 — Core Pages (Full Non-Custodial Functionality + Ultra Simple)
+   LockTrace UI v2 — Core Pages (English · Full Non-Custodial Functionality)
    Pages: home, wallet, send, create-wallet, space (incl. Avatars), rooms
-   Zero Mock Data: 100% live /api/v1/* data + client-side ECDSA signing.
    ========================================================================== */
 
 (function (global) {
@@ -14,28 +13,28 @@
     return Number(n).toFixed(8).replace(/\.?0+$/, '') || '0';
   }
 
-  /* ── 1. ANA SAYFA (home) ── */
+  /* ── 1. HOME ── */
   P.home = async function renderHome(container) {
     container.className = 'v2-container';
     container.innerHTML = `
       <div class="v2-page-head">
         <div>
-          <h1 class="v2-page-title">Hoş Geldiniz</h1>
-          <p class="v2-page-sub">LockTrace ağındaki tüm işlemler tek ve sade bir ekranda.</p>
+          <h1 class="v2-page-title">Welcome</h1>
+          <p class="v2-page-sub">Everything on the LockTrace network in one calm, simple place.</p>
         </div>
         <button type="button" class="v2-btn v2-btn-primary sm" data-nav="send">
           <span class="material-symbols-outlined">north_east</span>
-          <span>Para Gönder</span>
+          <span>Send BCT</span>
         </button>
       </div>
 
       <div id="v2-home-hero"></div>
 
       <div class="v2-grid-4" id="v2-home-stats">
-        <div class="v2-stat"><span class="v2-stat-lbl">Blok Yüksekliği</span><span class="v2-stat-val mono">—</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">BCT Fiyatı</span><span class="v2-stat-val mono">—</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">Toplam Cüzdan</span><span class="v2-stat-val mono">—</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">Toplam İşlem</span><span class="v2-stat-val mono">—</span></div>
+        <div class="v2-stat"><span class="v2-stat-lbl">Block Height</span><span class="v2-stat-val mono">—</span></div>
+        <div class="v2-stat"><span class="v2-stat-lbl">BCT Price</span><span class="v2-stat-val mono">—</span></div>
+        <div class="v2-stat"><span class="v2-stat-lbl">Total Wallets</span><span class="v2-stat-val mono">—</span></div>
+        <div class="v2-stat"><span class="v2-stat-lbl">Transactions</span><span class="v2-stat-val mono">—</span></div>
       </div>
 
       <div class="v2-grid-3">
@@ -43,8 +42,8 @@
           <div class="v2-row">
             <span class="v2-avatar"><span class="material-symbols-outlined">groups</span></span>
             <div>
-              <div style="font-weight:600;">Space Akışı</div>
-              <div style="font-size:12px;color:var(--v2-text-muted);">Zincir üstü sosyal akış</div>
+              <div style="font-weight:600;">Space Feed</div>
+              <div style="font-size:12px;color:var(--v2-text-muted);">On-chain social stream</div>
             </div>
           </div>
           <span class="material-symbols-outlined" style="color:var(--v2-text-muted);">chevron_right</span>
@@ -54,7 +53,7 @@
             <span class="v2-avatar"><span class="material-symbols-outlined">alternate_email</span></span>
             <div>
               <div style="font-weight:600;">BNS (.bct)</div>
-              <div style="font-size:12px;color:var(--v2-text-muted);">İsim al, sat &amp; teklif ver</div>
+              <div style="font-size:12px;color:var(--v2-text-muted);">Register, trade &amp; bid</div>
             </div>
           </div>
           <span class="material-symbols-outlined" style="color:var(--v2-text-muted);">chevron_right</span>
@@ -63,8 +62,8 @@
           <div class="v2-row">
             <span class="v2-avatar"><span class="material-symbols-outlined">explore</span></span>
             <div>
-              <div style="font-weight:600;">Ağ &amp; Explorer</div>
-              <div style="font-size:12px;color:var(--v2-text-muted);">Canlı blok ve işlemler</div>
+              <div style="font-weight:600;">Explorer</div>
+              <div style="font-size:12px;color:var(--v2-text-muted);">Live blocks &amp; txs</div>
             </div>
           </div>
           <span class="material-symbols-outlined" style="color:var(--v2-text-muted);">chevron_right</span>
@@ -73,8 +72,8 @@
 
       <section class="v2-card">
         <div class="v2-card-head">
-          <h2 class="v2-card-title">Son Ağ İşlemleri</h2>
-          <button type="button" class="v2-btn v2-btn-ghost xs" data-nav="explorer">Tümünü Gör</button>
+          <h2 class="v2-card-title">Recent Network Activity</h2>
+          <button type="button" class="v2-btn v2-btn-ghost xs" data-nav="explorer">View All</button>
         </div>
         <div class="v2-stack" id="v2-home-txs">${V2.skeletonRows(4)}</div>
       </section>
@@ -90,13 +89,13 @@
         <section class="v2-card hero">
           <div class="v2-row between wrap">
             <div>
-              <span class="v2-card-label">Aktif Cüzdan Bakiyesi ${w.is_burned ? '· YAKILMIŞ' : ''}</span>
+              <span class="v2-card-label">Active Wallet Balance ${w.is_burned ? '· BURNED' : ''}</span>
               <div class="v2-balance-amount" style="text-align:left;margin-top:4px;">${V2.esc(bal)}</div>
               <div class="v2-balance-sub">${usd ? V2.esc(usd) + ' · ' : ''}${V2.esc(w.primary_bns || V2.shortAddr(w.address))}</div>
             </div>
             <div class="v2-row wrap">
-              <button type="button" class="v2-btn v2-btn-primary sm" data-nav="wallet">Cüzdana Git</button>
-              <button type="button" class="v2-btn v2-btn-secondary sm" data-action="open-receive">Al</button>
+              <button type="button" class="v2-btn v2-btn-primary sm" data-nav="wallet">Open Wallet</button>
+              <button type="button" class="v2-btn v2-btn-secondary sm" data-action="open-receive">Receive</button>
             </div>
           </div>
         </section>
@@ -106,11 +105,11 @@
         <section class="v2-card hero">
           <div class="v2-row between wrap">
             <div style="max-width:480px;">
-              <span class="v2-chip ok">Non-Custodial · Sade</span>
-              <h2 class="v2-card-title" style="font-size:19px;margin-top:8px;">Henüz bir cüzdan bağlamadınız</h2>
-              <p class="v2-page-sub" style="margin-top:4px;">12 kelimelik yeni cüzdanınızı cihazınızda güvenle oluşturun veya mevcut cüzdanınızı içe aktarın.</p>
+              <span class="v2-chip ok">Non-Custodial · Simple</span>
+              <h2 class="v2-card-title" style="font-size:19px;margin-top:8px;">No wallet connected yet</h2>
+              <p class="v2-page-sub" style="margin-top:4px;">Generate a 12-word wallet locally on your device or import your existing wallet.</p>
             </div>
-            <button type="button" class="v2-btn v2-btn-primary" data-nav="create-wallet">Cüzdan Oluştur / Bağla</button>
+            <button type="button" class="v2-btn v2-btn-primary" data-nav="create-wallet">Create / Import Wallet</button>
           </div>
         </section>
       `;
@@ -122,10 +121,10 @@
     if (statsEl) {
       const priceText = V2.state.priceUsd ? ('$' + Number(V2.state.priceUsd).toFixed(4)) : '—';
       statsEl.innerHTML = `
-        <div class="v2-stat"><span class="v2-stat-lbl">Blok Yüksekliği</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.total_blocks ?? 0, 0))}</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">BCT Fiyatı</span><span class="v2-stat-val mono" style="color:var(--v2-primary);">${V2.esc(priceText)}</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">Toplam Cüzdan</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.total_wallets ?? 0, 0))}</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">Toplam İşlem</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.total_transactions ?? 0, 0))}</span></div>
+        <div class="v2-stat"><span class="v2-stat-lbl">Block Height</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.total_blocks ?? 0, 0))}</span></div>
+        <div class="v2-stat"><span class="v2-stat-lbl">BCT Price</span><span class="v2-stat-val mono" style="color:var(--v2-primary);">${V2.esc(priceText)}</span></div>
+        <div class="v2-stat"><span class="v2-stat-lbl">Total Wallets</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.total_wallets ?? 0, 0))}</span></div>
+        <div class="v2-stat"><span class="v2-stat-lbl">Transactions</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.total_transactions ?? 0, 0))}</span></div>
       `;
     }
 
@@ -134,7 +133,7 @@
       const res = await V2.apiGet('/api/v1/transactions/latest?limit=5');
       const list = V2.unwrapList(res, 'transactions');
       if (!list.length) {
-        txBox.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">receipt_long</span><div class="v2-empty-title">Henüz işlem yok</div></div>`;
+        txBox.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">receipt_long</span><div class="v2-empty-title">No transactions yet</div></div>`;
       } else {
         txBox.innerHTML = list.slice(0, 5).map((tx) => {
           const toAddr = tx.receiver || tx.recipient || tx.to || '';
@@ -154,11 +153,11 @@
         }).join('');
       }
     } catch (_e) {
-      txBox.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">İşlemler şu an alınamadı.</div></div>`;
+      txBox.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load transactions.</div></div>`;
     }
   };
 
-  /* ── 2. CÜZDANIM (wallet) ── */
+  /* ── 2. WALLET ── */
   P.wallet = async function renderWallet(container) {
     container.className = 'v2-container narrow';
     const w = V2.state.wallet;
@@ -167,11 +166,11 @@
       container.innerHTML = `
         <section class="v2-card hero v2-balance-hero">
           <span class="v2-avatar" style="width:52px;height:52px;"><span class="material-symbols-outlined" style="font-size:26px;">account_balance_wallet</span></span>
-          <h1 class="v2-page-title" style="margin-top:6px;">Cüzdanınız Hazır Değil</h1>
-          <p class="v2-page-sub" style="max-width:360px;">BCT göndermek, almak, Space'de paylaşım yapmak ve BNS almak için bir cüzdan oluşturun veya içe aktarın.</p>
+          <h1 class="v2-page-title" style="margin-top:6px;">No Wallet Connected</h1>
+          <p class="v2-page-sub" style="max-width:360px;">Create a new non-custodial wallet or import your 12-word recovery phrase to send BCT, post on Space, and register BNS domains.</p>
           <div class="v2-row wrap" style="margin-top:10px;justify-content:center;">
-            <button type="button" class="v2-btn v2-btn-primary" data-nav="create-wallet">Yeni Cüzdan Oluştur</button>
-            <button type="button" class="v2-btn v2-btn-secondary" data-nav="create-wallet" data-sub="import">12 Kelime ile İçe Aktar</button>
+            <button type="button" class="v2-btn v2-btn-primary" data-nav="create-wallet">Create New Wallet</button>
+            <button type="button" class="v2-btn v2-btn-secondary" data-nav="create-wallet" data-sub="import">Import 12 Words</button>
           </div>
         </section>
       `;
@@ -180,10 +179,10 @@
 
     container.innerHTML = `
       <section class="v2-card hero v2-balance-hero">
-        <span class="v2-card-label">Toplam Bakiye</span>
-        <div class="v2-balance-amount" id="v2-w-bal">Yükleniyor…</div>
+        <span class="v2-card-label">Total Balance</span>
+        <div class="v2-balance-amount" id="v2-w-bal">Loading…</div>
         <div class="v2-balance-sub" id="v2-w-usd"></div>
-        <div id="v2-w-burn-badge" hidden><span class="v2-chip err">Bu cüzdan kalıcı olarak yakılmış</span></div>
+        <div id="v2-w-burn-badge" hidden><span class="v2-chip err">This wallet is permanently burned</span></div>
         <button type="button" class="v2-chip" data-copy="${V2.esc(w.address)}" style="border:none;cursor:pointer;margin-top:4px;">
           <span class="mono">${V2.esc(w.primary_bns ? w.primary_bns + ' · ' : '')}${V2.esc(V2.shortAddr(w.address, 10, 8))}</span>
           <span class="material-symbols-outlined" style="font-size:15px;">content_copy</span>
@@ -192,35 +191,35 @@
         <div class="v2-quick-actions">
           <button type="button" class="v2-btn v2-btn-primary" data-nav="send">
             <span class="material-symbols-outlined">north_east</span>
-            <span>Gönder</span>
+            <span>Send</span>
           </button>
           <button type="button" class="v2-btn v2-btn-secondary" data-action="open-receive">
             <span class="material-symbols-outlined">south_west</span>
-            <span>Al</span>
+            <span>Receive</span>
           </button>
           <button type="button" class="v2-btn v2-btn-secondary" data-action="open-wallets">
             <span class="material-symbols-outlined">swap_horiz</span>
-            <span>Değiştir</span>
+            <span>Switch</span>
           </button>
         </div>
       </section>
 
       <section class="v2-card">
         <div class="v2-card-head">
-          <h2 class="v2-card-title">Son İşlemlerim</h2>
+          <h2 class="v2-card-title">Recent Activity</h2>
           <button type="button" class="v2-btn v2-btn-ghost xs" id="v2-w-refresh">
             <span class="material-symbols-outlined" style="font-size:16px;">refresh</span>
-            <span>Yenile</span>
+            <span>Refresh</span>
           </button>
         </div>
         <div class="v2-stack" id="v2-w-txs">${V2.skeletonRows(3)}</div>
       </section>
 
       <details class="v2-details">
-        <summary><span style="color:var(--v2-error);">Gelişmiş: Cüzdanı Kalıcı Olarak Yak (Burn)</span><span class="material-symbols-outlined">expand_more</span></summary>
+        <summary><span style="color:var(--v2-error);">Advanced: Permanently Burn Wallet</span><span class="material-symbols-outlined">expand_more</span></summary>
         <div class="v2-details-body v2-stack">
-          <p class="v2-page-sub" style="margin:0;">Bu işlem geri alınamaz. Cüzdan zincir üzerinde kalıcı olarak kapatılır ve bakiyesi yakılır.</p>
-          <button type="button" class="v2-btn v2-btn-danger sm" id="v2-w-burn-btn">Cüzdanı Kalıcı Olarak Yak</button>
+          <p class="v2-page-sub" style="margin:0;">This action is irreversible. The wallet is permanently closed on-chain and its remaining balance is burned.</p>
+          <button type="button" class="v2-btn v2-btn-danger sm" id="v2-w-burn-btn">Permanently Burn Wallet</button>
         </div>
       </details>
     `;
@@ -231,7 +230,7 @@
       const usdEl = container.querySelector('#v2-w-usd');
       const burnBadge = container.querySelector('#v2-w-burn-badge');
       if (balEl) balEl.textContent = V2.fmtBct(V2.state.balance ?? 0);
-      if (usdEl) usdEl.textContent = V2.fmtUsd(V2.state.balance ?? 0) || 'Canlı zincir bakiyesi';
+      if (usdEl) usdEl.textContent = V2.fmtUsd(V2.state.balance ?? 0) || 'Live on-chain balance';
       if (burnBadge) burnBadge.hidden = !w.is_burned;
 
       const txEl = container.querySelector('#v2-w-txs');
@@ -240,7 +239,7 @@
         const res = await V2.apiGet('/api/v1/transactions/' + encodeURIComponent(w.address), { force: true, ttl: 0 });
         const list = V2.unwrapList(res, 'transactions');
         if (!list.length) {
-          txEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">history</span><div class="v2-empty-title">Henüz işlem geçmişi yok</div></div>`;
+          txEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">history</span><div class="v2-empty-title">No transactions yet</div></div>`;
         } else {
           txEl.innerHTML = list.slice(0, 20).map((tx) => {
             const isOut = String(tx.sender || tx.from || '').toLowerCase() === w.address.toLowerCase();
@@ -253,7 +252,7 @@
                 <div class="v2-row" style="min-width:0;">
                   <span class="v2-avatar"><span class="material-symbols-outlined" style="color:${color};">${isOut ? 'north_east' : 'south_west'}</span></span>
                   <div style="min-width:0;">
-                    <div style="font-weight:600;font-size:13.5px;">${isOut ? 'Gönderildi' : 'Alındı'} · ${V2.esc(tType)}</div>
+                    <div style="font-weight:600;font-size:13.5px;">${isOut ? 'Sent' : 'Received'} · ${V2.esc(tType)}</div>
                     <div class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(peer))} · ${V2.esc(V2.timeAgo(tx.timestamp))}</div>
                   </div>
                 </div>
@@ -263,23 +262,23 @@
           }).join('');
         }
       } catch (_e) {
-        txEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">İşlem geçmişi yüklenemedi.</div></div>`;
+        txEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load history.</div></div>`;
       }
     };
 
     container.querySelector('#v2-w-refresh').addEventListener('click', loadWalletData);
     container.querySelector('#v2-w-burn-btn').addEventListener('click', async (ev) => {
-      if (!global.confirm('Bu cüzdanı KALICI olarak yakmak istediğinize emin misiniz? Bu işlem geri alınamaz!')) return;
+      if (!global.confirm('Are you sure you want to PERMANENTLY burn this wallet? This cannot be undone!')) return;
       const btn = ev.currentTarget;
       btn.disabled = true;
       try {
         const auth = await V2.signAction(`WALLET_BURN:${w.address}:PERMANENT_IRREVERSIBLE_DESTROY`, true);
         const r = await V2.apiPost('/api/v1/wallet/burn', { address: w.address, ...auth });
-        if (r.success === false) throw new Error(r.message || 'Yakma işlemi başarısız');
-        V2.toast('Cüzdan kalıcı olarak yakıldı.');
+        if (r.success === false) throw new Error(r.message || 'Burn failed');
+        V2.toast('Wallet permanently burned.');
         await loadWalletData();
       } catch (err) {
-        V2.toast(err.message || 'Yakma işlemi başarısız', true);
+        V2.toast(err.message || 'Burn failed', true);
       } finally {
         btn.disabled = false;
       }
@@ -288,7 +287,7 @@
     await loadWalletData();
   };
 
-  /* ── 3. PARA GÖNDER (send — 100% Non-Custodial Signed TX) ── */
+  /* ── 3. SEND (Non-Custodial Signed TX + Camera QR Scanner) ── */
   P.send = async function renderSend(container) {
     container.className = 'v2-container narrow';
     const w = V2.state.wallet;
@@ -298,57 +297,57 @@
     container.innerHTML = `
       <div class="v2-page-head">
         <div>
-          <h1 class="v2-page-title">Para Gönder</h1>
-          <p class="v2-page-sub">BCT adresi veya <span class="mono">.bct</span> BNS adıyla cihazda imzalayarak gönderin (Min: 3 BCT).</p>
+          <h1 class="v2-page-title">Send BCT</h1>
+          <p class="v2-page-sub">Send to any BCT address, <span class="mono">.bct</span> handle, or QR code (Min: 3 BCT).</p>
         </div>
       </div>
 
       ${!w ? `
         <div class="v2-empty">
           <span class="material-symbols-outlined">lock</span>
-          <div class="v2-empty-title">Gönderim için cüzdan gerekli</div>
-          <button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">Cüzdan Oluştur / İçe Aktar</button>
+          <div class="v2-empty-title">Wallet required to send</div>
+          <button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">Create / Import Wallet</button>
         </div>
       ` : `
         <form class="v2-card v2-stack" id="v2-send-form">
           <div class="v2-field">
             <div class="v2-row between">
-              <label class="v2-label" for="v2-send-to">Alıcı (BCT Adresi veya isim.bct)</label>
+              <label class="v2-label" for="v2-send-to">Recipient (BCT Address or name.bct)</label>
               <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-qr-scan-btn">
                 <span class="material-symbols-outlined" style="font-size:15px;">qr_code_scanner</span>
-                <span>QR Tara</span>
+                <span>Scan QR</span>
               </button>
             </div>
-            <input class="v2-input mono" id="v2-send-to" type="text" placeholder="BCT... veya ornek.bct" required autocomplete="off">
+            <input class="v2-input mono" id="v2-send-to" type="text" placeholder="BCT... or alice.bct" required autocomplete="off">
             <div id="v2-send-resolved" style="font-size:12px;color:var(--v2-primary);" hidden></div>
             <div id="v2-qr-box" class="v2-card compact v2-stack" hidden>
               <div id="v2-qr-reader" style="width:100%;border-radius:12px;overflow:hidden;"></div>
-              <button type="button" class="v2-btn v2-btn-ghost xs" id="v2-qr-stop-btn">Kamerayı Kapat</button>
+              <button type="button" class="v2-btn v2-btn-ghost xs" id="v2-qr-stop-btn">Close Camera</button>
             </div>
           </div>
 
           <div class="v2-field">
             <div class="v2-row between">
-              <label class="v2-label" for="v2-send-amt">Tutar (BCT · Min 3)</label>
-              <span class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">Mevcut: ${V2.esc(V2.fmtBct(avail))}</span>
+              <label class="v2-label" for="v2-send-amt">Amount (BCT · Min 3)</label>
+              <span class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">Available: ${V2.esc(V2.fmtBct(avail))}</span>
             </div>
             <input class="v2-input lg mono" id="v2-send-amt" type="number" step="any" min="3" placeholder="3.00" required>
             <div class="v2-row wrap" style="margin-top:4px;">
-              <button type="button" class="v2-btn v2-btn-secondary xs" data-pct="0.25">%25</button>
-              <button type="button" class="v2-btn v2-btn-secondary xs" data-pct="0.50">%50</button>
-              <button type="button" class="v2-btn v2-btn-secondary xs" data-pct="0.75">%75</button>
+              <button type="button" class="v2-btn v2-btn-secondary xs" data-pct="0.25">25%</button>
+              <button type="button" class="v2-btn v2-btn-secondary xs" data-pct="0.50">50%</button>
+              <button type="button" class="v2-btn v2-btn-secondary xs" data-pct="0.75">75%</button>
               <button type="button" class="v2-btn v2-btn-secondary xs" data-pct="1">MAX</button>
             </div>
           </div>
 
           <div class="v2-list-item">
-            <span style="font-size:12.5px;color:var(--v2-text-secondary);">İmza &amp; Güvenlik</span>
-            <span class="v2-chip ok">Cihazda SECP256k1</span>
+            <span style="font-size:12.5px;color:var(--v2-text-secondary);">Signing</span>
+            <span class="v2-chip ok">Local SECP256k1</span>
           </div>
 
           <button type="submit" class="v2-btn v2-btn-primary block" id="v2-send-submit">
             <span class="material-symbols-outlined">send</span>
-            <span>Transferi İmzala ve Gönder</span>
+            <span>Sign &amp; Send Transfer</span>
           </button>
         </form>
       `}
@@ -370,6 +369,22 @@
         qrScanner = null;
       }
       if (box) box.hidden = true;
+    };
+
+    const resolveTarget = async () => {
+      const val = toInput.value.trim();
+      resolvedAddr = '';
+      resolvedEl.hidden = true;
+      if (val.toLowerCase().endsWith('.bct')) {
+        const res = await V2.apiGet('/api/v1/bns/lookup/' + encodeURIComponent(val));
+        const owner = res.data?.owner || res.owner || res.address;
+        if (!owner) throw new Error('BNS handle not found: ' + val);
+        resolvedAddr = owner;
+        resolvedEl.textContent = 'Resolved: ' + owner;
+        resolvedEl.hidden = false;
+        return owner;
+      }
+      return val;
     };
 
     const scanBtn = container.querySelector('#v2-qr-scan-btn');
@@ -403,35 +418,19 @@
               toInput.value = addr;
               if (reqAmt && Number(reqAmt) > 0) amtInput.value = reqAmt;
               await stopQr();
-              V2.toast('QR kod okundu!');
+              V2.toast('QR code scanned!');
               resolveTarget().catch(() => {});
             },
             () => {}
           );
         } catch (err) {
-          V2.toast(err.message || 'Kamera başlatılamadı', true);
+          V2.toast(err.message || 'Unable to start camera', true);
           await stopQr();
         } finally {
           scanBtn.disabled = false;
         }
       });
     }
-
-    const resolveTarget = async () => {
-      const val = toInput.value.trim();
-      resolvedAddr = '';
-      resolvedEl.hidden = true;
-      if (val.toLowerCase().endsWith('.bct')) {
-        const res = await V2.apiGet('/api/v1/bns/lookup/' + encodeURIComponent(val));
-        const owner = res.data?.owner || res.owner || res.address;
-        if (!owner) throw new Error('BNS adı bulunamadı: ' + val);
-        resolvedAddr = owner;
-        resolvedEl.textContent = 'Çözümlendi: ' + owner;
-        resolvedEl.hidden = false;
-        return owner;
-      }
-      return val;
-    };
 
     container.querySelectorAll('[data-pct]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -447,14 +446,14 @@
       ev.preventDefault();
       const amount = Number(amtInput.value);
       if (!Number.isFinite(amount) || amount < 3) {
-        V2.toast('Minimum transfer tutarı 3.0 BCT olmalıdır.', true);
+        V2.toast('Minimum transfer amount is 3.0 BCT.', true);
         return;
       }
       const btn = container.querySelector('#v2-send-submit');
       btn.disabled = true;
       try {
         const target = resolvedAddr || (await resolveTarget());
-        if (!target) throw new Error('Geçerli bir alıcı adresi girin.');
+        if (!target) throw new Error('Enter a valid recipient address.');
         const amtStr = trimAmount(amount);
         const auth = await V2.signAction(`TX:mainnet:${w.address}:${target}:${amtStr}`, true);
         const res = await V2.apiPost('/api/v1/transaction', {
@@ -463,21 +462,21 @@
           amount: Number(amtStr),
           ...auth
         });
-        if (res.success === false) throw new Error(res.message || 'Transfer başarısız');
-        V2.toast('Transfer imzalandı ve ağa iletildi!');
+        if (res.success === false) throw new Error(res.message || 'Transfer failed');
+        V2.toast('Transfer signed & broadcast to network!');
         ev.target.reset();
         resolvedAddr = '';
         resolvedEl.hidden = true;
         await V2.refreshBalance(true);
       } catch (err) {
-        V2.toast(err.message || 'Transfer gönderilemedi', true);
+        V2.toast(err.message || 'Transfer failed', true);
       } finally {
         btn.disabled = false;
       }
     });
   };
 
-  /* ── 4. CÜZDAN OLUŞTUR / İÇE AKTAR (100% Client-Side Non-Custodial + Human Challenge) ── */
+  /* ── 4. CREATE / IMPORT WALLET ── */
   P['create-wallet'] = async function renderCreateWallet(container, opts) {
     container.className = 'v2-container narrow';
     const initialMode = (opts && opts.sub === 'import') ? 'import' : 'create';
@@ -485,45 +484,45 @@
     container.innerHTML = `
       <div class="v2-page-head">
         <div>
-          <h1 class="v2-page-title">Cüzdan Yönetimi</h1>
-          <p class="v2-page-sub">Anahtarlarınız yalnızca cihazınızda üretilir; sunucuya asla gönderilmez.</p>
+          <h1 class="v2-page-title">Wallet Setup</h1>
+          <p class="v2-page-sub">Keys are generated strictly on your device and encrypted with AES-256-GCM.</p>
         </div>
         <div class="v2-pills" role="tablist">
-          <button type="button" class="v2-pill ${initialMode === 'create' ? 'active' : ''}" data-cw-tab="create">Yeni Cüzdan</button>
-          <button type="button" class="v2-pill ${initialMode === 'import' ? 'active' : ''}" data-cw-tab="import">İçe Aktar</button>
+          <button type="button" class="v2-pill ${initialMode === 'create' ? 'active' : ''}" data-cw-tab="create">Create New</button>
+          <button type="button" class="v2-pill ${initialMode === 'import' ? 'active' : ''}" data-cw-tab="import">Import</button>
         </div>
       </div>
 
       <section class="v2-card v2-stack" id="v2-cw-create" ${initialMode === 'import' ? 'hidden' : ''}>
-        <div class="v2-card-title">12 Kelimelik Non-Custodial Cüzdan</div>
-        <p class="v2-page-sub" style="margin:0;">Bu 12 kelime cihazınızda rastgele üretildi. Güvenli bir yere kaydedin.</p>
+        <div class="v2-card-title">12-Word Non-Custodial Wallet</div>
+        <p class="v2-page-sub" style="margin:0;">Write down these 12 words in order and store them safely offline.</p>
         <div class="v2-word-grid" id="v2-cw-words"></div>
         <div class="v2-row wrap">
           <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-cw-copy">
             <span class="material-symbols-outlined">content_copy</span>
-            <span>Kelimeleri Kopyala</span>
+            <span>Copy Phrase</span>
           </button>
           <button type="button" class="v2-btn v2-btn-ghost sm" id="v2-cw-regen">
             <span class="material-symbols-outlined">refresh</span>
-            <span>Yenile</span>
+            <span>Regenerate</span>
           </button>
         </div>
         <button type="button" class="v2-btn v2-btn-primary block" id="v2-cw-confirm">
           <span class="material-symbols-outlined">check_circle</span>
-          <span>Cüzdanı Ağa Kaydet ve Kullan</span>
+          <span>Create &amp; Register Wallet</span>
         </button>
       </section>
 
       <form class="v2-card v2-stack" id="v2-cw-import" ${initialMode === 'create' ? 'hidden' : ''}>
-        <div class="v2-card-title">Mevcut Cüzdanı İçe Aktar</div>
-        <p class="v2-page-sub" style="margin:0;">12 kelimeniz veya özel anahtarınız cihazda çözümlenir; ağa sadece açık adresiniz bildirilir.</p>
+        <div class="v2-card-title">Import Existing Wallet</div>
+        <p class="v2-page-sub" style="margin:0;">Your recovery phrase or private key stays on your device; only your public address is shared with the network.</p>
         <div class="v2-field">
-          <label class="v2-label" for="v2-imp-secret">12 Kelimelik Kurtarma İfadesi veya 64 Karakter Özel Anahtar</label>
-          <textarea class="v2-textarea mono" id="v2-imp-secret" placeholder="kelime1 kelime2 kelime3 ..." required></textarea>
+          <label class="v2-label" for="v2-imp-secret">12-Word Recovery Phrase or 64-Char Private Key</label>
+          <textarea class="v2-textarea mono" id="v2-imp-secret" placeholder="word1 word2 word3 ..." required></textarea>
         </div>
         <button type="submit" class="v2-btn v2-btn-primary block" id="v2-imp-submit">
           <span class="material-symbols-outlined">login</span>
-          <span>Cüzdanı İçe Aktar</span>
+          <span>Import Wallet</span>
         </button>
       </form>
     `;
@@ -550,14 +549,14 @@
     });
 
     container.querySelector('#v2-cw-copy').addEventListener('click', () => {
-      if (previewMnemonic) V2.copyText(previewMnemonic, '12 kelime kopyalandı');
+      if (previewMnemonic) V2.copyText(previewMnemonic, '12 words copied');
     });
     container.querySelector('#v2-cw-regen').addEventListener('click', genLocalWords);
 
     container.querySelector('#v2-cw-confirm').addEventListener('click', async () => {
       const btn = container.querySelector('#v2-cw-confirm');
       btn.disabled = true;
-      btn.textContent = 'Doğrulama hesaplanıyor…';
+      btn.textContent = 'Solving verification…';
       try {
         const derived = V2.deriveWalletFromMnemonic(previewMnemonic);
         const chRes = await V2.apiGet('/api/v1/auth/human-challenge', { force: true, ttl: 0 });
@@ -575,15 +574,15 @@
           },
           human_nonce: humanNonce
         });
-        if (res.success === false) throw new Error(res.message || 'Cüzdan oluşturulamadı');
+        if (res.success === false) throw new Error(res.message || 'Wallet creation failed');
         V2.saveWallet(derived, true);
-        V2.toast('Yeni cüzdanınız güvenle oluşturuldu!');
+        V2.toast('Wallet created & encrypted locally!');
         V2.navigate('wallet');
       } catch (err) {
-        V2.toast(err.message || 'Cüzdan oluşturulamadı', true);
+        V2.toast(err.message || 'Wallet creation failed', true);
       } finally {
         btn.disabled = false;
-        btn.innerHTML = '<span class="material-symbols-outlined">check_circle</span><span>Cüzdanı Ağa Kaydet ve Kullan</span>';
+        btn.innerHTML = '<span class="material-symbols-outlined">check_circle</span><span>Create &amp; Register Wallet</span>';
       }
     });
 
@@ -595,19 +594,17 @@
       btn.disabled = true;
       try {
         const isMnemonic = secret.split(/\s+/).length >= 12;
-        const derived = isMnemonic
-          ? V2.deriveWalletFromMnemonic(secret)
-          : V2.deriveWalletFromPrivateKey(secret);
+        const derived = isMnemonic ? V2.deriveWalletFromMnemonic(secret) : V2.deriveWalletFromPrivateKey(secret);
         const res = await V2.apiPost('/api/v1/wallet/import', {
           address: derived.address,
           public_key: derived.public_key
         });
-        if (res.success === false) throw new Error(res.message || 'Cüzdan içe aktarılamadı');
+        if (res.success === false) throw new Error(res.message || 'Import failed');
         V2.saveWallet(derived, true);
-        V2.toast('Cüzdan başarıyla içe aktarıldı!');
+        V2.toast('Wallet imported & encrypted locally!');
         V2.navigate('wallet');
       } catch (err) {
-        V2.toast(err.message || 'İçe aktarma başarısız', true);
+        V2.toast(err.message || 'Import failed', true);
       } finally {
         btn.disabled = false;
       }
@@ -616,7 +613,7 @@
     genLocalWords();
   };
 
-  /* ── 5. SPACE — SOSYAL AKIŞ, BEĞENİ, AVATAR STÜDYO & BİLDİRİMLER ── */
+  /* ── 5. SPACE (Social Feed, Likes, Avatars & Notifications) ── */
   P.space = async function renderSpace(container) {
     container.className = 'v2-container narrow';
     const w = V2.state.wallet;
@@ -625,24 +622,24 @@
       <div class="v2-page-head">
         <div>
           <h1 class="v2-page-title">Space</h1>
-          <p class="v2-page-sub">Zincir üstü sosyal akış, avatar stüdyosu ve bildirimler.</p>
+          <p class="v2-page-sub">On-chain social feed, soulbound avatars, and alerts.</p>
         </div>
         <div class="v2-pills">
-          <button type="button" class="v2-pill active" data-sp-tab="feed">Akış</button>
-          <button type="button" class="v2-pill" data-sp-tab="tags">Trend</button>
-          <button type="button" class="v2-pill" data-sp-tab="avatars">Avatarlar</button>
-          <button type="button" class="v2-pill" data-sp-tab="notifs">Bildirimler</button>
+          <button type="button" class="v2-pill active" data-sp-tab="feed">Feed</button>
+          <button type="button" class="v2-pill" data-sp-tab="tags">Trending</button>
+          <button type="button" class="v2-pill" data-sp-tab="avatars">Avatars</button>
+          <button type="button" class="v2-pill" data-sp-tab="notifs">Alerts</button>
         </div>
       </div>
 
       ${w ? `
         <form class="v2-card v2-stack" id="v2-space-compose">
-          <textarea class="v2-textarea" id="v2-space-text" maxlength="500" placeholder="Zincire kalıcı bir şey yazın... (#etiket kullanabilirsiniz)" style="min-height:72px;"></textarea>
+          <textarea class="v2-textarea" id="v2-space-text" maxlength="500" placeholder="Share something on-chain… (#tags supported)" style="min-height:72px;"></textarea>
           <div class="v2-row between">
             <span style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(w.primary_bns || V2.shortAddr(w.address))}</span>
             <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-space-post-btn">
               <span class="material-symbols-outlined" style="font-size:17px;">send</span>
-              <span>Paylaş</span>
+              <span>Post</span>
             </button>
           </div>
         </form>
@@ -660,7 +657,7 @@
         const res = await V2.apiGet('/api/v1/space/feed' + q);
         const posts = V2.unwrapList(res, 'posts');
         if (!posts.length) {
-          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">Henüz gönderi yok</div></div>`;
+          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts yet</div></div>`;
           return;
         }
         contentEl.innerHTML = posts.slice(0, 30).map((p) => {
@@ -671,6 +668,7 @@
           const avatarHtml = avUrl
             ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">`
             : `<span>${V2.esc(String(author).slice(0, 2).toUpperCase())}</span>`;
+          const likeCnt = p.likes_count ?? (Array.isArray(p.likes) ? p.likes.length : (p.likes || 0));
           return `
             <article class="v2-post">
               <div class="v2-row between">
@@ -690,14 +688,14 @@
                 </button>
                 <button type="button" class="v2-btn v2-btn-ghost xs" data-like-post="${V2.esc(pid)}">
                   <span class="material-symbols-outlined" style="font-size:16px;">favorite</span>
-                  <span>${V2.esc(p.likes_count ?? p.likes ?? 0)}</span>
+                  <span>${V2.esc(likeCnt)}</span>
                 </button>
               </div>
             </article>
           `;
         }).join('');
       } catch (_e) {
-        contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Space akışı şu an alınamadı.</div></div>`;
+        contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load Space feed.</div></div>`;
       }
     };
 
@@ -707,7 +705,7 @@
         const res = await V2.apiGet('/api/v1/space/trending_tags');
         const tags = V2.unwrapList(res, 'tags');
         if (!tags.length) {
-          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">tag</span><div class="v2-empty-title">Henüz trend etiket yok</div></div>`;
+          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">tag</span><div class="v2-empty-title">No trending tags yet</div></div>`;
           return;
         }
         contentEl.innerHTML = `<div class="v2-card v2-stack">${tags.map((t) => {
@@ -716,12 +714,12 @@
           return `
             <button type="button" class="v2-list-item clickable" data-filter-tag="${V2.esc(name)}" style="width:100%;">
               <span style="font-weight:600;color:var(--v2-primary);">#${V2.esc(name.replace(/^#/, ''))}</span>
-              <span class="v2-chip">${V2.esc(cnt)} gönderi</span>
+              <span class="v2-chip">${V2.esc(cnt)} posts</span>
             </button>
           `;
         }).join('')}</div>`;
       } catch (_e) {
-        contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Trend etiketler alınamadı.</div></div>`;
+        contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load trending tags.</div></div>`;
       }
     };
 
@@ -738,7 +736,7 @@
         contentEl.innerHTML = `
           ${owned.length ? `
             <section class="v2-card v2-stack">
-              <div class="v2-card-title">Sahip Olduğum Avatarlar (${owned.length})</div>
+              <div class="v2-card-title">My Avatars (${owned.length})</div>
               <div class="v2-grid-2">
                 ${owned.map((a) => `
                   <div class="v2-list-item">
@@ -747,12 +745,12 @@
                         ${a.image_url ? `<img src="${V2.esc(a.image_url)}" alt="">` : ''}
                       </span>
                       <div>
-                        <div style="font-weight:600;font-size:13px;">${V2.esc(a.name_tr || a.name || a.base_id)}</div>
+                        <div style="font-weight:600;font-size:13px;">${V2.esc(a.name || a.base_id)}</div>
                         <div class="mono" style="font-size:10.5px;color:var(--v2-text-muted);">${V2.esc(a.variant_id || '')}</div>
                       </div>
                     </div>
                     <button type="button" class="v2-btn ${eqId === a.variant_id ? 'v2-btn-secondary' : 'v2-btn-primary'} xs" data-equip-avatar="${V2.esc(eqId === a.variant_id ? '' : a.variant_id)}">
-                      ${eqId === a.variant_id ? 'Çıkar' : 'Kullan'}
+                      ${eqId === a.variant_id ? 'Unequip' : 'Equip'}
                     </button>
                   </div>
                 `).join('')}
@@ -760,31 +758,31 @@
             </section>
           ` : ''}
           <section class="v2-card v2-stack">
-            <div class="v2-card-title">Avatar Koleksiyonu (Soulbound Mint)</div>
+            <div class="v2-card-title">Avatar Collection (Soulbound Mint)</div>
             <div class="v2-grid-2">
               ${items.slice(0, 16).map((a) => `
                 <div class="v2-list-item">
                   <div class="v2-row">
                     <span class="v2-avatar">${a.image_url ? `<img src="${V2.esc(a.image_url)}" alt="" loading="lazy">` : ''}</span>
                     <div>
-                      <div style="font-weight:600;font-size:13px;">${V2.esc(a.name_tr || a.name || a.base_id)}</div>
+                      <div style="font-weight:600;font-size:13px;">${V2.esc(a.name || a.base_id)}</div>
                       <div class="mono" style="font-size:11px;color:var(--v2-primary);">${V2.esc(V2.fmtBct(a.current_price ?? a.base_price ?? 0.1))}</div>
                     </div>
                   </div>
-                  <button type="button" class="v2-btn v2-btn-primary xs" data-mint-avatar="${V2.esc(a.base_id || a.id)}">Mint Et</button>
+                  <button type="button" class="v2-btn v2-btn-primary xs" data-mint-avatar="${V2.esc(a.base_id || a.id)}">Mint</button>
                 </div>
               `).join('')}
             </div>
           </section>
         `;
       } catch (_e) {
-        contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Avatar kataloğu alınamadı.</div></div>`;
+        contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load avatar catalog.</div></div>`;
       }
     };
 
     const loadNotifs = async () => {
       if (!w) {
-        contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">notifications_off</span><div class="v2-empty-title">Bildirimler için cüzdan bağlayın</div></div>`;
+        contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">notifications_off</span><div class="v2-empty-title">Connect a wallet to view alerts</div></div>`;
         return;
       }
       contentEl.innerHTML = V2.skeletonRows(3);
@@ -792,20 +790,20 @@
         const res = await V2.apiGet('/api/v1/rooms/notifications/' + encodeURIComponent(w.address));
         const items = V2.unwrapList(res, 'notifications');
         if (!items.length) {
-          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">notifications_none</span><div class="v2-empty-title">Yeni bildirim yok</div></div>`;
+          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">notifications_none</span><div class="v2-empty-title">No new alerts</div></div>`;
           return;
         }
         contentEl.innerHTML = `<div class="v2-card v2-stack">${items.map((n) => `
           <div class="v2-list-item">
             <div>
-              <div style="font-weight:600;font-size:13.5px;">${V2.esc(n.title || n.type || 'Bildirim')}</div>
+              <div style="font-weight:600;font-size:13.5px;">${V2.esc(n.title || n.type || 'Alert')}</div>
               <div style="font-size:12.5px;color:var(--v2-text-secondary);">${V2.esc(n.message || n.body || '')}</div>
             </div>
             <span style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(n.timestamp || n.created_at))}</span>
           </div>
         `).join('')}</div>`;
       } catch (_e) {
-        contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Bildirimler alınamadı.</div></div>`;
+        contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load alerts.</div></div>`;
       }
     };
 
@@ -830,21 +828,18 @@
       const postBtn = ev.target.closest('[data-open-post]');
       if (postBtn) { V2.openPostModal(postBtn.getAttribute('data-open-post')); return; }
 
-      const profBtn = ev.target.closest('[data-open-profile]');
-      if (profBtn) { V2.openProfileModal(profBtn.getAttribute('data-open-profile')); return; }
-
       const likeBtn = ev.target.closest('[data-like-post]');
       if (likeBtn) {
         const pid = likeBtn.getAttribute('data-like-post');
-        if (!V2.state.wallet) { V2.toast('Beğenmek için cüzdan bağlayın.', true); return; }
+        if (!V2.state.wallet) { V2.toast('Connect a wallet to like posts.', true); return; }
         likeBtn.disabled = true;
         try {
           const auth = await V2.signAction(`SPACE_LIKE:${V2.state.wallet.address}:${pid}`, true);
           const r = await V2.apiPost('/api/v1/space/like', { liker: V2.state.wallet.address, post_id: pid, ...auth });
-          if (r.success === false) throw new Error(r.message || 'Beğenilemedi');
-          V2.toast('Beğenildi!');
+          if (r.success === false) throw new Error(r.message || 'Like failed');
+          V2.toast('Post liked!');
           loadFeed();
-        } catch (err) { V2.toast(err.message || 'Beğenilemedi', true); }
+        } catch (err) { V2.toast(err.message || 'Like failed', true); }
         finally { likeBtn.disabled = false; }
         return;
       }
@@ -859,10 +854,10 @@
           const activeW = V2.state.wallet;
           const auth = await V2.signAction(`AVATAR_MINT:${activeW.address}:${variantId}`, true);
           const r = await V2.apiPost('/api/v1/avatars/mint', { buyer: activeW.address, base_id: baseId, bg_color: bg, auto_equip: true, ...auth });
-          if (r.success === false) throw new Error(r.message || 'Mint başarısız');
-          V2.toast('Avatar mint edildi ve profilinize takıldı!');
+          if (r.success === false) throw new Error(r.message || 'Mint failed');
+          V2.toast('Avatar minted & equipped!');
           loadAvatars();
-        } catch (err) { V2.toast(err.message || 'Mint başarısız', true); }
+        } catch (err) { V2.toast(err.message || 'Mint failed', true); }
         finally { mintBtn.disabled = false; }
         return;
       }
@@ -875,10 +870,10 @@
           const activeW = V2.state.wallet;
           const auth = await V2.signAction(`AVATAR_EQUIP:${activeW.address}:${vid}`, true);
           const r = await V2.apiPost('/api/v1/avatars/equip', { owner: activeW.address, variant_id: vid, ...auth });
-          if (r.success === false) throw new Error(r.message || 'Güncellenemedi');
-          V2.toast(vid ? 'Avatar takıldı!' : 'Avatar çıkarıldı');
+          if (r.success === false) throw new Error(r.message || 'Action failed');
+          V2.toast(vid ? 'Avatar equipped!' : 'Avatar unequipped');
           loadAvatars();
-        } catch (err) { V2.toast(err.message || 'İşlem başarısız', true); }
+        } catch (err) { V2.toast(err.message || 'Action failed', true); }
         finally { eqBtn.disabled = false; }
       }
     });
@@ -894,12 +889,12 @@
         try {
           const auth = await V2.signAction(`SPACE_POST:${w.address}:${text}`, true);
           const res = await V2.apiPost('/api/v1/space/post', { author: w.address, content: text, ...auth });
-          if (res.success === false) throw new Error(res.message || 'Gönderi paylaşılamadı');
+          if (res.success === false) throw new Error(res.message || 'Publish failed');
           container.querySelector('#v2-space-text').value = '';
-          V2.toast('Gönderi Space akışında yayınlandı!');
+          V2.toast('Published to Space!');
           await loadFeed();
         } catch (err) {
-          V2.toast(err.message || 'Gönderi paylaşılamadı', true);
+          V2.toast(err.message || 'Publish failed', true);
         } finally {
           btn.disabled = false;
         }
@@ -909,18 +904,18 @@
     await loadFeed();
   };
 
-  /* ── 6. ODALAR / TOPLULUKLAR (Create Room, Create Topic, Replies & Upvote) ── */
+  /* ── 6. ROOMS ── */
   P.rooms = async function renderRooms(container) {
     container.className = 'v2-container';
     container.innerHTML = `
       <div class="v2-page-head">
         <div>
-          <h1 class="v2-page-title">Odalar</h1>
-          <p class="v2-page-sub">Topluluk odaları, konular, yanıtlar ve oylamalar.</p>
+          <h1 class="v2-page-title">Rooms</h1>
+          <p class="v2-page-sub">Community rooms, on-chain topics, replies, and upvotes.</p>
         </div>
         <button type="button" class="v2-btn v2-btn-primary sm" id="v2-new-room-btn">
           <span class="material-symbols-outlined">add</span>
-          <span>Yeni Oda</span>
+          <span>New Room</span>
         </button>
       </div>
       <div id="v2-rooms-body" class="v2-stack">${V2.skeletonRows(4)}</div>
@@ -929,17 +924,17 @@
     const body = container.querySelector('#v2-rooms-body');
 
     container.querySelector('#v2-new-room-btn').addEventListener('click', () => {
-      V2.openModal('Yeni Oda Oluştur', `
+      V2.openModal('Create Room', `
         <form class="v2-stack" id="v2-create-room-form">
           <div class="v2-field">
-            <label class="v2-label" for="v2-rm-name">Oda Adı</label>
-            <input class="v2-input" id="v2-rm-name" type="text" maxlength="40" placeholder="Örn: LockTrace Geliştiriciler" required>
+            <label class="v2-label" for="v2-rm-name">Room Name</label>
+            <input class="v2-input" id="v2-rm-name" type="text" maxlength="40" placeholder="e.g. LockTrace Builders" required>
           </div>
           <div class="v2-field">
-            <label class="v2-label" for="v2-rm-desc">Açıklama</label>
-            <textarea class="v2-textarea" id="v2-rm-desc" maxlength="240" placeholder="Bu oda ne hakkında?" required></textarea>
+            <label class="v2-label" for="v2-rm-desc">Description</label>
+            <textarea class="v2-textarea" id="v2-rm-desc" maxlength="240" placeholder="What is this room about?" required></textarea>
           </div>
-          <button type="submit" class="v2-btn v2-btn-primary block" id="v2-rm-submit">Odayı İmzala ve Oluştur</button>
+          <button type="submit" class="v2-btn v2-btn-primary block" id="v2-rm-submit">Sign &amp; Create Room</button>
         </form>
       `);
       const f = document.getElementById('v2-create-room-form');
@@ -956,11 +951,11 @@
             const w = V2.state.wallet;
             const auth = await V2.signAction(`ROOM_CREATE:${w.address}:${slug}:${desc}:NONE`, true);
             const r = await V2.apiPost('/api/v1/rooms', { creator: w.address, name, description: desc, ...auth });
-            if (r.success === false) throw new Error(r.message || 'Oda oluşturulamadı');
-            V2.toast('Yeni oda oluşturuldu!');
+            if (r.success === false) throw new Error(r.message || 'Room creation failed');
+            V2.toast('Room created!');
             V2.closeModal();
             loadRoomList();
-          } catch (err) { V2.toast(err.message || 'Oda oluşturulamadı', true); }
+          } catch (err) { V2.toast(err.message || 'Room creation failed', true); }
           finally { btn.disabled = false; }
         });
       }
@@ -972,7 +967,7 @@
         const res = await V2.apiGet('/api/v1/rooms');
         const rooms = V2.unwrapList(res, 'rooms');
         if (!rooms.length) {
-          body.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">Henüz oda bulunmuyor</div></div>`;
+          body.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No rooms yet</div></div>`;
           return;
         }
         body.innerHTML = `<div class="v2-grid-2">${rooms.map((r) => {
@@ -983,8 +978,8 @@
                 <div class="v2-row">
                   <span class="v2-avatar">${avUrl ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">` : `<span class="material-symbols-outlined">tag</span>`}</span>
                   <div>
-                    <div style="font-weight:600;font-size:14.5px;">${V2.esc(r.name || r.title || 'Oda')}</div>
-                    <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(r.topic_count ?? 0)} konu · ${V2.esc(V2.timeAgo(r.last_activity || r.created_at))}</div>
+                    <div style="font-weight:600;font-size:14.5px;">${V2.esc(r.name || r.title || 'Room')}</div>
+                    <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(r.topic_count ?? 0)} topics · ${V2.esc(V2.timeAgo(r.last_activity || r.created_at))}</div>
                   </div>
                 </div>
                 <span class="material-symbols-outlined" style="color:var(--v2-text-muted);">chevron_right</span>
@@ -994,7 +989,7 @@
           `;
         }).join('')}</div>`;
       } catch (_e) {
-        body.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Odalar şu an alınamadı.</div></div>`;
+        body.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load rooms.</div></div>`;
       }
     };
 
@@ -1009,12 +1004,12 @@
           <div>
             <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-topic-back">
               <span class="material-symbols-outlined">arrow_back</span>
-              <span>Odaya Dön</span>
+              <span>Back to Room</span>
             </button>
           </div>
           <section class="v2-card v2-stack">
             <div class="v2-row between wrap">
-              <h2 class="v2-card-title" style="font-size:18px;">${V2.esc(t.title || 'Konu')}</h2>
+              <h2 class="v2-card-title" style="font-size:18px;">${V2.esc(t.title || 'Topic')}</h2>
               <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-topic-upvote">
                 <span class="material-symbols-outlined" style="font-size:16px;">thumb_up</span>
                 <span>${V2.esc(t.upvotes_count ?? t.upvotes ?? 0)}</span>
@@ -1024,16 +1019,18 @@
           </section>
           ${V2.state.wallet ? `
             <form class="v2-card v2-row" id="v2-topic-reply-form">
-              <input class="v2-input" id="v2-topic-reply-input" type="text" placeholder="Yanıt yazın..." required style="flex:1;">
-              <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-topic-reply-btn">Yanıtla</button>
+              <input class="v2-input" id="v2-topic-reply-input" type="text" placeholder="Write a reply…" required style="flex:1;">
+              <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-topic-reply-btn">Reply</button>
             </form>
           ` : ''}
           <section class="v2-card v2-stack">
-            <div class="v2-card-title">Yanıtlar (${replies.length})</div>
-            ${!replies.length ? `<div class="v2-empty"><div class="v2-empty-desc">Henüz yanıt yok.</div></div>` : replies.map((rp) => `
+            <div class="v2-card-title">Replies (${replies.length})</div>
+            ${!replies.length ? `<div class="v2-empty"><div class="v2-empty-desc">No replies yet.</div></div>` : replies.map((rp) => `
               <div class="v2-list-item" style="align-items:flex-start;">
                 <div>
-                  <div style="font-weight:600;font-size:13px;">${V2.esc(rp.author_bns || V2.shortAddr(rp.author))}</div>
+                  <button type="button" data-open-profile="${V2.esc(rp.author || '')}" style="background:none;border:none;color:var(--v2-primary);font-weight:600;font-size:13px;cursor:pointer;padding:0;">
+                    ${V2.esc(rp.author_bns || V2.shortAddr(rp.author))}
+                  </button>
                   <div style="font-size:13px;color:var(--v2-text-secondary);margin-top:2px;">${V2.esc(rp.content || '')}</div>
                 </div>
                 <span style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(rp.timestamp || rp.created_at))}</span>
@@ -1049,10 +1046,10 @@
             const w = V2.state.wallet;
             const auth = await V2.signAction(`ROOM_UPVOTE:${w.address}:${tid}`, true);
             const r = await V2.apiPost('/api/v1/rooms/topics/' + encodeURIComponent(tid) + '/upvote', { voter: w.address, ...auth });
-            if (r.success === false) throw new Error(r.message || 'Oylama başarısız');
-            V2.toast('Konu beğenildi!');
+            if (r.success === false) throw new Error(r.message || 'Upvote failed');
+            V2.toast('Topic upvoted!');
             loadTopicDetail(roomId, tid);
-          } catch (err) { V2.toast(err.message || 'Oylama başarısız', true); }
+          } catch (err) { V2.toast(err.message || 'Upvote failed', true); }
           finally { btn.disabled = false; }
         });
         const rf = body.querySelector('#v2-topic-reply-form');
@@ -1067,15 +1064,15 @@
               const w = V2.state.wallet;
               const auth = await V2.signAction(`ROOM_REPLY:${w.address}:${tid}:${txt}`, true);
               const r = await V2.apiPost('/api/v1/rooms/topics/' + encodeURIComponent(tid) + '/replies', { author: w.address, content: txt, ...auth });
-              if (r.success === false) throw new Error(r.message || 'Yanıt gönderilemedi');
-              V2.toast('Yanıt eklendi!');
+              if (r.success === false) throw new Error(r.message || 'Reply failed');
+              V2.toast('Reply published!');
               loadTopicDetail(roomId, tid);
-            } catch (err) { V2.toast(err.message || 'Yanıt başarısız', true); }
+            } catch (err) { V2.toast(err.message || 'Reply failed', true); }
             finally { rBtn.disabled = false; }
           });
         }
       } catch (_e) {
-        body.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Konu detayı alınamadı.</div></div>`;
+        body.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load topic.</div></div>`;
       }
     };
 
@@ -1087,33 +1084,33 @@
         const rid = String(d.room_id || d.id || roomId).trim().toUpperCase().slice(0, 32);
         const topics = d.topics || [];
         body.innerHTML = `
-          <div class="v2-row between wrap">
+          <div>
             <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-room-back">
               <span class="material-symbols-outlined">arrow_back</span>
-              <span>Tüm Odalar</span>
+              <span>All Rooms</span>
             </button>
           </div>
           <section class="v2-card">
-            <h2 class="v2-card-title" style="font-size:19px;">${V2.esc(d.name || d.title || 'Oda')}</h2>
+            <h2 class="v2-card-title" style="font-size:19px;">${V2.esc(d.name || d.title || 'Room')}</h2>
             ${d.description ? `<p class="v2-page-sub">${V2.esc(d.description)}</p>` : ''}
           </section>
           ${V2.state.wallet ? `
             <form class="v2-card v2-stack" id="v2-new-topic-form">
-              <div class="v2-card-title">Yeni Konu Aç</div>
-              <input class="v2-input" id="v2-tp-title" type="text" maxlength="100" placeholder="Konu başlığı" required>
-              <textarea class="v2-textarea" id="v2-tp-content" maxlength="600" placeholder="İçerik..." style="min-height:68px;" required></textarea>
-              <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-tp-submit">Konuyu Yayınla</button>
+              <div class="v2-card-title">Start a New Topic</div>
+              <input class="v2-input" id="v2-tp-title" type="text" maxlength="100" placeholder="Topic title" required>
+              <textarea class="v2-textarea" id="v2-tp-content" maxlength="600" placeholder="Write your message…" style="min-height:68px;" required></textarea>
+              <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-tp-submit">Publish Topic</button>
             </form>
           ` : ''}
           <section class="v2-card v2-stack">
-            <div class="v2-card-title">Konular (${topics.length})</div>
-            ${!topics.length ? `<div class="v2-empty"><div class="v2-empty-title">Bu odada henüz konu yok</div></div>` : topics.map((t) => `
+            <div class="v2-card-title">Topics (${topics.length})</div>
+            ${!topics.length ? `<div class="v2-empty"><div class="v2-empty-title">No topics in this room yet</div></div>` : topics.map((t) => `
               <button type="button" class="v2-list-item clickable" data-open-topic="${V2.esc(t.id || t.topic_id)}" data-topic-room="${V2.esc(rid)}" style="width:100%;text-align:left;">
                 <div>
-                  <div style="font-weight:600;font-size:14px;">${V2.esc(t.title || t.subject || 'Konu')}</div>
+                  <div style="font-weight:600;font-size:14px;">${V2.esc(t.title || t.subject || 'Topic')}</div>
                   <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(t.author))} · ${V2.esc(V2.timeAgo(t.timestamp || t.created_at))}</div>
                 </div>
-                <span class="v2-chip">${V2.esc(t.reply_count ?? 0)} yanıt</span>
+                <span class="v2-chip">${V2.esc(t.reply_count ?? 0)} replies</span>
               </button>
             `).join('')}
           </section>
@@ -1131,24 +1128,21 @@
               const w = V2.state.wallet;
               const auth = await V2.signAction(`ROOM_TOPIC:${w.address}:${rid}:${title}:${content}`, true);
               const r = await V2.apiPost('/api/v1/rooms/' + encodeURIComponent(rid) + '/topics', { author: w.address, title, content, ...auth });
-              if (r.success === false) throw new Error(r.message || 'Konu açılamadı');
-              V2.toast('Yeni konu açıldı!');
+              if (r.success === false) throw new Error(r.message || 'Topic creation failed');
+              V2.toast('Topic published!');
               loadRoomDetail(rid);
-            } catch (err) { V2.toast(err.message || 'Konu açılamadı', true); }
+            } catch (err) { V2.toast(err.message || 'Topic creation failed', true); }
             finally { btn.disabled = false; }
           });
         }
       } catch (_e) {
-        body.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Oda detayı alınamadı.</div></div>`;
+        body.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load room details.</div></div>`;
       }
     };
 
     body.addEventListener('click', (ev) => {
       const topicBtn = ev.target.closest('[data-open-topic]');
-      if (topicBtn) {
-        loadTopicDetail(topicBtn.getAttribute('data-topic-room'), topicBtn.getAttribute('data-open-topic'));
-        return;
-      }
+      if (topicBtn) { loadTopicDetail(topicBtn.getAttribute('data-topic-room'), topicBtn.getAttribute('data-open-topic')); return; }
       const card = ev.target.closest('[data-room-id]');
       if (card) loadRoomDetail(card.getAttribute('data-room-id'));
     });

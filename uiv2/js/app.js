@@ -1,6 +1,6 @@
 /* ==========================================================================
-   LockTrace UI v2 — Router, App Shell Controller, Modals & PWA Bootstrap
-   Zero Inline Events · Strict CSP Compliant
+   LockTrace UI v2 — Router, Modals, Vault Unlock & PWA Controller (English)
+   Zero Inline Events · Strict CSP Compliant · iOS/Android Scroll-Locked
    ========================================================================== */
 
 (function (global) {
@@ -9,27 +9,27 @@
   const V2 = global.LTv2;
 
   const PAGE_TITLES = {
-    home: 'Ana Sayfa',
-    wallet: 'Cüzdanım',
-    send: 'Para Gönder',
-    'create-wallet': 'Cüzdan Oluştur',
+    home: 'Home',
+    wallet: 'Wallet',
+    send: 'Send',
+    'create-wallet': 'Create Wallet',
     space: 'Space',
-    rooms: 'Odalar',
-    bns: 'BNS İsimler',
-    explorer: 'Ağ & Explorer',
-    nodes: 'Düğüm & Stake',
-    bridge: 'Köprü',
-    'system-wallets': 'Sistem Cüzdanları',
-    'api-docs': 'API & Geliştirici',
-    settings: 'Güvenlik & Ayarlar'
+    rooms: 'Rooms',
+    bns: 'BNS Domains',
+    explorer: 'Explorer',
+    nodes: 'Nodes & Staking',
+    bridge: 'Bridge',
+    'system-wallets': 'System Wallets',
+    'api-docs': 'API & Dev',
+    settings: 'Security & Settings'
   };
 
-  /* ── Modal Helpers (With Full iOS/Android Background Scroll Lock) ── */
+  /* ── Modal Helpers (Full iOS/Android Background Scroll Lock) ── */
   const backdrop = () => document.getElementById('v2-modal-backdrop');
   const modalTitle = () => document.getElementById('v2-modal-title');
   const modalBody = () => document.getElementById('v2-modal-body');
   let _lockedScrollY = 0;
-  let _pinResolver = null;
+  let _pendingResolver = null;
 
   function _lockBgScroll() {
     if (document.body.classList.contains('v2-modal-open')) return;
@@ -58,28 +58,28 @@
     backdrop().hidden = true;
     modalBody().innerHTML = '';
     _unlockBgScroll();
-    if (_pinResolver) {
-      const r = _pinResolver;
-      _pinResolver = null;
+    if (_pendingResolver) {
+      const r = _pendingResolver;
+      _pendingResolver = null;
       r(null);
     }
   };
 
-  /* ── PIN Vault Unlock Modal (Pro Mode PBKDF2-600k + AES-256-GCM Compatible) ── */
+  /* ── PIN Vault Unlock Modal (PBKDF2-600k + AES-256-GCM) ── */
   V2.promptVaultPinUnlock = function promptVaultPinUnlock(w) {
     return new Promise((resolve) => {
-      _pinResolver = resolve;
-      V2.openModal('Kasa Kilidini Aç (PIN)', `
+      _pendingResolver = resolve;
+      V2.openModal('Unlock Vault (PIN)', `
         <form class="v2-stack" id="v2-pin-unlock-form">
-          <p class="v2-page-sub" style="margin:0;">Cüzdanınız (<span class="mono">${V2.esc(V2.shortAddr(w.address))}</span>) PIN kasası ile korunuyor. İşlemi cihazınızda imzalamak için kasa PIN şifrenizi girin.</p>
+          <p class="v2-page-sub" style="margin:0;">Your wallet (<span class="mono">${V2.esc(V2.shortAddr(w.address))}</span>) is protected by a PIN vault. Enter your PIN to sign this action locally on your device.</p>
           <div class="v2-field">
-            <label class="v2-label" for="v2-pin-input">Kasa PIN / Şifre</label>
-            <input class="v2-input" id="v2-pin-input" type="password" autocomplete="current-password" placeholder="PIN şifreniz" required>
+            <label class="v2-label" for="v2-pin-input">Vault PIN / Password</label>
+            <input class="v2-input" id="v2-pin-input" type="password" autocomplete="current-password" placeholder="Enter your PIN" required>
           </div>
           <div id="v2-pin-err" style="font-size:12.5px;color:var(--v2-error);" hidden></div>
           <button type="submit" class="v2-btn v2-btn-primary block" id="v2-pin-submit">
             <span class="material-symbols-outlined">lock_open</span>
-            <span>Kilidi Aç ve Devam Et</span>
+            <span>Unlock &amp; Continue</span>
           </button>
         </form>
       `);
@@ -95,19 +95,64 @@
           if (!pin) return;
           errEl.hidden = true;
           btn.disabled = true;
-          btn.textContent = 'Şifre çözülüyor…';
+          btn.textContent = 'Decrypting…';
           try {
             const secrets = await V2.decryptSecretsWithPin(w.vaultBundle, pin);
-            const done = _pinResolver;
-            _pinResolver = null;
+            const done = _pendingResolver;
+            _pendingResolver = null;
             V2.closeModal();
             if (done) done(secrets);
           } catch (_e) {
-            errEl.textContent = 'PIN hatalı veya kasa çözülemedi. Tekrar deneyin.';
+            errEl.textContent = 'Incorrect PIN or unable to decrypt vault. Please try again.';
             errEl.hidden = false;
             btn.disabled = false;
-            btn.innerHTML = '<span class="material-symbols-outlined">lock_open</span><span>Kilidi Aç ve Devam Et</span>';
+            btn.innerHTML = '<span class="material-symbols-outlined">lock_open</span><span>Unlock &amp; Continue</span>';
             inp.select();
+          }
+        });
+      }
+    });
+  };
+
+  /* ── One-Time Interactive Key Unlock Fallback (Watch-Only / Unsynced Key) ── */
+  V2.promptKeyUnlock = function promptKeyUnlock(w) {
+    return new Promise((resolve) => {
+      _pendingResolver = resolve;
+      V2.openModal('Unlock Signing Key', `
+        <form class="v2-stack" id="v2-key-unlock-form">
+          <p class="v2-page-sub" style="margin:0;">Your signing key for <span class="mono">${V2.esc(V2.shortAddr(w.address))}</span> is not yet stored in this browser's v4 encrypted keystore. Enter your 12-word phrase or 64-char private key once — it will be encrypted locally with AES-256-GCM and never sent to any server.</p>
+          <div class="v2-field">
+            <label class="v2-label" for="v2-ku-secret">12-Word Recovery Phrase or Private Key</label>
+            <textarea class="v2-textarea mono" id="v2-ku-secret" placeholder="word1 word2 word3 ..." required style="min-height:76px;"></textarea>
+          </div>
+          <div id="v2-ku-err" style="font-size:12.5px;color:var(--v2-error);" hidden></div>
+          <button type="submit" class="v2-btn v2-btn-primary block" id="v2-ku-submit">
+            <span class="material-symbols-outlined">key</span>
+            <span>Verify, Encrypt &amp; Sign</span>
+          </button>
+        </form>
+      `);
+      const form = document.getElementById('v2-key-unlock-form');
+      const inp = document.getElementById('v2-ku-secret');
+      const errEl = document.getElementById('v2-ku-err');
+      if (form) {
+        form.addEventListener('submit', (ev) => {
+          ev.preventDefault();
+          const raw = inp.value.trim();
+          errEl.hidden = true;
+          try {
+            const isMn = raw.split(/\s+/).length >= 12;
+            const derived = isMn ? V2.deriveWalletFromMnemonic(raw) : V2.deriveWalletFromPrivateKey(raw);
+            if (derived.address.toLowerCase() !== V2.normalizeAddr(w.address).toLowerCase()) {
+              throw new Error('This key belongs to ' + V2.shortAddr(derived.address) + ', not ' + V2.shortAddr(w.address) + '.');
+            }
+            const done = _pendingResolver;
+            _pendingResolver = null;
+            V2.closeModal();
+            if (done) done(derived);
+          } catch (err) {
+            errEl.textContent = err.message || 'Invalid key or recovery phrase.';
+            errEl.hidden = false;
           }
         });
       }
@@ -124,59 +169,54 @@
 
     if (w) {
       dot.classList.remove('offline');
-      title.textContent = w.primary_bns || w.label || 'Aktif Cüzdan';
-      sub.textContent = V2.state.balance != null
-        ? V2.fmtBct(V2.state.balance)
-        : V2.shortAddr(w.address, 8, 6);
+      title.textContent = w.primary_bns || w.label || 'Active Wallet';
+      sub.textContent = V2.state.balance != null ? V2.fmtBct(V2.state.balance) : V2.shortAddr(w.address, 8, 6);
     } else {
       dot.classList.add('offline');
-      title.textContent = 'Cüzdan Bağlı Değil';
-      sub.textContent = 'Oluştur veya İçe Aktar';
+      title.textContent = 'No Wallet Connected';
+      sub.textContent = 'Create or Import';
     }
   };
 
-  /* ── Receive Modal (Live QR Code + Optional Payment Request Amount) ── */
+  /* ── Receive Modal (QR Code + Optional Request Amount) ── */
   V2.openReceiveModal = function openReceiveModal() {
     const w = V2.state.wallet;
-    if (!w) {
-      V2.navigate('create-wallet');
-      return;
-    }
+    if (!w) { V2.navigate('create-wallet'); return; }
     const buildQrUrl = (data) =>
       'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=' + encodeURIComponent(data);
 
-    V2.openModal('BCT Al (QR Kod)', `
+    V2.openModal('Receive BCT (QR)', `
       <div class="v2-stack" style="align-items:center;">
         <div class="v2-qr-frame">
-          <img id="v2-recv-qr-img" src="${V2.esc(buildQrUrl(w.address))}" alt="BCT QR Kod" width="210" height="210">
+          <img id="v2-recv-qr-img" src="${V2.esc(buildQrUrl(w.address))}" alt="BCT QR Code" width="210" height="210">
         </div>
         <div class="v2-field" style="width:100%;">
-          <label class="v2-label" for="v2-recv-req-amt">Ödeme Tutarı Ekle (İsteğe Bağlı BCT)</label>
-          <input class="v2-input mono" id="v2-recv-req-amt" type="number" step="any" min="0" placeholder="Örn: 25">
+          <label class="v2-label" for="v2-recv-req-amt">Request Amount (Optional BCT)</label>
+          <input class="v2-input mono" id="v2-recv-req-amt" type="number" step="any" min="0" placeholder="e.g. 25">
         </div>
         ${w.primary_bns ? `
           <div class="v2-list-item" style="width:100%;">
             <div>
-              <div style="font-size:11.5px;color:var(--v2-text-muted);">BNS Adınız</div>
+              <div style="font-size:11.5px;color:var(--v2-text-muted);">Your BNS Handle</div>
               <div class="mono" style="font-weight:700;color:var(--v2-primary);">${V2.esc(w.primary_bns)}</div>
             </div>
-            <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(w.primary_bns)}">Kopyala</button>
+            <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(w.primary_bns)}">Copy</button>
           </div>
         ` : ''}
         <div class="v2-list-item" style="width:100%;align-items:flex-start;">
           <div style="min-width:0;">
-            <div style="font-size:11.5px;color:var(--v2-text-muted);">Cüzdan Adresi</div>
+            <div style="font-size:11.5px;color:var(--v2-text-muted);">Wallet Address</div>
             <div class="mono" style="font-size:12px;word-break:break-all;margin-top:3px;">${V2.esc(w.address)}</div>
           </div>
         </div>
         <div class="v2-grid-2" style="width:100%;">
           <button type="button" class="v2-btn v2-btn-primary sm" data-copy="${V2.esc(w.address)}">
             <span class="material-symbols-outlined">content_copy</span>
-            <span>Adresi Kopyala</span>
+            <span>Copy Address</span>
           </button>
           <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-recv-share-btn">
             <span class="material-symbols-outlined">share</span>
-            <span>Paylaş</span>
+            <span>Share</span>
           </button>
         </div>
       </div>
@@ -187,9 +227,7 @@
     if (amtInp && qrImg) {
       amtInp.addEventListener('input', () => {
         const val = Number(amtInp.value);
-        const payload = (Number.isFinite(val) && val > 0)
-          ? `locktrace:${w.address}?amount=${val}`
-          : w.address;
+        const payload = (Number.isFinite(val) && val > 0) ? `locktrace:${w.address}?amount=${val}` : w.address;
         qrImg.src = buildQrUrl(payload);
       });
     }
@@ -197,17 +235,17 @@
     if (shareBtn) {
       shareBtn.addEventListener('click', async () => {
         if (navigator.share) {
-          try { await navigator.share({ title: 'LockTrace (BCT) Adresim', text: w.address }); return; } catch (_e) {}
+          try { await navigator.share({ title: 'My LockTrace (BCT) Address', text: w.address }); return; } catch (_e) {}
         }
-        V2.copyText(w.address, 'Adres panoya kopyalandı');
+        V2.copyText(w.address, 'Address copied');
       });
     }
   };
 
-  /* ── Shared Transaction Detail & SPV Merkle Verification Modal ── */
+  /* ── Shared Transaction Detail & SPV Merkle Proof Modal ── */
   V2.openTxModal = async function openTxModal(txHash) {
     if (!txHash) return;
-    V2.openModal('İşlem Detayı', V2.skeletonRows(3));
+    V2.openModal('Transaction Details', V2.skeletonRows(3));
     try {
       const r = await V2.apiGet('/api/v1/explorer/tx/' + encodeURIComponent(txHash));
       const t = r.data || r;
@@ -216,28 +254,28 @@
         <div class="v2-stack">
           <div class="v2-row between wrap">
             <span class="v2-chip ok">${V2.esc(String(t.tx_type || t.type || 'transfer').toUpperCase())}</span>
-            <span class="v2-chip">${V2.esc(t.status || 'confirmed')} · ${V2.esc(t.confirmations ?? 0)} onay</span>
+            <span class="v2-chip">${V2.esc(t.status || 'confirmed')} · ${V2.esc(t.confirmations ?? 0)} conf</span>
           </div>
           <div class="v2-grid-2">
-            <div class="v2-stat"><span class="v2-stat-lbl">Tutar</span><span class="v2-stat-val mono" style="color:var(--v2-primary);">${V2.esc(V2.fmtBct(t.amount || 0))}</span></div>
-            <div class="v2-stat"><span class="v2-stat-lbl">Ağ Ücreti</span><span class="v2-stat-val mono">${V2.esc(V2.fmtBct(t.fee || 0))}</span></div>
+            <div class="v2-stat"><span class="v2-stat-lbl">Amount</span><span class="v2-stat-val mono" style="color:var(--v2-primary);">${V2.esc(V2.fmtBct(t.amount || 0))}</span></div>
+            <div class="v2-stat"><span class="v2-stat-lbl">Network Fee</span><span class="v2-stat-val mono">${V2.esc(V2.fmtBct(t.fee || 0))}</span></div>
           </div>
           <div class="v2-list-item">
             <div style="min-width:0;">
-              <div style="font-size:11px;color:var(--v2-text-muted);">Gönderen</div>
+              <div style="font-size:11px;color:var(--v2-text-muted);">Sender</div>
               <div class="mono" style="font-size:12px;word-break:break-all;">${V2.esc(t.sender || '—')}</div>
             </div>
-            ${t.sender ? `<button type="button" class="v2-btn v2-btn-ghost xs" data-open-profile="${V2.esc(t.sender)}">Profil</button>` : ''}
+            ${t.sender ? `<button type="button" class="v2-btn v2-btn-ghost xs" data-open-profile="${V2.esc(t.sender)}">Profile</button>` : ''}
           </div>
           <div class="v2-list-item">
             <div style="min-width:0;">
-              <div style="font-size:11px;color:var(--v2-text-muted);">Alıcı</div>
+              <div style="font-size:11px;color:var(--v2-text-muted);">Recipient</div>
               <div class="mono" style="font-size:12px;word-break:break-all;">${V2.esc(toAddr || '—')}</div>
             </div>
-            ${toAddr ? `<button type="button" class="v2-btn v2-btn-ghost xs" data-open-profile="${V2.esc(toAddr)}">Profil</button>` : ''}
+            ${toAddr ? `<button type="button" class="v2-btn v2-btn-ghost xs" data-open-profile="${V2.esc(toAddr)}">Profile</button>` : ''}
           </div>
           <div class="v2-list-item">
-            <span style="font-size:12px;color:var(--v2-text-muted);">Blok &amp; Zaman</span>
+            <span style="font-size:12px;color:var(--v2-text-muted);">Block &amp; Time</span>
             <span class="mono" style="font-size:12px;">#${V2.esc(t.block_index ?? 'Mempool')} · ${V2.esc(V2.timeAgo(t.timestamp))}</span>
           </div>
           <div class="v2-list-item">
@@ -245,11 +283,11 @@
               <div style="font-size:11px;color:var(--v2-text-muted);">Tx Hash</div>
               <div class="mono" style="font-size:11px;word-break:break-all;">${V2.esc(t.tx_hash || txHash)}</div>
             </div>
-            <button type="button" class="v2-btn v2-btn-ghost xs" data-copy="${V2.esc(t.tx_hash || txHash)}">Kopyala</button>
+            <button type="button" class="v2-btn v2-btn-ghost xs" data-copy="${V2.esc(t.tx_hash || txHash)}">Copy</button>
           </div>
           <button type="button" class="v2-btn v2-btn-secondary sm block" id="v2-tx-merkle-btn">
             <span class="material-symbols-outlined">verified</span>
-            <span>SPV Merkle Kanıtını Doğrula</span>
+            <span>Verify SPV Merkle Proof</span>
           </button>
           <div id="v2-tx-merkle-out" hidden></div>
         </div>
@@ -263,15 +301,15 @@
             const mr = await V2.apiGet('/api/v1/explorer/merkle-proof/' + encodeURIComponent(txHash));
             const md = mr.data || mr;
             out.hidden = false;
-            out.innerHTML = `<div class="v2-list-item"><span style="font-size:12px;">Merkle Kanıtı</span><span class="v2-chip ${md.verified ? 'ok' : 'err'}">${md.verified ? 'DOĞRULANDI (Blok #' + md.block_index + ')' : 'GEÇERSİZ'}</span></div>`;
+            out.innerHTML = `<div class="v2-list-item"><span style="font-size:12px;">Merkle Proof</span><span class="v2-chip ${md.verified ? 'ok' : 'err'}">${md.verified ? 'VERIFIED (Block #' + md.block_index + ')' : 'INVALID'}</span></div>`;
           } catch (err) {
             out.hidden = false;
-            out.innerHTML = `<div class="v2-list-item"><span style="font-size:12px;color:var(--v2-error);">${V2.esc(err.message || 'Kanıt alınamadı')}</span></div>`;
+            out.innerHTML = `<div class="v2-list-item"><span style="font-size:12px;color:var(--v2-error);">${V2.esc(err.message || 'Proof unavailable')}</span></div>`;
           } finally { mb.disabled = false; }
         });
       }
     } catch (_e) {
-      modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">İşlem detayı alınamadı.</div></div>`;
+      modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load transaction details.</div></div>`;
     }
   };
 
@@ -280,7 +318,7 @@
     const wallets = V2.state.wallets || [];
     const activeAddr = V2.state.wallet ? V2.state.wallet.address : '';
     const rows = !wallets.length
-      ? `<div class="v2-empty"><div class="v2-empty-title">Kayıtlı cüzdan yok</div><div class="v2-empty-desc">Yeni bir cüzdan oluşturun veya 12 kelimenizle içe aktarın.</div></div>`
+      ? `<div class="v2-empty"><div class="v2-empty-title">No wallets saved</div><div class="v2-empty-desc">Create a new wallet or import with your 12-word recovery phrase.</div></div>`
       : wallets.map((w) => {
           const isActive = w.address === activeAddr;
           return `
@@ -289,47 +327,47 @@
                 <div class="v2-row">
                   <span class="v2-wallet-dot ${isActive ? '' : 'offline'}"></span>
                   <div style="min-width:0;">
-                    <div style="font-weight:600;font-size:14px;">${V2.esc(w.primary_bns || w.label || 'Cüzdan')}</div>
+                    <div style="font-weight:600;font-size:14px;">${V2.esc(w.primary_bns || w.label || 'Wallet')}</div>
                     <div class="mono" style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(w.address, 10, 8))}</div>
                   </div>
                 </div>
               </button>
-              <button type="button" class="v2-btn v2-btn-ghost xs" data-remove-wallet="${V2.esc(w.address)}" aria-label="Cüzdanı Kaldır">
+              <button type="button" class="v2-btn v2-btn-ghost xs" data-remove-wallet="${V2.esc(w.address)}" aria-label="Remove Wallet">
                 <span class="material-symbols-outlined" style="font-size:17px;color:var(--v2-error);">delete</span>
               </button>
             </div>
           `;
         }).join('');
 
-    V2.openModal('Cüzdanlarım', `
+    V2.openModal('My Wallets', `
       <div class="v2-stack">
         ${rows}
         <div class="v2-grid-2" style="margin-top:6px;">
-          <button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">Yeni Oluştur</button>
-          <button type="button" class="v2-btn v2-btn-secondary sm" data-nav="create-wallet" data-sub="import">İçe Aktar</button>
+          <button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">Create New</button>
+          <button type="button" class="v2-btn v2-btn-secondary sm" data-nav="create-wallet" data-sub="import">Import</button>
         </div>
       </div>
     `);
   };
 
-  /* ── All Pages Mobile Sheet ("Tümü") ── */
+  /* ── All Pages Mobile Sheet ── */
   V2.openAllPagesSheet = function openAllPagesSheet() {
     const items = [
-      { id: 'home', icon: 'home', label: 'Ana Sayfa' },
-      { id: 'wallet', icon: 'account_balance_wallet', label: 'Cüzdanım' },
-      { id: 'send', icon: 'north_east', label: 'Para Gönder' },
-      { id: 'create-wallet', icon: 'add_card', label: 'Cüzdan Oluştur' },
+      { id: 'home', icon: 'home', label: 'Home' },
+      { id: 'wallet', icon: 'account_balance_wallet', label: 'Wallet' },
+      { id: 'send', icon: 'north_east', label: 'Send & QR' },
+      { id: 'create-wallet', icon: 'add_card', label: 'Create / Import' },
       { id: 'space', icon: 'groups', label: 'Space' },
-      { id: 'rooms', icon: 'forum', label: 'Odalar' },
-      { id: 'bns', icon: 'alternate_email', label: 'BNS (.bct)' },
-      { id: 'explorer', icon: 'explore', label: 'Ağ & Explorer' },
-      { id: 'nodes', icon: 'dns', label: 'Düğüm & Stake' },
-      { id: 'bridge', icon: 'sync_alt', label: 'Köprü' },
-      { id: 'system-wallets', icon: 'account_balance', label: 'Sistem Cüzdanları' },
-      { id: 'api-docs', icon: 'code', label: 'API & Geliştirici' },
-      { id: 'settings', icon: 'tune', label: 'Güvenlik & Ayarlar' }
+      { id: 'rooms', icon: 'forum', label: 'Rooms' },
+      { id: 'bns', icon: 'alternate_email', label: 'BNS Domains' },
+      { id: 'explorer', icon: 'explore', label: 'Explorer' },
+      { id: 'nodes', icon: 'dns', label: 'Nodes & Staking' },
+      { id: 'bridge', icon: 'sync_alt', label: 'Bridge' },
+      { id: 'system-wallets', icon: 'account_balance', label: 'System Wallets' },
+      { id: 'api-docs', icon: 'code', label: 'API & Dev' },
+      { id: 'settings', icon: 'tune', label: 'Security & Settings' }
     ];
-    V2.openModal('Tüm Sayfalar', `
+    V2.openModal('All Pages', `
       <div class="v2-grid-2">
         ${items.map((it) => `
           <button type="button" class="v2-list-item clickable" data-nav="${it.id}" style="width:100%;justify-content:flex-start;">
@@ -339,15 +377,15 @@
         `).join('')}
       </div>
       <div style="margin-top:12px;">
-        <a href="/" class="v2-btn v2-btn-ghost sm block">Klasik Arayüze Dön</a>
+        <a href="/" class="v2-btn v2-btn-ghost sm block">Back to Classic UI</a>
       </div>
     `);
   };
 
-  /* ── Space Post Detail, Like & Comment Composer Modal ── */
+  /* ── Space Post Detail, Likers, Like & Comment Composer Modal ── */
   V2.openPostModal = async function openPostModal(postId) {
     if (!postId) return;
-    V2.openModal('Gönderi Detayı', V2.skeletonRows(2));
+    V2.openModal('Post Details', V2.skeletonRows(2));
     const renderPostDetail = async () => {
       try {
         const res = await V2.apiGet('/api/v1/space/post/' + encodeURIComponent(postId), { force: true, ttl: 0 });
@@ -378,7 +416,7 @@
 
             ${likers.length ? `
               <details class="v2-details">
-                <summary><span>Beğenenler (${likers.length}) — Profili Gör</span><span class="material-symbols-outlined">expand_more</span></summary>
+                <summary><span>Liked by (${likers.length}) — View Profiles</span><span class="material-symbols-outlined">expand_more</span></summary>
                 <div class="v2-details-body v2-stack">
                   ${likers.slice(0, 30).map((lk) => `
                     <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(lk.address)}" style="width:100%;text-align:left;">
@@ -400,14 +438,14 @@
 
             ${w ? `
               <form class="v2-row" id="v2-modal-comment-form">
-                <input class="v2-input" id="v2-modal-comment-input" type="text" maxlength="300" placeholder="Yorum yazın..." required style="flex:1;">
-                <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-modal-comment-btn">Gönder</button>
+                <input class="v2-input" id="v2-modal-comment-input" type="text" maxlength="300" placeholder="Write a comment…" required style="flex:1;">
+                <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-modal-comment-btn">Send</button>
               </form>
             ` : ''}
 
-            <div class="v2-card-label">Yorumlar (${comments.length})</div>
+            <div class="v2-card-label">Comments (${comments.length})</div>
             ${!comments.length
-              ? `<div class="v2-empty"><div class="v2-empty-desc">Henüz yorum yapılmamış.</div></div>`
+              ? `<div class="v2-empty"><div class="v2-empty-desc">No comments yet.</div></div>`
               : comments.map((c) => `
                   <div class="v2-list-item" style="align-items:flex-start;">
                     <div style="min-width:0;">
@@ -425,15 +463,15 @@
         const likeBtn = document.getElementById('v2-modal-like-btn');
         if (likeBtn) {
           likeBtn.addEventListener('click', async () => {
-            if (!V2.state.wallet) { V2.toast('Beğenmek için cüzdan bağlayın.', true); return; }
+            if (!V2.state.wallet) { V2.toast('Connect a wallet to like posts.', true); return; }
             likeBtn.disabled = true;
             try {
-              const auth = await V2.signAction(`SPACE_LIKE:${V2.state.wallet.address}:${postId}`);
+              const auth = await V2.signAction(`SPACE_LIKE:${V2.state.wallet.address}:${postId}`, true);
               const r = await V2.apiPost('/api/v1/space/like', { liker: V2.state.wallet.address, post_id: postId, ...auth });
-              if (r.success === false) throw new Error(r.message || 'Beğenilemedi');
-              V2.toast('Gönderi beğenildi!');
+              if (r.success === false) throw new Error(r.message || 'Like failed');
+              V2.toast('Post liked!');
               await renderPostDetail();
-            } catch (err) { V2.toast(err.message || 'Beğenilemedi', true); }
+            } catch (err) { V2.toast(err.message || 'Like failed', true); }
             finally { likeBtn.disabled = false; }
           });
         }
@@ -447,31 +485,31 @@
             const cBtn = document.getElementById('v2-modal-comment-btn');
             cBtn.disabled = true;
             try {
-              const auth = await V2.signAction(`SPACE_COMMENT:${V2.state.wallet.address}:${postId}:${txt}`);
+              const auth = await V2.signAction(`SPACE_COMMENT:${V2.state.wallet.address}:${postId}:${txt}`, true);
               const r = await V2.apiPost('/api/v1/space/comment', {
                 commenter: V2.state.wallet.address,
                 post_id: postId,
                 content: txt,
                 ...auth
               });
-              if (r.success === false) throw new Error(r.message || 'Yorum gönderilemedi');
-              V2.toast('Yorumunuz zincire eklendi!');
+              if (r.success === false) throw new Error(r.message || 'Comment failed');
+              V2.toast('Comment published on-chain!');
               await renderPostDetail();
-            } catch (err) { V2.toast(err.message || 'Yorum gönderilemedi', true); }
+            } catch (err) { V2.toast(err.message || 'Comment failed', true); }
             finally { cBtn.disabled = false; }
           });
         }
       } catch (_e) {
-        modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Gönderi detayı alınamadı.</div></div>`;
+        modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load post details.</div></div>`;
       }
     };
     await renderPostDetail();
   };
 
-  /* ── Space Profile, Follow & Followers/Following Modal (Real On-Chain Data Only) ── */
+  /* ── Space Profile, Follow & Clickable Followers/Following Modal ── */
   V2.openProfileModal = async function openProfileModal(address) {
     if (!address) return;
-    V2.openModal('Kullanıcı Profili', V2.skeletonRows(2));
+    V2.openModal('User Profile', V2.skeletonRows(2));
     const renderProf = async () => {
       try {
         const res = await V2.apiGet('/api/v1/profile/' + encodeURIComponent(address), { force: true, ttl: 0 });
@@ -492,32 +530,35 @@
                 </span>
                 <div style="min-width:0;">
                   <div style="font-weight:700;font-size:15px;">${V2.esc(d.primary_bns || d.name || V2.shortAddr(address))}</div>
-                  <div class="mono" style="font-size:11.5px;color:var(--v2-text-muted);word-break:break-all;">${V2.esc(V2.shortAddr(address, 10, 8))}</div>
+                  <div class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(address, 10, 8))}</div>
                 </div>
               </div>
-              ${w && !isSelf ? `
-                <button type="button" class="v2-btn ${isFollowing ? 'v2-btn-secondary' : 'v2-btn-primary'} sm" id="v2-modal-follow-btn">
-                  ${isFollowing ? 'Takibi Bırak' : 'Takip Et'}
-                </button>
-              ` : ''}
+              <div class="v2-row">
+                <button type="button" class="v2-btn v2-btn-ghost xs" data-copy="${V2.esc(address)}">Copy</button>
+                ${w && !isSelf ? `
+                  <button type="button" class="v2-btn ${isFollowing ? 'v2-btn-secondary' : 'v2-btn-primary'} sm" id="v2-modal-follow-btn">
+                    ${isFollowing ? 'Unfollow' : 'Follow'}
+                  </button>
+                ` : ''}
+              </div>
             </div>
 
             <div class="v2-grid-2">
               <div class="v2-stat">
-                <span class="v2-stat-lbl">Takipçiler</span>
+                <span class="v2-stat-lbl">Followers</span>
                 <span class="v2-stat-val mono">${followers.length}</span>
               </div>
               <div class="v2-stat">
-                <span class="v2-stat-lbl">Takip Edilenler</span>
+                <span class="v2-stat-lbl">Following</span>
                 <span class="v2-stat-val mono">${following.length}</span>
               </div>
             </div>
 
             <details class="v2-details">
-              <summary><span>Takipçiler (${followers.length}) — Profile Git</span><span class="material-symbols-outlined">expand_more</span></summary>
+              <summary><span>Followers (${followers.length}) — Open Profile</span><span class="material-symbols-outlined">expand_more</span></summary>
               <div class="v2-details-body v2-stack">
                 ${!followers.length
-                  ? `<div style="font-size:13px;color:var(--v2-text-muted);">Henüz takipçi yok.</div>`
+                  ? `<div style="font-size:13px;color:var(--v2-text-muted);">No followers yet.</div>`
                   : followers.slice(0, 30).map((f) => {
                       const fAddr = typeof f === 'string' ? f : (f.address || '');
                       const fName = typeof f === 'string' ? V2.shortAddr(f) : (f.primary_bns || f.bns_name || V2.shortAddr(fAddr));
@@ -535,10 +576,10 @@
             </details>
 
             <details class="v2-details">
-              <summary><span>Takip Edilenler (${following.length}) — Profile Git</span><span class="material-symbols-outlined">expand_more</span></summary>
+              <summary><span>Following (${following.length}) — Open Profile</span><span class="material-symbols-outlined">expand_more</span></summary>
               <div class="v2-details-body v2-stack">
                 ${!following.length
-                  ? `<div style="font-size:13px;color:var(--v2-text-muted);">Henüz kimse takip edilmiyor.</div>`
+                  ? `<div style="font-size:13px;color:var(--v2-text-muted);">Not following anyone yet.</div>`
                   : following.slice(0, 30).map((f) => {
                       const fAddr = typeof f === 'string' ? f : (f.address || '');
                       const fName = typeof f === 'string' ? V2.shortAddr(f) : (f.primary_bns || f.bns_name || V2.shortAddr(fAddr));
@@ -562,17 +603,17 @@
           fBtn.addEventListener('click', async () => {
             fBtn.disabled = true;
             try {
-              const auth = await V2.signAction(`follow:${w.address}:${address}`);
+              const auth = await V2.signAction(`follow:${w.address}:${address}`, true);
               const r = await V2.apiPost('/api/v1/space/follow', { follower: w.address, target: address, ...auth });
-              if (r.success === false) throw new Error(r.message || 'İşlem başarısız');
-              V2.toast(isFollowing ? 'Takipten çıkıldı' : 'Takip edildi!');
+              if (r.success === false) throw new Error(r.message || 'Follow action failed');
+              V2.toast(isFollowing ? 'Unfollowed' : 'Following!');
               await renderProf();
-            } catch (err) { V2.toast(err.message || 'Takip işlemi başarısız', true); }
+            } catch (err) { V2.toast(err.message || 'Follow action failed', true); }
             finally { fBtn.disabled = false; }
           });
         }
       } catch (_e) {
-        modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Profil verisi alınamadı.</div></div>`;
+        modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load profile.</div></div>`;
       }
     };
     await renderProf();
@@ -584,11 +625,8 @@
     V2.state.page = target;
 
     if (global.location.hash !== '#' + target) {
-      try {
-        global.history.replaceState(null, '', '#' + target);
-      } catch (_e) {
-        global.location.hash = target;
-      }
+      try { global.history.replaceState(null, '', '#' + target); }
+      catch (_e) { global.location.hash = target; }
     }
 
     document.querySelectorAll('[data-nav]').forEach((el) => {
@@ -619,7 +657,7 @@
     const copyEl = ev.target.closest('[data-copy]');
     if (copyEl) {
       ev.preventDefault();
-      V2.copyText(copyEl.getAttribute('data-copy'), 'Panoya kopyalandı');
+      V2.copyText(copyEl.getAttribute('data-copy'), 'Copied to clipboard');
       return;
     }
 
@@ -635,7 +673,7 @@
     if (selW) {
       V2.setActiveWallet(selW.getAttribute('data-select-wallet'));
       V2.closeModal();
-      V2.toast('Aktif cüzdan değiştirildi');
+      V2.toast('Active wallet switched');
       V2.navigate(V2.state.page);
       return;
     }
@@ -644,7 +682,7 @@
     if (remW) {
       V2.removeWallet(remW.getAttribute('data-remove-wallet'));
       V2.openWalletsModal();
-      V2.toast('Cüzdan listeden kaldırıldı');
+      V2.toast('Wallet removed from list');
       return;
     }
 
@@ -662,9 +700,7 @@
     }
   });
 
-  /* ── Bootstrap ── */
   function init() {
-    // Restore theme
     try {
       const savedTheme = localStorage.getItem('locktrace_uiv2_theme');
       if (savedTheme === 'light' || savedTheme === 'dark') {
@@ -676,7 +712,6 @@
     V2.syncWalletChrome();
     V2.startNetworkHeartbeat();
 
-    // Wire fixed shell buttons
     const sidebarWalletBtn = document.getElementById('v2-sidebar-wallet-btn');
     if (sidebarWalletBtn) sidebarWalletBtn.addEventListener('click', V2.openWalletsModal);
 
@@ -700,37 +735,27 @@
     }
 
     document.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape' && modalBg && !modalBg.hidden) {
-        V2.closeModal();
-      }
+      if (ev.key === 'Escape' && modalBg && !modalBg.hidden) V2.closeModal();
     });
 
-    // PWA install prompt listener
     global.addEventListener('beforeinstallprompt', (ev) => {
       ev.preventDefault();
       V2.state.deferredInstallPrompt = ev;
     });
 
-    // Register uiv2 Service Worker
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/uiv2/sw.js', { scope: '/uiv2/' }).catch(() => {});
     }
 
-    // Hash change support
     global.addEventListener('hashchange', () => {
       const h = (global.location.hash || '').replace(/^#/, '');
-      if (h && V2.pages[h] && h !== V2.state.page) {
-        V2.navigate(h);
-      }
+      if (h && V2.pages[h] && h !== V2.state.page) V2.navigate(h);
     });
 
     const initialHash = (global.location.hash || '').replace(/^#/, '');
     V2.navigate(V2.pages[initialHash] ? initialHash : 'wallet');
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
-  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 })(window);
