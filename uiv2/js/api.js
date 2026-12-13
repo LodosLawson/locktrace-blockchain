@@ -210,14 +210,99 @@
   };
 
   /* ── Non-Custodial Client-Side ECDSA Signing (SECP256k1 + SHA-256 + Nonce) ── */
+  V2.unlockDeviceEnvelopeV4 = async function unlockDeviceEnvelopeV4(envelope) {
+    if (!envelope || typeof envelope !== 'string' || !envelope.startsWith('v4:')) return null;
+    if (typeof indexedDB === 'undefined' || !global.crypto || !global.crypto.subtle) return null;
+    const parts = envelope.split(':');
+    if (parts.length !== 3) return null;
+    const ivHex = parts[1];
+    const ctHex = parts[2];
+    if (ivHex.length !== 24 || ctHex.length < 32 || ctHex.length % 2 !== 0) return null;
+
+    const key = await new Promise((resolve, reject) => {
+      const req = indexedDB.open('locktrace_keystore_v4', 1);
+      req.onerror = () => reject(req.error || new Error('Keystore açılamadı'));
+      req.onsuccess = () => {
+        const db = req.result;
+        try {
+          if (!db.objectStoreNames.contains('keys')) { db.close(); resolve(null); return; }
+          const tx = db.transaction('keys', 'readonly');
+          const g = tx.objectStore('keys').get('device_aes_gcm_v4');
+          g.onsuccess = () => { db.close(); resolve(g.result || null); };
+          g.onerror = () => { db.close(); resolve(null); };
+        } catch (_e) { try { db.close(); } catch (_c) {} resolve(null); }
+      };
+    });
+    if (!key) return null;
+
+    const iv = new Uint8Array(12);
+    for (let i = 0; i < 12; i++) iv[i] = parseInt(ivHex.substr(i * 2, 2), 16);
+    const ct = new Uint8Array(ctHex.length / 2);
+    for (let i = 0; i < ct.length; i++) ct[i] = parseInt(ctHex.substr(i * 2, 2), 16);
+
+    const ptBuf = await global.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+    const ptView = new Uint8Array(ptBuf);
+    try {
+      return JSON.parse(new TextDecoder().decode(ptView));
+    } finally {
+      ptView.fill(0);
+    }
+  };
+
+  V2.resolvePrivateKey = async function resolvePrivateKey(w) {
+    if (!w) return '';
+    let priv = String(w.private_key || '').trim().replace(/^0x/i, '');
+    if (/^[0-9a-f]{64}$/i.test(priv)) return priv.toLowerCase();
+
+    if (w.deviceEncryptedEnvelope) {
+      try {
+        const sec = await V2.unlockDeviceEnvelopeV4(w.deviceEncryptedEnvelope);
+        if (sec) {
+          if (sec.private_key && /^[0-9a-f]{64}$/i.test(String(sec.private_key).trim().replace(/^0x/i, ''))) {
+            priv = String(sec.private_key).trim().replace(/^0x/i, '').toLowerCase();
+            w.private_key = priv;
+            return priv;
+          }
+          if (sec.mnemonic) {
+            const derived = V2.deriveWalletFromMnemonic(sec.mnemonic);
+            w.private_key = derived.private_key;
+            if (!w.public_key) w.public_key = derived.public_key;
+            return derived.private_key;
+          }
+        }
+      } catch (_e) { /* fallthrough */ }
+    }
+
+    if (w.mnemonic) {
+      try {
+        const derived = V2.deriveWalletFromMnemonic(w.mnemonic);
+        w.private_key = derived.private_key;
+        if (!w.public_key) w.public_key = derived.public_key;
+        return derived.private_key;
+      } catch (_e) { /* fallthrough */ }
+    }
+    return '';
+  };
+
+  V2.ensureHtml5Qrcode = function ensureHtml5Qrcode() {
+    if (typeof global.Html5Qrcode !== 'undefined') return Promise.resolve(global.Html5Qrcode);
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = '/vendor/html5-qrcode.min.js';
+      s.onload = () => resolve(global.Html5Qrcode);
+      s.onerror = () => reject(new Error('QR kamera modülü yüklenemedi.'));
+      document.head.appendChild(s);
+    });
+  };
+
   V2.signAction = async function signAction(canonicalPayload, requireNonce = true) {
     const w = V2.state.wallet;
     if (!w || !w.address) {
       throw new Error('Bu işlem için önce bir cüzdan bağlayın.');
     }
-    const privRaw = String(w.private_key || '').trim().replace(/^0x/i, '');
+    const privRaw = await V2.resolvePrivateKey(w);
     if (!privRaw || privRaw.length !== 64) {
-      throw new Error('İmzalama için cüzdanınızı 12 kelime veya özel anahtar ile UI v2 içinde içe aktarın.');
+      throw new Error('İmzalama anahtarı kilitli. Cüzdanınızı 12 kelime ile içe aktarın veya Pro Modda kilidini açın.');
     }
     if (!global.ethers || !global.ethers.SigningKey) {
       throw new Error('Kriptografik imzalama kütüphanesi yüklenemedi.');
@@ -331,6 +416,7 @@
         public_key: w.public_key || existing.public_key || '',
         private_key: w.private_key || existing.private_key || '',
         mnemonic: w.mnemonic || existing.mnemonic || '',
+        deviceEncryptedEnvelope: w.deviceEncryptedEnvelope || existing.deviceEncryptedEnvelope || '',
         label: w.label || w.name || existing.label || '',
         primary_bns: w.primary_bns || existing.primary_bns || '',
         vaultEncrypted: Boolean(w.vaultEncrypted || existing.vaultEncrypted)

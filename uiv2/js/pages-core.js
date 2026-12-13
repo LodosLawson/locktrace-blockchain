@@ -140,7 +140,7 @@
           const toAddr = tx.receiver || tx.recipient || tx.to || '';
           const tType = String(tx.tx_type || tx.type || 'transfer').toUpperCase();
           return `
-            <div class="v2-list-item">
+            <button type="button" class="v2-list-item clickable" data-open-tx="${V2.esc(tx.tx_hash || tx.hash || '')}" style="width:100%;text-align:left;">
               <div class="v2-row" style="min-width:0;">
                 <span class="v2-avatar"><span class="material-symbols-outlined">swap_horiz</span></span>
                 <div style="min-width:0;">
@@ -149,7 +149,7 @@
                 </div>
               </div>
               <div class="mono" style="font-weight:600;color:var(--v2-primary);white-space:nowrap;">${V2.esc(V2.fmtBct(tx.amount || 0))}</div>
-            </div>
+            </button>
           `;
         }).join('');
       }
@@ -249,7 +249,7 @@
             const color = isOut ? 'var(--v2-text)' : 'var(--v2-primary)';
             const tType = String(tx.tx_type || tx.type || 'transfer').toUpperCase();
             return `
-              <div class="v2-list-item">
+              <button type="button" class="v2-list-item clickable" data-open-tx="${V2.esc(tx.tx_hash || tx.hash || '')}" style="width:100%;text-align:left;">
                 <div class="v2-row" style="min-width:0;">
                   <span class="v2-avatar"><span class="material-symbols-outlined" style="color:${color};">${isOut ? 'north_east' : 'south_west'}</span></span>
                   <div style="min-width:0;">
@@ -258,7 +258,7 @@
                   </div>
                 </div>
                 <div class="mono" style="font-weight:600;color:${color};white-space:nowrap;">${sign}${V2.esc(V2.fmtBct(tx.amount || 0))}</div>
-              </div>
+              </button>
             `;
           }).join('');
         }
@@ -312,9 +312,19 @@
       ` : `
         <form class="v2-card v2-stack" id="v2-send-form">
           <div class="v2-field">
-            <label class="v2-label" for="v2-send-to">Alıcı (BCT Adresi veya isim.bct)</label>
+            <div class="v2-row between">
+              <label class="v2-label" for="v2-send-to">Alıcı (BCT Adresi veya isim.bct)</label>
+              <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-qr-scan-btn">
+                <span class="material-symbols-outlined" style="font-size:15px;">qr_code_scanner</span>
+                <span>QR Tara</span>
+              </button>
+            </div>
             <input class="v2-input mono" id="v2-send-to" type="text" placeholder="BCT... veya ornek.bct" required autocomplete="off">
             <div id="v2-send-resolved" style="font-size:12px;color:var(--v2-primary);" hidden></div>
+            <div id="v2-qr-box" class="v2-card compact v2-stack" hidden>
+              <div id="v2-qr-reader" style="width:100%;border-radius:12px;overflow:hidden;"></div>
+              <button type="button" class="v2-btn v2-btn-ghost xs" id="v2-qr-stop-btn">Kamerayı Kapat</button>
+            </div>
           </div>
 
           <div class="v2-field">
@@ -350,6 +360,62 @@
     const resolvedEl = container.querySelector('#v2-send-resolved');
     const amtInput = container.querySelector('#v2-send-amt');
     let resolvedAddr = '';
+    let qrScanner = null;
+
+    const stopQr = async () => {
+      const box = container.querySelector('#v2-qr-box');
+      if (qrScanner) {
+        try { await qrScanner.stop(); } catch (_e) {}
+        try { qrScanner.clear(); } catch (_e) {}
+        qrScanner = null;
+      }
+      if (box) box.hidden = true;
+    };
+
+    const scanBtn = container.querySelector('#v2-qr-scan-btn');
+    const stopBtn = container.querySelector('#v2-qr-stop-btn');
+    if (stopBtn) stopBtn.addEventListener('click', stopQr);
+    if (scanBtn) {
+      scanBtn.addEventListener('click', async () => {
+        const box = container.querySelector('#v2-qr-box');
+        if (!box.hidden) { await stopQr(); return; }
+        scanBtn.disabled = true;
+        try {
+          const Html5QrcodeCls = await V2.ensureHtml5Qrcode();
+          box.hidden = false;
+          qrScanner = new Html5QrcodeCls('v2-qr-reader');
+          await qrScanner.start(
+            { facingMode: 'environment' },
+            { fps: 10, qrbox: { width: 210, height: 210 } },
+            async (decoded) => {
+              const raw = String(decoded || '').trim();
+              let addr = raw;
+              let reqAmt = '';
+              if (/^locktrace:/i.test(raw)) {
+                const body = raw.replace(/^locktrace:/i, '');
+                const parts = body.split('?');
+                addr = parts[0].trim();
+                if (parts[1]) {
+                  const sp = new URLSearchParams(parts[1]);
+                  reqAmt = sp.get('amount') || '';
+                }
+              }
+              toInput.value = addr;
+              if (reqAmt && Number(reqAmt) > 0) amtInput.value = reqAmt;
+              await stopQr();
+              V2.toast('QR kod okundu!');
+              resolveTarget().catch(() => {});
+            },
+            () => {}
+          );
+        } catch (err) {
+          V2.toast(err.message || 'Kamera başlatılamadı', true);
+          await stopQr();
+        } finally {
+          scanBtn.disabled = false;
+        }
+      });
+    }
 
     const resolveTarget = async () => {
       const val = toInput.value.trim();

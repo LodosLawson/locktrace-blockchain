@@ -61,37 +61,144 @@
     }
   };
 
-  /* ── Receive Modal ── */
+  /* ── Receive Modal (Live QR Code + Optional Payment Request Amount) ── */
   V2.openReceiveModal = function openReceiveModal() {
     const w = V2.state.wallet;
     if (!w) {
       V2.navigate('create-wallet');
       return;
     }
-    V2.openModal('BCT Al', `
-      <div class="v2-stack">
-        <p class="v2-page-sub" style="margin:0;">Bu adresi paylaşarak LockTrace (BCT) alabilirsiniz.</p>
+    const buildQrUrl = (data) =>
+      'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=' + encodeURIComponent(data);
+
+    V2.openModal('BCT Al (QR Kod)', `
+      <div class="v2-stack" style="align-items:center;">
+        <div class="v2-qr-frame">
+          <img id="v2-recv-qr-img" src="${V2.esc(buildQrUrl(w.address))}" alt="BCT QR Kod" width="210" height="210">
+        </div>
+        <div class="v2-field" style="width:100%;">
+          <label class="v2-label" for="v2-recv-req-amt">Ödeme Tutarı Ekle (İsteğe Bağlı BCT)</label>
+          <input class="v2-input mono" id="v2-recv-req-amt" type="number" step="any" min="0" placeholder="Örn: 25">
+        </div>
         ${w.primary_bns ? `
-          <div class="v2-list-item">
+          <div class="v2-list-item" style="width:100%;">
             <div>
-              <div style="font-size:12px;color:var(--v2-text-muted);">BNS Adınız</div>
+              <div style="font-size:11.5px;color:var(--v2-text-muted);">BNS Adınız</div>
               <div class="mono" style="font-weight:700;color:var(--v2-primary);">${V2.esc(w.primary_bns)}</div>
             </div>
             <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(w.primary_bns)}">Kopyala</button>
           </div>
         ` : ''}
-        <div class="v2-list-item" style="align-items:flex-start;">
+        <div class="v2-list-item" style="width:100%;align-items:flex-start;">
           <div style="min-width:0;">
-            <div style="font-size:12px;color:var(--v2-text-muted);">Cüzdan Adresi</div>
-            <div class="mono" style="font-size:13px;word-break:break-all;margin-top:4px;">${V2.esc(w.address)}</div>
+            <div style="font-size:11.5px;color:var(--v2-text-muted);">Cüzdan Adresi</div>
+            <div class="mono" style="font-size:12px;word-break:break-all;margin-top:3px;">${V2.esc(w.address)}</div>
           </div>
         </div>
-        <button type="button" class="v2-btn v2-btn-primary block" data-copy="${V2.esc(w.address)}">
-          <span class="material-symbols-outlined">content_copy</span>
-          <span>Adresi Kopyala</span>
-        </button>
+        <div class="v2-grid-2" style="width:100%;">
+          <button type="button" class="v2-btn v2-btn-primary sm" data-copy="${V2.esc(w.address)}">
+            <span class="material-symbols-outlined">content_copy</span>
+            <span>Adresi Kopyala</span>
+          </button>
+          <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-recv-share-btn">
+            <span class="material-symbols-outlined">share</span>
+            <span>Paylaş</span>
+          </button>
+        </div>
       </div>
     `);
+
+    const amtInp = document.getElementById('v2-recv-req-amt');
+    const qrImg = document.getElementById('v2-recv-qr-img');
+    if (amtInp && qrImg) {
+      amtInp.addEventListener('input', () => {
+        const val = Number(amtInp.value);
+        const payload = (Number.isFinite(val) && val > 0)
+          ? `locktrace:${w.address}?amount=${val}`
+          : w.address;
+        qrImg.src = buildQrUrl(payload);
+      });
+    }
+    const shareBtn = document.getElementById('v2-recv-share-btn');
+    if (shareBtn) {
+      shareBtn.addEventListener('click', async () => {
+        if (navigator.share) {
+          try { await navigator.share({ title: 'LockTrace (BCT) Adresim', text: w.address }); return; } catch (_e) {}
+        }
+        V2.copyText(w.address, 'Adres panoya kopyalandı');
+      });
+    }
+  };
+
+  /* ── Shared Transaction Detail & SPV Merkle Verification Modal ── */
+  V2.openTxModal = async function openTxModal(txHash) {
+    if (!txHash) return;
+    V2.openModal('İşlem Detayı', V2.skeletonRows(3));
+    try {
+      const r = await V2.apiGet('/api/v1/explorer/tx/' + encodeURIComponent(txHash));
+      const t = r.data || r;
+      const toAddr = t.receiver || t.recipient || t.to || '';
+      modalBody().innerHTML = `
+        <div class="v2-stack">
+          <div class="v2-row between wrap">
+            <span class="v2-chip ok">${V2.esc(String(t.tx_type || t.type || 'transfer').toUpperCase())}</span>
+            <span class="v2-chip">${V2.esc(t.status || 'confirmed')} · ${V2.esc(t.confirmations ?? 0)} onay</span>
+          </div>
+          <div class="v2-grid-2">
+            <div class="v2-stat"><span class="v2-stat-lbl">Tutar</span><span class="v2-stat-val mono" style="color:var(--v2-primary);">${V2.esc(V2.fmtBct(t.amount || 0))}</span></div>
+            <div class="v2-stat"><span class="v2-stat-lbl">Ağ Ücreti</span><span class="v2-stat-val mono">${V2.esc(V2.fmtBct(t.fee || 0))}</span></div>
+          </div>
+          <div class="v2-list-item">
+            <div style="min-width:0;">
+              <div style="font-size:11px;color:var(--v2-text-muted);">Gönderen</div>
+              <div class="mono" style="font-size:12px;word-break:break-all;">${V2.esc(t.sender || '—')}</div>
+            </div>
+            ${t.sender ? `<button type="button" class="v2-btn v2-btn-ghost xs" data-open-profile="${V2.esc(t.sender)}">Profil</button>` : ''}
+          </div>
+          <div class="v2-list-item">
+            <div style="min-width:0;">
+              <div style="font-size:11px;color:var(--v2-text-muted);">Alıcı</div>
+              <div class="mono" style="font-size:12px;word-break:break-all;">${V2.esc(toAddr || '—')}</div>
+            </div>
+            ${toAddr ? `<button type="button" class="v2-btn v2-btn-ghost xs" data-open-profile="${V2.esc(toAddr)}">Profil</button>` : ''}
+          </div>
+          <div class="v2-list-item">
+            <span style="font-size:12px;color:var(--v2-text-muted);">Blok &amp; Zaman</span>
+            <span class="mono" style="font-size:12px;">#${V2.esc(t.block_index ?? 'Mempool')} · ${V2.esc(V2.timeAgo(t.timestamp))}</span>
+          </div>
+          <div class="v2-list-item">
+            <div style="min-width:0;">
+              <div style="font-size:11px;color:var(--v2-text-muted);">Tx Hash</div>
+              <div class="mono" style="font-size:11px;word-break:break-all;">${V2.esc(t.tx_hash || txHash)}</div>
+            </div>
+            <button type="button" class="v2-btn v2-btn-ghost xs" data-copy="${V2.esc(t.tx_hash || txHash)}">Kopyala</button>
+          </div>
+          <button type="button" class="v2-btn v2-btn-secondary sm block" id="v2-tx-merkle-btn">
+            <span class="material-symbols-outlined">verified</span>
+            <span>SPV Merkle Kanıtını Doğrula</span>
+          </button>
+          <div id="v2-tx-merkle-out" hidden></div>
+        </div>
+      `;
+      const mb = document.getElementById('v2-tx-merkle-btn');
+      if (mb) {
+        mb.addEventListener('click', async () => {
+          mb.disabled = true;
+          const out = document.getElementById('v2-tx-merkle-out');
+          try {
+            const mr = await V2.apiGet('/api/v1/explorer/merkle-proof/' + encodeURIComponent(txHash));
+            const md = mr.data || mr;
+            out.hidden = false;
+            out.innerHTML = `<div class="v2-list-item"><span style="font-size:12px;">Merkle Kanıtı</span><span class="v2-chip ${md.verified ? 'ok' : 'err'}">${md.verified ? 'DOĞRULANDI (Blok #' + md.block_index + ')' : 'GEÇERSİZ'}</span></div>`;
+          } catch (err) {
+            out.hidden = false;
+            out.innerHTML = `<div class="v2-list-item"><span style="font-size:12px;color:var(--v2-error);">${V2.esc(err.message || 'Kanıt alınamadı')}</span></div>`;
+          } finally { mb.disabled = false; }
+        });
+      }
+    } catch (_e) {
+      modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">İşlem detayı alınamadı.</div></div>`;
+    }
   };
 
   /* ── Multi-Wallet Switcher Modal ── */
@@ -172,22 +279,50 @@
         const res = await V2.apiGet('/api/v1/space/post/' + encodeURIComponent(postId), { force: true, ttl: 0 });
         const p = res.data || res.post || res;
         const comments = Array.isArray(p.comments) ? p.comments : [];
+        const likers = Array.isArray(p.likers_details) ? p.likers_details : [];
         const w = V2.state.wallet;
         modalBody().innerHTML = `
           <div class="v2-stack">
             <div class="v2-card compact v2-stack">
               <div class="v2-row between">
-                <div>
-                  <div style="font-weight:600;font-size:14px;">${V2.esc(p.author_bns || V2.shortAddr(p.author || p.address))}</div>
-                  <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
-                </div>
+                <button type="button" class="v2-row" data-open-profile="${V2.esc(p.author || p.address || '')}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;">
+                  <span class="v2-avatar" style="width:34px;height:34px;">
+                    ${p.author_avatar && p.author_avatar.image_url ? `<img src="${V2.esc(p.author_avatar.image_url)}" alt="">` : `<span class="material-symbols-outlined">person</span>`}
+                  </span>
+                  <div>
+                    <div style="font-weight:600;font-size:13.5px;">${V2.esc(p.author_bns || V2.shortAddr(p.author || p.address))}</div>
+                    <div style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
+                  </div>
+                </button>
                 <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-modal-like-btn">
                   <span class="material-symbols-outlined" style="font-size:15px;">favorite</span>
-                  <span>${V2.esc(p.likes_count ?? p.likes ?? 0)}</span>
+                  <span>${V2.esc(likers.length || p.likes_count || (Array.isArray(p.likes) ? p.likes.length : 0))}</span>
                 </button>
               </div>
               <div class="v2-post-body">${V2.esc(p.content || p.text || '')}</div>
             </div>
+
+            ${likers.length ? `
+              <details class="v2-details">
+                <summary><span>Beğenenler (${likers.length}) — Profili Gör</span><span class="material-symbols-outlined">expand_more</span></summary>
+                <div class="v2-details-body v2-stack">
+                  ${likers.slice(0, 30).map((lk) => `
+                    <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(lk.address)}" style="width:100%;text-align:left;">
+                      <div class="v2-row">
+                        <span class="v2-avatar" style="width:30px;height:30px;">
+                          ${lk.avatar && lk.avatar.image_url ? `<img src="${V2.esc(lk.avatar.image_url)}" alt="">` : `<span class="material-symbols-outlined" style="font-size:16px;">person</span>`}
+                        </span>
+                        <div>
+                          <div style="font-weight:600;font-size:13px;">${V2.esc(lk.bns_name || V2.shortAddr(lk.address))}</div>
+                          <div class="mono" style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(lk.address, 8, 6))}</div>
+                        </div>
+                      </div>
+                      <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);">chevron_right</span>
+                    </button>
+                  `).join('')}
+                </div>
+              </details>
+            ` : ''}
 
             ${w ? `
               <form class="v2-row" id="v2-modal-comment-form">
@@ -201,8 +336,10 @@
               ? `<div class="v2-empty"><div class="v2-empty-desc">Henüz yorum yapılmamış.</div></div>`
               : comments.map((c) => `
                   <div class="v2-list-item" style="align-items:flex-start;">
-                    <div>
-                      <div style="font-weight:600;font-size:13px;">${V2.esc(c.author_bns || V2.shortAddr(c.commenter || c.author || c.address))}</div>
+                    <div style="min-width:0;">
+                      <button type="button" data-open-profile="${V2.esc(c.commenter || c.author || c.address || '')}" style="background:none;border:none;color:var(--v2-primary);font-weight:600;font-size:13px;cursor:pointer;padding:0;">
+                        ${V2.esc(c.commenter_bns || c.author_bns || V2.shortAddr(c.commenter || c.author || c.address))}
+                      </button>
                       <div style="font-size:13px;color:var(--v2-text-secondary);margin-top:2px;">${V2.esc(c.content || c.text || '')}</div>
                     </div>
                     <span style="font-size:11px;color:var(--v2-text-muted);white-space:nowrap;">${V2.esc(V2.timeAgo(c.timestamp || c.created_at))}</span>
@@ -303,20 +440,44 @@
             </div>
 
             <details class="v2-details">
-              <summary><span>Takipçiler (${followers.length})</span><span class="material-symbols-outlined">expand_more</span></summary>
+              <summary><span>Takipçiler (${followers.length}) — Profile Git</span><span class="material-symbols-outlined">expand_more</span></summary>
               <div class="v2-details-body v2-stack">
                 ${!followers.length
                   ? `<div style="font-size:13px;color:var(--v2-text-muted);">Henüz takipçi yok.</div>`
-                  : followers.slice(0, 30).map((f) => `<div class="mono" style="font-size:12px;">${V2.esc(typeof f === 'string' ? f : (f.primary_bns || f.address || ''))}</div>`).join('')}
+                  : followers.slice(0, 30).map((f) => {
+                      const fAddr = typeof f === 'string' ? f : (f.address || '');
+                      const fName = typeof f === 'string' ? V2.shortAddr(f) : (f.primary_bns || f.bns_name || V2.shortAddr(fAddr));
+                      return `
+                        <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(fAddr)}" style="width:100%;text-align:left;">
+                          <div class="v2-row">
+                            <span class="v2-avatar" style="width:28px;height:28px;"><span class="material-symbols-outlined" style="font-size:15px;">person</span></span>
+                            <span class="mono" style="font-size:12.5px;font-weight:600;">${V2.esc(fName)}</span>
+                          </div>
+                          <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);">chevron_right</span>
+                        </button>
+                      `;
+                    }).join('')}
               </div>
             </details>
 
             <details class="v2-details">
-              <summary><span>Takip Edilenler (${following.length})</span><span class="material-symbols-outlined">expand_more</span></summary>
+              <summary><span>Takip Edilenler (${following.length}) — Profile Git</span><span class="material-symbols-outlined">expand_more</span></summary>
               <div class="v2-details-body v2-stack">
                 ${!following.length
                   ? `<div style="font-size:13px;color:var(--v2-text-muted);">Henüz kimse takip edilmiyor.</div>`
-                  : following.slice(0, 30).map((f) => `<div class="mono" style="font-size:12px;">${V2.esc(typeof f === 'string' ? f : (f.primary_bns || f.address || ''))}</div>`).join('')}
+                  : following.slice(0, 30).map((f) => {
+                      const fAddr = typeof f === 'string' ? f : (f.address || '');
+                      const fName = typeof f === 'string' ? V2.shortAddr(f) : (f.primary_bns || f.bns_name || V2.shortAddr(fAddr));
+                      return `
+                        <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(fAddr)}" style="width:100%;text-align:left;">
+                          <div class="v2-row">
+                            <span class="v2-avatar" style="width:28px;height:28px;"><span class="material-symbols-outlined" style="font-size:15px;">person</span></span>
+                            <span class="mono" style="font-size:12.5px;font-weight:600;">${V2.esc(fName)}</span>
+                          </div>
+                          <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);">chevron_right</span>
+                        </button>
+                      `;
+                    }).join('')}
               </div>
             </details>
           </div>
@@ -410,6 +571,20 @@
       V2.removeWallet(remW.getAttribute('data-remove-wallet'));
       V2.openWalletsModal();
       V2.toast('Cüzdan listeden kaldırıldı');
+      return;
+    }
+
+    const txEl = ev.target.closest('[data-open-tx]');
+    if (txEl) {
+      ev.preventDefault();
+      V2.openTxModal(txEl.getAttribute('data-open-tx'));
+      return;
+    }
+
+    const profEl = ev.target.closest('[data-open-profile]');
+    if (profEl) {
+      ev.preventDefault();
+      V2.openProfileModal(profEl.getAttribute('data-open-profile'));
     }
   });
 

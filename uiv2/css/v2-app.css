@@ -335,7 +335,7 @@ html, body {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   align-items: center;
-  padding: 0 6px;
+  padding: 0 8px;
 }
 
 .v2-bottom-btn {
@@ -343,17 +343,31 @@ html, body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   border: none;
   background: transparent;
   color: var(--v2-text-muted);
   font-family: var(--v2-font-sans);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 500;
-  padding: 6px 4px;
-  border-radius: 12px;
+  padding: 4px 2px;
+  border-radius: 14px;
   cursor: pointer;
-  transition: color var(--v2-ease-fast);
+  transition: color var(--v2-ease-fast), transform var(--v2-ease-fast);
+}
+
+.v2-bottom-btn:active {
+  transform: scale(0.94);
+}
+
+.v2-bnav-ico {
+  width: 42px;
+  height: 28px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background var(--v2-ease-fast);
 }
 
 .v2-bottom-btn.active {
@@ -361,8 +375,46 @@ html, body {
   font-weight: 600;
 }
 
+.v2-bottom-btn.active .v2-bnav-ico {
+  background: var(--v2-primary-tint);
+}
+
 .v2-bottom-btn.active .material-symbols-outlined {
   font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+}
+
+.v2-bottom-center {
+  position: relative;
+  color: var(--v2-primary);
+  font-weight: 600;
+}
+
+.v2-bnav-fab {
+  width: 44px;
+  height: 32px;
+  border-radius: 9999px;
+  background: var(--v2-primary-container);
+  color: var(--v2-on-primary-container);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);
+}
+
+.v2-qr-frame {
+  padding: 12px;
+  border-radius: 20px;
+  background: #ffffff;
+  border: 1px solid var(--v2-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--v2-shadow-sm);
+}
+
+.v2-qr-frame img {
+  display: block;
+  border-radius: 8px;
 }
 
 /* ── Typography & Page Header ── */
