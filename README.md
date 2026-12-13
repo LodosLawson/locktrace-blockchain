@@ -259,7 +259,7 @@ curl -s "https://locktrace.space/api/v1/health"
   "data": {
     "status": "healthy",
     "network": "mainnet",
-    "version": "2.36.0",
+    "version": "2.36.1",
     "chain_valid": true,
     "consensus": "pow-v2-merkle-quorum",
     "storage_engine": "sqlite-wal",
@@ -332,7 +332,7 @@ curl -s "https://locktrace.space/api/v1/validator/telemetry/BCT3fec00e39c728050c
       "last_seen_seconds_ago": 0,
       "is_online": true,
       "hashrate_hs": 59369.73,
-      "version": "2.36.0"
+      "version": "2.36.1"
     },
     "blocks_produced": 139,
     "rewards_earned": 157.6394503
@@ -674,6 +674,13 @@ MIT License. Built for decentralization, transparency, and sovereign peer-to-pee
 - **Frontend XSS Defense, Nginx & Stitch Day/Night Theme Suite (`frontend/`, `templates/`, `deploy/nginx_ssl.conf`):**
   - **Stitch Night/Day Theme across Web, Pro Mobile & Simple Mode:** Full Day/Light & Night/Dark Stitch theme engine with desktop top-bar toggle, Pro Mode Preferences & PWA settings toggle, Simple Mode frame/header/glass-solid bottom nav contrast overrides, and Day/Night adaptation for toast popups, notification drawer, and modals.
   - Replaced inline `onclick` `esc()`/`escapeHtml()` sinks with `sanitizeJsAttr()`, validated `basescan_tx_url` (`https://basescan.org/tx/0x...`), `/avatars/` image paths, and `#RRGGBB` hex colors, added `server_tokens off` + HSTS `preload` in `nginx_ssl.conf`, synced pinned CSP/SRI hashes, and verified **58/58 automated local security & consensus tests passing**.
+
+### v2.36.1 Release: VPS Edge Security Hardening, Single-Layer CSP & Solvency Audit Parity
+- **Edge Proxy & Network Hardening (`deploy/nginx_ssl.conf`, VPS Fail2ban, `core/blockchain.py`):**
+  - Added HTTPS port 443 `default_server` catch-all (`return 444;`) to immediately drop direct-IP and unknown-`Host` TLS probes.
+  - Eliminated duplicate upstream Flask security/CSP headers via `proxy_hide_header` so Nginx serves a single authoritative, consistent security header & CSP layer (`frame-src` included).
+  - Enabled Fail2ban `nginx-limit-req` and `nginx-botsearch` jails alongside `sshd`, removed co-hosted paused site isolation risk, deduplicated `BCT_CORS_ORIGINS`, and updated Genesis validator node endpoint from raw IP to `https://locktrace.space`.
+  - Documented early-mainnet Block `#476` → `#1098` historical `bns_accept_offer` solvency audit trail in `docs/SOLVENCY_ANOMALY_NOTE.md` while preserving immutable mainnet determinism.
 
 ### v2.36.0 Release: Full English UI/API Standardization, Validator APR Fix & Protocol Parity
 - **Protocol & Tokenomics Parity (`core/blockchain.py`, `config.py`, `docs/`, `frontend/`):**

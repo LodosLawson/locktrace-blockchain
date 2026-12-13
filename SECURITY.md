@@ -6,8 +6,8 @@ The following versions of LockTrace are actively supported with security patches
 
 | Version | Supported          | Status |
 | ------- | ------------------ | ------ |
-| 2.36.x (v2.36.0+) | :white_check_mark: | **Current Active Mainnet Release** (Full English UI/API Parity, 40% Validator APR Fix, 24h Staking Unbonding, Multi-RPC Bridge Quorum) |
-| 2.26.x - 2.35.x | :white_check_mark: | Supported (Upgrade Recommended to v2.36.0) |
+| 2.36.x (v2.36.1+) | :white_check_mark: | **Current Active Mainnet Release** (VPS/Nginx Edge Hardening, Fail2ban Nginx Jails, Single-Layer CSP, Full English UI/API Parity) |
+| 2.26.x - 2.35.x | :white_check_mark: | Supported (Upgrade Recommended to v2.36.1) |
 | 2.24.x  | :white_check_mark: | Supported (Upgrade Recommended to v2.25.0) |
 | 2.10.x  | :white_check_mark: | Legacy Consensus Supported |
 | < 2.10.0 | :x:                | Deprecated (Upgrade Mandatory) |
