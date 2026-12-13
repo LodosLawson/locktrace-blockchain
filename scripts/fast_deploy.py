@@ -245,6 +245,7 @@ sudo install -m 644 /opt/blockchaint/frontend/index.html /var/www/locktrace/inde
 sudo install -m 644 /opt/blockchaint/frontend/sw.js /var/www/locktrace/sw.js
 sudo install -m 644 /opt/blockchaint/frontend/integrity.json /var/www/locktrace/integrity.json
 if [ -f /opt/blockchaint/frontend/node_integrity.json ]; then
+    sudo rm -f /var/www/locktrace/node_integrity.json
     sudo install -m 644 /opt/blockchaint/frontend/node_integrity.json /var/www/locktrace/node_integrity.json
 fi
 sudo chown -R root:root /var/www/locktrace /opt/blockchaint/frontend /opt/blockchaint/templates
