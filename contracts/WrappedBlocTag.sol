@@ -99,35 +99,19 @@ contract WrappedBlocTag is Context, IERC20Metadata, Ownable2Step {
     mapping(address => uint256) private _balances;
     mapping(address => mapping(address => uint256)) private _allowances;
 
-    // ── Separation of Duties, Multi-Relayer Quorum & On-Chain Rate Limits ───
-    // Requires M-of-N distinct currently-active relayers (recommended 2-of-3 across separate hosts),
-    // enforces on-chain per-tx & daily mint caps with a 24h timelock on limit increases,
-    // and supports a guardian mint-only pause (transfers and burnToBridge remain unstoppable).
+    // ── Separation of Duties & Multi-Relayer Quorum Consensus ────────────────
+    // Eliminates single-key compromise risk without imposing artificial volume limits.
+    // When requiredApprovals == 1, a single authorized relayer executes the mint immediately.
+    // When requiredApprovals > 1 (M-of-N mode), M distinct currently-active relayers must attest
+    // to the exact same (to, amount, canonicalL1TxHash) payload before tokens are minted.
     mapping(address => bool) public isBridgeRelayer;
-    mapping(address => uint256) public relayerEpoch; // D10: invalidates prior votes if a relayer is revoked & re-added
     uint256 public activeRelayerCount;
     uint256 public requiredApprovals;
-
-    // On-chain mint circuit breakers (24h timelocked increases)
-    uint256 public maxMintPerTx = 5_000 * 10 ** 18;
-    uint256 public dailyMintLimit = 50_000 * 10 ** 18;
-    uint256 public mintedInCurrentDay;
-    uint256 public currentMintDay;
-
-    uint256 public constant LIMIT_TIMELOCK_DELAY = 24 hours;
-    uint256 public pendingMaxMintPerTx;
-    uint256 public pendingDailyMintLimit;
-    uint256 public pendingLimitsReadyAt;
-
-    // Guardian mint-only circuit breaker (NEVER blocks transfer() or burnToBridge())
-    address public guardian;
-    bool public mintPaused;
 
     // Tracks M-of-N relayer approvals per deterministic bridge payload hash:
     // payloadHash = keccak256(abi.encode(to, amount, canonicalL1TxHash))
     mapping(bytes32 => uint256) public payloadApprovalCount;
     mapping(bytes32 => mapping(address => bool)) public hasRelayerApproved;
-    mapping(bytes32 => mapping(address => uint256)) public relayerApprovalEpoch;
     mapping(bytes32 => address[]) private _payloadApprovers;
 
     // ── Future-Proof Layer-1 Address Format Validation Mode ──────────────────
@@ -148,10 +132,6 @@ contract WrappedBlocTag is Context, IERC20Metadata, Ownable2Step {
         uint256 requiredApprovals
     );
     event StrictL1AddressCheckSet(bool strict);
-    event GuardianUpdated(address indexed oldGuardian, address indexed newGuardian);
-    event MintPauseChanged(bool paused, address indexed actor);
-    event MintLimitsProposed(uint256 newMaxMintPerTx, uint256 newDailyMintLimit, uint256 readyAt);
-    event MintLimitsUpdated(uint256 maxMintPerTx, uint256 dailyMintLimit);
 
     /**
      * @dev Note on indexing: `recipient` and `sender` are indexed for fast topic filtering.
@@ -171,43 +151,17 @@ contract WrappedBlocTag is Context, IERC20Metadata, Ownable2Step {
         _;
     }
 
-    modifier onlyOwnerOrGuardian() {
-        require(
-            _msgSender() == owner() || (_msgSender() == guardian && guardian != address(0)),
-            "wBCT: Caller is neither owner nor guardian"
-        );
-        _;
-    }
-
     /**
-     * @notice Initializes the Wrapped BlocTag contract with M-of-N multi-relayer quorum (recommended 2-of-3).
-     * @param initialRelayers Array of distinct initial bridge relayer addresses (at least 2 recommended).
-     * @param initialQuorum Minimum number of distinct relayer approvals required per mint (min 2 when >=2 relayers).
-     * @param initialGuardian Guardian address authorized to trigger emergency mint-only pause.
+     * @notice Initializes the Wrapped BlocTag contract.
+     * @param initialRelayer The address of the initial automated bridge relayer bot.
      */
-    constructor(
-        address[] memory initialRelayers,
-        uint256 initialQuorum,
-        address initialGuardian
-    ) Ownable2Step(_msgSender()) {
-        require(initialRelayers.length >= 2 && initialRelayers.length <= MAX_RELAYERS, "wBCT: Require 2..MAX_RELAYERS initial relayers");
-        require(initialQuorum >= 2 && initialQuorum <= initialRelayers.length, "wBCT: Quorum must be >= 2 and <= relayer count");
-        require(initialGuardian != address(0), "wBCT: Guardian cannot be zero address");
-
-        for (uint256 i = 0; i < initialRelayers.length; i++) {
-            address r = initialRelayers[i];
-            require(r != address(0), "wBCT: Relayer cannot be zero address");
-            require(!isBridgeRelayer[r], "wBCT: Duplicate initial relayer");
-            isBridgeRelayer[r] = true;
-            relayerEpoch[r] = 1;
-            activeRelayerCount += 1;
-            emit BridgeRelayerSet(r, true, activeRelayerCount);
-        }
-        requiredApprovals = initialQuorum;
-        guardian = initialGuardian;
-        currentMintDay = block.timestamp / 1 days;
-        emit RequiredApprovalsUpdated(0, initialQuorum);
-        emit GuardianUpdated(address(0), initialGuardian);
+    constructor(address initialRelayer) Ownable2Step(_msgSender()) {
+        require(initialRelayer != address(0), "wBCT: Initial relayer cannot be zero address");
+        isBridgeRelayer[initialRelayer] = true;
+        activeRelayerCount = 1;
+        requiredApprovals = 1;
+        emit BridgeRelayerSet(initialRelayer, true, 1);
+        emit RequiredApprovalsUpdated(0, 1);
     }
 
     // ── ERC20 Metadata ───────────────────────────────────────────────────────
@@ -297,11 +251,9 @@ contract WrappedBlocTag is Context, IERC20Metadata, Ownable2Step {
         uint256 amount,
         string calldata locktraceTxHash
     ) external onlyBridgeRelayer {
-        require(!mintPaused, "wBCT: Bridge minting is paused");
         require(to != address(0), "wBCT: Cannot mint to zero address");
         require(to != address(this), "wBCT: Cannot mint to token contract");
         require(amount > 0, "wBCT: Amount must be greater than zero");
-        require(amount <= maxMintPerTx, "wBCT: Amount exceeds on-chain maxMintPerTx");
         require(bytes(locktraceTxHash).length > 0, "wBCT: Empty L1 transaction hash");
 
         bytes32 canonicalHash = _canonicalizeTxHash(locktraceTxHash);
@@ -309,47 +261,25 @@ contract WrappedBlocTag is Context, IERC20Metadata, Ownable2Step {
         require(_totalSupply + amount <= MAX_SUPPLY, "wBCT: Max supply exceeded");
 
         bytes32 payloadHash = keccak256(abi.encode(to, amount, canonicalHash));
-        uint256 callerEpoch = relayerEpoch[_msgSender()];
-        bool alreadyApproved = (
-            hasRelayerApproved[payloadHash][_msgSender()]
-            && relayerApprovalEpoch[payloadHash][_msgSender()] == callerEpoch
-        );
-        if (!alreadyApproved) {
-            if (!hasRelayerApproved[payloadHash][_msgSender()]) {
-                hasRelayerApproved[payloadHash][_msgSender()] = true;
-                _payloadApprovers[payloadHash].push(_msgSender());
-            }
-            relayerApprovalEpoch[payloadHash][_msgSender()] = callerEpoch;
-        }
+        require(!hasRelayerApproved[payloadHash][_msgSender()], "wBCT: Relayer already attested this L1 tx");
 
-        // Count only currently-active relayers whose vote belongs to their current epoch (D10 fix)
+        hasRelayerApproved[payloadHash][_msgSender()] = true;
+        _payloadApprovers[payloadHash].push(_msgSender());
+
+        // Count only currently-active authorized relayers (invalidates stale votes from revoked relayers)
         address[] storage approvers = _payloadApprovers[payloadHash];
         uint256 len = approvers.length;
         uint256 activeApprovals = 0;
         for (uint256 i = 0; i < len; i++) {
-            address appr = approvers[i];
-            if (isBridgeRelayer[appr] && relayerApprovalEpoch[payloadHash][appr] == relayerEpoch[appr]) {
+            if (isBridgeRelayer[approvers[i]]) {
                 activeApprovals += 1;
             }
         }
         payloadApprovalCount[payloadHash] = activeApprovals;
 
-        // If relayer already approved in current epoch, allow call only when quorum is now met
-        if (alreadyApproved) {
-            require(activeApprovals >= requiredApprovals, "wBCT: Relayer already attested this L1 tx");
-        } else {
-            emit BridgeMintAttested(canonicalHash, _msgSender(), to, amount, activeApprovals, requiredApprovals);
-        }
+        emit BridgeMintAttested(canonicalHash, _msgSender(), to, amount, activeApprovals, requiredApprovals);
 
         if (activeApprovals >= requiredApprovals) {
-            uint256 today = block.timestamp / 1 days;
-            if (today > currentMintDay) {
-                currentMintDay = today;
-                mintedInCurrentDay = 0;
-            }
-            require(mintedInCurrentDay + amount <= dailyMintLimit, "wBCT: On-chain dailyMintLimit exceeded");
-            mintedInCurrentDay += amount;
-
             processedL1TxHashes[canonicalHash] = true;
             delete _payloadApprovers[payloadHash];
             _mint(to, amount);
@@ -419,11 +349,8 @@ contract WrappedBlocTag is Context, IERC20Metadata, Ownable2Step {
         isBridgeRelayer[relayer] = active;
         if (active) {
             require(activeRelayerCount < MAX_RELAYERS, "wBCT: Maximum relayer limit reached");
-            relayerEpoch[relayer] += 1;
             activeRelayerCount += 1;
         } else {
-            // Bump epoch on revocation so prior votes cannot resurrect if re-added later (D10)
-            relayerEpoch[relayer] += 1;
             activeRelayerCount -= 1;
             if (activeRelayerCount > 0 && requiredApprovals > activeRelayerCount) {
                 uint256 oldQuorum = requiredApprovals;
@@ -436,62 +363,13 @@ contract WrappedBlocTag is Context, IERC20Metadata, Ownable2Step {
 
     /**
      * @notice Configures the M-of-N multi-relayer quorum required to execute a bridge mint.
-     * @param newQuorum Number of distinct authorized relayers required (>= 2 when >= 2 active relayers).
+     * @param newQuorum Number of distinct authorized relayers required (1 <= newQuorum <= activeRelayerCount).
      */
     function setRequiredApprovals(uint256 newQuorum) external onlyOwner {
-        uint256 minQ = activeRelayerCount >= 2 ? 2 : 1;
-        require(newQuorum >= minQ && newQuorum <= activeRelayerCount, "wBCT: Invalid quorum threshold");
+        require(newQuorum >= 1 && newQuorum <= activeRelayerCount, "wBCT: Invalid quorum threshold");
         uint256 oldQuorum = requiredApprovals;
         requiredApprovals = newQuorum;
         emit RequiredApprovalsUpdated(oldQuorum, newQuorum);
-    }
-
-    /**
-     * @notice Emergency mint-only circuit breaker (owner or guardian). Never pauses transfers or burnToBridge().
-     */
-    function pauseMint() external onlyOwnerOrGuardian {
-        mintPaused = true;
-        emit MintPauseChanged(true, _msgSender());
-    }
-
-    function unpauseMint() external onlyOwner {
-        mintPaused = false;
-        emit MintPauseChanged(false, _msgSender());
-    }
-
-    function setGuardian(address newGuardian) external onlyOwner {
-        require(newGuardian != address(0), "wBCT: Guardian cannot be zero address");
-        address old = guardian;
-        guardian = newGuardian;
-        emit GuardianUpdated(old, newGuardian);
-    }
-
-    /**
-     * @notice Proposes updated on-chain mint limits. Lowering limits takes effect immediately;
-     *         raising limits is subject to a 24-hour timelock.
-     */
-    function proposeMintLimits(uint256 newMaxMintPerTx, uint256 newDailyMintLimit) external onlyOwner {
-        require(newMaxMintPerTx > 0 && newDailyMintLimit >= newMaxMintPerTx, "wBCT: Invalid mint limits");
-        require(newDailyMintLimit <= MAX_SUPPLY, "wBCT: Daily limit exceeds MAX_SUPPLY");
-        if (newMaxMintPerTx <= maxMintPerTx && newDailyMintLimit <= dailyMintLimit) {
-            maxMintPerTx = newMaxMintPerTx;
-            dailyMintLimit = newDailyMintLimit;
-            pendingLimitsReadyAt = 0;
-            emit MintLimitsUpdated(maxMintPerTx, dailyMintLimit);
-        } else {
-            pendingMaxMintPerTx = newMaxMintPerTx;
-            pendingDailyMintLimit = newDailyMintLimit;
-            pendingLimitsReadyAt = block.timestamp + LIMIT_TIMELOCK_DELAY;
-            emit MintLimitsProposed(newMaxMintPerTx, newDailyMintLimit, pendingLimitsReadyAt);
-        }
-    }
-
-    function executeMintLimits() external onlyOwner {
-        require(pendingLimitsReadyAt != 0 && block.timestamp >= pendingLimitsReadyAt, "wBCT: Timelock not elapsed");
-        maxMintPerTx = pendingMaxMintPerTx;
-        dailyMintLimit = pendingDailyMintLimit;
-        pendingLimitsReadyAt = 0;
-        emit MintLimitsUpdated(maxMintPerTx, dailyMintLimit);
     }
 
     /**
@@ -599,3 +477,4 @@ contract WrappedBlocTag is Context, IERC20Metadata, Ownable2Step {
         return string(lower);
     }
 }
+

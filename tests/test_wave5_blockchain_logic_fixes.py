@@ -62,7 +62,10 @@ class TestWave5BlockchainLogicFixes(unittest.TestCase):
         self.assertIn("Canlı döngü hatası (devam ediliyor)", mm_src)
 
     def test_h6_wrapped_bloctag_sol_allows_post_quorum_drop_finalization(self):
-        sol_src = (ROOT / "contracts" / "WrappedBlocTag.sol").read_text(encoding="utf-8")
+        # Live immutable mainnet source must exist alongside the hardened V2 draft and deployment note
+        self.assertTrue((ROOT / "contracts" / "WrappedBlocTag.sol").exists())
+        self.assertTrue((ROOT / "contracts" / "CONTRACT_DEPLOYMENT_NOTE.md").exists())
+        sol_src = (ROOT / "contracts" / "WrappedBlocTagV2.sol").read_text(encoding="utf-8")
         self.assertIn("hasRelayerApproved[payloadHash][_msgSender()]", sol_src)
         self.assertIn("relayerApprovalEpoch[payloadHash][_msgSender()]", sol_src)
         self.assertIn("if (alreadyApproved) {", sol_src)
