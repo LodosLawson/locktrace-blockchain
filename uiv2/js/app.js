@@ -24,20 +24,94 @@
     settings: 'Güvenlik & Ayarlar'
   };
 
-  /* ── Modal Helpers ── */
+  /* ── Modal Helpers (With Full iOS/Android Background Scroll Lock) ── */
   const backdrop = () => document.getElementById('v2-modal-backdrop');
   const modalTitle = () => document.getElementById('v2-modal-title');
   const modalBody = () => document.getElementById('v2-modal-body');
+  let _lockedScrollY = 0;
+  let _pinResolver = null;
+
+  function _lockBgScroll() {
+    if (document.body.classList.contains('v2-modal-open')) return;
+    _lockedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    document.documentElement.classList.add('v2-modal-open');
+    document.body.classList.add('v2-modal-open');
+    document.body.style.top = '-' + _lockedScrollY + 'px';
+  }
+
+  function _unlockBgScroll() {
+    if (!document.body.classList.contains('v2-modal-open')) return;
+    document.documentElement.classList.remove('v2-modal-open');
+    document.body.classList.remove('v2-modal-open');
+    document.body.style.top = '';
+    window.scrollTo(0, _lockedScrollY);
+  }
 
   V2.openModal = function openModal(title, html) {
     modalTitle().textContent = title;
     modalBody().innerHTML = html;
     backdrop().hidden = false;
+    _lockBgScroll();
   };
 
   V2.closeModal = function closeModal() {
     backdrop().hidden = true;
     modalBody().innerHTML = '';
+    _unlockBgScroll();
+    if (_pinResolver) {
+      const r = _pinResolver;
+      _pinResolver = null;
+      r(null);
+    }
+  };
+
+  /* ── PIN Vault Unlock Modal (Pro Mode PBKDF2-600k + AES-256-GCM Compatible) ── */
+  V2.promptVaultPinUnlock = function promptVaultPinUnlock(w) {
+    return new Promise((resolve) => {
+      _pinResolver = resolve;
+      V2.openModal('Kasa Kilidini Aç (PIN)', `
+        <form class="v2-stack" id="v2-pin-unlock-form">
+          <p class="v2-page-sub" style="margin:0;">Cüzdanınız (<span class="mono">${V2.esc(V2.shortAddr(w.address))}</span>) PIN kasası ile korunuyor. İşlemi cihazınızda imzalamak için kasa PIN şifrenizi girin.</p>
+          <div class="v2-field">
+            <label class="v2-label" for="v2-pin-input">Kasa PIN / Şifre</label>
+            <input class="v2-input" id="v2-pin-input" type="password" autocomplete="current-password" placeholder="PIN şifreniz" required>
+          </div>
+          <div id="v2-pin-err" style="font-size:12.5px;color:var(--v2-error);" hidden></div>
+          <button type="submit" class="v2-btn v2-btn-primary block" id="v2-pin-submit">
+            <span class="material-symbols-outlined">lock_open</span>
+            <span>Kilidi Aç ve Devam Et</span>
+          </button>
+        </form>
+      `);
+      const form = document.getElementById('v2-pin-unlock-form');
+      const inp = document.getElementById('v2-pin-input');
+      const errEl = document.getElementById('v2-pin-err');
+      const btn = document.getElementById('v2-pin-submit');
+      if (inp) setTimeout(() => inp.focus(), 60);
+      if (form) {
+        form.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const pin = inp.value;
+          if (!pin) return;
+          errEl.hidden = true;
+          btn.disabled = true;
+          btn.textContent = 'Şifre çözülüyor…';
+          try {
+            const secrets = await V2.decryptSecretsWithPin(w.vaultBundle, pin);
+            const done = _pinResolver;
+            _pinResolver = null;
+            V2.closeModal();
+            if (done) done(secrets);
+          } catch (_e) {
+            errEl.textContent = 'PIN hatalı veya kasa çözülemedi. Tekrar deneyin.';
+            errEl.hidden = false;
+            btn.disabled = false;
+            btn.innerHTML = '<span class="material-symbols-outlined">lock_open</span><span>Kilidi Aç ve Devam Et</span>';
+            inp.select();
+          }
+        });
+      }
+    });
   };
 
   /* ── Sync Sidebar & Mobile Wallet Chrome ── */
@@ -624,6 +698,12 @@
         if (ev.target === modalBg) V2.closeModal();
       });
     }
+
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && modalBg && !modalBg.hidden) {
+        V2.closeModal();
+      }
+    });
 
     // PWA install prompt listener
     global.addEventListener('beforeinstallprompt', (ev) => {

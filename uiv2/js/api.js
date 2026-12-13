@@ -209,38 +209,81 @@
     return data;
   };
 
-  /* ── Non-Custodial Client-Side ECDSA Signing (SECP256k1 + SHA-256 + Nonce) ── */
-  V2.unlockDeviceEnvelopeV4 = async function unlockDeviceEnvelopeV4(envelope) {
-    if (!envelope || typeof envelope !== 'string' || !envelope.startsWith('v4:')) return null;
-    if (typeof indexedDB === 'undefined' || !global.crypto || !global.crypto.subtle) return null;
-    const parts = envelope.split(':');
-    if (parts.length !== 3) return null;
-    const ivHex = parts[1];
-    const ctHex = parts[2];
-    if (ivHex.length !== 24 || ctHex.length < 32 || ctHex.length % 2 !== 0) return null;
+  /* ── Non-Custodial Security Layer: IndexedDB v4 AES-256-GCM + PBKDF2-600k PIN Vault ── */
+  const _sessionSecrets = new Map(); // address -> { private_key, mnemonic, unlockedAt }
+  const PIN_VAULT_KDF_ITERATIONS = 600000;
+  const PIN_VAULT_LEGACY_ITERATIONS = 100000;
 
-    const key = await new Promise((resolve, reject) => {
+  function _hexToBytes(hex) {
+    const clean = String(hex || '').trim().replace(/^0x/i, '');
+    const out = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.substr(i * 2, 2), 16);
+    return out;
+  }
+
+  function _bytesToHex(bytes) {
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  V2.getOrCreateDeviceKey = function getOrCreateDeviceKey() {
+    if (typeof indexedDB === 'undefined' || !global.crypto || !global.crypto.subtle) {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
       const req = indexedDB.open('locktrace_keystore_v4', 1);
-      req.onerror = () => reject(req.error || new Error('Keystore açılamadı'));
-      req.onsuccess = () => {
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('keys')) db.createObjectStore('keys');
+      };
+      req.onerror = () => resolve(null);
+      req.onsuccess = async () => {
         const db = req.result;
         try {
-          if (!db.objectStoreNames.contains('keys')) { db.close(); resolve(null); return; }
-          const tx = db.transaction('keys', 'readonly');
-          const g = tx.objectStore('keys').get('device_aes_gcm_v4');
-          g.onsuccess = () => { db.close(); resolve(g.result || null); };
-          g.onerror = () => { db.close(); resolve(null); };
+          const existing = await new Promise((res) => {
+            const tx = db.transaction('keys', 'readonly');
+            const g = tx.objectStore('keys').get('device_aes_gcm_v4');
+            g.onsuccess = () => res(g.result || null);
+            g.onerror = () => res(null);
+          });
+          if (existing) { db.close(); resolve(existing); return; }
+          const gen = await global.crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+          await new Promise((res) => {
+            const tx = db.transaction('keys', 'readwrite');
+            tx.objectStore('keys').add(gen, 'device_aes_gcm_v4');
+            tx.oncomplete = () => res();
+            tx.onerror = () => res();
+          });
+          db.close();
+          resolve(gen);
         } catch (_e) { try { db.close(); } catch (_c) {} resolve(null); }
       };
     });
+  };
+
+  V2.encryptDeviceEnvelopeV4 = async function encryptDeviceEnvelopeV4(secretsObj) {
+    const key = await V2.getOrCreateDeviceKey();
+    if (!key) return '';
+    const iv = global.crypto.getRandomValues(new Uint8Array(12));
+    const pt = new TextEncoder().encode(JSON.stringify(secretsObj));
+    try {
+      const ctBuf = await global.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, pt);
+      return 'v4:' + _bytesToHex(iv) + ':' + _bytesToHex(new Uint8Array(ctBuf));
+    } finally {
+      pt.fill(0);
+    }
+  };
+
+  V2.unlockDeviceEnvelopeV4 = async function unlockDeviceEnvelopeV4(envelope) {
+    if (!envelope || typeof envelope !== 'string' || !envelope.startsWith('v4:')) return null;
+    const parts = envelope.split(':');
+    if (parts.length !== 3 || parts[1].length !== 24 || parts[2].length < 32 || parts[2].length % 2 !== 0) return null;
+    const key = await V2.getOrCreateDeviceKey();
     if (!key) return null;
-
-    const iv = new Uint8Array(12);
-    for (let i = 0; i < 12; i++) iv[i] = parseInt(ivHex.substr(i * 2, 2), 16);
-    const ct = new Uint8Array(ctHex.length / 2);
-    for (let i = 0; i < ct.length; i++) ct[i] = parseInt(ctHex.substr(i * 2, 2), 16);
-
-    const ptBuf = await global.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+    const ptBuf = await global.crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: _hexToBytes(parts[1]) },
+      key,
+      _hexToBytes(parts[2])
+    );
     const ptView = new Uint8Array(ptBuf);
     try {
       return JSON.parse(new TextDecoder().decode(ptView));
@@ -249,36 +292,135 @@
     }
   };
 
-  V2.resolvePrivateKey = async function resolvePrivateKey(w) {
-    if (!w) return '';
-    let priv = String(w.private_key || '').trim().replace(/^0x/i, '');
-    if (/^[0-9a-f]{64}$/i.test(priv)) return priv.toLowerCase();
+  V2.deriveAesKeyFromPin = async function deriveAesKeyFromPin(pin, saltBytes, iterations = PIN_VAULT_KDF_ITERATIONS) {
+    const safeIter = Number(iterations) >= 100000 ? Math.floor(Number(iterations)) : PIN_VAULT_KDF_ITERATIONS;
+    const baseKey = await global.crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(String(pin)),
+      'PBKDF2',
+      false,
+      ['deriveKey']
+    );
+    return global.crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: saltBytes, iterations: safeIter, hash: 'SHA-256' },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  };
 
-    if (w.deviceEncryptedEnvelope) {
+  V2.encryptSecretsWithPin = async function encryptSecretsWithPin(secretsObj, pin) {
+    const salt = global.crypto.getRandomValues(new Uint8Array(16));
+    const iv = global.crypto.getRandomValues(new Uint8Array(12));
+    const key = await V2.deriveAesKeyFromPin(pin, salt, PIN_VAULT_KDF_ITERATIONS);
+    const pt = new TextEncoder().encode(JSON.stringify(secretsObj));
+    try {
+      const ctBuf = await global.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, pt);
+      return {
+        v: 2,
+        iterations: PIN_VAULT_KDF_ITERATIONS,
+        saltHex: _bytesToHex(salt),
+        ivHex: _bytesToHex(iv),
+        cipherHex: _bytesToHex(new Uint8Array(ctBuf))
+      };
+    } finally {
+      pt.fill(0);
+    }
+  };
+
+  V2.decryptSecretsWithPin = async function decryptSecretsWithPin(vaultBundle, pin) {
+    if (!vaultBundle || !vaultBundle.saltHex || !vaultBundle.ivHex || !vaultBundle.cipherHex) {
+      throw new Error('Geçersiz kasa verisi.');
+    }
+    const iter = Number(vaultBundle.iterations) >= 100000 ? Math.floor(Number(vaultBundle.iterations)) : PIN_VAULT_LEGACY_ITERATIONS;
+    const key = await V2.deriveAesKeyFromPin(pin, _hexToBytes(vaultBundle.saltHex), iter);
+    const ptBuf = await global.crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: _hexToBytes(vaultBundle.ivHex) },
+      key,
+      _hexToBytes(vaultBundle.cipherHex)
+    );
+    const ptBytes = new Uint8Array(ptBuf);
+    try {
+      return JSON.parse(new TextDecoder().decode(ptBytes));
+    } finally {
+      ptBytes.fill(0);
+    }
+  };
+
+  V2.lockSessionVault = function lockSessionVault() {
+    _sessionSecrets.clear();
+    if (V2.state.wallet) {
+      V2.state.wallet.private_key = '';
+      V2.state.wallet.mnemonic = '';
+    }
+    V2.toast('Kasa kilitlendi — oturum anahtarları bellekten silindi.');
+  };
+
+  V2.isVaultUnlockedInMemory = function isVaultUnlockedInMemory(address) {
+    if (!address) return false;
+    const s = _sessionSecrets.get(String(address));
+    return Boolean(s && s.private_key);
+  };
+
+  V2.resolvePrivateKey = async function resolvePrivateKey(w) {
+    if (!w || !w.address) return '';
+    // 1. Check in-memory session cache first
+    const cached = _sessionSecrets.get(w.address);
+    if (cached && /^[0-9a-f]{64}$/i.test(cached.private_key || '')) {
+      return cached.private_key.toLowerCase();
+    }
+
+    // 2. Direct in-memory private_key
+    let priv = String(w.private_key || '').trim().replace(/^0x/i, '');
+    if (/^[0-9a-f]{64}$/i.test(priv)) {
+      _sessionSecrets.set(w.address, { private_key: priv.toLowerCase(), mnemonic: w.mnemonic || '', unlockedAt: Date.now() });
+      return priv.toLowerCase();
+    }
+
+    // 3. Device AES-GCM v4 envelope (auto-unlock without PIN)
+    if (w.deviceEncryptedEnvelope && !w.vaultEncrypted) {
       try {
         const sec = await V2.unlockDeviceEnvelopeV4(w.deviceEncryptedEnvelope);
         if (sec) {
-          if (sec.private_key && /^[0-9a-f]{64}$/i.test(String(sec.private_key).trim().replace(/^0x/i, ''))) {
-            priv = String(sec.private_key).trim().replace(/^0x/i, '').toLowerCase();
-            w.private_key = priv;
-            return priv;
+          let p = String(sec.private_key || '').trim().replace(/^0x/i, '');
+          if (!/^[0-9a-f]{64}$/i.test(p) && sec.mnemonic) {
+            const d = V2.deriveWalletFromMnemonic(sec.mnemonic);
+            p = d.private_key;
+            if (!w.public_key) w.public_key = d.public_key;
           }
-          if (sec.mnemonic) {
-            const derived = V2.deriveWalletFromMnemonic(sec.mnemonic);
-            w.private_key = derived.private_key;
-            if (!w.public_key) w.public_key = derived.public_key;
-            return derived.private_key;
+          if (/^[0-9a-f]{64}$/i.test(p)) {
+            _sessionSecrets.set(w.address, { private_key: p.toLowerCase(), mnemonic: sec.mnemonic || '', unlockedAt: Date.now() });
+            return p.toLowerCase();
           }
         }
       } catch (_e) { /* fallthrough */ }
     }
 
+    // 4. PIN-Protected Vault (Pro Mode PBKDF2-600k + AES-256-GCM)
+    if (w.vaultEncrypted && w.vaultBundle && typeof V2.promptVaultPinUnlock === 'function') {
+      const sec = await V2.promptVaultPinUnlock(w);
+      if (sec) {
+        let p = String(sec.private_key || '').trim().replace(/^0x/i, '');
+        if (!/^[0-9a-f]{64}$/i.test(p) && sec.mnemonic) {
+          const d = V2.deriveWalletFromMnemonic(sec.mnemonic);
+          p = d.private_key;
+          if (!w.public_key) w.public_key = d.public_key;
+        }
+        if (/^[0-9a-f]{64}$/i.test(p)) {
+          _sessionSecrets.set(w.address, { private_key: p.toLowerCase(), mnemonic: sec.mnemonic || '', unlockedAt: Date.now() });
+          return p.toLowerCase();
+        }
+      }
+    }
+
+    // 5. Fallback mnemonic in memory
     if (w.mnemonic) {
       try {
-        const derived = V2.deriveWalletFromMnemonic(w.mnemonic);
-        w.private_key = derived.private_key;
-        if (!w.public_key) w.public_key = derived.public_key;
-        return derived.private_key;
+        const d = V2.deriveWalletFromMnemonic(w.mnemonic);
+        _sessionSecrets.set(w.address, { private_key: d.private_key, mnemonic: w.mnemonic, unlockedAt: Date.now() });
+        if (!w.public_key) w.public_key = d.public_key;
+        return d.private_key;
       } catch (_e) { /* fallthrough */ }
     }
     return '';
@@ -417,6 +559,7 @@
         private_key: w.private_key || existing.private_key || '',
         mnemonic: w.mnemonic || existing.mnemonic || '',
         deviceEncryptedEnvelope: w.deviceEncryptedEnvelope || existing.deviceEncryptedEnvelope || '',
+        vaultBundle: w.vaultBundle || existing.vaultBundle || null,
         label: w.label || w.name || existing.label || '',
         primary_bns: w.primary_bns || existing.primary_bns || '',
         vaultEncrypted: Boolean(w.vaultEncrypted || existing.vaultEncrypted)
@@ -455,24 +598,52 @@
   V2.saveWallet = function saveWallet(walletObj, makeActive = true) {
     if (!walletObj || !walletObj.address) return;
     const addr = String(walletObj.address).trim();
+    const priv = String(walletObj.private_key || '').trim().replace(/^0x/i, '').toLowerCase();
+    const mn = String(walletObj.mnemonic || '').trim();
+    if (/^[0-9a-f]{64}$/.test(priv)) {
+      _sessionSecrets.set(addr, { private_key: priv, mnemonic: mn, unlockedAt: Date.now() });
+    }
+
     const list = V2.state.wallets.filter((w) => w.address !== addr);
+    // Security: NEVER persist plaintext private_key or mnemonic in localStorage
     const entry = {
       address: addr,
       public_key: walletObj.public_key || '',
-      private_key: walletObj.private_key || '',
-      mnemonic: walletObj.mnemonic || '',
+      deviceEncryptedEnvelope: walletObj.deviceEncryptedEnvelope || '',
+      vaultBundle: walletObj.vaultBundle || null,
+      vaultEncrypted: Boolean(walletObj.vaultEncrypted),
       label: walletObj.label || '',
       primary_bns: walletObj.primary_bns || ''
     };
     list.unshift(entry);
     V2.state.wallets = list;
-    try {
-      localStorage.setItem(V2_WALLETS_KEY, JSON.stringify(list));
-      if (makeActive) {
-        V2.state.wallet = entry;
-        localStorage.setItem(V2_ACTIVE_KEY, addr);
-      }
-    } catch (_e) { /* ignore */ }
+    const persistSafe = () => {
+      try {
+        const sanitized = V2.state.wallets.map((w) => ({
+          address: w.address,
+          public_key: w.public_key || '',
+          deviceEncryptedEnvelope: w.deviceEncryptedEnvelope || '',
+          vaultBundle: w.vaultBundle || null,
+          vaultEncrypted: Boolean(w.vaultEncrypted),
+          label: w.label || '',
+          primary_bns: w.primary_bns || ''
+        }));
+        localStorage.setItem(V2_WALLETS_KEY, JSON.stringify(sanitized));
+        if (makeActive) {
+          V2.state.wallet = entry;
+          localStorage.setItem(V2_ACTIVE_KEY, addr);
+        }
+      } catch (_e) { /* ignore */ }
+    };
+    persistSafe();
+    if (!entry.vaultEncrypted && (/^[0-9a-f]{64}$/.test(priv) || mn)) {
+      V2.encryptDeviceEnvelopeV4({ private_key: priv, mnemonic: mn }).then((env) => {
+        if (env) {
+          entry.deviceEncryptedEnvelope = env;
+          persistSafe();
+        }
+      }).catch(() => {});
+    }
     if (typeof V2.syncWalletChrome === 'function') V2.syncWalletChrome();
   };
 

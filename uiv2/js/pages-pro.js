@@ -1276,6 +1276,27 @@
       </div>
 
       <section class="v2-card v2-stack">
+        <div class="v2-card-title">Kasa &amp; İmzalama Güvenliği</div>
+        <div class="v2-list-item">
+          <div>
+            <div style="font-weight:600;font-size:13.5px;">Yerel Şifreleme</div>
+            <div style="font-size:11.5px;color:var(--v2-text-muted);">
+              ${V2.state.wallet && V2.state.wallet.vaultEncrypted
+                ? 'PBKDF2-600k + AES-256-GCM PIN Kasası aktif'
+                : 'IndexedDB AES-256-GCM (v4) cihaz şifrelemesi aktif'}
+            </div>
+          </div>
+          <span class="v2-chip ok">${V2.state.wallet && V2.isVaultUnlockedInMemory(V2.state.wallet.address) ? 'Oturum Açık' : 'Korumalı'}</span>
+        </div>
+        ${V2.state.wallet ? `
+          <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-lock-vault-btn">
+            <span class="material-symbols-outlined">lock</span>
+            <span>Oturum Anahtarlarını Kilitle</span>
+          </button>
+        ` : ''}
+      </section>
+
+      <section class="v2-card v2-stack">
         <div class="v2-card-title">Görünüm</div>
         <div class="v2-list-item">
           <div>
@@ -1347,6 +1368,14 @@
         </form>
       ` : ''}
     `;
+
+    const lockBtn = container.querySelector('#v2-lock-vault-btn');
+    if (lockBtn) {
+      lockBtn.addEventListener('click', () => {
+        V2.lockSessionVault();
+        V2.navigate('settings');
+      });
+    }
 
     container.querySelectorAll('[data-set-theme]').forEach((btn) => {
       btn.addEventListener('click', () => {
