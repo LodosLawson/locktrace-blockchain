@@ -7360,15 +7360,31 @@
 
           <!-- Experience Choice Cards -->
           <div class="flex flex-col gap-3">
-            <button type="button" data-lt-click="sm_click_acfa113f30"
-              class="w-full text-left p-4 rounded-3xl bg-primary/12 hover:bg-primary/18 border border-primary/40 shadow-lg active:scale-[0.98] transition-all cursor-pointer flex items-start gap-3.5">
+            <a href="/uiv2/"
+              class="w-full text-left p-4 rounded-3xl bg-primary/18 hover:bg-primary/24 border-2 border-primary/60 shadow-xl active:scale-[0.98] transition-all cursor-pointer flex items-start gap-3.5 no-underline">
               <div class="w-12 h-12 rounded-2xl bg-primary text-on-primary flex items-center justify-center shrink-0 shadow-md">
+                <span class="material-symbols-outlined notranslate text-[24px]" translate="no">rocket_launch</span>
+              </div>
+              <div class="flex flex-col flex-1 min-w-0">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-sm font-bold text-on-surface">New Design: UI v2</span>
+                  <span class="px-2 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[10px] font-bold shrink-0">Recommended</span>
+                </div>
+                <p class="text-xs text-on-surface-variant mt-1 leading-relaxed">
+                  Clean, ultra-fast Web &amp; PWA experience with Wallet, Space, Rooms, Bridge, BNS &amp; Explorer.
+                </p>
+              </div>
+            </a>
+
+            <button type="button" data-lt-click="sm_click_acfa113f30"
+              class="w-full text-left p-4 rounded-3xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/25 shadow-md active:scale-[0.98] transition-all cursor-pointer flex items-start gap-3.5">
+              <div class="w-12 h-12 rounded-2xl bg-surface-container-highest text-primary flex items-center justify-center shrink-0 border border-outline-variant/20">
                 <span class="material-symbols-outlined notranslate text-[24px]" translate="no">auto_awesome</span>
               </div>
               <div class="flex flex-col flex-1 min-w-0">
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-sm font-bold text-on-surface">${t.simpleTitle}</span>
-                  <span class="px-2 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[10px] font-bold shrink-0">${t.simpleBadge}</span>
+                  <span class="px-2 py-0.5 rounded-full bg-surface-container-highest text-on-surface-variant font-mono text-[10px] font-bold shrink-0">${t.simpleBadge}</span>
                 </div>
                 <p class="text-xs text-on-surface-variant mt-1 leading-relaxed">
                   ${t.simpleDesc}
