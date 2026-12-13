@@ -7612,6 +7612,11 @@ class Blockchain:
                                     or not tx.signature
                                     or public_key_to_address(pub_h) != expected_signer
                                     or expected_signer.lower() not in str(signed_pl).lower()
+                                    or (
+                                        tx.tx_type == "transfer"
+                                        and normalize_bct_address(tx.receiver)
+                                        and normalize_bct_address(tx.receiver).lower() not in str(signed_pl).lower()
+                                    )
                                     or not verify_signature(pub_h, str(signed_pl), tx.signature)
                                 ):
                                     self._chain_valid_cache = (len(self.chain), tip_hash, False)
@@ -9693,6 +9698,9 @@ class Blockchain:
             if not topic:
                 return False, "Target topic not found.", None
 
+            if normalize_bct_address(topic.get("author", "")) == clean_voter:
+                return False, "You cannot upvote your own topic.", None
+
             if clean_voter in topic["upvotes"]:
                 return False, "You have already upvoted this topic.", None
 
@@ -9910,6 +9918,14 @@ class Blockchain:
         clean_addr = normalize_bct_address(address)
         if not is_valid_bct_address(clean_addr):
             return []
+        # O26 Hardening: short-lived per-wallet TTL cache to avoid repeated full room/topic scans under global lock
+        now_ts = time.time()
+        cache_key = (clean_addr, int(limit))
+        if not hasattr(self, "_room_notif_cache"):
+            self._room_notif_cache = {}
+        cached_entry = self._room_notif_cache.get(cache_key)
+        if cached_entry and (now_ts - cached_entry[0]) < 15.0:
+            return cached_entry[1]
         with self.lock:
             self._load_state(sweep_overdue=False)
             self._load_in_memory_rooms_index()
@@ -9990,7 +10006,11 @@ class Blockchain:
                     r_author = normalize_bct_address(rep.get("author", ""))
                     if not r_id or r_author == clean_addr:
                         continue
-                    r_lbl = (f"@{rep['author_bns']}" if rep.get("author_bns") and rep.get("author_bns") != "anonymous" else f"{r_author[:8]}...")
+                    r_lbl = (
+                        "Anonymous"
+                        if rep.get("is_anonymous")
+                        else (f"@{rep['author_bns']}" if rep.get("author_bns") and rep.get("author_bns") != "anonymous" else f"{r_author[:8]}...")
+                    )
                     snippet = str(rep.get("content", ""))[:65]
                     parent_rep = rep_by_id.get(rep.get("parent_reply_id", ""))
                     parent_author = normalize_bct_address(parent_rep.get("author", "")) if parent_rep else ""
@@ -10041,7 +10061,11 @@ class Blockchain:
                         })
 
             notifs.sort(key=lambda x: x["timestamp"], reverse=True)
-            return notifs[:max(1, min(int(limit or 30), 60))]
+            out = notifs[:max(1, min(int(limit or 30), 60))]
+            if len(self._room_notif_cache) > 500:
+                self._room_notif_cache.clear()
+            self._room_notif_cache[cache_key] = (time.time(), out)
+            return out
 
     # ── ON-CHAIN SOULBOUND PROFILE AVATARS (Bonding Curve + Color Variants) ──
 

@@ -562,7 +562,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-TPIDT+e6cJNYuFvdgzXiVLZl6CcfnRHIQeUt+UlO1lI=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-gCjbx0mxqSFdwGRqWXzo1W1A8/6rADH6HeqJJFiqfWY=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -3706,7 +3706,7 @@ def api_space_post_royalty_transfer(post_id):
                 title="📩 Telif Devri Onayınız Bekleniyor!",
                 body=f"{result.get('asset_label', pid)} için devir teklifi geldi. Your Account üzerinden onaylayabilir veya reddedebilirsiniz.",
                 url="/#space",
-                category="space",
+                category="transfers",
             )
         except Exception:
             pass
@@ -3782,7 +3782,7 @@ def api_space_post_royalty_transfer_all():
                 title="📩 Toplu Telif Devri Onayınız Bekleniyor!",
                 body=f"{result.get('asset_label', 'Toplu Telif Devri')} için onayınız bekleniyor. Your Account üzerinden onaylayın veya reddedin.",
                 url="/#space",
-                category="space",
+                category="transfers",
             )
         except Exception:
             pass
@@ -3834,7 +3834,7 @@ def api_asset_transfer_accept(proposal_id):
                 title="✅ Devir Teklifiniz Onaylandı!",
                 body=f"{prop.get('asset_label', pid)} devri alıcı tarafından onaylandı ve zincire işlendi.",
                 url="/#space",
-                category="space",
+                category="transfers",
             )
         except Exception:
             pass
@@ -3959,7 +3959,7 @@ def api_rooms_transfer(room_id):
                 title="📩 Oda Devri Onayınız Bekleniyor!",
                 body=f"{result.get('asset_label', rid)} size devredilmek isteniyor. Your Account üzerinden onaylayın veya reddedin.",
                 url="/#rooms",
-                category="space",
+                category="transfers",
             )
         except Exception:
             pass
@@ -4024,7 +4024,7 @@ def api_rooms_create_topic(room_id):
                     title=f"🏛️ {room_obj.get('name', rid)}: Yeni Mevzu!",
                     body=f"{display_author}: \"{snippet}\"",
                     url="/#rooms",
-                    category="space",
+                    category="comments",
                 )
             # O23 Hardening: cap mentions to 5 and use fixed anti-phishing template (no raw attacker text)
             for item in blockchain.resolve_tagged_wallets(f"{title} {content}")[:5]:
@@ -4110,7 +4110,7 @@ def api_rooms_create_reply(topic_id):
                         title="↩️ Oda Yanıtınıza Cevap Geldi!",
                         body=f"{display_author}: \"{snippet}\"",
                         url="/#rooms",
-                        category="space",
+                        category="comments",
                     )
             if topic_obj and topic_obj.get("author") and topic_obj["author"] not in notified:
                 notified.add(topic_obj["author"])
@@ -4119,7 +4119,7 @@ def api_rooms_create_reply(topic_id):
                     title="💬 Mevzunuza Yeni Yanıt Geldi!",
                     body=f"{display_author}: \"{snippet}\"",
                     url="/#rooms",
-                    category="space",
+                    category="comments",
                 )
             # O23 Hardening: cap mentions to 5 and use fixed anti-phishing template
             for item in blockchain.resolve_tagged_wallets(content)[:5]:
@@ -4140,7 +4140,7 @@ def api_rooms_create_reply(topic_id):
                     title=f"🏛️ {room_obj.get('name', '')}: Yeni Tartışma!",
                     body=f"{display_author}: \"{snippet}\"",
                     url="/#rooms",
-                    category="space",
+                    category="comments",
                 )
         except Exception as _rr_err:
             logger.debug(f"Room reply push error: {_rr_err}")
@@ -4185,7 +4185,7 @@ def api_rooms_upvote_topic(topic_id):
                     title="⬆️ Mevzunuz Oylandı!",
                     body=f"{voter[:8]}... mevzunuza oy verdi: \"{str(topic_obj.get('title', ''))[:50]}\"",
                     url="/#rooms",
-                    category="space",
+                    category="likes",
                 )
         except Exception:
             pass
@@ -4349,7 +4349,7 @@ def api_bns_transfer():
                 title="📩 .bct Alan Adı Devri Onayınız Bekleniyor!",
                 body=f"@{norm} alan adı size devredilmek isteniyor. Your Account üzerinden onaylayın veya reddedin.",
                 url="/#space",
-                category="space",
+                category="transfers",
             )
         except Exception:
             pass

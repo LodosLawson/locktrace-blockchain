@@ -55,7 +55,7 @@ _FORBIDDEN_CHARS_RE = re.compile(
 _SLUG_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 _ROOM_ID_RE = re.compile(r"^RM-[0-9A-F]{8}$")
 
-# Turkish & common diacritic transliteration map to prevent homoglyph spoofing
+# Turkish, Cyrillic & Greek homoglyph transliteration map (D12 anti-spoofing hardening)
 _TRANSLITERATION_MAP = str.maketrans({
     "ç": "c", "Ç": "c",
     "ğ": "g", "Ğ": "g",
@@ -63,6 +63,14 @@ _TRANSLITERATION_MAP = str.maketrans({
     "ö": "o", "Ö": "o",
     "ş": "s", "Ş": "s",
     "ü": "u", "Ü": "u",
+    # Cyrillic confusables
+    "А": "a", "а": "a", "В": "b", "Е": "e", "е": "e", "К": "k", "к": "k",
+    "М": "m", "м": "m", "Н": "h", "О": "o", "о": "o", "Р": "p", "р": "p",
+    "С": "c", "с": "c", "Т": "t", "т": "t", "Х": "x", "х": "x", "І": "i", "і": "i",
+    "У": "y", "у": "y",
+    # Greek confusables
+    "Α": "a", "Β": "b", "Ε": "e", "Η": "h", "Ι": "i", "Κ": "k", "Μ": "m",
+    "Ν": "n", "Ο": "o", "ο": "o", "Ρ": "p", "Τ": "t", "Χ": "x",
 })
 
 # Reserved protocol room slugs barred from public squatting
@@ -134,10 +142,11 @@ def validate_room_name(raw_name: Optional[str]) -> Tuple[bool, str, str, str]:
         return False, f"Room name can be at most {ROOM_NAME_MAX} characters.", "", ""
 
     slug = normalize_room_slug(clean)
-    compact_len = len(slug.replace("-", ""))
-    if compact_len < 3:
+    compact_slug = slug.replace("-", "")
+    if len(compact_slug) < 3:
         return False, "Room name must contain at least 3 alphanumeric characters.", "", ""
-    if slug in RESERVED_ROOM_SLUGS:
+    # D12 Hardening: block both exact reserved slugs and spaced/hyphenated lookalikes (e.g. "Lock Trace")
+    if slug in RESERVED_ROOM_SLUGS or compact_slug in RESERVED_ROOM_SLUGS:
         return False, f"Room name '{clean}' is reserved by the protocol.", "", ""
 
     room_id = make_room_special_id(slug)
