@@ -8447,9 +8447,9 @@
         <div class="flex items-center gap-2" id="vaultSetupControls">
           <input autocomplete="off"
             class="flex-1 bg-surface-container rounded-lg px-3 py-2 text-xs font-mono text-on-surface placeholder:text-outline focus:outline-none border border-outline-variant/20"
-            id="vaultPinInput" inputmode="numeric" maxlength="12"
+            id="vaultPinInput" inputmode="text" maxlength="64"
             data-lt-keydown="lt_keydown_93cbcff885"
-            placeholder="Set 6-12 digit PIN" type="password" />
+            placeholder="Set 8+ char passphrase (letters + digits)" type="password" />
           <button
             class="px-3.5 py-2 rounded-lg bg-primary text-on-primary font-label-sm text-label-sm font-semibold shrink-0"
             data-lt-click="lt_click_21f236cd08" type="button">
@@ -12122,7 +12122,7 @@
                       <span class="font-mono font-bold text-xs text-on-surface group-hover:text-primary transition-colors truncate">
                         ${escapeHtml(v.display_name)}
                       </span>
-                      <span class="material-symbols-outlined notranslate text-primary text-[13px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Doğrulanmış Profil" translate="no">verified</span>
+                      ${v.is_verified ? `<span class="material-symbols-outlined notranslate text-primary text-[13px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Doğrulanmış Profil" translate="no">verified</span>` : ''}
                       ${v.is_validator ? `<span class="material-symbols-outlined notranslate text-amber-400 text-[13px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Aktif Validator (1,000+ BCT Staked)" translate="no">shield</span>` : ''}
                     </div>
                     <span class="text-[10px] text-on-surface-variant truncate font-mono">
@@ -13652,8 +13652,9 @@
       }
       const pinInput = document.getElementById('vaultPinInput');
       const pin = String(pinInput ? pinInput.value : '').trim();
-      if (pin.length < 6) {
-        showToast('Please enter a PIN with at least 6 characters', 'warning', true);
+      // O17 Hardening: require an 8+ character alphanumeric passphrase for new vault setups (prevents 6-digit GPU brute-force)
+      if (pin.length < 8 || !/[a-zA-Z]/.test(pin) || !/\d/.test(pin)) {
+        showToast('Passphrase must be at least 8 characters and include both letters and digits.', 'warning', true);
         return;
       }
       const unlocked = await ensureSigningUnlocked();
@@ -17791,7 +17792,7 @@
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5 flex-wrap">
                       <span class="text-sm font-bold text-on-surface truncate">${escapeHtml(displayAuthor)}</span>
-                      ${!isAnon ? `<span class="material-symbols-outlined notranslate text-primary text-[14px]" style="font-variation-settings:'FILL' 1;" translate="no">verified</span>` : ''}
+                      ${(!isAnon && post.author_is_verified) ? `<span class="material-symbols-outlined notranslate text-primary text-[14px]" style="font-variation-settings:'FILL' 1;" translate="no">verified</span>` : ''}
                       ${post.author_is_validator ? `<span class="material-symbols-outlined notranslate text-amber-400 text-[14px]" style="font-variation-settings:'FILL' 1;" title="Validator" translate="no">shield</span>` : ''}
                     </div>
                     <div class="text-[10.5px] font-mono text-on-surface-variant flex items-center gap-1.5 flex-wrap">
@@ -17926,11 +17927,11 @@
                       <span class="px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-300 text-[10px] font-bold tracking-wider shrink-0 uppercase">Hidden</span>
                     ` : (post.author_bns ? `
                       <span class="font-bold text-emerald-400 font-mono text-sm sm:text-[15px] truncate cursor-pointer hover:underline" data-lt-click="lt_click_0d5093ead1" data-lt-a0="${sanitizeJsAttr(post.author_bns)}">@${escapeHtml(post.author_bns)}</span>
-                      <span class="material-symbols-outlined notranslate text-primary text-[15px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Verified BNS" translate="no">verified</span>
+                      ${post.author_is_verified ? `<span class="material-symbols-outlined notranslate text-primary text-[15px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Verified Account" translate="no">verified</span>` : ''}
                       ${post.author_is_validator ? `<span class="material-symbols-outlined notranslate text-amber-400 text-[15px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Aktif Validator (1,000+ BCT Staked)" translate="no">shield</span>` : ''}
                     ` : `
                       <span class="font-bold text-on-surface font-mono text-sm truncate cursor-pointer hover:text-primary transition-colors" data-lt-click="lt_click_0d5093ead1" data-lt-a0="${sanitizeJsAttr(post.author)}">${escapeHtml(shortAddr(post.author))}</span>
-                      <span class="material-symbols-outlined notranslate text-primary text-[15px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Verified Wallet Address" translate="no">verified</span>
+                      ${post.author_is_verified ? `<span class="material-symbols-outlined notranslate text-primary text-[15px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Verified Account" translate="no">verified</span>` : ''}
                       ${post.author_is_validator ? `<span class="material-symbols-outlined notranslate text-amber-400 text-[15px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Aktif Validator (1,000+ BCT Staked)" translate="no">shield</span>` : ''}
                     `)}
                     ${(!isAnon && isMine) ? '<span class="px-1.5 py-0.2 rounded bg-primary/20 text-primary text-[10px] font-bold tracking-wider shrink-0 uppercase">You</span>' : ''}
@@ -18418,11 +18419,11 @@
                   ` : (post.author_bns ? `
                     <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 text-[11px] font-bold cursor-pointer hover:underline" data-lt-click="lt_click_bdd702cf55" data-lt-a0="${sanitizeJsAttr(post.author_bns)}">@${escapeHtml(post.author_bns)}</span>
                     <span class="text-xs text-on-surface font-semibold font-mono cursor-pointer hover:text-primary transition-colors" data-lt-click="lt_click_bdd702cf55" data-lt-a0="${sanitizeJsAttr(post.author)}">${escapeHtml(shortAddr(post.author))}</span>
-                    <span class="material-symbols-outlined notranslate text-primary text-[14px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Doğrulanmış Profil" translate="no">verified</span>
+                    ${post.author_is_verified ? `<span class="material-symbols-outlined notranslate text-primary text-[14px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Doğrulanmış Profil" translate="no">verified</span>` : ''}
                     ${post.author_is_validator ? `<span class="material-symbols-outlined notranslate text-amber-400 text-[14px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Aktif Validator (1,000+ BCT Staked)" translate="no">shield</span>` : ''}
                   ` : `
                     <span class="text-xs text-on-surface font-semibold font-mono cursor-pointer hover:text-primary transition-colors" data-lt-click="lt_click_bdd702cf55" data-lt-a0="${sanitizeJsAttr(post.author)}">${escapeHtml(shortAddr(post.author))}</span>
-                    <span class="material-symbols-outlined notranslate text-primary text-[14px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Doğrulanmış Profil" translate="no">verified</span>
+                    ${post.author_is_verified ? `<span class="material-symbols-outlined notranslate text-primary text-[14px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Doğrulanmış Profil" translate="no">verified</span>` : ''}
                     ${post.author_is_validator ? `<span class="material-symbols-outlined notranslate text-amber-400 text-[14px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Aktif Validator (1,000+ BCT Staked)" translate="no">shield</span>` : ''}
                   `)}
                   <span class="px-1.5 py-0.5 rounded-md bg-surface-container-high text-[10px] font-medium text-secondary shrink-0">${(post.author_bns === 'anonymous' || post.is_anonymous) ? 'Hidden Author' : 'On-Chain Author'}</span>
@@ -18523,11 +18524,11 @@
                       ` : (c.commenter_bns ? `
                         <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-label-sm text-[11px] font-bold cursor-pointer hover:underline" data-lt-click="lt_click_bdd702cf55" data-lt-a0="${sanitizeJsAttr(c.commenter_bns)}">@${escapeHtml(c.commenter_bns)}</span>
                         <span class="font-label-md text-label-md text-on-surface font-semibold font-mono cursor-pointer hover:text-primary transition-colors" data-lt-click="lt_click_bdd702cf55" data-lt-a0="${sanitizeJsAttr(c.commenter)}">${escapeHtml(shortAddr(c.commenter))}</span>
-                        <span class="material-symbols-outlined notranslate text-primary text-[14px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Doğrulanmış Profil" translate="no">verified</span>
+                        ${c.commenter_is_verified ? `<span class="material-symbols-outlined notranslate text-primary text-[14px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Doğrulanmış Profil" translate="no">verified</span>` : ''}
                         ${c.commenter_is_validator ? `<span class="material-symbols-outlined notranslate text-amber-400 text-[14px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Aktif Validator (1,000+ BCT Staked)" translate="no">shield</span>` : ''}
                       ` : `
                         <span class="font-label-md text-label-md text-on-surface font-semibold font-mono cursor-pointer hover:text-primary transition-colors" data-lt-click="lt_click_bdd702cf55" data-lt-a0="${sanitizeJsAttr(c.commenter)}">${escapeHtml(shortAddr(c.commenter))}</span>
-                        <span class="material-symbols-outlined notranslate text-primary text-[14px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Doğrulanmış Profil" translate="no">verified</span>
+                        ${c.commenter_is_verified ? `<span class="material-symbols-outlined notranslate text-primary text-[14px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Doğrulanmış Profil" translate="no">verified</span>` : ''}
                         ${c.commenter_is_validator ? `<span class="material-symbols-outlined notranslate text-amber-400 text-[14px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Aktif Validator (1,000+ BCT Staked)" translate="no">shield</span>` : ''}
                       `)}
                       <span class="text-outline text-xs">•</span>
@@ -25012,7 +25013,7 @@
                   <div class="flex flex-col min-w-0">
                     <div class="flex items-center gap-1 min-w-0">
                       <span class="font-mono font-bold text-xs text-on-surface hover:text-emerald-400 truncate">${escapeHtml(label)}</span>
-                      <span class="material-symbols-outlined notranslate text-primary text-[13px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Doğrulanmış Profil" translate="no">verified</span>
+                      ${f.is_verified ? `<span class="material-symbols-outlined notranslate text-primary text-[13px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Doğrulanmış Profil" translate="no">verified</span>` : ''}
                       ${f.is_validator ? `<span class="material-symbols-outlined notranslate text-amber-400 text-[13px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Aktif Validator (1,000+ BCT Staked)" translate="no">shield</span>` : ''}
                     </div>
                     <span class="font-mono text-[10.5px] text-on-surface-variant truncate">${escapeHtml(targetAddr)}</span>
@@ -25047,7 +25048,7 @@
                   <div class="flex flex-col min-w-0">
                     <div class="flex items-center gap-1 min-w-0">
                       <span class="font-mono font-bold text-xs text-on-surface hover:text-secondary truncate">${escapeHtml(label)}</span>
-                      <span class="material-symbols-outlined notranslate text-primary text-[13px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Doğrulanmış Profil" translate="no">verified</span>
+                      ${f.is_verified ? `<span class="material-symbols-outlined notranslate text-primary text-[13px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Doğrulanmış Profil" translate="no">verified</span>` : ''}
                       ${f.is_validator ? `<span class="material-symbols-outlined notranslate text-amber-400 text-[13px] shrink-0 select-none" style="font-variation-settings: 'FILL' 1;" title="Aktif Validator (1,000+ BCT Staked)" translate="no">shield</span>` : ''}
                     </div>
                     <span class="font-mono text-[10.5px] text-on-surface-variant truncate">${escapeHtml(targetAddr)}</span>

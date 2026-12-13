@@ -142,13 +142,20 @@ def _run_deploy_with_tarball(tar_path: str, protocol_version: str):
 
     print("[*] Uploading bundle in single SCP stream...")
     remote_stage = f"/tmp/locktrace_deploy_{os.getpid()}"
-    # Y9 Hardening: enforce StrictHostKeyChecking=yes when a pinned known_hosts file is available
+    # Y9 Hardening: enforce StrictHostKeyChecking=yes using LOCKTRACE_KNOWN_HOSTS or ~/.ssh/known_hosts (fail-closed in CI)
     known_hosts_file = os.environ.get("LOCKTRACE_KNOWN_HOSTS", "").strip()
-    ssh_host_opts = (
-        ["-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known_hosts_file}"]
-        if known_hosts_file and os.path.exists(known_hosts_file)
-        else ["-o", "StrictHostKeyChecking=accept-new"]
-    )
+    if not known_hosts_file:
+        default_kh = os.path.expanduser("~/.ssh/known_hosts")
+        if os.path.exists(default_kh):
+            known_hosts_file = default_kh
+    if known_hosts_file and os.path.exists(known_hosts_file):
+        ssh_host_opts = ["-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known_hosts_file}"]
+    elif os.environ.get("CI", "").lower() in ("1", "true"):
+        print("[!] Refusing to deploy in CI without LOCKTRACE_KNOWN_HOSTS (StrictHostKeyChecking=yes required).")
+        sys.exit(1)
+    else:
+        print("[!] No known_hosts file found (~/.ssh/known_hosts or LOCKTRACE_KNOWN_HOSTS). Run ssh-keyscan first to pin the VPS host key.")
+        sys.exit(1)
     subprocess.run(
         ["ssh", "-i", SSH_KEY] + ssh_host_opts + ["-o", "BatchMode=yes", "-o", "ConnectTimeout=30",
          VPS_HOST, f"rm -rf {remote_stage} && mkdir -p -m 700 {remote_stage}"],

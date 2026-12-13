@@ -116,6 +116,7 @@ MIN_OBSERVER_STAKE = getattr(Config, "MIN_OBSERVER_STAKE", 100.0)             # 
 MAX_OBSERVER_STAKE = getattr(Config, "MAX_OBSERVER_STAKE", 100000.0)          # 100,000 BCT max allowed per observer stake
 MIN_VALIDATOR_STAKE = getattr(Config, "MIN_VALIDATOR_STAKE", 1000.0)          # 1000 BCT required for active validator node
 STAKE_LOCKUP_SECONDS = int(getattr(Config, "STAKE_LOCKUP_SECONDS", 3600))     # 1-hour anti-flash-staking lockup window
+UNSTAKE_UNBONDING_SECONDS = int(getattr(Config, "UNSTAKE_UNBONDING_SECONDS", 86400))  # O2: 24-hour post-attestation slashing unbonding window
 MIN_TRANSACTION = float(getattr(Config, "MIN_TRANSACTION", 0.01))             # Minimum transfer amount
 MAX_TRANSACTION = float(getattr(Config, "MAX_TRANSACTION", 10_000_000.0))      # Maximum single transfer amount
 TARGET_BLOCK_TIME = getattr(Config, "TARGET_BLOCK_TIME", 20.0)                 # 20 seconds target block time
@@ -4915,6 +4916,21 @@ class Blockchain:
                         None,
                     )
 
+            # O2 Hardening: Post-attestation slashing unbonding window (default 24 hours)
+            # Prevents a validator that double-attested from unstaking immediately before slash proof arrives.
+            unbond_sec = int(getattr(self, "unstake_unbonding_seconds", UNSTAKE_UNBONDING_SECONDS))
+            if unbond_sec > 0 and lockup_sec > 0:
+                last_att_ts = float(getattr(self, "_last_attestation_timestamps", {}).get(clean_sender, 0.0) or 0.0)
+                if last_att_ts > 0:
+                    att_elapsed = time.time() - last_att_ts
+                    if att_elapsed < unbond_sec:
+                        remain_hrs = max(1, int((unbond_sec - att_elapsed + 3599) // 3600))
+                        return (
+                            False,
+                            f"Validator unbonding süresi aktif (slashing koruması). Son blok onayınızdan sonra çekim için yaklaşık {remain_hrs} saat beklemeniz gerekiyor.",
+                            None,
+                        )
+
             # Prevent trapped dust below MIN_OBSERVER_STAKE (100 BCT) after partial unstake
             remaining_after = round(cur_staked - amt, 8)
             if 0 < remaining_after < MIN_OBSERVER_STAKE:
@@ -6927,6 +6943,9 @@ class Blockchain:
                 "timestamp": ts_str,
                 "signature": signature,
             }
+            if not hasattr(self, "_last_attestation_timestamps"):
+                self._last_attestation_timestamps = {}
+            self._last_attestation_timestamps[clean_miner] = time.time()
             target_block.attestations_count = total_att
 
             # Post-Block Finality Checkpoint: deterministic 2/3 quorum over on-chain active staked validators (min 2)

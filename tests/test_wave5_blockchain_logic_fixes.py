@@ -63,8 +63,11 @@ class TestWave5BlockchainLogicFixes(unittest.TestCase):
 
     def test_h6_wrapped_bloctag_sol_allows_post_quorum_drop_finalization(self):
         sol_src = (ROOT / "contracts" / "WrappedBlocTag.sol").read_text(encoding="utf-8")
-        self.assertIn("bool alreadyApproved = hasRelayerApproved[payloadHash][_msgSender()];", sol_src)
+        self.assertIn("hasRelayerApproved[payloadHash][_msgSender()]", sol_src)
+        self.assertIn("relayerApprovalEpoch[payloadHash][_msgSender()]", sol_src)
         self.assertIn("if (alreadyApproved) {", sol_src)
+        self.assertIn("function pauseMint()", sol_src)
+        self.assertIn("maxMintPerTx", sol_src)
 
     def test_l5_rust_compact_block_requires_json_object_for_string_prefilled(self):
         rs_src = (ROOT / "crates" / "locktrace_core" / "src" / "compact.rs").read_text(encoding="utf-8")

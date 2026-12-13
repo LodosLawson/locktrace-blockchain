@@ -84,7 +84,7 @@ class TestWave1CriticalFixes(unittest.TestCase):
         self.assertIn("_walletSessionEpoch", html)
         self.assertIn("_verifySecretsMatchAddress", html)
         self.assertIn("_pinUnlockInFlight", html)
-        self.assertIn("pin.length < 6", html)
+        self.assertIn("pin.length < 8", html)
         self.assertIn("privateKeyRevealContainer", html)
         # simple-mode.css SRI pinned
         self.assertRegex(html, r'href="/simple-mode/simple-mode\.css[^"]*"\s+integrity="sha256-')

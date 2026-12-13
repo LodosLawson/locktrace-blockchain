@@ -73,7 +73,7 @@ class TestWave4PostAuditFixes(unittest.TestCase):
         self.assertIn("db.onversionchange", html)
         self.assertIn("if (!localIndexSha || localIndexSha !== expectedIndexSha)", html)
         self.assertIn("lastResolvedBnsRecipient = null;", html)
-        self.assertIn('placeholder="Set 6-12 digit PIN"', html)
+        self.assertIn('placeholder="Set 8+ char passphrase (letters + digits)"', html)
         self.assertIn("switchTab('para-gonder')", html)
 
         sm = (ROOT / "frontend" / "simple-mode" / "simple-mode.js").read_text(encoding="utf-8")

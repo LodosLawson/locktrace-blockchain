@@ -562,7 +562,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-FjKDC621Cz4tF9Vms3a4zu4kaS76A6qD1NkvCsSpJl8=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-TPIDT+e6cJNYuFvdgzXiVLZl6CcfnRHIQeUt+UlO1lI=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -3227,15 +3227,17 @@ def api_space_comment():
                     category="comments"
                 )
 
-            # 2. Notify anyone tagged with # or @ in the comment
-            tagged_users = blockchain.resolve_tagged_wallets(content)
+            # 2. Notify anyone tagged with # or @ in the comment (O23: max 5 unique mentions + fixed anti-phishing template)
+            tagged_users = blockchain.resolve_tagged_wallets(content)[:5]
+            seen_comment_tags = set()
             for item in tagged_users:
                 target_w = item["wallet"]
-                if target_w and target_w != commenter and (not parent_post or target_w != parent_post.get("author")):
+                if target_w and target_w != commenter and target_w not in seen_comment_tags and (not parent_post or target_w != parent_post.get("author")):
+                    seen_comment_tags.add(target_w)
                     push_service.send_push_to_wallet(
                         target_w,
-                        title="💬 Yorumda Etiketlendiniz!",
-                        body=f"{display_commenter} yorumda sizden bahsetti: \"{snippet}...\"",
+                        title="💬 Comment Mention",
+                        body=f"{display_commenter} mentioned you in a Space comment.",
                         url="/#space",
                         category="comments"
                     )
@@ -4024,16 +4026,17 @@ def api_rooms_create_topic(room_id):
                     url="/#rooms",
                     category="space",
                 )
-            for item in blockchain.resolve_tagged_wallets(f"{title} {content}"):
+            # O23 Hardening: cap mentions to 5 and use fixed anti-phishing template (no raw attacker text)
+            for item in blockchain.resolve_tagged_wallets(f"{title} {content}")[:5]:
                 tw = item.get("wallet")
                 if tw and tw not in notified:
                     notified.add(tw)
                     push_service.send_push_to_wallet(
                         tw,
-                        title="📢 Oda Mevzusu İçinde Etiketlendiniz!",
-                        body=f"{display_author} sizden bahsetti: \"{snippet}\"",
+                        title="📢 Room Topic Mention",
+                        body=f"{display_author} mentioned you in a Protocol Room topic.",
                         url="/#rooms",
-                        category="space",
+                        category="comments",
                     )
         except Exception as _rt_err:
             logger.debug(f"Room topic push error: {_rt_err}")
@@ -4118,16 +4121,17 @@ def api_rooms_create_reply(topic_id):
                     url="/#rooms",
                     category="space",
                 )
-            for item in blockchain.resolve_tagged_wallets(content):
+            # O23 Hardening: cap mentions to 5 and use fixed anti-phishing template
+            for item in blockchain.resolve_tagged_wallets(content)[:5]:
                 tw = item.get("wallet")
                 if tw and tw not in notified:
                     notified.add(tw)
                     push_service.send_push_to_wallet(
                         tw,
-                        title="📢 Oda Yorumunda Etiketlendiniz!",
-                        body=f"{display_author} sizden bahsetti: \"{snippet}\"",
+                        title="📢 Room Reply Mention",
+                        body=f"{display_author} mentioned you in a Protocol Room reply.",
                         url="/#rooms",
-                        category="space",
+                        category="comments",
                     )
             if room_obj and room_obj.get("creator") and room_obj["creator"] not in notified:
                 notified.add(room_obj["creator"])

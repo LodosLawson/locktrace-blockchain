@@ -55,6 +55,7 @@ logger = logging.getLogger("LockTraceNode")
 
 DEFAULT_SEED = "https://www.locktrace.space"
 FALLBACK_SEED = "https://locktrace.space"
+MAINNET_GENESIS_HASH = "000f37c14b84937c84c1787755dae58a6db697aedc8636379595b55330743dd4"
 VERSION = "2.35.0"
 
 # ═════════════════════════════════════════════════════════════════════
@@ -2326,7 +2327,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-FjKDC621Cz4tF9Vms3a4zu4kaS76A6qD1NkvCsSpJl8=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-TPIDT+e6cJNYuFvdgzXiVLZl6CcfnRHIQeUt+UlO1lI=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -3026,6 +3027,15 @@ class LockTraceNode:
         if b_idx < 0 or not b_hash:
             return False
 
+        # Y4 Hardening: Enforce hardcoded Mainnet Genesis Hash when syncing official mainnet (non-dev)
+        if b_idx == 0:
+            env_genesis = str(os.environ.get("BCT_GENESIS_HASH", "") or "").strip().lower()
+            is_mainnet_seed = (not getattr(self, "dev_mode", False)) and ("locktrace.space" in str(getattr(self, "seed_url", "") or "").lower())
+            expected_genesis = env_genesis or (MAINNET_GENESIS_HASH if is_mainnet_seed else "")
+            if expected_genesis and b_hash != expected_genesis:
+                logger.error(f"[GENESIS_PIN] Rejected forged genesis block {b_hash[:16]} != pinned {expected_genesis[:16]}")
+                return False
+
         is_v3 = b_idx >= V3_CONSENSUS_HEIGHT
         if is_v3 and b_ver < 3:
             return False
@@ -3281,6 +3291,55 @@ class LockTraceNode:
                 return False
             if calc_m != raw_mr:
                 return False
+
+        # Y3 Hardening: State-transition validation (sender balance, nonce monotonicity & bounded royalty deductions)
+        # Executed for gossip blocks and whenever the contiguous parent state is locally available.
+        has_parent_state = (b_idx > 0 and ((b_idx - 1) in self.chain_by_index or (self.snapshot_height > 0 and b_idx > self.snapshot_height)))
+        if (from_gossip or has_parent_state) and b_idx > 0:
+            block_spent_u: dict = {}
+            block_nonce_inc: dict = {}
+            vault_senders = {TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, "SYSTEM", "COINBASE", "GENESIS"}
+            for t in (blk.get("transactions") or []):
+                if not isinstance(t, dict):
+                    return False
+                ttype = str(t.get("tx_type", "transfer"))
+                if ttype in system_tx_types or ttype in ("validator_unstake", "bns_expire_offer", "validator_slash", "genesis"):
+                    continue
+                snd = _normalize_bct_address(str(t.get("sender", "")))
+                if not snd or snd in vault_senders:
+                    continue
+                amt_u = _to_units(t.get("amount", 0.0))
+                fee_u = _to_units(t.get("fee", 0.0))
+                extra = t.get("extra_data") or {}
+                # Reject unbounded/forged royalty deductions exceeding the transaction amount
+                for r_key in ("royalty_amount", "creator_royalty", "room_owner_royalty"):
+                    if r_key in extra and extra[r_key] is not None:
+                        r_val_u = _to_units(extra[r_key])
+                        if r_val_u < 0 or r_val_u > amt_u:
+                            return False
+                if ttype == "bns_offer" and extra.get("escrowed"):
+                    need_u = amt_u + _to_units(extra.get("offer_fee", 0.05))
+                elif ttype == "transfer":
+                    need_u = amt_u + fee_u
+                else:
+                    need_u = amt_u + fee_u
+                cur_bal, cur_nonce, _ = self.local_calc_balance_and_nonce(snd)
+                avail_u = _to_units(cur_bal) - block_spent_u.get(snd, 0)
+                if avail_u < need_u:
+                    logger.warning(f"[STATE_VERIFY] Rejected block #{b_idx}: insufficient balance for {snd[:10]} (avail={avail_u}, need={need_u})")
+                    return False
+                tx_nonce = t.get("nonce")
+                if tx_nonce is not None and not isinstance(tx_nonce, bool):
+                    try:
+                        tx_nonce_int = int(tx_nonce)
+                    except (ValueError, TypeError):
+                        return False
+                    expected_nonce = int(cur_nonce) + block_nonce_inc.get(snd, 0)
+                    if tx_nonce_int != expected_nonce:
+                        logger.warning(f"[STATE_VERIFY] Rejected block #{b_idx}: nonce mismatch for {snd[:10]} (got={tx_nonce_int}, expected={expected_nonce})")
+                        return False
+                block_spent_u[snd] = block_spent_u.get(snd, 0) + need_u
+                block_nonce_inc[snd] = block_nonce_inc.get(snd, 0) + 1
 
         return True
 

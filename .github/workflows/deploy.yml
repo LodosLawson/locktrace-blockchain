@@ -45,13 +45,15 @@ jobs:
             echo "::error::VPS_SSH_KEY secret is not configured in GitHub repository settings."
             exit 1
           fi
+          if [ -z "$VPS_KNOWN_HOSTS" ]; then
+            echo "::error::VPS_KNOWN_HOSTS secret is required in CI to prevent SSH MITM (StrictHostKeyChecking=yes)."
+            exit 1
+          fi
           mkdir -p "$HOME/.ssh"
           printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/vps.key"
           chmod 600 "$HOME/.ssh/vps.key"
-          if [ -n "$VPS_KNOWN_HOSTS" ]; then
-            printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-            chmod 600 "$HOME/.ssh/known_hosts"
-          fi
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
 
       - name: Deploy via fast_deploy.py
         env:
@@ -68,12 +70,8 @@ jobs:
         env:
           VPS_SSH_HOST: ${{ secrets.VPS_SSH_HOST || 'ubuntu@129.151.205.219' }}
         run: |
-          if [ -f "$HOME/.ssh/vps.key" ]; then
-            SSH_OPTS="-o StrictHostKeyChecking=accept-new"
-            if [ -f "$HOME/.ssh/known_hosts" ]; then
-              SSH_OPTS="-o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
-            fi
-            ssh -i "$HOME/.ssh/vps.key" $SSH_OPTS -o BatchMode=yes -o ConnectTimeout=15 "$VPS_SSH_HOST" \
+          if [ -f "$HOME/.ssh/vps.key" ] && [ -f "$HOME/.ssh/known_hosts" ]; then
+            ssh -i "$HOME/.ssh/vps.key" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes -o ConnectTimeout=15 "$VPS_SSH_HOST" \
               "sudo systemctl status blockchaint.service blockchaint-relayer.service --no-pager || true; echo '--- blockchaint.service ---'; sudo journalctl -u blockchaint.service -n 80 --no-pager || true; echo '--- blockchaint-relayer.service ---'; sudo journalctl -u blockchaint-relayer.service -n 50 --no-pager || true"
           fi
 

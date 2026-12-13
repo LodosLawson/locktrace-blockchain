@@ -137,7 +137,9 @@ class TestNodeMinerSecurityAudit(unittest.TestCase):
             good_blk = _mine_test_block(1304, prev_hash, [dict(tx_ok)], miner_addr, now - 5.0, difficulty=4)
             self.assertIs(node.verify_single_block(good_blk), True)
 
-            # Verify 2,000,000 BCT transfer (between old 1M cap and new 10M cap) is ACCEPTED
+            # Verify 2,000,000 BCT transfer (between old 1M cap and new 10M cap) is ACCEPTED when sender is funded
+            node.snapshot_height = 1303
+            node.snapshot_balances = {miner_addr: 5_000_000 * 10**8}
             sig = node_runner.PureSecp256k1.sign_sha256(kp["private_key"], "dummy_transfer_2m")
             tx_2m = {
                 "sender": miner_addr,

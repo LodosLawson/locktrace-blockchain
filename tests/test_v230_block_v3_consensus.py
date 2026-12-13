@@ -137,7 +137,7 @@ class TestV230BlockV3Consensus(unittest.TestCase):
 
         with patch.object(node_runner, "V3_CONSENSUS_HEIGHT", 1500), \
              patch.object(node_runner, "POW_HARDENING_HEIGHT", 999999):
-            # 1) Valid v3 signed transfer -> ACCEPTED
+            # 1) Valid v3 signed transfer -> ACCEPTED when sender has sufficient balance, REJECTED when unfunded
             pl = f"TX:mainnet:{alice.address}:{bob.address}:10"
             sig = node_runner.PureSecp256k1.sign_sha256(alice._priv_hex, pl)
             valid_tx = {
@@ -150,6 +150,10 @@ class TestV230BlockV3Consensus(unittest.TestCase):
                 "tx_type": "transfer",
                 "extra_data": {"public_key": alice.get_public_key_hex(), "signed_payload": pl},
             }
+            self.assertFalse(node.verify_single_block(_mine_v3_dict(valid_tx), base_difficulty=3, from_gossip=True))
+            node.snapshot_height = 1499
+            node.snapshot_balances = {alice.address: 100 * 10**8}
+            node.snapshot_nonces = {alice.address: 0}
             self.assertTrue(node.verify_single_block(_mine_v3_dict(valid_tx), base_difficulty=3, from_gossip=True))
 
             # 2) Missing public_key / signed_payload -> REJECTED
