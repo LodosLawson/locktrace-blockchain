@@ -77,6 +77,35 @@
         </div>
         <div class="v2-stack" id="v2-home-txs">${V2.skeletonRows(4)}</div>
       </section>
+
+      <section class="v2-card v2-stack">
+        <div class="v2-row between wrap">
+          <div class="v2-row">
+            <span class="material-symbols-outlined" style="color:var(--v2-primary);">verified_user</span>
+            <span class="v2-card-title">Official Verification &amp; Anti-Scam Notice</span>
+          </div>
+          <span class="v2-chip ok">locktrace.space</span>
+        </div>
+        <p class="v2-page-sub" style="margin:0;">LockTrace has <strong>NO token on pump.fun</strong> or third-party launchpads. The only verified external token is <strong>wBCT on Base Mainnet (Chain ID 8453)</strong>. Fixed cap: 1T BCT · Consensus: 50% PoW / 40% Validator / 10% Observer.</p>
+        <div class="v2-list-item">
+          <div style="min-width:0;">
+            <div style="font-size:11px;color:var(--v2-text-muted);">Official Base wBCT Contract</div>
+            <div class="mono" style="font-size:11.5px;word-break:break-all;">0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28</div>
+          </div>
+          <div class="v2-row">
+            <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28">Copy</button>
+            <a href="https://basescan.org/token/0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">BaseScan</a>
+          </div>
+        </div>
+        <div class="v2-row wrap">
+          <a href="/docs/LockTrace_Whitepaper.pdf" target="_blank" rel="noopener" class="v2-btn v2-btn-secondary xs">Whitepaper</a>
+          <a href="https://x.com/bloctag" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">X (@bloctag)</a>
+          <a href="https://t.me/LOCKTRACESPACE" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">Telegram</a>
+          <a href="https://github.com/LodosLawson/locktrace-blockchain" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">GitHub</a>
+          <a href="https://app.uniswap.org/#/swap?chain=base&outputCurrency=0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">Uniswap</a>
+          <a href="https://dexscreener.com/base/0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">DexScreener</a>
+        </div>
+      </section>
     `;
 
     const heroEl = container.querySelector('#v2-home-hero');
@@ -179,14 +208,25 @@
 
     container.innerHTML = `
       <section class="v2-card hero v2-balance-hero">
-        <span class="v2-card-label">Total Balance</span>
+        <div class="v2-row" style="gap:6px;">
+          <span class="v2-card-label">Total Balance</span>
+          <button type="button" class="v2-icon-btn" id="v2-w-eye" style="width:28px;height:28px;" aria-label="Toggle Balance Privacy">
+            <span class="material-symbols-outlined" style="font-size:16px;">visibility</span>
+          </button>
+        </div>
         <div class="v2-balance-amount" id="v2-w-bal">Loading…</div>
         <div class="v2-balance-sub" id="v2-w-usd"></div>
         <div id="v2-w-burn-badge" hidden><span class="v2-chip err">This wallet is permanently burned</span></div>
-        <button type="button" class="v2-chip" data-copy="${V2.esc(w.address)}" style="border:none;cursor:pointer;margin-top:4px;">
-          <span class="mono">${V2.esc(w.primary_bns ? w.primary_bns + ' · ' : '')}${V2.esc(V2.shortAddr(w.address, 10, 8))}</span>
-          <span class="material-symbols-outlined" style="font-size:15px;">content_copy</span>
-        </button>
+        <div class="v2-row wrap" style="justify-content:center;margin-top:4px;">
+          <button type="button" class="v2-chip" data-copy="${V2.esc(w.address)}" style="border:none;cursor:pointer;">
+            <span class="mono">${V2.esc(w.primary_bns ? w.primary_bns + ' · ' : '')}${V2.esc(V2.shortAddr(w.address, 10, 8))}</span>
+            <span class="material-symbols-outlined" style="font-size:15px;">content_copy</span>
+          </button>
+          <button type="button" class="v2-chip ok" data-nav="profile" style="border:none;cursor:pointer;">
+            <span class="material-symbols-outlined" style="font-size:14px;">person</span>
+            <span>Profile &amp; Avatars</span>
+          </button>
+        </div>
 
         <div class="v2-quick-actions">
           <button type="button" class="v2-btn v2-btn-primary" data-nav="send">
@@ -207,13 +247,29 @@
       <section class="v2-card">
         <div class="v2-card-head">
           <h2 class="v2-card-title">Recent Activity</h2>
-          <button type="button" class="v2-btn v2-btn-ghost xs" id="v2-w-refresh">
-            <span class="material-symbols-outlined" style="font-size:16px;">refresh</span>
-            <span>Refresh</span>
-          </button>
+          <div class="v2-row">
+            <div class="v2-pills">
+              <button type="button" class="v2-pill active" data-w-filter="all">All</button>
+              <button type="button" class="v2-pill" data-w-filter="in">In</button>
+              <button type="button" class="v2-pill" data-w-filter="out">Out</button>
+              <button type="button" class="v2-pill" data-w-filter="space">Space</button>
+            </div>
+            <button type="button" class="v2-icon-btn" id="v2-w-refresh" style="width:32px;height:32px;" aria-label="Refresh">
+              <span class="material-symbols-outlined" style="font-size:16px;">refresh</span>
+            </button>
+          </div>
         </div>
         <div class="v2-stack" id="v2-w-txs">${V2.skeletonRows(3)}</div>
       </section>
+
+      <details class="v2-details">
+        <summary><span>Backup &amp; Reveal Signing Key</span><span class="material-symbols-outlined">expand_more</span></summary>
+        <div class="v2-details-body v2-stack">
+          <p class="v2-page-sub" style="margin:0;">Unlock your vault to reveal your private key for offline backup. Never share it with anyone.</p>
+          <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-w-reveal-btn">Reveal Private Key</button>
+          <div id="v2-w-reveal-box" class="v2-list-item" hidden></div>
+        </div>
+      </details>
 
       <details class="v2-details">
         <summary><span style="color:var(--v2-error);">Advanced: Permanently Burn Wallet</span><span class="material-symbols-outlined">expand_more</span></summary>
@@ -224,47 +280,92 @@
       </details>
     `;
 
-    const loadWalletData = async () => {
-      await Promise.all([V2.refreshNetwork(), V2.refreshBalance(true)]);
+    let hideBalance = false;
+    let txFilter = 'all';
+    let cachedTxs = [];
+
+    const paintBalance = () => {
       const balEl = container.querySelector('#v2-w-bal');
       const usdEl = container.querySelector('#v2-w-usd');
-      const burnBadge = container.querySelector('#v2-w-burn-badge');
-      if (balEl) balEl.textContent = V2.fmtBct(V2.state.balance ?? 0);
-      if (usdEl) usdEl.textContent = V2.fmtUsd(V2.state.balance ?? 0) || 'Live on-chain balance';
-      if (burnBadge) burnBadge.hidden = !w.is_burned;
+      if (balEl) balEl.textContent = hideBalance ? '•••••• BCT' : V2.fmtBct(V2.state.balance ?? 0);
+      const unitStr = V2.state.priceUsd ? (' · 1 BCT ≈ $' + Number(V2.state.priceUsd).toFixed(4)) : '';
+      if (usdEl) usdEl.textContent = hideBalance ? 'Balance hidden' : ((V2.fmtUsd(V2.state.balance ?? 0) || 'Live on-chain balance') + unitStr);
+    };
 
+    const paintTxs = () => {
       const txEl = container.querySelector('#v2-w-txs');
       if (!txEl) return;
+      const filtered = cachedTxs.filter((tx) => {
+        const isOut = String(tx.sender || tx.from || '').toLowerCase() === w.address.toLowerCase();
+        const tType = String(tx.tx_type || tx.type || 'transfer').toLowerCase();
+        if (txFilter === 'in') return !isOut;
+        if (txFilter === 'out') return isOut;
+        if (txFilter === 'space') return tType.includes('space') || tType.includes('room') || tType.includes('avatar');
+        return true;
+      });
+      if (!filtered.length) {
+        txEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">history</span><div class="v2-empty-title">No matching transactions</div></div>`;
+        return;
+      }
+      txEl.innerHTML = filtered.slice(0, 25).map((tx) => {
+        const isOut = String(tx.sender || tx.from || '').toLowerCase() === w.address.toLowerCase();
+        const peer = isOut ? (tx.receiver || tx.recipient || tx.to) : (tx.sender || tx.from);
+        const sign = isOut ? '-' : '+';
+        const color = isOut ? 'var(--v2-text)' : 'var(--v2-primary)';
+        const tType = String(tx.tx_type || tx.type || 'transfer').toUpperCase();
+        return `
+          <button type="button" class="v2-list-item clickable" data-open-tx="${V2.esc(tx.tx_hash || tx.hash || '')}" style="width:100%;text-align:left;">
+            <div class="v2-row" style="min-width:0;">
+              <span class="v2-avatar"><span class="material-symbols-outlined" style="color:${color};">${isOut ? 'north_east' : 'south_west'}</span></span>
+              <div style="min-width:0;">
+                <div style="font-weight:600;font-size:13.5px;">${isOut ? 'Sent' : 'Received'} · ${V2.esc(tType)}</div>
+                <div class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(peer))} · ${V2.esc(V2.timeAgo(tx.timestamp))}</div>
+              </div>
+            </div>
+            <div class="mono" style="font-weight:600;color:${color};white-space:nowrap;">${sign}${V2.esc(V2.fmtBct(tx.amount || 0))}</div>
+          </button>
+        `;
+      }).join('');
+    };
+
+    const loadWalletData = async () => {
+      await Promise.all([V2.refreshNetwork(), V2.refreshBalance(true)]);
+      paintBalance();
+      const burnBadge = container.querySelector('#v2-w-burn-badge');
+      if (burnBadge) burnBadge.hidden = !w.is_burned;
       try {
         const res = await V2.apiGet('/api/v1/transactions/' + encodeURIComponent(w.address), { force: true, ttl: 0 });
-        const list = V2.unwrapList(res, 'transactions');
-        if (!list.length) {
-          txEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">history</span><div class="v2-empty-title">No transactions yet</div></div>`;
-        } else {
-          txEl.innerHTML = list.slice(0, 20).map((tx) => {
-            const isOut = String(tx.sender || tx.from || '').toLowerCase() === w.address.toLowerCase();
-            const peer = isOut ? (tx.receiver || tx.recipient || tx.to) : (tx.sender || tx.from);
-            const sign = isOut ? '-' : '+';
-            const color = isOut ? 'var(--v2-text)' : 'var(--v2-primary)';
-            const tType = String(tx.tx_type || tx.type || 'transfer').toUpperCase();
-            return `
-              <button type="button" class="v2-list-item clickable" data-open-tx="${V2.esc(tx.tx_hash || tx.hash || '')}" style="width:100%;text-align:left;">
-                <div class="v2-row" style="min-width:0;">
-                  <span class="v2-avatar"><span class="material-symbols-outlined" style="color:${color};">${isOut ? 'north_east' : 'south_west'}</span></span>
-                  <div style="min-width:0;">
-                    <div style="font-weight:600;font-size:13.5px;">${isOut ? 'Sent' : 'Received'} · ${V2.esc(tType)}</div>
-                    <div class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(peer))} · ${V2.esc(V2.timeAgo(tx.timestamp))}</div>
-                  </div>
-                </div>
-                <div class="mono" style="font-weight:600;color:${color};white-space:nowrap;">${sign}${V2.esc(V2.fmtBct(tx.amount || 0))}</div>
-              </button>
-            `;
-          }).join('');
-        }
+        cachedTxs = V2.unwrapList(res, 'transactions');
+        paintTxs();
       } catch (_e) {
-        txEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load history.</div></div>`;
+        const txEl = container.querySelector('#v2-w-txs');
+        if (txEl) txEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load history.</div></div>`;
       }
     };
+
+    container.querySelector('#v2-w-eye').addEventListener('click', (ev) => {
+      hideBalance = !hideBalance;
+      ev.currentTarget.querySelector('.material-symbols-outlined').textContent = hideBalance ? 'visibility_off' : 'visibility';
+      paintBalance();
+    });
+
+    container.querySelectorAll('[data-w-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        txFilter = btn.getAttribute('data-w-filter');
+        container.querySelectorAll('[data-w-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+        paintTxs();
+      });
+    });
+
+    container.querySelector('#v2-w-reveal-btn').addEventListener('click', async () => {
+      try {
+        const pk = await V2.resolvePrivateKey(w);
+        if (!pk) throw new Error('Key locked');
+        const box = container.querySelector('#v2-w-reveal-box');
+        box.hidden = false;
+        box.innerHTML = `<span class="mono" style="font-size:11px;word-break:break-all;">${V2.esc(pk)}</span><button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(pk)}">Copy</button>`;
+      } catch (err) { V2.toast(err.message || 'Unable to unlock key', true); }
+    });
 
     container.querySelector('#v2-w-refresh').addEventListener('click', loadWalletData);
     container.querySelector('#v2-w-burn-btn').addEventListener('click', async (ev) => {
@@ -287,18 +388,19 @@
     await loadWalletData();
   };
 
-  /* ── 3. SEND (Non-Custodial Signed TX + Camera QR Scanner) ── */
-  P.send = async function renderSend(container) {
+  /* ── 3. SEND (Non-Custodial Signed TX + Camera QR Scanner + Live 1% Fee) ── */
+  P.send = async function renderSend(container, opts = {}) {
     container.className = 'v2-container narrow';
     const w = V2.state.wallet;
     if (w) await V2.refreshBalance();
     const avail = Number(V2.state.balance ?? 0);
+    const prefill = (opts && opts.prefillTo) ? String(opts.prefillTo) : '';
 
     container.innerHTML = `
       <div class="v2-page-head">
         <div>
           <h1 class="v2-page-title">Send BCT</h1>
-          <p class="v2-page-sub">Send to any BCT address, <span class="mono">.bct</span> handle, or QR code (Min: 3 BCT).</p>
+          <p class="v2-page-sub">Send to any BCT address, <span class="mono">.bct</span> handle, or QR code (3.00 BCT temporary anti-spam minimum).</p>
         </div>
       </div>
 
@@ -313,12 +415,15 @@
           <div class="v2-field">
             <div class="v2-row between">
               <label class="v2-label" for="v2-send-to">Recipient (BCT Address or name.bct)</label>
-              <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-qr-scan-btn">
-                <span class="material-symbols-outlined" style="font-size:15px;">qr_code_scanner</span>
-                <span>Scan QR</span>
-              </button>
+              <div class="v2-row" style="gap:6px;">
+                <button type="button" class="v2-btn v2-btn-ghost xs" id="v2-send-paste">Paste</button>
+                <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-qr-scan-btn">
+                  <span class="material-symbols-outlined" style="font-size:15px;">qr_code_scanner</span>
+                  <span>Scan QR</span>
+                </button>
+              </div>
             </div>
-            <input class="v2-input mono" id="v2-send-to" type="text" placeholder="BCT... or alice.bct" required autocomplete="off">
+            <input class="v2-input mono" id="v2-send-to" type="text" value="${V2.esc(prefill)}" placeholder="BCT... or alice.bct" required autocomplete="off">
             <div id="v2-send-resolved" style="font-size:12px;color:var(--v2-primary);" hidden></div>
             <div id="v2-qr-box" class="v2-card compact v2-stack" hidden>
               <div id="v2-qr-reader" style="width:100%;border-radius:12px;overflow:hidden;"></div>
@@ -341,8 +446,8 @@
           </div>
 
           <div class="v2-list-item">
-            <span style="font-size:12.5px;color:var(--v2-text-secondary);">Signing</span>
-            <span class="v2-chip ok">Local SECP256k1</span>
+            <span style="font-size:12.5px;color:var(--v2-text-secondary);">Network Fee (1%) / Net to Recipient</span>
+            <span class="mono" id="v2-send-fee-preview" style="font-size:12px;font-weight:600;color:var(--v2-primary);">—</span>
           </div>
 
           <button type="submit" class="v2-btn v2-btn-primary block" id="v2-send-submit">
@@ -432,11 +537,32 @@
       });
     }
 
+    const updateFee = () => {
+      const val = Number(amtInput.value || 0);
+      const fp = container.querySelector('#v2-send-fee-preview');
+      if (!fp) return;
+      if (!val || val <= 0) { fp.textContent = '—'; return; }
+      const fee = Math.max(0.001, val * 0.01);
+      fp.textContent = `${V2.fmtNum(fee, 4)} BCT fee → ${V2.fmtNum(Math.max(0, val - fee), 4)} BCT net`;
+    };
+    amtInput.addEventListener('input', updateFee);
+
+    const pasteBtn = container.querySelector('#v2-send-paste');
+    if (pasteBtn) {
+      pasteBtn.addEventListener('click', async () => {
+        try {
+          const txt = await navigator.clipboard.readText();
+          if (txt) { toInput.value = txt.trim(); resolveTarget().catch(() => {}); }
+        } catch (_e) { V2.toast('Clipboard permission denied', true); }
+      });
+    }
+
     container.querySelectorAll('[data-pct]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const pct = Number(btn.getAttribute('data-pct'));
         const val = Math.max(0, avail * pct);
         amtInput.value = val ? Number(val.toFixed(6)) : '';
+        updateFee();
       });
     });
 
@@ -613,51 +739,84 @@
     genLocalWords();
   };
 
-  /* ── 5. SPACE (Social Feed, Likes, Avatars & Notifications) ── */
+  /* ── 5. SPACE (Rich Composer, Sort Tabs, Likes & Alerts — Avatars moved to Profile) ── */
   P.space = async function renderSpace(container) {
     container.className = 'v2-container narrow';
     const w = V2.state.wallet;
+    let currentSort = 'for_you';
 
     container.innerHTML = `
       <div class="v2-page-head">
         <div>
           <h1 class="v2-page-title">Space</h1>
-          <p class="v2-page-sub">On-chain social feed, soulbound avatars, and alerts.</p>
+          <p class="v2-page-sub">Censorship-resistant on-chain thoughts with 20% creator royalties.</p>
         </div>
         <div class="v2-pills">
-          <button type="button" class="v2-pill active" data-sp-tab="feed">Feed</button>
+          <button type="button" class="v2-pill active" data-sp-tab="for_you">For You</button>
+          <button type="button" class="v2-pill" data-sp-tab="latest">Latest</button>
+          <button type="button" class="v2-pill" data-sp-tab="mine">My Posts</button>
           <button type="button" class="v2-pill" data-sp-tab="tags">Trending</button>
-          <button type="button" class="v2-pill" data-sp-tab="avatars">Avatars</button>
           <button type="button" class="v2-pill" data-sp-tab="notifs">Alerts</button>
         </div>
       </div>
 
       ${w ? `
-        <form class="v2-card v2-stack" id="v2-space-compose">
-          <textarea class="v2-textarea" id="v2-space-text" maxlength="500" placeholder="Share something on-chain… (#tags supported)" style="min-height:72px;"></textarea>
+        <form class="v2-composer" id="v2-space-compose">
           <div class="v2-row between">
-            <span style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(w.primary_bns || V2.shortAddr(w.address))}</span>
+            <button type="button" class="v2-row" data-nav="profile" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;">
+              <span class="v2-avatar" style="width:34px;height:34px;"><span class="material-symbols-outlined" style="font-size:18px;">person</span></span>
+              <div style="text-align:left;">
+                <div style="font-weight:600;font-size:13px;">${V2.esc(w.primary_bns || V2.shortAddr(w.address))}</div>
+                <div style="font-size:11px;color:var(--v2-text-muted);">0.10 BCT · 20% Creator Royalties</div>
+              </div>
+            </button>
+            <span class="mono" id="v2-space-char" style="font-size:11.5px;color:var(--v2-text-muted);">0 / 280</span>
+          </div>
+          <textarea class="v2-composer-textarea" id="v2-space-text" maxlength="280" placeholder="What's happening on LockTrace? Use #tags or $BCT…"></textarea>
+          <div class="v2-composer-bar">
+            <div class="v2-row wrap" style="gap:6px;">
+              <button type="button" class="v2-tag-chip" data-insert-tag="$BCT">$BCT</button>
+              <button type="button" class="v2-tag-chip" data-insert-tag="$ETH">$ETH</button>
+              <button type="button" class="v2-tag-chip" data-insert-tag="$BTC">$BTC</button>
+              <button type="button" class="v2-tag-chip" data-insert-tag="#LockTrace">#LockTrace</button>
+            </div>
             <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-space-post-btn">
               <span class="material-symbols-outlined" style="font-size:17px;">send</span>
-              <span>Post</span>
+              <span>Publish</span>
             </button>
           </div>
         </form>
       ` : ''}
 
+      <div id="v2-space-filter-bar" hidden></div>
       <div class="v2-stack" id="v2-space-content">${V2.skeletonRows(4)}</div>
     `;
 
     const contentEl = container.querySelector('#v2-space-content');
+    const filterBar = container.querySelector('#v2-space-filter-bar');
 
     const loadFeed = async (tagFilter = '') => {
       contentEl.innerHTML = V2.skeletonRows(4);
+      if (tagFilter) {
+        filterBar.hidden = false;
+        filterBar.innerHTML = `<div class="v2-list-item"><span class="v2-chip ok">#${V2.esc(tagFilter.replace(/^#/, ''))}</span><button type="button" class="v2-btn v2-btn-ghost xs" id="v2-clear-tag">Clear Filter</button></div>`;
+        filterBar.querySelector('#v2-clear-tag').addEventListener('click', () => loadFeed(''));
+      } else {
+        filterBar.hidden = true;
+        filterBar.innerHTML = '';
+      }
       try {
-        const q = tagFilter ? ('?tag=' + encodeURIComponent(tagFilter)) : '';
-        const res = await V2.apiGet('/api/v1/space/feed' + q);
-        const posts = V2.unwrapList(res, 'posts');
+        const params = new URLSearchParams();
+        if (currentSort === 'latest') params.set('feed_type', 'latest');
+        if (tagFilter) params.set('tag', tagFilter);
+        const qs = params.toString() ? ('?' + params.toString()) : '';
+        const res = await V2.apiGet('/api/v1/space/feed' + qs);
+        let posts = V2.unwrapList(res, 'posts');
+        if (currentSort === 'mine' && w) {
+          posts = posts.filter((p) => String(p.author || p.address || '').toLowerCase() === w.address.toLowerCase());
+        }
         if (!posts.length) {
-          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts yet</div></div>`;
+          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts found</div></div>`;
           return;
         }
         contentEl.innerHTML = posts.slice(0, 30).map((p) => {
@@ -665,6 +824,7 @@
           const pid = p.id || p.post_id || '';
           const authorAddr = p.author || p.address || '';
           const avUrl = p.avatar_url || (p.author_avatar && p.author_avatar.image_url) || '';
+          const avBg = (p.author_avatar && p.author_avatar.bg_color) || 'var(--v2-surface-high)';
           const avatarHtml = avUrl
             ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">`
             : `<span>${V2.esc(String(author).slice(0, 2).toUpperCase())}</span>`;
@@ -673,9 +833,12 @@
             <article class="v2-post">
               <div class="v2-row between">
                 <button type="button" class="v2-row" data-open-profile="${V2.esc(authorAddr)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;">
-                  <span class="v2-avatar">${avatarHtml}</span>
+                  <span class="v2-avatar" style="background:${V2.esc(avBg)};">${avatarHtml}</span>
                   <div>
-                    <div style="font-weight:600;font-size:14px;">${V2.esc(author)}</div>
+                    <div class="v2-row" style="gap:5px;">
+                      <span style="font-weight:600;font-size:14px;">${V2.esc(author)}</span>
+                      ${p.author_is_validator ? `<span class="v2-chip ok" style="font-size:10px;padding:1px 6px;">Validator</span>` : ''}
+                    </div>
                     <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
                   </div>
                 </button>
@@ -811,12 +974,26 @@
       btn.addEventListener('click', () => {
         container.querySelectorAll('[data-sp-tab]').forEach((b) => b.classList.toggle('active', b === btn));
         const t = btn.getAttribute('data-sp-tab');
-        if (t === 'feed') loadFeed();
+        if (t === 'for_you' || t === 'latest' || t === 'mine') { currentSort = t; loadFeed(); }
         else if (t === 'tags') loadTags();
-        else if (t === 'avatars') loadAvatars();
         else loadNotifs();
       });
     });
+
+    const spText = container.querySelector('#v2-space-text');
+    const spChar = container.querySelector('#v2-space-char');
+    if (spText && spChar) {
+      spText.addEventListener('input', () => { spChar.textContent = spText.value.length + ' / 280'; });
+      container.querySelectorAll('[data-insert-tag]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const tg = chip.getAttribute('data-insert-tag');
+          const sep = spText.value && !spText.value.endsWith(' ') ? ' ' : '';
+          spText.value = (spText.value + sep + tg + ' ').slice(0, 280);
+          spChar.textContent = spText.value.length + ' / 280';
+          spText.focus();
+        });
+      });
+    }
 
     contentEl.addEventListener('click', async (ev) => {
       const tagBtn = ev.target.closest('[data-filter-tag]');

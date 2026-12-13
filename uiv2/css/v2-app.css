@@ -26,14 +26,6 @@ html.v2-modal-open,
 body.v2-modal-open {
   overflow: hidden !important;
   overscroll-behavior: none !important;
-  touch-action: none;
-}
-
-body.v2-modal-open {
-  position: fixed;
-  left: 0;
-  right: 0;
-  width: 100%;
 }
 
 ::selection {
@@ -430,6 +422,91 @@ body.v2-modal-open {
 .v2-qr-frame img {
   display: block;
   border-radius: 8px;
+}
+
+/* ── Space Rich Composer & Avatar Color Swatches ── */
+.v2-composer {
+  background: var(--v2-surface-low);
+  border: 1px solid var(--v2-border);
+  border-radius: var(--v2-radius-xl);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color var(--v2-ease-fast);
+}
+
+.v2-composer:focus-within {
+  border-color: var(--v2-outline-variant);
+}
+
+.v2-composer-textarea {
+  width: 100%;
+  min-height: 76px;
+  background: transparent;
+  border: none;
+  color: var(--v2-text);
+  font-family: var(--v2-font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  resize: none;
+  outline: none;
+  padding: 2px 0;
+}
+
+.v2-composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--v2-border-subtle);
+}
+
+.v2-tag-chip {
+  padding: 4px 10px;
+  border-radius: var(--v2-radius-full);
+  border: 1px solid var(--v2-border);
+  background: var(--v2-surface-container);
+  color: var(--v2-text-secondary);
+  font-family: var(--v2-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--v2-ease-fast), color var(--v2-ease-fast);
+}
+
+.v2-tag-chip:hover {
+  border-color: var(--v2-primary);
+  color: var(--v2-primary);
+}
+
+.v2-swatch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.v2-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform var(--v2-ease-fast), border-color var(--v2-ease-fast);
+}
+
+.v2-swatch.active {
+  border-color: var(--v2-text);
+  transform: scale(1.12);
+}
+
+.v2-blur-words {
+  filter: blur(6px);
+  user-select: none;
+  transition: filter var(--v2-ease-fast);
 }
 
 /* ── Typography & Page Header ── */

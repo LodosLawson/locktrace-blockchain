@@ -26,6 +26,11 @@
       </div>
 
       <div id="v2-bns-pane-search" class="v2-stack">
+        <div class="v2-grid-3">
+          <div class="v2-stat"><span class="v2-stat-lbl">3 Characters (Premium)</span><span class="v2-stat-val mono" style="color:var(--v2-primary);font-size:17px;">100 BCT</span></div>
+          <div class="v2-stat"><span class="v2-stat-lbl">4 Characters (Standard)</span><span class="v2-stat-val mono" style="color:var(--v2-primary);font-size:17px;">50 BCT</span></div>
+          <div class="v2-stat"><span class="v2-stat-lbl">5+ Characters (General)</span><span class="v2-stat-val mono" style="color:var(--v2-primary);font-size:17px;">10 BCT</span></div>
+        </div>
         <form class="v2-card v2-row wrap" id="v2-bns-search-form">
           <input class="v2-input mono" id="v2-bns-query" type="text" placeholder="Search handle: e.g. satoshi (3–24 chars)" style="flex:1;min-width:190px;" autocomplete="off">
           <button type="submit" class="v2-btn v2-btn-primary">
@@ -442,6 +447,7 @@
           <button type="button" class="v2-pill active" data-ex-tab="blocks">Blocks</button>
           <button type="button" class="v2-pill" data-ex-tab="txs">Transactions</button>
           <button type="button" class="v2-pill" data-ex-tab="holders">Top Holders</button>
+          <button type="button" class="v2-pill" data-ex-tab="base">Base wBCT</button>
         </div>
       </div>
 
@@ -455,6 +461,11 @@
 
       <div id="v2-ex-search-result"></div>
       <div class="v2-grid-4" id="v2-ex-stats"></div>
+
+      <details class="v2-details">
+        <summary><span>Supply, Vaults &amp; Consensus Breakdown (1T Fixed Cap · 50/40/10)</span><span class="material-symbols-outlined">expand_more</span></summary>
+        <div class="v2-details-body v2-grid-2" id="v2-ex-supply-detail"></div>
+      </details>
 
       <section class="v2-card">
         <div class="v2-card-head"><h2 class="v2-card-title" id="v2-ex-list-title">Latest Blocks</h2></div>
@@ -470,6 +481,16 @@
       <div class="v2-stat"><span class="v2-stat-lbl">Transactions</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.total_transactions ?? 0, 0))}</span></div>
       <div class="v2-stat"><span class="v2-stat-lbl">Circulating</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.circulating_supply ?? 0, 0))}</span></div>
     `;
+
+    const supEl = container.querySelector('#v2-ex-supply-detail');
+    if (supEl) {
+      supEl.innerHTML = `
+        <div class="v2-stat"><span class="v2-stat-lbl">Max Fixed Supply</span><span class="v2-stat-val mono" style="font-size:15px;">1,000,000,000,000 BCT</span></div>
+        <div class="v2-stat"><span class="v2-stat-lbl">Treasury Reserve</span><span class="v2-stat-val mono" style="font-size:15px;">${V2.esc(st.treasury_formatted || '—')} BCT</span></div>
+        <div class="v2-stat"><span class="v2-stat-lbl">Bridge Collateral (1:1 wBCT)</span><span class="v2-stat-val mono" style="font-size:15px;">${V2.esc(st.bridge_vault_formatted || '—')} BCT</span></div>
+        <div class="v2-stat"><span class="v2-stat-lbl">Lost-Key Test Burn Pool</span><span class="v2-stat-val mono" style="font-size:15px;">${V2.esc(st.lost_key_test_wallets_formatted || '17,008.20')} BCT</span></div>
+      `;
+    }
 
     const listEl = container.querySelector('#v2-ex-list');
     const titleEl = container.querySelector('#v2-ex-list-title');
@@ -582,12 +603,33 @@
       } catch (_e) { document.getElementById('v2-modal-body').innerHTML = '<div class="v2-empty">Unable to load block details.</div>'; }
     });
 
+    const loadBaseL2 = async () => {
+      titleEl.textContent = 'Base Mainnet wBCT Transactions';
+      listEl.innerHTML = V2.skeletonRows(4);
+      try {
+        const res = await V2.apiGet('/api/v1/bridge/base-transactions?limit=20');
+        const txs = V2.unwrapList(res, 'transactions');
+        listEl.innerHTML = !txs.length
+          ? `<div class="v2-empty"><div class="v2-empty-title">No Base L2 transactions available</div></div>`
+          : txs.slice(0, 20).map((t) => `
+              <a href="https://basescan.org/tx/${V2.esc(t.hash || t.tx_hash || '')}" target="_blank" rel="noopener" class="v2-list-item clickable" style="text-decoration:none;color:inherit;">
+                <div>
+                  <div class="mono" style="font-size:12.5px;font-weight:600;">${V2.esc(V2.shortAddr(t.from || t.sender))} → ${V2.esc(V2.shortAddr(t.to || t.receiver))}</div>
+                  <div style="font-size:11.5px;color:var(--v2-text-muted);">Base L2 · ${V2.esc(V2.timeAgo(t.timestamp || t.timeStamp))}</div>
+                </div>
+                <span class="mono" style="font-weight:600;color:var(--v2-primary);">${V2.esc(V2.fmtNum(t.amount ?? t.value ?? 0, 4))} wBCT</span>
+              </a>
+            `).join('');
+      } catch (_e) { listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load Base L2 feed.</div></div>`; }
+    };
+
     container.querySelectorAll('[data-ex-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         container.querySelectorAll('[data-ex-tab]').forEach((b) => b.classList.toggle('active', b === btn));
         const t = btn.getAttribute('data-ex-tab');
         if (t === 'blocks') loadBlocks();
         else if (t === 'txs') loadTxs();
+        else if (t === 'base') loadBaseL2();
         else loadHolders();
       });
     });
@@ -643,6 +685,22 @@
           <div class="v2-stack" id="v2-stakes-list">${V2.skeletonRows(3)}</div>
         </section>
       </div>
+
+      <details class="v2-details">
+        <summary><span>Tri-Tier Rewards (50/40/10), Rules &amp; Node CLI Commands</span><span class="material-symbols-outlined">expand_more</span></summary>
+        <div class="v2-details-body v2-stack" style="font-size:12.5px;color:var(--v2-text-secondary);">
+          <div>• <strong>Block Reward Split:</strong> 50% PoW Proposer · 40% Active Validator Quorum (1,000+ BCT + running node) · 10% Observer Stakers (100+ BCT, auto-settled on-chain).</div>
+          <div>• <strong>Lockup &amp; Slashing:</strong> 1-hour minimum lockup after staking; partial unstake must leave ≥ 100 BCT or 0 BCT. Double-signing (equivocation) results in 100% collateral slash.</div>
+          <div class="v2-list-item">
+            <span class="mono" style="font-size:11.5px;word-break:break-all;">python node_runner.py --wallet ${V2.esc(w ? w.address : 'YOUR_BCT_ADDRESS')} --open</span>
+            <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="python node_runner.py --wallet ${V2.esc(w ? w.address : 'YOUR_BCT_ADDRESS')} --open">Copy</button>
+          </div>
+          <div class="v2-list-item">
+            <span class="mono" style="font-size:11.5px;word-break:break-all;">python node_runner.py --server --port 5050</span>
+            <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="python node_runner.py --server --port 5050">Copy</button>
+          </div>
+        </div>
+      </details>
     `;
 
     const refreshMyStake = async () => {
@@ -744,6 +802,10 @@
         </div>
       </div>
 
+      <div class="v2-card compact" style="border-color:rgba(245,158,11,0.35);background:var(--v2-warning-tint);">
+        <div style="font-size:12.5px;color:var(--v2-text);"><strong>Temporary Bridge Limit (Both Directions):</strong> Min 15 BCT — Max 50 BCT per transfer (L1 ↔ Base wBCT). This safety cap will be lifted in future upgrades.</div>
+      </div>
+
       <form class="v2-card hero v2-stack" id="v2-br-form-l1">
         <div class="v2-row between wrap">
           <span class="v2-chip ok" id="v2-br-peg">1 BCT = 1 wBCT (Base)</span>
@@ -789,8 +851,28 @@
         </button>
       </form>
 
+      <section class="v2-card v2-stack">
+        <div class="v2-row between wrap">
+          <div class="v2-card-title">Official wBCT Contract (Base · Chain ID 8453)</div>
+          <span class="v2-chip ok">ERC-20 · 18 Decimals</span>
+        </div>
+        <div class="v2-list-item">
+          <div style="min-width:0;">
+            <div style="font-size:11px;color:var(--v2-text-muted);">wBCT Token Contract (Sourcify Exact Match)</div>
+            <div class="mono" style="font-size:11.5px;word-break:break-all;">0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28</div>
+          </div>
+          <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28">Copy</button>
+        </div>
+        <div class="v2-row wrap">
+          <a href="https://app.uniswap.org/#/swap?chain=base&outputCurrency=0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28" target="_blank" rel="noopener" class="v2-btn v2-btn-primary xs">Trade on Uniswap</a>
+          <a href="https://dexscreener.com/base/0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28" target="_blank" rel="noopener" class="v2-btn v2-btn-secondary xs">DexScreener</a>
+          <a href="https://basescan.org/token/0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">BaseScan</a>
+          <a href="https://repo.sourcify.dev/8453/0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">Sourcify</a>
+        </div>
+      </section>
+
       <details class="v2-details">
-        <summary><span>Bridge Vault &amp; Base Relayer Status</span><span class="material-symbols-outlined">expand_more</span></summary>
+        <summary><span>Bridge Vault, Base Relayer &amp; 1:1 Peg Reserve</span><span class="material-symbols-outlined">expand_more</span></summary>
         <div class="v2-details-body v2-stack" id="v2-bridge-config">${V2.skeletonRows(2)}</div>
       </details>
 
@@ -965,10 +1047,12 @@
 
     const s = st || {};
     const vaults = [
-      { name: 'Protocol Treasury', val: (s.treasury_formatted || V2.fmtNum(s.treasury_balance || 0)) + ' BCT', addr: 'BCT_HAZINE_0000000000000000000000000000000000000000', tag: 'L1 Treasury' },
+      { name: 'Protocol Treasury', val: (s.treasury_formatted || V2.fmtNum(s.treasury_balance || 0)) + ' BCT', addr: 'BCT_HAZINE_00000000000000000000000000000000', tag: 'L1 Treasury' },
       { name: 'Bridge Vault', val: (s.bridge_vault_formatted || V2.fmtNum(s.bridge_vault_locked || 0)) + ' BCT', addr: 'BCT_BRIDGE_VAULT_000000000000000000000000000000000', tag: '1:1 Peg Lock' },
       { name: 'Validator Stake Vault', val: (s.validator_stake_vault_formatted || V2.fmtNum(s.validator_stake_vault_locked || 0)) + ' BCT', addr: s.validator_stake_vault_address || 'BCT_STAKE_VAULT_00000000000000000000000000000000', tag: 'Staking' },
-      { name: 'Burn Address', val: (s.burn_address_formatted || V2.fmtNum(s.burn_address_balance || 0)) + ' BCT', addr: 'BCT0000000000000000000000000000000000000000', tag: 'Burned' }
+      { name: 'Burn Address', val: (s.burn_address_formatted || V2.fmtNum(s.burn_address_balance || 0)) + ' BCT', addr: 'BCT0000000000000000000000000000000000000000', tag: 'Burned' },
+      { name: 'Frontend Release Authority', val: 'SECP256k1 Seal', addr: 'BCT885bc383a03ebed0aa11cedfbfac0d52be3d4080', tag: 'Integrity' },
+      { name: 'Official Base wBCT Contract', val: 'ERC-20 (Base 8453)', addr: '0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28', tag: 'Base L2' }
     ];
     container.querySelector('#v2-l1-vaults').innerHTML = vaults.map((v) => `
       <div class="v2-list-item" style="flex-direction:column;align-items:stretch;gap:6px;">
@@ -1162,15 +1246,27 @@
         <div class="v2-list-item" id="v2-health-row"><span style="font-size:13px;color:var(--v2-text-secondary);">Checking server health…</span></div>
         <div class="v2-list-item" id="v2-integrity-row"><span style="font-size:13px;color:var(--v2-text-secondary);">Checking frontend integrity…</span></div>
         <div class="v2-row wrap">
-          <a href="/whitepaper.pdf" target="_blank" rel="noopener" class="v2-btn v2-btn-secondary sm">
+          <a href="/docs/LockTrace_Whitepaper.pdf" target="_blank" rel="noopener" class="v2-btn v2-btn-secondary sm">
             <span class="material-symbols-outlined">description</span>
             <span>Whitepaper (PDF)</span>
           </a>
+          <a href="https://github.com/LodosLawson/locktrace-blockchain/security" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost sm">Bug Bounty</a>
           <a href="/" class="v2-btn v2-btn-ghost sm">
             <span class="material-symbols-outlined">undo</span>
             <span>Classic UI</span>
           </a>
         </div>
+        <details class="v2-details">
+          <summary><span>Security Policy &amp; Responsible Disclosure (6 Pillars)</span><span class="material-symbols-outlined">expand_more</span></summary>
+          <div class="v2-details-body v2-stack" style="font-size:12.5px;color:var(--v2-text-secondary);">
+            <div>1. <strong>Non-Custodial Custody:</strong> BIP-39 12-word seed &amp; SECP256k1 keys live strictly on your device; zero server custody.</div>
+            <div>2. <strong>1:1 Bridge Reserve:</strong> Base wBCT (<span class="mono">0xCa6152...0EB28</span>) is backed 1:1 by the L1 Bridge Vault.</div>
+            <div>3. <strong>Hybrid PoW + Quorum:</strong> LWMA-20 (20s target), 2/3 validator finality, 1,000 BCT stake + 100% double-sign slashing.</div>
+            <div>4. <strong>SHA-256 Release Seal:</strong> Official UI files are signed by Release Authority (<span class="mono">BCT885bc...</span>) and sealed on-chain.</div>
+            <div>5. <strong>Responsible Disclosure:</strong> Report vulnerabilities to <span class="mono">contact@bloctag.space</span> or GitHub Security Advisories (48h coordinated window).</div>
+            <div>6. <strong>User Safety:</strong> Never share your 12-word phrase; always verify <span class="mono">https://locktrace.space</span>.</div>
+          </div>
+        </details>
       </section>
 
       ${V2.state.wallet ? `

@@ -1,0 +1,385 @@
+/* ==========================================================================
+   LockTrace UI v2 — Dedicated Profile Page & Soulbound Avatar Studio
+   Supports viewing your own profile (#profile) AND any user (#profile/<addr>)
+   ========================================================================== */
+
+(function (global) {
+  'use strict';
+
+  const V2 = global.LTv2;
+  const P = (V2.pages = V2.pages || {});
+
+  const CURATED_COLORS = [
+    '#10B981', '#3B82F6', '#8B5CF6', '#EC4899',
+    '#F59E0B', '#EF4444', '#14B8A6', '#F8FAFC'
+  ];
+
+  P.profile = async function renderProfile(container, opts = {}) {
+    container.className = 'v2-container narrow';
+    const myWallet = V2.state.wallet;
+    const targetAddr = V2.normalizeAddr((opts && opts.address) || (myWallet && myWallet.address) || '');
+    const isOwn = Boolean(myWallet && targetAddr && myWallet.address.toLowerCase() === targetAddr.toLowerCase());
+
+    if (!targetAddr) {
+      container.innerHTML = `
+        <section class="v2-card hero v2-balance-hero">
+          <span class="v2-avatar" style="width:52px;height:52px;"><span class="material-symbols-outlined" style="font-size:26px;">person</span></span>
+          <h1 class="v2-page-title" style="margin-top:6px;">Your Profile</h1>
+          <p class="v2-page-sub" style="max-width:360px;">Connect or create a wallet to view your on-chain profile, followers, and Soulbound Avatar Studio.</p>
+          <button type="button" class="v2-btn v2-btn-primary" data-nav="create-wallet">Create / Import Wallet</button>
+        </section>
+      `;
+      return;
+    }
+
+    container.innerHTML = `
+      <div class="v2-page-head">
+        <div>
+          <h1 class="v2-page-title">${isOwn ? 'My Profile' : 'User Profile'}</h1>
+          <p class="v2-page-sub">${isOwn ? 'Your on-chain identity, Space posts, and Soulbound Avatar Studio.' : 'On-chain identity, posts, followers, and owned handles.'}</p>
+        </div>
+        ${!isOwn ? `<button type="button" class="v2-btn v2-btn-secondary sm" data-nav="profile">My Profile</button>` : ''}
+      </div>
+
+      <section class="v2-card hero v2-stack" id="v2-prof-header">${V2.skeletonRows(2)}</section>
+
+      <div class="v2-pills" role="tablist">
+        <button type="button" class="v2-pill active" data-pr-tab="posts">Posts</button>
+        ${isOwn ? `<button type="button" class="v2-pill" data-pr-tab="avatars">Avatars Studio</button>` : ''}
+        <button type="button" class="v2-pill" data-pr-tab="social">Followers &amp; Following</button>
+        <button type="button" class="v2-pill" data-pr-tab="handles">Handles${isOwn ? ' &amp; Transfers' : ''}</button>
+      </div>
+
+      <div class="v2-stack" id="v2-prof-body">${V2.skeletonRows(3)}</div>
+    `;
+
+    let profData = null;
+    const headerEl = container.querySelector('#v2-prof-header');
+    const bodyEl = container.querySelector('#v2-prof-body');
+
+    const loadHeader = async () => {
+      try {
+        const [pRes, balRes] = await Promise.all([
+          V2.apiGet('/api/v1/profile/' + encodeURIComponent(targetAddr), { force: true, ttl: 0 }),
+          V2.apiGet('/api/v1/balance/' + encodeURIComponent(targetAddr), { ttl: 10000 }).catch(() => null)
+        ]);
+        const d = pRes.data || pRes;
+        profData = d;
+        const b = balRes && (balRes.data || balRes);
+        const balance = Number((b && b.balance) ?? d.balance ?? 0);
+        const followers = Array.isArray(d.followers) ? d.followers : [];
+        const following = Array.isArray(d.following) ? d.following : [];
+        const posts = Array.isArray(d.posts) ? d.posts : [];
+        const avUrl = d.avatar_url || (d.avatar && d.avatar.image_url) || '';
+        const avBg = (d.avatar && d.avatar.bg_color) || 'var(--v2-surface-high)';
+        const displayName = d.primary_bns || d.name || V2.shortAddr(targetAddr, 10, 8);
+        const isFollowing = Boolean(myWallet && followers.some((f) => String(typeof f === 'string' ? f : (f.address || '')).toLowerCase() === myWallet.address.toLowerCase()));
+
+        headerEl.innerHTML = `
+          <div class="v2-row between wrap">
+            <div class="v2-row" style="min-width:0;">
+              <span class="v2-avatar" style="width:56px;height:56px;background:${V2.esc(avBg)};">
+                ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : `<span class="material-symbols-outlined" style="font-size:28px;">person</span>`}
+              </span>
+              <div style="min-width:0;">
+                <div class="v2-row wrap" style="gap:6px;">
+                  <span style="font-weight:700;font-size:17px;">${V2.esc(displayName)}</span>
+                  ${d.is_validator ? `<span class="v2-chip ok">Validator</span>` : ''}
+                  ${d.primary_bns ? `<span class="v2-chip info">BNS</span>` : ''}
+                </div>
+                <button type="button" class="v2-chip" data-copy="${V2.esc(targetAddr)}" style="border:none;cursor:pointer;margin-top:4px;">
+                  <span class="mono">${V2.esc(V2.shortAddr(targetAddr, 10, 8))}</span>
+                  <span class="material-symbols-outlined" style="font-size:14px;">content_copy</span>
+                </button>
+              </div>
+            </div>
+            <div class="v2-row wrap">
+              ${isOwn ? `
+                <button type="button" class="v2-btn v2-btn-secondary sm" data-action="open-receive">QR</button>
+                <button type="button" class="v2-btn v2-btn-primary sm" data-nav="send">Send</button>
+              ` : `
+                ${myWallet ? `
+                  <button type="button" class="v2-btn ${isFollowing ? 'v2-btn-secondary' : 'v2-btn-primary'} sm" id="v2-prof-follow-btn">
+                    ${isFollowing ? 'Unfollow' : 'Follow (1 BCT)'}
+                  </button>
+                ` : ''}
+                <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-prof-send-btn">Send BCT</button>
+              `}
+            </div>
+          </div>
+
+          <div class="v2-grid-4">
+            <div class="v2-stat"><span class="v2-stat-lbl">Balance</span><span class="v2-stat-val mono" style="font-size:15px;">${V2.esc(V2.fmtNum(balance, 2))} BCT</span></div>
+            <div class="v2-stat"><span class="v2-stat-lbl">Followers</span><span class="v2-stat-val mono" style="font-size:15px;">${followers.length}</span></div>
+            <div class="v2-stat"><span class="v2-stat-lbl">Following</span><span class="v2-stat-val mono" style="font-size:15px;">${following.length}</span></div>
+            <div class="v2-stat"><span class="v2-stat-lbl">Posts</span><span class="v2-stat-val mono" style="font-size:15px;">${posts.length}</span></div>
+          </div>
+        `;
+
+        const fBtn = headerEl.querySelector('#v2-prof-follow-btn');
+        if (fBtn && myWallet) {
+          fBtn.addEventListener('click', async () => {
+            fBtn.disabled = true;
+            try {
+              const auth = await V2.signAction(`follow:${myWallet.address}:${targetAddr}`, true);
+              const r = await V2.apiPost('/api/v1/space/follow', { follower: myWallet.address, target: targetAddr, ...auth });
+              if (r.success === false) throw new Error(r.message || 'Follow failed');
+              V2.toast(isFollowing ? 'Unfollowed' : 'Following!');
+              await loadHeader();
+            } catch (err) { V2.toast(err.message || 'Follow failed', true); }
+            finally { fBtn.disabled = false; }
+          });
+        }
+
+        const sBtn = headerEl.querySelector('#v2-prof-send-btn');
+        if (sBtn) {
+          sBtn.addEventListener('click', () => {
+            V2.navigate('send', { prefillTo: targetAddr });
+          });
+        }
+      } catch (_e) {
+        headerEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load profile header.</div></div>`;
+      }
+    };
+
+    /* ── Tab 1: Posts ── */
+    const renderPostsTab = () => {
+      const posts = (profData && Array.isArray(profData.posts)) ? profData.posts : [];
+      if (!posts.length) {
+        bodyEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts yet</div></div>`;
+        return;
+      }
+      bodyEl.innerHTML = posts.slice(0, 30).map((p) => {
+        const pid = p.id || p.post_id || '';
+        const likeCnt = p.likes_count ?? (Array.isArray(p.likes) ? p.likes.length : (p.likes || 0));
+        return `
+          <article class="v2-post">
+            <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
+            <div class="v2-post-body">${V2.esc(p.content || p.text || '')}</div>
+            <div class="v2-post-actions">
+              <button type="button" class="v2-btn v2-btn-ghost xs" data-open-post="${V2.esc(pid)}">
+                <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
+                <span>${V2.esc(p.comment_count ?? (p.comments ? p.comments.length : 0))}</span>
+              </button>
+              <span class="v2-btn v2-btn-ghost xs" style="cursor:default;">
+                <span class="material-symbols-outlined" style="font-size:16px;">favorite</span>
+                <span>${V2.esc(likeCnt)}</span>
+              </span>
+            </div>
+          </article>
+        `;
+      }).join('');
+    };
+
+    /* ── Tab 2: Soulbound Avatars Studio (Color Picker + Bonding Curve Quote) ── */
+    const renderAvatarsTab = async () => {
+      bodyEl.innerHTML = V2.skeletonRows(3);
+      try {
+        const res = await V2.apiGet('/api/v1/avatars/catalog?address=' + encodeURIComponent(targetAddr), { force: true, ttl: 0 });
+        const d = res.data || res;
+        const owned = Array.isArray(d.owned_avatars || d.owned) ? (d.owned_avatars || d.owned) : [];
+        const items = Array.isArray(d.artworks || d.base_artworks || d.catalog) ? (d.artworks || d.base_artworks || d.catalog) : [];
+        const eqId = d.equipped_variant_id || (d.equipped && d.equipped.variant_id) || '';
+        let selectedColor = CURATED_COLORS[0];
+
+        bodyEl.innerHTML = `
+          ${owned.length ? `
+            <section class="v2-card v2-stack">
+              <div class="v2-row between"><span class="v2-card-title">My Owned Avatars (${owned.length})</span><span class="v2-chip">Equip/Remove: 0.20 BCT</span></div>
+              <div class="v2-grid-2">
+                ${owned.map((a) => `
+                  <div class="v2-list-item">
+                    <div class="v2-row">
+                      <span class="v2-avatar" style="background:${V2.esc(a.bg_color || '#2a2a2c')};">
+                        ${a.image_url ? `<img src="${V2.esc(a.image_url)}" alt="">` : ''}
+                      </span>
+                      <div>
+                        <div style="font-weight:600;font-size:13px;">${V2.esc(a.name || a.base_id)}</div>
+                        <div class="mono" style="font-size:10.5px;color:var(--v2-text-muted);">${V2.esc(a.variant_id || '')}</div>
+                      </div>
+                    </div>
+                    <button type="button" class="v2-btn ${eqId === a.variant_id ? 'v2-btn-secondary' : 'v2-btn-primary'} xs" data-equip-avatar="${V2.esc(eqId === a.variant_id ? '' : a.variant_id)}">
+                      ${eqId === a.variant_id ? 'Unequip' : 'Equip'}
+                    </button>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+          ` : ''}
+
+          <section class="v2-card v2-stack">
+            <div class="v2-row between wrap">
+              <div>
+                <div class="v2-card-title">Soulbound Avatar Studio</div>
+                <div style="font-size:12px;color:var(--v2-text-muted);">Base 0.10 BCT · +25% bonding curve per variant · 30% Treasury / 70% Miners &amp; Stakers</div>
+              </div>
+            </div>
+            <div class="v2-row between wrap">
+              <span class="v2-label">Background Color</span>
+              <div class="v2-swatch-row" id="v2-av-swatches">
+                ${CURATED_COLORS.map((c, idx) => `<button type="button" class="v2-swatch ${idx === 0 ? 'active' : ''}" data-av-color="${c}" style="background:${c};" aria-label="${c}"></button>`).join('')}
+                <input type="color" id="v2-av-custom-color" value="${selectedColor}" style="width:30px;height:30px;border:none;background:none;cursor:pointer;" title="Custom Color">
+              </div>
+            </div>
+            <div class="v2-grid-2" id="v2-av-catalog-grid">
+              ${items.map((a) => `
+                <div class="v2-list-item">
+                  <div class="v2-row">
+                    <span class="v2-avatar v2-av-preview" style="background:${selectedColor};">${a.image_url ? `<img src="${V2.esc(a.image_url)}" alt="" loading="lazy">` : ''}</span>
+                    <div>
+                      <div style="font-weight:600;font-size:13px;">${V2.esc(a.name || a.base_id)}</div>
+                      <div class="mono" style="font-size:11px;color:var(--v2-primary);">${V2.esc(V2.fmtBct(a.current_price ?? a.base_price ?? 0.1))}</div>
+                    </div>
+                  </div>
+                  <button type="button" class="v2-btn v2-btn-primary xs" data-mint-avatar="${V2.esc(a.base_id || a.id)}">Mint</button>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+        `;
+
+        const updateColor = (hex) => {
+          selectedColor = String(hex || '#10B981').toUpperCase();
+          bodyEl.querySelectorAll('.v2-av-preview').forEach((el) => { el.style.background = selectedColor; });
+          bodyEl.querySelectorAll('[data-av-color]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-av-color') === selectedColor));
+        };
+
+        bodyEl.querySelectorAll('[data-av-color]').forEach((b) => {
+          b.addEventListener('click', () => updateColor(b.getAttribute('data-av-color')));
+        });
+        const picker = bodyEl.querySelector('#v2-av-custom-color');
+        if (picker) picker.addEventListener('input', () => updateColor(picker.value));
+
+        bodyEl.addEventListener('click', async (ev) => {
+          const mintBtn = ev.target.closest('[data-mint-avatar]');
+          if (mintBtn) {
+            const baseId = String(mintBtn.getAttribute('data-mint-avatar') || '').toUpperCase();
+            const cleanHex = selectedColor.replace(/^#/, '').toUpperCase();
+            const variantId = `${baseId}-${cleanHex}`;
+            mintBtn.disabled = true;
+            try {
+              const qRes = await V2.apiGet(`/api/v1/avatars/price?base_id=${encodeURIComponent(baseId)}&bg_color=${encodeURIComponent(selectedColor)}&address=${encodeURIComponent(myWallet.address)}`, { force: true, ttl: 0 }).catch(() => null);
+              const qPrice = qRes && (qRes.data?.price ?? qRes.price);
+              const auth = await V2.signAction(`AVATAR_MINT:${myWallet.address}:${variantId}`, true);
+              const r = await V2.apiPost('/api/v1/avatars/mint', {
+                buyer: myWallet.address, base_id: baseId, bg_color: selectedColor,
+                ...(qPrice != null ? { max_price: Number(qPrice) * 1.05 } : {}),
+                auto_equip: true, ...auth
+              });
+              if (r.success === false) throw new Error(r.message || 'Mint failed');
+              V2.toast(`Avatar ${variantId} minted & equipped!`);
+              await Promise.all([loadHeader(), renderAvatarsTab()]);
+            } catch (err) { V2.toast(err.message || 'Mint failed', true); }
+            finally { mintBtn.disabled = false; }
+            return;
+          }
+
+          const eqBtn = ev.target.closest('[data-equip-avatar]');
+          if (eqBtn) {
+            const vid = String(eqBtn.getAttribute('data-equip-avatar') || '').toUpperCase();
+            if (!global.confirm(vid ? 'Equip this avatar on your profile? (Network fee: 0.20 BCT)' : 'Unequip current avatar? (Network fee: 0.20 BCT)')) return;
+            eqBtn.disabled = true;
+            try {
+              const auth = await V2.signAction(`AVATAR_EQUIP:${myWallet.address}:${vid}`, true);
+              const r = await V2.apiPost('/api/v1/avatars/equip', { owner: myWallet.address, variant_id: vid, ...auth });
+              if (r.success === false) throw new Error(r.message || 'Action failed');
+              V2.toast(vid ? 'Avatar equipped!' : 'Avatar unequipped');
+              await Promise.all([loadHeader(), renderAvatarsTab()]);
+            } catch (err) { V2.toast(err.message || 'Action failed', true); }
+            finally { eqBtn.disabled = false; }
+          }
+        }, { once: false });
+      } catch (_e) {
+        bodyEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load Avatar Studio.</div></div>`;
+      }
+    };
+
+    /* ── Tab 3: Followers & Following (Clickable to Open Profiles) ── */
+    const renderSocialTab = () => {
+      const followers = (profData && Array.isArray(profData.followers)) ? profData.followers : [];
+      const following = (profData && Array.isArray(profData.following)) ? profData.following : [];
+      const row = (f) => {
+        const addr = typeof f === 'string' ? f : (f.address || '');
+        const nm = typeof f === 'string' ? V2.shortAddr(f) : (f.primary_bns || f.bns_name || V2.shortAddr(addr));
+        return `
+          <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(addr)}" style="width:100%;text-align:left;">
+            <div class="v2-row">
+              <span class="v2-avatar" style="width:32px;height:32px;"><span class="material-symbols-outlined" style="font-size:16px;">person</span></span>
+              <div>
+                <div style="font-weight:600;font-size:13px;">${V2.esc(nm)}</div>
+                <div class="mono" style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(addr, 10, 8))}</div>
+              </div>
+            </div>
+            <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);">chevron_right</span>
+          </button>
+        `;
+      };
+      bodyEl.innerHTML = `
+        <section class="v2-card v2-stack">
+          <div class="v2-card-title">Followers (${followers.length})</div>
+          ${!followers.length ? `<div class="v2-empty"><div class="v2-empty-desc">No followers yet.</div></div>` : followers.slice(0, 40).map(row).join('')}
+        </section>
+        <section class="v2-card v2-stack">
+          <div class="v2-card-title">Following (${following.length})</div>
+          ${!following.length ? `<div class="v2-empty"><div class="v2-empty-desc">Not following anyone yet.</div></div>` : following.slice(0, 40).map(row).join('')}
+        </section>
+      `;
+    };
+
+    /* ── Tab 4: Owned BNS Handles & Pending Transfers ── */
+    const renderHandlesTab = async () => {
+      bodyEl.innerHTML = V2.skeletonRows(2);
+      const [bnsRes, pendRes] = await Promise.all([
+        V2.apiGet('/api/v1/bns/names?limit=100').catch(() => null),
+        isOwn ? V2.apiGet('/api/v1/transfers/pending/' + encodeURIComponent(targetAddr), { force: true, ttl: 0 }).catch(() => null) : Promise.resolve(null)
+      ]);
+      const ownedHandles = V2.unwrapList(bnsRes, 'names').filter((n) => String(n.owner || '').toLowerCase() === targetAddr.toLowerCase());
+      const pending = V2.unwrapList(pendRes, 'proposals');
+
+      bodyEl.innerHTML = `
+        <section class="v2-card v2-stack">
+          <div class="v2-row between"><span class="v2-card-title">Owned .bct Handles (${ownedHandles.length})</span><button type="button" class="v2-btn v2-btn-ghost xs" data-nav="bns">Manage BNS</button></div>
+          ${!ownedHandles.length ? `<div class="v2-empty"><div class="v2-empty-desc">No .bct handles owned.</div></div>` : ownedHandles.map((n) => `
+            <div class="v2-list-item">
+              <span class="mono" style="font-weight:700;">${V2.esc((n.name || '').endsWith('.bct') ? n.name : n.name + '.bct')}</span>
+              <span class="v2-chip ${n.for_sale ? 'ok' : ''}">${n.for_sale ? ('For Sale · ' + V2.fmtBct(n.sale_price || 0)) : 'Owned'}</span>
+            </div>
+          `).join('')}
+        </section>
+        ${isOwn ? `
+          <section class="v2-card v2-stack">
+            <div class="v2-card-title">Pending Asset Transfer Approvals (${pending.length})</div>
+            ${!pending.length ? `<div class="v2-empty"><div class="v2-empty-desc">No pending 2-step transfer proposals.</div></div>` : pending.map((pr) => `
+              <div class="v2-list-item">
+                <div>
+                  <div style="font-weight:600;font-size:13px;">${V2.esc(pr.asset_type || 'Asset')} · ${V2.esc(pr.asset_id || pr.proposal_id)}</div>
+                  <div class="mono" style="font-size:11px;color:var(--v2-text-muted);">From: ${V2.esc(V2.shortAddr(pr.from_address))}</div>
+                </div>
+                <span class="v2-chip warn">${V2.esc(pr.status || 'PENDING')}</span>
+              </div>
+            `).join('')}
+          </section>
+        ` : ''}
+      `;
+    };
+
+    container.querySelectorAll('[data-pr-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        container.querySelectorAll('[data-pr-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+        const t = btn.getAttribute('data-pr-tab');
+        if (t === 'posts') renderPostsTab();
+        else if (t === 'avatars') renderAvatarsTab();
+        else if (t === 'social') renderSocialTab();
+        else renderHandlesTab();
+      });
+    });
+
+    bodyEl.addEventListener('click', (ev) => {
+      const postBtn = ev.target.closest('[data-open-post]');
+      if (postBtn) V2.openPostModal(postBtn.getAttribute('data-open-post'));
+    });
+
+    await loadHeader();
+    renderPostsTab();
+  };
+})(window);

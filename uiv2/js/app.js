@@ -15,6 +15,7 @@
     'create-wallet': 'Create Wallet',
     space: 'Space',
     rooms: 'Rooms',
+    profile: 'Profile',
     bns: 'BNS Domains',
     explorer: 'Explorer',
     nodes: 'Nodes & Staking',
@@ -24,27 +25,20 @@
     settings: 'Security & Settings'
   };
 
-  /* ── Modal Helpers (Full iOS/Android Background Scroll Lock) ── */
+  /* ── Modal Helpers (Zero-Shift iOS/Android Scroll Lock) ── */
   const backdrop = () => document.getElementById('v2-modal-backdrop');
   const modalTitle = () => document.getElementById('v2-modal-title');
   const modalBody = () => document.getElementById('v2-modal-body');
-  let _lockedScrollY = 0;
   let _pendingResolver = null;
 
   function _lockBgScroll() {
-    if (document.body.classList.contains('v2-modal-open')) return;
-    _lockedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
     document.documentElement.classList.add('v2-modal-open');
     document.body.classList.add('v2-modal-open');
-    document.body.style.top = '-' + _lockedScrollY + 'px';
   }
 
   function _unlockBgScroll() {
-    if (!document.body.classList.contains('v2-modal-open')) return;
     document.documentElement.classList.remove('v2-modal-open');
     document.body.classList.remove('v2-modal-open');
-    document.body.style.top = '';
-    window.scrollTo(0, _lockedScrollY);
   }
 
   V2.openModal = function openModal(title, html) {
@@ -359,6 +353,7 @@
       { id: 'create-wallet', icon: 'add_card', label: 'Create / Import' },
       { id: 'space', icon: 'groups', label: 'Space' },
       { id: 'rooms', icon: 'forum', label: 'Rooms' },
+      { id: 'profile', icon: 'person', label: 'Profile & Avatars' },
       { id: 'bns', icon: 'alternate_email', label: 'BNS Domains' },
       { id: 'explorer', icon: 'explore', label: 'Explorer' },
       { id: 'nodes', icon: 'dns', label: 'Nodes & Staking' },
@@ -506,117 +501,10 @@
     await renderPostDetail();
   };
 
-  /* ── Space Profile, Follow & Clickable Followers/Following Modal ── */
-  V2.openProfileModal = async function openProfileModal(address) {
-    if (!address) return;
-    V2.openModal('User Profile', V2.skeletonRows(2));
-    const renderProf = async () => {
-      try {
-        const res = await V2.apiGet('/api/v1/profile/' + encodeURIComponent(address), { force: true, ttl: 0 });
-        const d = res.data || res;
-        const followers = Array.isArray(d.followers) ? d.followers : [];
-        const following = Array.isArray(d.following) ? d.following : [];
-        const w = V2.state.wallet;
-        const isSelf = w && w.address.toLowerCase() === String(address).toLowerCase();
-        const isFollowing = w && followers.some((f) => String(typeof f === 'string' ? f : (f.address || '')).toLowerCase() === w.address.toLowerCase());
-        const avUrl = d.avatar_url || (d.avatar && d.avatar.image_url) || '';
-
-        modalBody().innerHTML = `
-          <div class="v2-stack">
-            <div class="v2-row between wrap">
-              <div class="v2-row" style="min-width:0;">
-                <span class="v2-avatar" style="width:46px;height:46px;">
-                  ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : `<span class="material-symbols-outlined">person</span>`}
-                </span>
-                <div style="min-width:0;">
-                  <div style="font-weight:700;font-size:15px;">${V2.esc(d.primary_bns || d.name || V2.shortAddr(address))}</div>
-                  <div class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(address, 10, 8))}</div>
-                </div>
-              </div>
-              <div class="v2-row">
-                <button type="button" class="v2-btn v2-btn-ghost xs" data-copy="${V2.esc(address)}">Copy</button>
-                ${w && !isSelf ? `
-                  <button type="button" class="v2-btn ${isFollowing ? 'v2-btn-secondary' : 'v2-btn-primary'} sm" id="v2-modal-follow-btn">
-                    ${isFollowing ? 'Unfollow' : 'Follow'}
-                  </button>
-                ` : ''}
-              </div>
-            </div>
-
-            <div class="v2-grid-2">
-              <div class="v2-stat">
-                <span class="v2-stat-lbl">Followers</span>
-                <span class="v2-stat-val mono">${followers.length}</span>
-              </div>
-              <div class="v2-stat">
-                <span class="v2-stat-lbl">Following</span>
-                <span class="v2-stat-val mono">${following.length}</span>
-              </div>
-            </div>
-
-            <details class="v2-details">
-              <summary><span>Followers (${followers.length}) — Open Profile</span><span class="material-symbols-outlined">expand_more</span></summary>
-              <div class="v2-details-body v2-stack">
-                ${!followers.length
-                  ? `<div style="font-size:13px;color:var(--v2-text-muted);">No followers yet.</div>`
-                  : followers.slice(0, 30).map((f) => {
-                      const fAddr = typeof f === 'string' ? f : (f.address || '');
-                      const fName = typeof f === 'string' ? V2.shortAddr(f) : (f.primary_bns || f.bns_name || V2.shortAddr(fAddr));
-                      return `
-                        <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(fAddr)}" style="width:100%;text-align:left;">
-                          <div class="v2-row">
-                            <span class="v2-avatar" style="width:28px;height:28px;"><span class="material-symbols-outlined" style="font-size:15px;">person</span></span>
-                            <span class="mono" style="font-size:12.5px;font-weight:600;">${V2.esc(fName)}</span>
-                          </div>
-                          <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);">chevron_right</span>
-                        </button>
-                      `;
-                    }).join('')}
-              </div>
-            </details>
-
-            <details class="v2-details">
-              <summary><span>Following (${following.length}) — Open Profile</span><span class="material-symbols-outlined">expand_more</span></summary>
-              <div class="v2-details-body v2-stack">
-                ${!following.length
-                  ? `<div style="font-size:13px;color:var(--v2-text-muted);">Not following anyone yet.</div>`
-                  : following.slice(0, 30).map((f) => {
-                      const fAddr = typeof f === 'string' ? f : (f.address || '');
-                      const fName = typeof f === 'string' ? V2.shortAddr(f) : (f.primary_bns || f.bns_name || V2.shortAddr(fAddr));
-                      return `
-                        <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(fAddr)}" style="width:100%;text-align:left;">
-                          <div class="v2-row">
-                            <span class="v2-avatar" style="width:28px;height:28px;"><span class="material-symbols-outlined" style="font-size:15px;">person</span></span>
-                            <span class="mono" style="font-size:12.5px;font-weight:600;">${V2.esc(fName)}</span>
-                          </div>
-                          <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);">chevron_right</span>
-                        </button>
-                      `;
-                    }).join('')}
-              </div>
-            </details>
-          </div>
-        `;
-
-        const fBtn = document.getElementById('v2-modal-follow-btn');
-        if (fBtn) {
-          fBtn.addEventListener('click', async () => {
-            fBtn.disabled = true;
-            try {
-              const auth = await V2.signAction(`follow:${w.address}:${address}`, true);
-              const r = await V2.apiPost('/api/v1/space/follow', { follower: w.address, target: address, ...auth });
-              if (r.success === false) throw new Error(r.message || 'Follow action failed');
-              V2.toast(isFollowing ? 'Unfollowed' : 'Following!');
-              await renderProf();
-            } catch (err) { V2.toast(err.message || 'Follow action failed', true); }
-            finally { fBtn.disabled = false; }
-          });
-        }
-      } catch (_e) {
-        modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load profile.</div></div>`;
-      }
-    };
-    await renderProf();
+  /* ── Open User Profile Page (Dedicated #profile View) ── */
+  V2.openProfileModal = function openProfileModal(address) {
+    V2.closeModal();
+    V2.navigate('profile', { address: address || '' });
   };
 
   /* ── Router ── */
@@ -732,6 +620,9 @@
       modalBg.addEventListener('click', (ev) => {
         if (ev.target === modalBg) V2.closeModal();
       });
+      modalBg.addEventListener('touchmove', (ev) => {
+        if (ev.target === modalBg) ev.preventDefault();
+      }, { passive: false });
     }
 
     document.addEventListener('keydown', (ev) => {
