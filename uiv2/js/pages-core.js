@@ -989,6 +989,10 @@
             : `<span>${V2.esc(String(author).slice(0, 2).toUpperCase())}</span>`;
           const likeCnt = p.likes_count ?? (Array.isArray(p.likes) ? p.likes.length : (p.likes || 0));
           const commentCnt = p.comments_count ?? p.comment_count ?? (Array.isArray(p.comments) ? p.comments.length : 0);
+          const earned = Number(p.author_earnings || 0);
+          const royaltyOwner = p.royalty_owner || authorAddr;
+          const isRoyaltyOwner = Boolean(w && royaltyOwner && royaltyOwner.toLowerCase() === w.address.toLowerCase());
+          const remTransfers = p.royalty_transfers_remaining_year ?? 3;
           const isLiked = Boolean(
             (V2.state.likedIds && V2.state.likedIds.has('post:' + pid))
             || (w && V2.hasAddress && V2.hasAddress(p.likes, w.address))
@@ -996,27 +1000,50 @@
           return `
             <article class="v2-post">
               <div class="v2-row between">
-                <button type="button" class="v2-row" data-open-profile="${V2.esc(authorAddr)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;">
+                <button type="button" class="v2-row" data-open-profile="${V2.esc(authorAddr)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;min-width:0;">
                   <span class="v2-avatar" style="background:${V2.esc(avBg)};">${avatarHtml}</span>
-                  <div>
+                  <div style="min-width:0;">
                     <div class="v2-row" style="gap:5px;">
-                      <span style="font-weight:600;font-size:14px;">${V2.esc(author)}</span>
+                      <span class="v2-truncate" style="font-weight:600;font-size:14px;">${V2.esc(author)}</span>
                       ${p.author_is_validator ? `<span class="v2-chip ok" style="font-size:10px;padding:1px 6px;">Validator</span>` : ''}
                     </div>
                     <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
                   </div>
                 </button>
+                ${earned > 0 ? `
+                  <span class="v2-earn-chip mono" title="Creator Earnings">
+                    <span class="material-symbols-outlined">toll</span>
+                    <span>+${V2.esc(V2.fmtNum(earned, 4))} BCT</span>
+                  </span>
+                ` : ''}
               </div>
-              <div class="v2-post-body">${V2.esc(p.content || p.text || '')}</div>
-              <div class="v2-post-actions">
-                <button type="button" class="v2-btn v2-btn-ghost xs" data-open-post="${V2.esc(pid)}">
-                  <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
-                  <span>${V2.esc(commentCnt)}</span>
-                </button>
-                <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-label="Like Post" title="Like Post">
-                  <span class="material-symbols-outlined">favorite</span>
-                  <span data-like-cnt>${V2.esc(likeCnt)}</span>
-                </button>
+              <div class="v2-post-body clickable" data-open-post="${V2.esc(pid)}" style="cursor:pointer;">${V2.esc(p.content || p.text || '')}</div>
+              <div class="v2-post-actions between">
+                <div class="v2-row" style="gap:6px;">
+                  <button type="button" class="v2-btn v2-btn-ghost xs" data-open-post="${V2.esc(pid)}" title="View Post & Comments">
+                    <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
+                    <span>${V2.esc(commentCnt)}</span>
+                  </button>
+                  <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-label="Like Post" title="Like Post">
+                    <span class="material-symbols-outlined">favorite</span>
+                    <span data-like-cnt>${V2.esc(likeCnt)}</span>
+                  </button>
+                </div>
+                <div class="v2-row" style="gap:4px;">
+                  ${(!w || royaltyOwner.toLowerCase() !== w.address.toLowerCase()) ? `
+                    <button type="button" class="v2-icon-btn xs" data-tip-addr="${V2.esc(royaltyOwner)}" data-tip-label="${V2.esc(author)}" aria-label="Tip Creator" title="Tip Creator">
+                      <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-primary);">payments</span>
+                    </button>
+                  ` : ''}
+                  ${isRoyaltyOwner ? `
+                    <button type="button" class="v2-icon-btn xs" data-transfer-asset="${V2.esc(pid)}" data-transfer-type="post_royalty" data-transfer-title="Post ${V2.esc(pid)}" data-transfer-meta="Earned: ${V2.esc(V2.fmtNum(earned, 4))} BCT · ${V2.esc(remTransfers)}/3 transfers left this year" aria-label="Transfer Content Rights" title="Transfer Royalty Rights">
+                      <span class="material-symbols-outlined" style="font-size:16px;">swap_horiz</span>
+                    </button>
+                  ` : ''}
+                  <button type="button" class="v2-icon-btn xs" data-share-hash="post/${V2.esc(pid)}" data-share-title="LockTrace Space Post" data-share-text="${V2.esc((p.content || '').slice(0, 100))}" aria-label="Share Post" title="Share Post">
+                    <span class="material-symbols-outlined" style="font-size:16px;">share</span>
+                  </button>
+                </div>
               </div>
             </article>
           `;
@@ -1303,8 +1330,199 @@
     await loadFeed();
   };
 
+  /* ── 5b. DEDICATED POST VIEW (#post/<id>) ── */
+  P.post = async function renderPostPage(container, opts = {}) {
+    container.className = 'v2-container narrow';
+    const postId = String((opts && opts.postId) || '').trim();
+    if (!postId) {
+      container.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">article</span><div class="v2-empty-title">Post not found</div><button type="button" class="v2-btn v2-btn-primary sm" data-nav="space">Back to Space</button></div>`;
+      return;
+    }
+
+    container.innerHTML = `<div id="v2-post-detail-wrap" class="v2-stack">${V2.skeletonRows(3)}</div>`;
+    const wrap = container.querySelector('#v2-post-detail-wrap');
+
+    const loadDetail = async () => {
+      try {
+        const res = await V2.apiGet('/api/v1/space/post/' + encodeURIComponent(postId), { force: true, ttl: 0 });
+        const p = res.data || res.post || res;
+        const w = V2.state.wallet;
+        const comments = Array.isArray(p.comments) ? p.comments : [];
+        const likers = Array.isArray(p.likers_details) ? p.likers_details : [];
+        const authorAddr = p.author || p.address || '';
+        const authorName = p.author_bns || V2.shortAddr(authorAddr, 10, 8);
+        const avUrl = (p.author_avatar && p.author_avatar.image_url) || '';
+        const avBg = (p.author_avatar && p.author_avatar.bg_color) || 'var(--v2-surface-high)';
+        const earned = Number(p.author_earnings || 0);
+        const royaltyOwner = p.royalty_owner || authorAddr;
+        const isRoyaltyOwner = Boolean(w && royaltyOwner && royaltyOwner.toLowerCase() === w.address.toLowerCase());
+        const remTransfers = p.royalty_transfers_remaining_year ?? 3;
+        const isLiked = Boolean(
+          (V2.state.likedIds && V2.state.likedIds.has('post:' + postId))
+          || (w && (V2.hasAddress(likers, w.address) || V2.hasAddress(p.likes, w.address)))
+        );
+        const likeCnt = likers.length || p.likes_count || (Array.isArray(p.likes) ? p.likes.length : 0);
+
+        wrap.innerHTML = `
+          <article class="v2-card hero v2-stack">
+            <div class="v2-row between wrap">
+              <button type="button" class="v2-row" data-open-profile="${V2.esc(authorAddr)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;min-width:0;">
+                <span class="v2-avatar" style="width:44px;height:44px;background:${V2.esc(avBg)};">
+                  ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : `<span class="material-symbols-outlined">person</span>`}
+                </span>
+                <div style="min-width:0;">
+                  <div class="v2-row" style="gap:6px;">
+                    <span class="v2-truncate" style="font-weight:700;font-size:15px;">${V2.esc(authorName)}</span>
+                    ${p.author_is_validator ? `<span class="v2-chip ok">Validator</span>` : ''}
+                  </div>
+                  <div style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
+                </div>
+              </button>
+              <span class="v2-earn-chip mono" title="Total Creator Earnings">
+                <span class="material-symbols-outlined">toll</span>
+                <span>Earned ${V2.esc(V2.fmtNum(earned, 4))} BCT</span>
+              </span>
+            </div>
+
+            <div class="v2-post-body" style="font-size:15.5px;line-height:1.6;">${V2.esc(p.content || p.text || '')}</div>
+
+            ${royaltyOwner && royaltyOwner.toLowerCase() !== authorAddr.toLowerCase() ? `
+              <div class="v2-list-item">
+                <span style="font-size:12px;color:var(--v2-text-muted);">Royalty Holder</span>
+                <button type="button" class="v2-chip info mono" data-open-profile="${V2.esc(royaltyOwner)}" style="border:none;cursor:pointer;">${V2.esc(p.royalty_owner_bns || V2.shortAddr(royaltyOwner))}</button>
+              </div>
+            ` : ''}
+
+            <div class="v2-post-actions between wrap" style="padding-top:10px;border-top:1px solid var(--v2-border-subtle);">
+              <div class="v2-row" style="gap:8px;">
+                <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" id="v2-pd-like-btn" aria-label="Like Post">
+                  <span class="material-symbols-outlined">favorite</span>
+                  <span data-like-cnt>${V2.esc(likeCnt)}</span>
+                </button>
+                <span class="v2-chip">
+                  <span class="material-symbols-outlined" style="font-size:14px;">chat_bubble</span>
+                  <span>${comments.length}</span>
+                </span>
+              </div>
+              <div class="v2-row" style="gap:6px;">
+                ${(!w || royaltyOwner.toLowerCase() !== w.address.toLowerCase()) ? `
+                  <button type="button" class="v2-btn v2-btn-secondary xs" data-tip-addr="${V2.esc(royaltyOwner)}" data-tip-label="${V2.esc(authorName)}">
+                    <span class="material-symbols-outlined" style="font-size:15px;color:var(--v2-primary);">payments</span>
+                    <span>Tip</span>
+                  </button>
+                ` : ''}
+                ${isRoyaltyOwner ? `
+                  <button type="button" class="v2-btn v2-btn-secondary xs" data-transfer-asset="${V2.esc(postId)}" data-transfer-type="post_royalty" data-transfer-title="Post ${V2.esc(postId)}" data-transfer-meta="Earned: ${V2.esc(V2.fmtNum(earned, 4))} BCT · ${V2.esc(remTransfers)}/3 transfers left">
+                    <span class="material-symbols-outlined" style="font-size:15px;">swap_horiz</span>
+                    <span>Transfer</span>
+                  </button>
+                ` : ''}
+                <button type="button" class="v2-btn v2-btn-secondary xs" data-share-hash="post/${V2.esc(postId)}" data-share-title="LockTrace Space Post" data-share-text="${V2.esc((p.content || '').slice(0, 100))}">
+                  <span class="material-symbols-outlined" style="font-size:15px;">share</span>
+                  <span>Share</span>
+                </button>
+              </div>
+            </div>
+          </article>
+
+          ${likers.length ? `
+            <details class="v2-details">
+              <summary><span>Liked by (${likers.length}) — View Profiles</span><span class="material-symbols-outlined">expand_more</span></summary>
+              <div class="v2-details-body v2-stack">
+                ${likers.slice(0, 30).map((lk) => `
+                  <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(lk.address)}" style="width:100%;text-align:left;">
+                    <div class="v2-row">
+                      <span class="v2-avatar" style="width:30px;height:30px;background:${V2.esc((lk.avatar && lk.avatar.bg_color) || 'var(--v2-surface-high)')};">
+                        ${lk.avatar && lk.avatar.image_url ? `<img src="${V2.esc(lk.avatar.image_url)}" alt="">` : `<span class="material-symbols-outlined" style="font-size:16px;">person</span>`}
+                      </span>
+                      <div>
+                        <div style="font-weight:600;font-size:13px;">${V2.esc(lk.bns_name || V2.shortAddr(lk.address))}</div>
+                        <div class="mono" style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(lk.address, 8, 6))}</div>
+                      </div>
+                    </div>
+                    <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);">chevron_right</span>
+                  </button>
+                `).join('')}
+              </div>
+            </details>
+          ` : ''}
+
+          ${w ? `
+            <form class="v2-card compact v2-row" id="v2-pd-comment-form">
+              <input class="v2-input" id="v2-pd-comment-input" type="text" maxlength="300" placeholder="Write a comment…" required style="flex:1;min-width:0;">
+              <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-pd-comment-btn">Send</button>
+            </form>
+          ` : ''}
+
+          <section class="v2-card v2-stack">
+            <div class="v2-card-title">Comments (${comments.length})</div>
+            ${!comments.length
+              ? `<div class="v2-empty"><div class="v2-empty-desc">No comments yet.</div></div>`
+              : comments.map((c) => `
+                  <div class="v2-list-item" style="align-items:flex-start;">
+                    <div style="min-width:0;flex:1;">
+                      <button type="button" data-open-profile="${V2.esc(c.commenter || c.author || c.address || '')}" style="background:none;border:none;color:var(--v2-primary);font-weight:600;font-size:13px;cursor:pointer;padding:0;">
+                        ${V2.esc(c.commenter_bns || c.author_bns || V2.shortAddr(c.commenter || c.author || c.address))}
+                      </button>
+                      <div style="font-size:13px;color:var(--v2-text-secondary);margin-top:2px;word-break:break-word;">${V2.esc(c.content || c.text || '')}</div>
+                    </div>
+                    <span style="font-size:11px;color:var(--v2-text-muted);flex-shrink:0;">${V2.esc(V2.timeAgo(c.timestamp || c.created_at))}</span>
+                  </div>
+                `).join('')}
+          </section>
+        `;
+
+        const lBtn = wrap.querySelector('#v2-pd-like-btn');
+        if (lBtn) {
+          lBtn.addEventListener('click', async () => {
+            if (!V2.state.wallet) { V2.toast('Connect a wallet to like posts.', true); return; }
+            lBtn.disabled = true;
+            try {
+              const auth = await V2.signAction(`SPACE_LIKE:${V2.state.wallet.address}:${postId}`, true);
+              const r = await V2.apiPost('/api/v1/space/like', { liker: V2.state.wallet.address, post_id: postId, ...auth });
+              if (r.success === false) throw new Error(r.message || 'Like failed');
+              if (V2.state.likedIds) V2.state.likedIds.add('post:' + postId);
+              lBtn.classList.add('v2-liked');
+              V2.toast('Post liked!');
+              await loadDetail();
+            } catch (err) { V2.toast(err.message || 'Like failed', true); }
+            finally { lBtn.disabled = false; }
+          });
+        }
+
+        const cForm = wrap.querySelector('#v2-pd-comment-form');
+        if (cForm) {
+          cForm.addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            const txt = wrap.querySelector('#v2-pd-comment-input').value.trim();
+            if (!txt) return;
+            const cBtn = wrap.querySelector('#v2-pd-comment-btn');
+            cBtn.disabled = true;
+            try {
+              const auth = await V2.signAction(`SPACE_COMMENT:${V2.state.wallet.address}:${postId}:${txt}`, true);
+              const r = await V2.apiPost('/api/v1/space/comment', {
+                commenter: V2.state.wallet.address,
+                post_id: postId,
+                content: txt,
+                ...auth
+              });
+              if (r.success === false) throw new Error(r.message || 'Comment failed');
+              V2.toast('Comment published on-chain!');
+              await loadDetail();
+            } catch (err) { V2.toast(err.message || 'Comment failed', true); }
+            finally { cBtn.disabled = false; }
+          });
+        }
+      } catch (_e) {
+        wrap.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load post details.</div></div>`;
+      }
+    };
+
+    await loadDetail();
+  };
+
   /* ── 6. ROOMS ── */
-  P.rooms = async function renderRooms(container) {
+  P.rooms = async function renderRooms(container, opts = {}) {
     container.className = 'v2-container';
     container.innerHTML = `<div id="v2-rooms-body" class="v2-stack">${V2.skeletonRows(4)}</div>`;
 
@@ -1406,7 +1624,7 @@
                   <span class="v2-avatar">${avUrl ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">` : `<span class="material-symbols-outlined">tag</span>`}</span>
                   <div style="min-width:0;flex:1;">
                     <div class="v2-truncate" style="font-weight:600;font-size:14.5px;">${V2.esc(r.name || r.title || 'Room')}</div>
-                    <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(r.topics_count ?? r.topic_count ?? 0)} topics · ${V2.esc(V2.timeAgo(r.last_activity || r.created_at))}</div>
+                    <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(r.topics_count ?? r.topic_count ?? 0)} topics${Number(r.creator_earnings || 0) > 0 ? ` · <span class="mono" style="color:var(--v2-primary);">+${V2.esc(V2.fmtNum(r.creator_earnings, 2))} BCT</span>` : ''} · ${V2.esc(V2.timeAgo(r.last_activity || r.created_at))}</div>
                   </div>
                 </div>
                 <span class="material-symbols-outlined" style="color:var(--v2-text-muted);">chevron_right</span>
@@ -1433,6 +1651,8 @@
           || Boolean(myAddr && V2.hasAddress && V2.hasAddress(t.upvotes, myAddr))
           || Boolean(t.liked_by_me || t.upvoted_by_me);
         const upvoteCnt = t.upvotes_count ?? (Array.isArray(t.upvotes) ? t.upvotes.length : (t.upvotes || 0));
+        const tEarned = Number(t.author_earnings || 0);
+        const tAuthorName = t.author_bns || V2.shortAddr(t.author);
         body.innerHTML = `
           <div class="v2-room-bar">
             <div class="v2-row" style="min-width:0;flex:1;gap:8px;">
@@ -1441,13 +1661,21 @@
               </button>
               <div style="min-width:0;flex:1;">
                 <div class="v2-room-bar-title v2-truncate">${V2.esc(t.title || 'Topic')}</div>
-                <div class="v2-room-bar-sub v2-truncate">${V2.esc(t.author_bns || V2.shortAddr(t.author))} · ${V2.esc(V2.timeAgo(t.timestamp || t.created_at))}</div>
+                <div class="v2-room-bar-sub v2-truncate">${V2.esc(tAuthorName)} · ${V2.esc(V2.timeAgo(t.timestamp || t.created_at))}</div>
               </div>
             </div>
-            <div class="v2-row" style="gap:6px;flex-shrink:0;">
+            <div class="v2-row" style="gap:5px;flex-shrink:0;">
               <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" id="v2-topic-upvote" aria-label="Like Topic" title="Like Topic">
                 <span class="material-symbols-outlined">favorite</span>
                 <span data-like-cnt>${V2.esc(upvoteCnt)}</span>
+              </button>
+              ${(!myAddr || String(t.author || '').toLowerCase() !== myAddr.toLowerCase()) ? `
+                <button type="button" class="v2-icon-btn" data-tip-addr="${V2.esc(t.author || '')}" data-tip-label="${V2.esc(tAuthorName)}" aria-label="Tip Author" title="Tip Author" style="width:34px;height:34px;">
+                  <span class="material-symbols-outlined" style="font-size:17px;color:var(--v2-primary);">payments</span>
+                </button>
+              ` : ''}
+              <button type="button" class="v2-icon-btn" data-share-hash="rooms/${V2.esc(roomId)}/${V2.esc(tid)}" data-share-title="${V2.esc(t.title || 'LockTrace Topic')}" data-share-text="${V2.esc((t.content || '').slice(0, 100))}" aria-label="Share Topic" title="Share Topic" style="width:34px;height:34px;">
+                <span class="material-symbols-outlined" style="font-size:17px;">share</span>
               </button>
               ${V2.state.wallet ? `
                 <button type="button" class="v2-icon-btn" id="v2-toggle-reply-btn" aria-label="Write Reply" title="Write Reply" style="width:34px;height:34px;">
@@ -1458,6 +1686,12 @@
           </div>
 
           <section class="v2-card v2-stack">
+            ${tEarned > 0 ? `
+              <div class="v2-row between">
+                <button type="button" data-open-profile="${V2.esc(t.author || '')}" style="background:none;border:none;color:var(--v2-primary);font-weight:600;font-size:13px;cursor:pointer;padding:0;">${V2.esc(tAuthorName)}</button>
+                <span class="v2-earn-chip mono"><span class="material-symbols-outlined">toll</span><span>+${V2.esc(V2.fmtNum(tEarned, 4))} BCT</span></span>
+              </div>
+            ` : ''}
             <div class="v2-post-body" style="margin:0;">${V2.esc(t.content || '')}</div>
           </section>
 
@@ -1606,6 +1840,9 @@
         const d = res.data || res;
         const rid = String(d.room_id || d.id || roomId).trim().toUpperCase().slice(0, 32);
         const topics = d.topics || [];
+        const myAddr = V2.state.wallet && V2.state.wallet.address;
+        const isRoomOwner = Boolean(myAddr && d.creator && String(d.creator).toLowerCase() === myAddr.toLowerCase());
+        const roomEarned = Number(d.creator_earnings || 0);
         body.innerHTML = `
           <div class="v2-room-bar">
             <div class="v2-row" style="min-width:0;flex:1;gap:8px;">
@@ -1614,14 +1851,26 @@
               </button>
               <div style="min-width:0;flex:1;">
                 <div class="v2-room-bar-title v2-truncate">${V2.esc(d.name || d.title || 'Room')}</div>
-                ${d.description ? `<div class="v2-room-bar-sub v2-truncate">${V2.esc(d.description)}</div>` : ''}
+                <div class="v2-room-bar-sub v2-truncate">
+                  ${roomEarned > 0 ? `<span class="mono" style="color:var(--v2-primary);">Earned ${V2.esc(V2.fmtNum(roomEarned, 2))} BCT</span>${d.description ? ' · ' : ''}` : ''}${d.description ? V2.esc(d.description) : ''}
+                </div>
               </div>
             </div>
-            ${V2.state.wallet ? `
-              <button type="button" class="v2-icon-btn" id="v2-toggle-topic-btn" aria-label="Start a New Topic" title="Start a New Topic" style="width:36px;height:36px;flex-shrink:0;">
-                <span class="material-symbols-outlined" style="font-size:19px;">edit_square</span>
+            <div class="v2-row" style="gap:5px;flex-shrink:0;">
+              ${isRoomOwner ? `
+                <button type="button" class="v2-icon-btn" data-transfer-asset="${V2.esc(rid)}" data-transfer-type="room" data-transfer-title="${V2.esc(d.name || rid)}" data-transfer-meta="Creator Earnings: ${V2.esc(V2.fmtNum(roomEarned, 4))} BCT" aria-label="Transfer Room Ownership" title="Transfer Room Ownership" style="width:34px;height:34px;">
+                  <span class="material-symbols-outlined" style="font-size:18px;">swap_horiz</span>
+                </button>
+              ` : ''}
+              <button type="button" class="v2-icon-btn" data-share-hash="rooms/${V2.esc(rid)}" data-share-title="${V2.esc(d.name || 'LockTrace Room')}" data-share-text="${V2.esc(d.description || '')}" aria-label="Share Room" title="Share Room" style="width:34px;height:34px;">
+                <span class="material-symbols-outlined" style="font-size:17px;">share</span>
               </button>
-            ` : ''}
+              ${V2.state.wallet ? `
+                <button type="button" class="v2-icon-btn" id="v2-toggle-topic-btn" aria-label="Start a New Topic" title="Start a New Topic" style="width:34px;height:34px;">
+                  <span class="material-symbols-outlined" style="font-size:18px;">edit_square</span>
+                </button>
+              ` : ''}
+            </div>
           </div>
 
           ${V2.state.wallet ? `
@@ -1725,6 +1974,12 @@
       if (card) loadRoomDetail(card.getAttribute('data-room-id'));
     });
 
-    await loadRoomList();
+    if (opts && opts.roomId && opts.topicId) {
+      await loadTopicDetail(opts.roomId, opts.topicId);
+    } else if (opts && opts.roomId) {
+      await loadRoomDetail(opts.roomId);
+    } else {
+      await loadRoomList();
+    }
   };
 })(window);

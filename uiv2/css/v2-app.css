@@ -885,6 +885,35 @@ button.v2-stat.clickable:active {
   font-size: 13px;
 }
 
+/* Creator Earnings Chip & Compact Action Icon Buttons */
+.v2-earn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--v2-radius-full);
+  background: var(--v2-primary-tint);
+  color: var(--v2-primary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.v2-earn-chip .material-symbols-outlined {
+  font-size: 13px;
+}
+
+.v2-icon-btn.xs {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--v2-radius-full);
+}
+
+.v2-post-actions.between {
+  justify-content: space-between;
+}
+
 .v2-stat-val {
   font-size: 20px;
   font-weight: 700;

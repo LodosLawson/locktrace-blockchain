@@ -193,23 +193,46 @@
         const pid = p.id || p.post_id || '';
         const likeCnt = p.likes_count ?? (Array.isArray(p.likes) ? p.likes.length : (p.likes || 0));
         const commentCnt = p.comments_count ?? p.comment_count ?? (Array.isArray(p.comments) ? p.comments.length : 0);
+        const earned = Number(p.author_earnings || 0);
+        const royaltyOwner = p.royalty_owner || targetAddr;
+        const isRoyaltyOwner = Boolean(myWallet && royaltyOwner && royaltyOwner.toLowerCase() === myWallet.address.toLowerCase());
         const isLiked = Boolean(
           (V2.state.likedIds && V2.state.likedIds.has('post:' + pid))
           || (myWallet && V2.hasAddress && V2.hasAddress(p.likes, myWallet.address))
         );
         return `
           <article class="v2-post">
-            <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
-            <div class="v2-post-body">${V2.esc(p.content || p.text || '')}</div>
-            <div class="v2-post-actions">
-              <button type="button" class="v2-btn v2-btn-ghost xs" data-open-post="${V2.esc(pid)}">
-                <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
-                <span>${V2.esc(commentCnt)}</span>
-              </button>
-              <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-label="Like Post" title="Like Post">
-                <span class="material-symbols-outlined">favorite</span>
-                <span data-like-cnt>${V2.esc(likeCnt)}</span>
-              </button>
+            <div class="v2-row between">
+              <span style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</span>
+              ${earned > 0 ? `<span class="v2-earn-chip mono"><span class="material-symbols-outlined">toll</span><span>+${V2.esc(V2.fmtNum(earned, 4))} BCT</span></span>` : ''}
+            </div>
+            <div class="v2-post-body clickable" data-open-post="${V2.esc(pid)}" style="cursor:pointer;">${V2.esc(p.content || p.text || '')}</div>
+            <div class="v2-post-actions between">
+              <div class="v2-row" style="gap:6px;">
+                <button type="button" class="v2-btn v2-btn-ghost xs" data-open-post="${V2.esc(pid)}">
+                  <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
+                  <span>${V2.esc(commentCnt)}</span>
+                </button>
+                <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-label="Like Post" title="Like Post">
+                  <span class="material-symbols-outlined">favorite</span>
+                  <span data-like-cnt>${V2.esc(likeCnt)}</span>
+                </button>
+              </div>
+              <div class="v2-row" style="gap:4px;">
+                ${(!myWallet || royaltyOwner.toLowerCase() !== myWallet.address.toLowerCase()) ? `
+                  <button type="button" class="v2-icon-btn xs" data-tip-addr="${V2.esc(royaltyOwner)}" data-tip-label="${V2.esc(V2.shortAddr(royaltyOwner))}" aria-label="Tip Creator" title="Tip Creator">
+                    <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-primary);">payments</span>
+                  </button>
+                ` : ''}
+                ${isRoyaltyOwner ? `
+                  <button type="button" class="v2-icon-btn xs" data-transfer-asset="${V2.esc(pid)}" data-transfer-type="post_royalty" data-transfer-title="Post ${V2.esc(pid)}" data-transfer-meta="Earned: ${V2.esc(V2.fmtNum(earned, 4))} BCT" aria-label="Transfer Content Rights" title="Transfer Royalty Rights">
+                    <span class="material-symbols-outlined" style="font-size:16px;">swap_horiz</span>
+                  </button>
+                ` : ''}
+                <button type="button" class="v2-icon-btn xs" data-share-hash="post/${V2.esc(pid)}" data-share-title="LockTrace Space Post" data-share-text="${V2.esc((p.content || '').slice(0, 100))}" aria-label="Share Post" title="Share Post">
+                  <span class="material-symbols-outlined" style="font-size:16px;">share</span>
+                </button>
+              </div>
             </div>
           </article>
         `;
@@ -362,15 +385,26 @@
         ${isOwn ? `
           <section class="v2-card v2-stack">
             <div class="v2-card-title">Pending Asset Transfer Approvals (${pending.length})</div>
-            ${!pending.length ? `<div class="v2-empty"><div class="v2-empty-desc">No pending 2-step transfer proposals.</div></div>` : pending.map((pr) => `
-              <div class="v2-list-item">
-                <div>
-                  <div style="font-weight:600;font-size:13px;">${V2.esc(pr.asset_type || 'Asset')} · ${V2.esc(pr.asset_id || pr.proposal_id)}</div>
-                  <div class="mono" style="font-size:11px;color:var(--v2-text-muted);">From: ${V2.esc(V2.shortAddr(pr.from_address))}</div>
+            ${!pending.length ? `<div class="v2-empty"><div class="v2-empty-desc">No pending 2-step transfer proposals.</div></div>` : pending.map((pr) => {
+              const pid = String(pr.proposal_id || pr.id || '');
+              const isIncoming = String(pr.to_address || '').toLowerCase() === targetAddr.toLowerCase();
+              return `
+                <div class="v2-list-item wrap" style="gap:8px;">
+                  <div style="min-width:0;flex:1;">
+                    <div class="v2-truncate" style="font-weight:600;font-size:13px;">${V2.esc(pr.asset_type || 'Asset')} · ${V2.esc(pr.asset_id || pid)}</div>
+                    <div class="mono v2-truncate" style="font-size:11px;color:var(--v2-text-muted);">${isIncoming ? ('From: ' + V2.esc(V2.shortAddr(pr.from_address))) : ('To: ' + V2.esc(V2.shortAddr(pr.to_address)))}</div>
+                  </div>
+                  <div class="v2-row" style="gap:6px;flex-shrink:0;">
+                    ${isIncoming ? `
+                      <button type="button" class="v2-btn v2-btn-primary xs" data-xfer-act="accept" data-xfer-id="${V2.esc(pid)}">Accept</button>
+                      <button type="button" class="v2-btn v2-btn-danger xs" data-xfer-act="reject" data-xfer-id="${V2.esc(pid)}">Reject</button>
+                    ` : `
+                      <button type="button" class="v2-btn v2-btn-secondary xs" data-xfer-act="cancel" data-xfer-id="${V2.esc(pid)}">Cancel</button>
+                    `}
+                  </div>
                 </div>
-                <span class="v2-chip warn">${V2.esc(pr.status || 'PENDING')}</span>
-              </div>
-            `).join('')}
+              `;
+            }).join('')}
           </section>
         ` : ''}
       `;
@@ -409,6 +443,24 @@
           V2.toast('Post liked!');
         } catch (err) { V2.toast(err.message || 'Like failed', true); }
         finally { likeBtn.disabled = false; }
+        return;
+      }
+
+      const xferBtn = ev.target.closest('[data-xfer-act]');
+      if (xferBtn && myWallet) {
+        const act = xferBtn.getAttribute('data-xfer-act');
+        const pid = xferBtn.getAttribute('data-xfer-id');
+        xferBtn.disabled = true;
+        try {
+          const canonPrefix = act === 'accept' ? 'ASSET_TRANSFER_ACCEPT' : (act === 'reject' ? 'ASSET_TRANSFER_REJECT' : 'ASSET_TRANSFER_CANCEL');
+          const auth = await V2.signAction(`${canonPrefix}:${myWallet.address}:${pid}`, true);
+          const bodyKey = act === 'cancel' ? 'sender' : 'recipient';
+          const r = await V2.apiPost(`/api/v1/transfers/${encodeURIComponent(pid)}/${act}`, { [bodyKey]: myWallet.address, ...auth });
+          if (r.success === false) throw new Error(r.message || 'Action failed');
+          V2.toast(act === 'accept' ? 'Transfer accepted!' : (act === 'reject' ? 'Transfer rejected.' : 'Transfer cancelled.'));
+          await renderHandlesTab();
+        } catch (err) { V2.toast(err.message || 'Transfer action failed', true); }
+        finally { xferBtn.disabled = false; }
         return;
       }
 

@@ -26,6 +26,7 @@
     send: 'Send',
     'create-wallet': 'Create Wallet',
     space: 'Space',
+    post: 'Post',
     rooms: 'Rooms',
     profile: 'Profile',
     bns: 'BNS Domains',
@@ -405,136 +406,175 @@
     `);
   };
 
-  /* ── Space Post Detail, Likers, Like & Comment Composer Modal ── */
-  V2.openPostModal = async function openPostModal(postId) {
-    if (!postId) return;
-    V2.openModal('Post Details', V2.skeletonRows(2));
-    const renderPostDetail = async () => {
+  /* ── Share Link Helper (Native Mobile Share + Clipboard Fallback) ── */
+  V2.shareLink = async function shareLink(title, text, hashPath) {
+    const cleanHash = String(hashPath || '').replace(/^#/, '');
+    const url = global.location.origin + '/uiv2/#' + cleanHash;
+    if (navigator.share) {
       try {
-        const res = await V2.apiGet('/api/v1/space/post/' + encodeURIComponent(postId), { force: true, ttl: 0 });
-        const p = res.data || res.post || res;
-        const comments = Array.isArray(p.comments) ? p.comments : [];
-        const likers = Array.isArray(p.likers_details) ? p.likers_details : [];
-        const w = V2.state.wallet;
-        const isLiked = Boolean(
-          V2.state.likedIds.has('post:' + postId)
-          || (w && (V2.hasAddress(likers, w.address) || V2.hasAddress(p.likes, w.address)))
-        );
-        const likeCount = likers.length || p.likes_count || (Array.isArray(p.likes) ? p.likes.length : 0);
-        const avBg = (p.author_avatar && p.author_avatar.bg_color) || 'var(--v2-surface-high)';
-        modalBody().innerHTML = `
-          <div class="v2-stack">
-            <div class="v2-card compact v2-stack">
-              <div class="v2-row between">
-                <button type="button" class="v2-row" data-open-profile="${V2.esc(p.author || p.address || '')}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;">
-                  <span class="v2-avatar" style="width:34px;height:34px;background:${V2.esc(avBg)};">
-                    ${p.author_avatar && p.author_avatar.image_url ? `<img src="${V2.esc(p.author_avatar.image_url)}" alt="">` : `<span class="material-symbols-outlined">person</span>`}
-                  </span>
-                  <div>
-                    <div style="font-weight:600;font-size:13.5px;">${V2.esc(p.author_bns || V2.shortAddr(p.author || p.address))}</div>
-                    <div style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
-                  </div>
-                </button>
-                <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" id="v2-modal-like-btn" aria-label="Like Post" title="Like Post">
-                  <span class="material-symbols-outlined">favorite</span>
-                  <span data-like-cnt>${V2.esc(likeCount)}</span>
-                </button>
-              </div>
-              <div class="v2-post-body">${V2.esc(p.content || p.text || '')}</div>
-            </div>
-
-            ${likers.length ? `
-              <details class="v2-details">
-                <summary><span>Liked by (${likers.length}) — View Profiles</span><span class="material-symbols-outlined">expand_more</span></summary>
-                <div class="v2-details-body v2-stack">
-                  ${likers.slice(0, 30).map((lk) => `
-                    <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(lk.address)}" style="width:100%;text-align:left;">
-                      <div class="v2-row">
-                        <span class="v2-avatar" style="width:30px;height:30px;">
-                          ${lk.avatar && lk.avatar.image_url ? `<img src="${V2.esc(lk.avatar.image_url)}" alt="">` : `<span class="material-symbols-outlined" style="font-size:16px;">person</span>`}
-                        </span>
-                        <div>
-                          <div style="font-weight:600;font-size:13px;">${V2.esc(lk.bns_name || V2.shortAddr(lk.address))}</div>
-                          <div class="mono" style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(lk.address, 8, 6))}</div>
-                        </div>
-                      </div>
-                      <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);">chevron_right</span>
-                    </button>
-                  `).join('')}
-                </div>
-              </details>
-            ` : ''}
-
-            ${w ? `
-              <form class="v2-row" id="v2-modal-comment-form">
-                <input class="v2-input" id="v2-modal-comment-input" type="text" maxlength="300" placeholder="Write a comment…" required style="flex:1;">
-                <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-modal-comment-btn">Send</button>
-              </form>
-            ` : ''}
-
-            <div class="v2-card-label">Comments (${comments.length})</div>
-            ${!comments.length
-              ? `<div class="v2-empty"><div class="v2-empty-desc">No comments yet.</div></div>`
-              : comments.map((c) => `
-                  <div class="v2-list-item" style="align-items:flex-start;">
-                    <div style="min-width:0;">
-                      <button type="button" data-open-profile="${V2.esc(c.commenter || c.author || c.address || '')}" style="background:none;border:none;color:var(--v2-primary);font-weight:600;font-size:13px;cursor:pointer;padding:0;">
-                        ${V2.esc(c.commenter_bns || c.author_bns || V2.shortAddr(c.commenter || c.author || c.address))}
-                      </button>
-                      <div style="font-size:13px;color:var(--v2-text-secondary);margin-top:2px;">${V2.esc(c.content || c.text || '')}</div>
-                    </div>
-                    <span style="font-size:11px;color:var(--v2-text-muted);white-space:nowrap;">${V2.esc(V2.timeAgo(c.timestamp || c.created_at))}</span>
-                  </div>
-                `).join('')}
-          </div>
-        `;
-
-        const likeBtn = document.getElementById('v2-modal-like-btn');
-        if (likeBtn) {
-          likeBtn.addEventListener('click', async () => {
-            if (!V2.state.wallet) { V2.toast('Connect a wallet to like posts.', true); return; }
-            likeBtn.disabled = true;
-            try {
-              const auth = await V2.signAction(`SPACE_LIKE:${V2.state.wallet.address}:${postId}`, true);
-              const r = await V2.apiPost('/api/v1/space/like', { liker: V2.state.wallet.address, post_id: postId, ...auth });
-              if (r.success === false) throw new Error(r.message || 'Like failed');
-              V2.state.likedIds.add('post:' + postId);
-              likeBtn.classList.add('v2-liked');
-              V2.toast('Post liked!');
-              await renderPostDetail();
-            } catch (err) { V2.toast(err.message || 'Like failed', true); }
-            finally { likeBtn.disabled = false; }
-          });
-        }
-
-        const cForm = document.getElementById('v2-modal-comment-form');
-        if (cForm) {
-          cForm.addEventListener('submit', async (ev) => {
-            ev.preventDefault();
-            const txt = document.getElementById('v2-modal-comment-input').value.trim();
-            if (!txt) return;
-            const cBtn = document.getElementById('v2-modal-comment-btn');
-            cBtn.disabled = true;
-            try {
-              const auth = await V2.signAction(`SPACE_COMMENT:${V2.state.wallet.address}:${postId}:${txt}`, true);
-              const r = await V2.apiPost('/api/v1/space/comment', {
-                commenter: V2.state.wallet.address,
-                post_id: postId,
-                content: txt,
-                ...auth
-              });
-              if (r.success === false) throw new Error(r.message || 'Comment failed');
-              V2.toast('Comment published on-chain!');
-              await renderPostDetail();
-            } catch (err) { V2.toast(err.message || 'Comment failed', true); }
-            finally { cBtn.disabled = false; }
-          });
-        }
-      } catch (_e) {
-        modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load post details.</div></div>`;
+        await navigator.share({ title: title || 'LockTrace', text: text || '', url });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
       }
+    }
+    V2.copyText(url, 'Share link copied!');
+  };
+
+  /* ── Tip Creator Modal (Non-Custodial Signed BCT Transfer) ── */
+  V2.openTipModal = function openTipModal(targetAddr, recipientLabel) {
+    const w = V2.state.wallet;
+    if (!w) { V2.toast('Connect a wallet to send a tip.', true); return; }
+    const dest = V2.normalizeAddr(targetAddr);
+    if (!dest) { V2.toast('Invalid creator address.', true); return; }
+    if (dest.toLowerCase() === w.address.toLowerCase()) {
+      V2.toast('You cannot tip your own wallet.', true);
+      return;
+    }
+    const label = recipientLabel || V2.shortAddr(dest, 10, 8);
+    V2.openModal('Tip Creator', `
+      <form class="v2-stack" id="v2-tip-form">
+        <div class="v2-list-item">
+          <div style="min-width:0;">
+            <div style="font-size:11.5px;color:var(--v2-text-muted);">Recipient</div>
+            <div class="v2-truncate" style="font-weight:600;font-size:14px;">${V2.esc(label)}</div>
+            <div class="mono v2-truncate" style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(dest, 10, 8))}</div>
+          </div>
+          <span class="v2-chip ok">Direct BCT</span>
+        </div>
+
+        <div class="v2-field">
+          <div class="v2-row between">
+            <label class="v2-label" for="v2-tip-amt">Tip Amount (BCT · Min 3)</label>
+            <span class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">Bal: ${V2.esc(V2.fmtNum(V2.state.balance ?? 0, 2))} BCT</span>
+          </div>
+          <input class="v2-input lg mono" id="v2-tip-amt" type="number" step="any" min="3" value="5" required>
+          <div class="v2-row wrap" style="gap:6px;margin-top:4px;">
+            <button type="button" class="v2-btn v2-btn-secondary xs" data-tip-preset="3">3 BCT</button>
+            <button type="button" class="v2-btn v2-btn-secondary xs" data-tip-preset="5">5 BCT</button>
+            <button type="button" class="v2-btn v2-btn-secondary xs" data-tip-preset="10">10 BCT</button>
+            <button type="button" class="v2-btn v2-btn-secondary xs" data-tip-preset="25">25 BCT</button>
+          </div>
+        </div>
+
+        <div class="v2-list-item">
+          <span style="font-size:12px;color:var(--v2-text-secondary);">Network Fee (1%)</span>
+          <span class="mono" id="v2-tip-fee" style="font-size:12px;font-weight:600;color:var(--v2-primary);">0.05 BCT</span>
+        </div>
+
+        <button type="submit" class="v2-btn v2-btn-primary block" id="v2-tip-submit">
+          <span class="material-symbols-outlined">payments</span>
+          <span>Sign &amp; Send Tip</span>
+        </button>
+      </form>
+    `);
+
+    const form = document.getElementById('v2-tip-form');
+    const amtInp = document.getElementById('v2-tip-amt');
+    const feeEl = document.getElementById('v2-tip-fee');
+    const updateFee = () => {
+      const a = Number(amtInp.value || 0);
+      feeEl.textContent = a > 0 ? (V2.fmtNum(a * 0.01, 4) + ' BCT · Net ' + V2.fmtNum(a * 0.99, 4) + ' BCT') : '—';
     };
-    await renderPostDetail();
+    updateFee();
+    amtInp.addEventListener('input', updateFee);
+    form.querySelectorAll('[data-tip-preset]').forEach((b) => {
+      b.addEventListener('click', () => {
+        amtInp.value = b.getAttribute('data-tip-preset');
+        updateFee();
+      });
+    });
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const amount = Number(amtInp.value);
+      if (!Number.isFinite(amount) || amount < 3) { V2.toast('Minimum tip is 3.0 BCT.', true); return; }
+      const btn = document.getElementById('v2-tip-submit');
+      btn.disabled = true;
+      try {
+        const amtStr = Number(amount).toFixed(8).replace(/\.?0+$/, '') || '0';
+        const auth = await V2.signAction(`TX:mainnet:${w.address}:${dest}:${amtStr}`, true);
+        const res = await V2.apiPost('/api/v1/transaction', {
+          sender: w.address,
+          receiver: dest,
+          amount: Number(amtStr),
+          ...auth
+        });
+        if (res.success === false) throw new Error(res.message || 'Tip failed');
+        V2.closeModal();
+        V2.toast(`Tipped ${amtStr} BCT to ${label}!`);
+        V2.refreshBalance(true);
+      } catch (err) {
+        V2.toast(err.message || 'Tip failed', true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  };
+
+  /* ── Content / Room 2-Step Ownership & Royalty Transfer Modal ── */
+  V2.openContentTransferModal = function openContentTransferModal(assetType, assetId, assetTitle, metaText) {
+    const w = V2.state.wallet;
+    if (!w) { V2.toast('Connect a wallet first.', true); return; }
+    const isRoom = assetType === 'room';
+    const title = isRoom ? 'Transfer Room Ownership' : 'Transfer Post Royalty Rights';
+    const feeDesc = isRoom
+      ? 'Transfers room ownership & future creator royalties (0.50 BCT fee). Recipient must approve in Profile → Handles.'
+      : 'Transfers future like/comment royalty earnings for this post (0.50 BCT fee · max 3/year). Recipient must approve in Profile → Handles.';
+
+    V2.openModal(title, `
+      <form class="v2-stack" id="v2-ctransfer-form">
+        <div class="v2-card compact v2-stack" style="gap:4px;">
+          <div style="font-weight:600;font-size:13.5px;">${V2.esc(assetTitle || assetId)}</div>
+          ${metaText ? `<div style="font-size:11.5px;color:var(--v2-primary);">${V2.esc(metaText)}</div>` : ''}
+          <div style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(feeDesc)}</div>
+        </div>
+        <div class="v2-field">
+          <label class="v2-label" for="v2-ct-to">New Owner (BCT Address or name.bct)</label>
+          <input class="v2-input mono" id="v2-ct-to" type="text" placeholder="BCT... or alice.bct" required autocomplete="off">
+        </div>
+        <button type="submit" class="v2-btn v2-btn-primary block" id="v2-ct-submit">
+          <span class="material-symbols-outlined">swap_horiz</span>
+          <span>Sign &amp; Propose Transfer (0.50 BCT)</span>
+        </button>
+      </form>
+    `);
+
+    const form = document.getElementById('v2-ctransfer-form');
+    if (form) {
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const toAddr = document.getElementById('v2-ct-to').value.trim();
+        if (!toAddr) return;
+        const btn = document.getElementById('v2-ct-submit');
+        btn.disabled = true;
+        try {
+          const idClean = String(assetId).trim();
+          const canonical = isRoom
+            ? `ROOM_TRANSFER:${w.address}:${idClean.toUpperCase()}:${toAddr}`
+            : `POST_ROYALTY_TRANSFER:${w.address}:${idClean}:${toAddr}`;
+          const endpoint = isRoom
+            ? `/api/v1/rooms/${encodeURIComponent(idClean)}/transfer`
+            : `/api/v1/space/post/${encodeURIComponent(idClean)}/royalty/transfer`;
+          const auth = await V2.signAction(canonical, true);
+          const res = await V2.apiPost(endpoint, { from_address: w.address, to_address: toAddr, ...auth });
+          if (res.success === false) throw new Error(res.message || 'Transfer proposal failed');
+          V2.closeModal();
+          V2.toast('Transfer proposed! Recipient can accept in Profile → Handles.');
+          V2.refreshBalance(true);
+        } catch (err) {
+          V2.toast(err.message || 'Transfer proposal failed', true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+  };
+
+  /* ── Open Dedicated Post View Page ── */
+  V2.openPostModal = function openPostModal(postId) {
+    if (!postId) return;
+    V2.closeModal();
+    V2.navigate('post', { postId: String(postId) });
   };
 
   /* ── Open User Profile Page (Dedicated #profile View) ── */
@@ -586,9 +626,12 @@
     delete _currentOpts._isBack;
     _syncBackButtons();
 
-    if (global.location.hash !== '#' + target) {
-      try { global.history.replaceState(null, '', '#' + target); }
-      catch (_e) { global.location.hash = target; }
+    let desiredHash = '#' + target;
+    if (target === 'post' && opts && opts.postId) desiredHash = '#post/' + encodeURIComponent(opts.postId);
+    else if (target === 'profile' && opts && opts.address) desiredHash = '#profile/' + encodeURIComponent(opts.address);
+    if (global.location.hash !== desiredHash) {
+      try { global.history.replaceState(null, '', desiredHash); }
+      catch (_e) { global.location.hash = desiredHash.slice(1); }
     }
 
     document.querySelectorAll('[data-nav]').forEach((el) => {
@@ -659,6 +702,39 @@
     if (profEl) {
       ev.preventDefault();
       V2.openProfileModal(profEl.getAttribute('data-open-profile'));
+      return;
+    }
+
+    const tipEl = ev.target.closest('[data-tip-addr]');
+    if (tipEl) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      V2.openTipModal(tipEl.getAttribute('data-tip-addr'), tipEl.getAttribute('data-tip-label') || '');
+      return;
+    }
+
+    const shareEl = ev.target.closest('[data-share-hash]');
+    if (shareEl) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      V2.shareLink(
+        shareEl.getAttribute('data-share-title') || 'LockTrace',
+        shareEl.getAttribute('data-share-text') || '',
+        shareEl.getAttribute('data-share-hash') || ''
+      );
+      return;
+    }
+
+    const xferEl = ev.target.closest('[data-transfer-asset]');
+    if (xferEl) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      V2.openContentTransferModal(
+        xferEl.getAttribute('data-transfer-type') || 'post_royalty',
+        xferEl.getAttribute('data-transfer-asset') || '',
+        xferEl.getAttribute('data-transfer-title') || '',
+        xferEl.getAttribute('data-transfer-meta') || ''
+      );
     }
   });
 
@@ -784,13 +860,34 @@
       navigator.serviceWorker.register('/uiv2/sw.js', { scope: '/uiv2/' }).catch(() => {});
     }
 
+    const parseHashRoute = (rawHash) => {
+      const h = String(rawHash || '').replace(/^#/, '');
+      if (!h) return { page: 'wallet', opts: {} };
+      const parts = h.split('/').filter(Boolean);
+      const base = parts[0] || 'wallet';
+      if (base === 'post' && parts[1]) return { page: 'post', opts: { postId: decodeURIComponent(parts[1]) } };
+      if (base === 'profile' && parts[1]) return { page: 'profile', opts: { address: decodeURIComponent(parts[1]) } };
+      if (base === 'rooms' && parts[1]) {
+        return {
+          page: 'rooms',
+          opts: {
+            roomId: decodeURIComponent(parts[1]),
+            topicId: parts[2] ? decodeURIComponent(parts[2]) : ''
+          }
+        };
+      }
+      return { page: V2.pages[base] ? base : 'wallet', opts: {} };
+    };
+
     global.addEventListener('hashchange', () => {
-      const h = (global.location.hash || '').replace(/^#/, '');
-      if (h && V2.pages[h] && h !== V2.state.page) V2.navigate(h);
+      const r = parseHashRoute(global.location.hash);
+      if (r.page !== V2.state.page || r.opts.postId || r.opts.address || r.opts.roomId) {
+        V2.navigate(r.page, r.opts);
+      }
     });
 
-    const initialHash = (global.location.hash || '').replace(/^#/, '');
-    V2.navigate(V2.pages[initialHash] ? initialHash : 'wallet');
+    const initial = parseHashRoute(global.location.hash);
+    V2.navigate(initial.page, initial.opts);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
