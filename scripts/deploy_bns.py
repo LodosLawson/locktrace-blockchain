@@ -65,7 +65,6 @@ def main():
         ("core/wallet.py", "/tmp/pwa_deploy/core/wallet.py"),
         ("core/mnemonic.py", "/tmp/pwa_deploy/core/mnemonic.py"),
         ("core/storage.py", "/tmp/pwa_deploy/core/storage.py"),
-        ("core/thirdweb_service.py", "/tmp/pwa_deploy/core/thirdweb_service.py"),
         ("core/push_service.py", "/tmp/pwa_deploy/core/push_service.py"),
         ("core/__init__.py", "/tmp/pwa_deploy/core/__init__.py"),
         ("server.py", "/tmp/pwa_deploy/server.py"),

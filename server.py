@@ -52,7 +52,6 @@ from core.wallet import (
     normalize_bct_address,
 )
 from core.mnemonic import generate_mnemonic, validate_mnemonic
-from core.thirdweb_service import thirdweb_service
 from core.bridge import BridgeManager, BRIDGE_VAULT_ADDRESS, verify_evm_burn_receipt, is_transient_bridge_error
 
 bridge_manager = BridgeManager(getattr(Config, "DB_PATH", "blockchain.db"))
@@ -567,7 +566,7 @@ def after_request(response):
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
-        "connect-src 'self' https://bloctag.space https://www.bloctag.space https://locktrace.space https://www.locktrace.space https://basescan.org https://mainnet.base.org https://base-rpc.publicnode.com https://*.api.cx.metamask.io wss://*.api.cx.metamask.io https://*.rpc.thirdweb.com https://*.thirdweb.com wss://*.thirdweb.com https://api.coinbase.com https://api.geckoterminal.com https://api.dexscreener.com http://127.0.0.1:* http://localhost:*; "
+        "connect-src 'self' https://bloctag.space https://www.bloctag.space https://locktrace.space https://www.locktrace.space https://basescan.org https://mainnet.base.org https://base-rpc.publicnode.com https://*.api.cx.metamask.io wss://*.api.cx.metamask.io https://api.coinbase.com https://api.geckoterminal.com https://api.dexscreener.com http://127.0.0.1:* http://localhost:*; "
         "frame-src 'self' https://dexscreener.com https://*.dexscreener.com https://www.geckoterminal.com https://geckoterminal.com; "
         "frame-ancestors 'self'; "
         "base-uri 'self'; "
@@ -4808,14 +4807,13 @@ def api_bns_get_my_offers(address):
 
 @app.route("/api/v1/trade/config", methods=["GET"])
 def api_trade_config():
-    """Returns public trade parameters and public Thirdweb Client ID (never secret keys)."""
+    """Returns public trade parameters."""
     rates = {
         "USD": Config.BCT_PER_USD,
         "EUR": round(Config.BCT_PER_USD * 1.08, 4),
         "TRY": round(Config.BCT_PER_USD / 34.0, 4),
     }
     return api_response(True, data={
-        "thirdweb_client_id": Config.THIRDWEB_CLIENT_ID,
         "bct_per_usd": Config.BCT_PER_USD,
         "bct_price_usd": Config.BCT_PRICE_USD,
         "min_buy_usd": Config.MIN_BUY_USD,
@@ -4866,7 +4864,7 @@ def api_trade_orders(address: str):
 
 
 # ══════════════════════════════════════════════════════
-# 🌐 Thirdweb Engine & Server Wallet Endpoints (Admin-Protected)
+# 🔐 Admin API Key Guard
 # ══════════════════════════════════════════════════════
 
 def _require_admin_api_key() -> bool:
@@ -4874,99 +4872,6 @@ def _require_admin_api_key() -> bool:
     if not provided or not Config.ADMIN_API_KEY:
         return False
     return secrets.compare_digest(provided, Config.ADMIN_API_KEY)
-
-
-@app.route("/api/v1/thirdweb/info", methods=["GET"])
-def api_thirdweb_info():
-    """Returns non-sensitive Thirdweb backend readiness info (omits internal engine_url & server_wallet)."""
-    if not check_rate_limit("tw_info", limit=15, window_seconds=60):
-        return api_response(False, message="Rate limit exceeded", status=429)
-    info = dict(thirdweb_service.get_info() or {})
-    info.pop("engine_url", None)
-    info.pop("server_wallet", None)
-    return api_response(True, data=info)
-
-
-@app.route("/api/v1/thirdweb/claim-erc1155", methods=["POST"])
-def api_thirdweb_claim_erc1155():
-    """
-    Mints / Claims ERC1155 NFT via Server Wallet.
-    Strictly protected by X-API-Key (ADMIN_API_KEY) to prevent unauthorized server-wallet gas/NFT draining.
-    """
-    if not check_rate_limit("tw_claim", limit=10, window_seconds=60):
-        return api_response(False, message="Rate limit exceeded", status=429)
-
-    if not _require_admin_api_key():
-        return api_response(False, message="Unauthorized: Valid X-API-Key header is required.", status=401)
-
-    data = get_json_object()
-    contract_address = str(data.get("contract_address", "") or "").strip()
-    to_address = str(data.get("to", data.get("to_address", "")) or "").strip()
-    token_id = safe_int(data.get("token_id", 0), default=-1)
-    quantity = safe_int(data.get("quantity", 1), default=0)
-    chain = str(data.get("chain", Config.THIRDWEB_DEFAULT_CHAIN) or Config.THIRDWEB_DEFAULT_CHAIN).strip()
-    server_wallet = str(data.get("server_wallet", "") or "").strip() or None
-
-    if not EVM_ADDRESS_RE.match(contract_address):
-        return api_response(False, message="Invalid EVM contract address (0x + 40 hex characters required).", status=400)
-    if not EVM_ADDRESS_RE.match(to_address):
-        return api_response(False, message="Invalid target EVM wallet address (0x + 40 hex characters required).", status=400)
-    if server_wallet and not EVM_ADDRESS_RE.match(server_wallet):
-        return api_response(False, message="Invalid server_wallet address.", status=400)
-    if token_id < 0 or token_id > 10**18:
-        return api_response(False, message="Invalid token_id value.", status=400)
-    if quantity < 1 or quantity > 1000:
-        return api_response(False, message="quantity must be between 1 and 1000.", status=400)
-    if not SAFE_CHAIN_RE.match(chain):
-        return api_response(False, message="Invalid chain parameter.", status=400)
-
-    result = thirdweb_service.claim_erc1155(
-        contract_address=contract_address,
-        to_address=to_address,
-        token_id=token_id,
-        quantity=quantity,
-        chain=chain,
-        server_wallet_address=server_wallet,
-    )
-
-    if not result.get("success", False):
-        err = result.get("error", "Failed to enqueue Thirdweb transaction")
-        return api_response(False, message=err, status=400)
-
-    logger.info(f"Thirdweb Claim Executed: to={to_address} contract={contract_address} token={token_id}")
-    return api_response(True, message="Thirdweb transaction successfully processed", data=result.get("data", {}), status=201)
-
-
-@app.route("/api/v1/thirdweb/status/<transaction_id>", methods=["GET"])
-def api_thirdweb_status(transaction_id: str):
-    if not _require_admin_api_key():
-        return api_response(False, message="Admin API key required for Thirdweb engine status.", status=401)
-    if not check_rate_limit("tw_status", limit=20, window_seconds=60):
-        return api_response(False, message="Rate limit exceeded", status=429)
-    clean_tx_id = (transaction_id or "").strip()
-    if not SAFE_TX_ID_RE.match(clean_tx_id):
-        return api_response(False, message="Invalid transaction_id format.", status=400)
-
-    result = thirdweb_service.get_transaction_status(clean_tx_id)
-    if not result.get("success", False):
-        return api_response(False, message=result.get("error", "Failed to retrieve transaction status"), status=400)
-    return api_response(True, data=result.get("data", {}))
-
-
-@app.route("/api/v1/thirdweb/wait-hash/<transaction_id>", methods=["GET"])
-def api_thirdweb_wait_hash(transaction_id: str):
-    if not _require_admin_api_key():
-        return api_response(False, message="Admin API key required for Thirdweb wait-hash.", status=401)
-    if not check_rate_limit("tw_wait", limit=10, window_seconds=60):
-        return api_response(False, message="Rate limit exceeded", status=429)
-    clean_tx_id = (transaction_id or "").strip()
-    if not SAFE_TX_ID_RE.match(clean_tx_id):
-        return api_response(False, message="Invalid transaction_id format.", status=400)
-
-    result = thirdweb_service.wait_for_transaction_hash(clean_tx_id)
-    if not result.get("success", False):
-        return api_response(False, message=result.get("error", "Failed to get transaction hash"), status=400)
-    return api_response(True, data=result.get("data", {}))
 
 
 # ── Cross-Chain Bridge Endpoints (LockTrace L1 <-> EVM wBCT) ─────────────

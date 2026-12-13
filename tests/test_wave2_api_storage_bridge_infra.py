@@ -39,10 +39,9 @@ class TestWave2ApiStorageBridgeInfra(unittest.TestCase):
         self.assertIn('["address", "uint256", "bytes32"]', src)
         self.assertIn("BASE_RPC_FALLBACKS", src)
 
-    def test_thirdweb_preserves_tx_hash_in_json(self):
-        src = (ROOT / "core" / "thirdweb_service.py").read_text(encoding="utf-8")
-        self.assertIn("_SAFE_HASH_KEYS", src)
-        self.assertIn('"transactionHash"', src)
+    def test_thirdweb_removed_from_repo(self):
+        self.assertFalse((ROOT / "core" / "thirdweb_service.py").exists())
+        self.assertFalse((ROOT / "thirdweb_engine.mjs").exists())
 
     def test_server_wave2_hardening(self):
         src = (ROOT / "server.py").read_text(encoding="utf-8")
@@ -54,8 +53,7 @@ class TestWave2ApiStorageBridgeInfra(unittest.TestCase):
         self.assertIn("SPACE_LIKE:", src)
         self.assertIn("SPACE_COMMENT:", src)
         self.assertIn("_health_solvency_cache", src)
-        self.assertIn('info.pop("engine_url", None)', src)
-        self.assertIn('info.pop("server_wallet", None)', src)
+        self.assertNotIn("thirdweb_service", src)
 
     def test_node_runner_and_market_maker_wave2_hardening(self):
         nr = (ROOT / "node_runner.py").read_text(encoding="utf-8")

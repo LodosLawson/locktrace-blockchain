@@ -195,26 +195,10 @@ class TestV225DeepSecurityAudit(unittest.TestCase):
         ])
         self.assertFalse(ok_missing)
 
-    def test_med11_thirdweb_minimal_env_and_non_json_fail_closed(self):
-        """MED-11: ThirdwebService must not leak unrelated env vars and must fail closed on non-JSON stdout."""
-        from core.thirdweb_service import ThirdwebService
-
-        svc = ThirdwebService()
-        captured_env = {}
-
-        def fake_run(cmd, cwd=None, capture_output=None, text=None, timeout=None, env=None):
-            captured_env.update(env or {})
-            m = MagicMock()
-            m.returncode = 0
-            m.stdout = "WARNING: non-json output"
-            m.stderr = ""
-            return m
-
-        with patch.dict(os.environ, {"BCT_RELAYER_PRIVATE_KEY": "super_secret_key_123"}):
-            with patch("subprocess.run", side_effect=fake_run):
-                res = svc._call_engine_cli(["status"])
-                self.assertFalse(res.get("success"))
-                self.assertNotIn("BCT_RELAYER_PRIVATE_KEY", captured_env)
+    def test_med11_thirdweb_service_removed(self):
+        """MED-11: Unused Thirdweb integration and secret keys must be fully removed from codebase."""
+        self.assertFalse(os.path.exists("core/thirdweb_service.py"))
+        self.assertFalse(os.path.exists("thirdweb_engine.mjs"))
 
 
 if __name__ == "__main__":

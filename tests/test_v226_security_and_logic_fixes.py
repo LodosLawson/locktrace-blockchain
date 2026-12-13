@@ -220,12 +220,11 @@ class TestV226SecurityAndLogicFixes(unittest.TestCase):
         self.assertIn('[self.config["USDC_ADDRESS"], recipient, 0]', src)
         self.assertIn("estimate_gas", src)
 
-    def test_sec04_thirdweb_engine_env_isolation_and_string_hash_extraction(self):
-        """SEC-04: thirdweb_engine.mjs must only load THIRDWEB_* from .env and extract string transactionHash."""
-        with open("thirdweb_engine.mjs", "r", encoding="utf-8") as f:
-            src = f.read()
-        self.assertIn('key.startsWith("THIRDWEB_")', src)
-        self.assertIn('typeof res === "string" ? res : (res?.transactionHash || "")', src)
+    def test_sec04_thirdweb_engine_removed(self):
+        """SEC-04: thirdweb_engine.mjs and THIRDWEB_* config keys must remain removed."""
+        self.assertFalse(os.path.exists("thirdweb_engine.mjs"))
+        with open("config.py", "r", encoding="utf-8") as f:
+            self.assertNotIn("THIRDWEB_SECRET_KEY", f.read())
 
     def test_push_service_categories_endpoint_port_and_replay(self):
         """BUG-06 & MED-05: Push categories normalized, non-443 ports rejected, subscribe replay blocked."""

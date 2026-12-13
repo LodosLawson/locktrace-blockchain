@@ -204,12 +204,12 @@ class TestFullAuditRemediation(unittest.TestCase):
             self.assertTrue(saved_p["staking"])
             self.assertFalse(saved_p["likes"])
 
-    # 10. Thirdweb status/wait endpoints require Admin API key
-    def test_thirdweb_status_requires_admin_key(self):
+    # 10. Thirdweb endpoints completely removed from server
+    def test_thirdweb_endpoints_removed(self):
         import server
         client = server.app.test_client()
         res = client.get("/api/v1/thirdweb/status/00000000-0000-0000-0000-000000000000")
-        self.assertIn(res.status_code, (401, 403), msg=f"Unauthenticated thirdweb status allowed: {res.status_code}")
+        self.assertEqual(res.status_code, 404, msg=f"Removed thirdweb endpoint still active: {res.status_code}")
 
     # 11. Static security invariants for Relayer, Market Maker, Frontend & SW
     def test_relayer_market_maker_and_frontend_hardening(self):

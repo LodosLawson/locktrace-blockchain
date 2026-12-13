@@ -133,7 +133,7 @@ def main():
         root_files = [
             "server.py", "node_runner.py", "wsgi.py", "config.py",
             "requirements.txt", "package.json", "README.md", "SECURITY.md",
-            "AGENTS.md", "thirdweb_engine.mjs"
+            "AGENTS.md"
         ]
         for rf in root_files:
             fp = os.path.join(ROOT_DIR, rf)

@@ -69,13 +69,6 @@ class Config:
             ", ".join([k for k, f in (("BCT_SECRET_KEY", _ephemeral_secret), ("BCT_ADMIN_KEY", _ephemeral_admin)) if f]),
         )
 
-    # ── Thirdweb Yapılandırması ───────────────────────
-    THIRDWEB_CLIENT_ID = os.environ.get("THIRDWEB_CLIENT_ID", "")
-    THIRDWEB_SECRET_KEY = os.environ.get("THIRDWEB_SECRET_KEY", "")
-    THIRDWEB_SERVER_WALLET_ADDRESS = os.environ.get("THIRDWEB_SERVER_WALLET_ADDRESS", "")
-    THIRDWEB_ENGINE_URL = os.environ.get("THIRDWEB_ENGINE_URL", "")
-    THIRDWEB_DEFAULT_CHAIN = os.environ.get("THIRDWEB_DEFAULT_CHAIN", "base-sepolia")
-
     # ── Tokenomik & SocialFi Ücretleri (BCT) ───────────
     SPACE_POST_FEE = 0.10       # 80% Treasury reserve, 20% Validator/Miner fee
     SPACE_LIKE_FEE = 0.01       # 20% Creator royalty, 70% Treasury reserve, 10% Validator fee
