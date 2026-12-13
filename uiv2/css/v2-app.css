@@ -305,21 +305,32 @@ body.v2-modal-open {
 /* Main Content Area */
 .v2-main {
   flex: 1;
+  min-width: 0;
+  width: calc(100% - var(--v2-sidebar-w));
   margin-left: var(--v2-sidebar-w);
   min-height: 100dvh;
-  padding: 28px 32px 48px;
+  padding: 28px 36px 56px;
+  overflow-x: clip;
 }
 
 .v2-container {
-  max-width: 920px;
+  width: 100%;
+  max-width: 980px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 20px;
+  min-width: 0;
+  animation: v2-fade-in 150ms ease-out;
 }
 
 .v2-container.narrow {
-  max-width: 640px;
+  max-width: 680px;
+}
+
+@keyframes v2-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 /* Mobile PWA Bottom Bar */
@@ -512,10 +523,15 @@ body.v2-modal-open {
 /* ── Typography & Page Header ── */
 .v2-page-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px 18px;
   flex-wrap: wrap;
+  min-width: 0;
+}
+
+.v2-page-head > div {
+  min-width: 0;
 }
 
 .v2-page-title {
@@ -534,10 +550,25 @@ body.v2-modal-open {
 
 /* ── Cards & Surfaces ── */
 .v2-card {
+  width: 100%;
+  min-width: 0;
   background: var(--v2-surface-low);
   border: 1px solid var(--v2-border);
   border-radius: var(--v2-radius-xl);
   padding: 20px;
+  color: var(--v2-text);
+  font-family: var(--v2-font-sans);
+  overflow: hidden;
+}
+
+.v2-card.clickable {
+  cursor: pointer;
+  transition: border-color var(--v2-ease-fast), background var(--v2-ease-fast), transform var(--v2-ease-fast);
+}
+
+.v2-card.clickable:hover {
+  border-color: var(--v2-outline-variant);
+  background: var(--v2-surface-container);
 }
 
 .v2-card.hero {
@@ -556,6 +587,7 @@ body.v2-modal-open {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
   margin-bottom: 14px;
 }
 
@@ -574,35 +606,46 @@ body.v2-modal-open {
   color: var(--v2-text-muted);
 }
 
-/* ── Grids & Rows ── */
+/* ── Grids & Rows (Strict Zero-Overflow Containment) ── */
 .v2-grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
+  min-width: 0;
 }
 
 .v2-grid-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+  min-width: 0;
 }
 
 .v2-grid-4 {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
+  min-width: 0;
+}
+
+.v2-grid-2 > *,
+.v2-grid-3 > *,
+.v2-grid-4 > * {
+  min-width: 0;
 }
 
 .v2-stack {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
 }
 
 .v2-row {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
 .v2-row.between {
@@ -615,25 +658,33 @@ body.v2-modal-open {
 
 /* ── Metric Tile ── */
 .v2-stat {
+  min-width: 0;
   background: var(--v2-surface-low);
   border: 1px solid var(--v2-border);
   border-radius: var(--v2-radius-lg);
-  padding: 16px;
+  padding: 15px 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  overflow: hidden;
 }
 
 .v2-stat-val {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .v2-stat-lbl {
   font-size: 12px;
   color: var(--v2-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ── Buttons ── */
@@ -814,6 +865,8 @@ body.v2-modal-open {
 
 /* ── List Items ── */
 .v2-list-item {
+  width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -822,9 +875,24 @@ body.v2-modal-open {
   border-radius: var(--v2-radius-lg);
   background: var(--v2-surface-container);
   border: 1px solid var(--v2-border-subtle);
+  color: var(--v2-text);
+  font-family: var(--v2-font-sans);
   content-visibility: auto;
   contain-intrinsic-size: auto 64px;
   transition: border-color var(--v2-ease-fast), background var(--v2-ease-fast);
+}
+
+.v2-list-item > .v2-btn,
+.v2-list-item > .v2-chip,
+.v2-list-item > .v2-row:last-child {
+  flex-shrink: 0;
+}
+
+.v2-truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ── Live Network Pill & Shimmer Skeleton ── */
@@ -1171,6 +1239,7 @@ body.v2-modal-open {
   }
 
   .v2-main {
+    width: 100%;
     margin-left: 0;
     padding: calc(var(--v2-header-h) + var(--v2-safe-top) + 16px) 16px calc(var(--v2-bottom-nav-h) + var(--v2-safe-bottom) + 22px);
   }

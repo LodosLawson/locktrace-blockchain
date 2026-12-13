@@ -15,7 +15,7 @@
   ];
 
   P.profile = async function renderProfile(container, opts = {}) {
-    container.className = 'v2-container narrow';
+    container.className = 'v2-container';
     const myWallet = V2.state.wallet;
     const targetAddr = V2.normalizeAddr((opts && opts.address) || (myWallet && myWallet.address) || '');
     const isOwn = Boolean(myWallet && targetAddr && myWallet.address.toLowerCase() === targetAddr.toLowerCase());
@@ -43,11 +43,13 @@
 
       <section class="v2-card hero v2-stack" id="v2-prof-header">${V2.skeletonRows(2)}</section>
 
-      <div class="v2-pills" role="tablist">
-        <button type="button" class="v2-pill active" data-pr-tab="posts">Posts</button>
-        ${isOwn ? `<button type="button" class="v2-pill" data-pr-tab="avatars">Avatars Studio</button>` : ''}
-        <button type="button" class="v2-pill" data-pr-tab="social">Followers &amp; Following</button>
-        <button type="button" class="v2-pill" data-pr-tab="handles">Handles${isOwn ? ' &amp; Transfers' : ''}</button>
+      <div style="display:flex;max-width:100%;">
+        <div class="v2-pills" role="tablist">
+          <button type="button" class="v2-pill active" data-pr-tab="posts">Posts</button>
+          ${isOwn ? `<button type="button" class="v2-pill" data-pr-tab="avatars">Avatars Studio</button>` : ''}
+          <button type="button" class="v2-pill" data-pr-tab="social">Followers &amp; Following</button>
+          <button type="button" class="v2-pill" data-pr-tab="handles">Handles${isOwn ? ' &amp; Transfers' : ''}</button>
+        </div>
       </div>
 
       <div class="v2-stack" id="v2-prof-body">${V2.skeletonRows(3)}</div>
@@ -189,13 +191,13 @@
               <div class="v2-grid-2">
                 ${owned.map((a) => `
                   <div class="v2-list-item">
-                    <div class="v2-row">
+                    <div class="v2-row" style="min-width:0;flex:1;">
                       <span class="v2-avatar" style="background:${V2.esc(a.bg_color || '#2a2a2c')};">
                         ${a.image_url ? `<img src="${V2.esc(a.image_url)}" alt="">` : ''}
                       </span>
-                      <div>
-                        <div style="font-weight:600;font-size:13px;">${V2.esc(a.name || a.base_id)}</div>
-                        <div class="mono" style="font-size:10.5px;color:var(--v2-text-muted);">${V2.esc(a.variant_id || '')}</div>
+                      <div style="min-width:0;flex:1;">
+                        <div class="v2-truncate" style="font-weight:600;font-size:13px;">${V2.esc(a.name || a.base_id)}</div>
+                        <div class="mono v2-truncate" style="font-size:10.5px;color:var(--v2-text-muted);">${V2.esc(a.variant_id || '')}</div>
                       </div>
                     </div>
                     <button type="button" class="v2-btn ${eqId === a.variant_id ? 'v2-btn-secondary' : 'v2-btn-primary'} xs" data-equip-avatar="${V2.esc(eqId === a.variant_id ? '' : a.variant_id)}">
@@ -224,11 +226,11 @@
             <div class="v2-grid-2" id="v2-av-catalog-grid">
               ${items.map((a) => `
                 <div class="v2-list-item">
-                  <div class="v2-row">
+                  <div class="v2-row" style="min-width:0;flex:1;">
                     <span class="v2-avatar v2-av-preview" style="background:${selectedColor};">${a.image_url ? `<img src="${V2.esc(a.image_url)}" alt="" loading="lazy">` : ''}</span>
-                    <div>
-                      <div style="font-weight:600;font-size:13px;">${V2.esc(a.name || a.base_id)}</div>
-                      <div class="mono" style="font-size:11px;color:var(--v2-primary);">${V2.esc(V2.fmtBct(a.current_price ?? a.base_price ?? 0.1))}</div>
+                    <div style="min-width:0;flex:1;">
+                      <div class="v2-truncate" style="font-weight:600;font-size:13px;">${V2.esc(a.name || a.base_id)}</div>
+                      <div class="mono v2-truncate" style="font-size:11px;color:var(--v2-primary);">${V2.esc(V2.fmtBct(a.current_price ?? a.base_price ?? 0.1))}</div>
                     </div>
                   </div>
                   <button type="button" class="v2-btn v2-btn-primary xs" data-mint-avatar="${V2.esc(a.base_id || a.id)}">Mint</button>
@@ -240,55 +242,17 @@
 
         const updateColor = (hex) => {
           selectedColor = String(hex || '#10B981').toUpperCase();
+          bodyEl.dataset.selectedColor = selectedColor;
           bodyEl.querySelectorAll('.v2-av-preview').forEach((el) => { el.style.background = selectedColor; });
           bodyEl.querySelectorAll('[data-av-color]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-av-color') === selectedColor));
         };
+        bodyEl.dataset.selectedColor = selectedColor;
 
         bodyEl.querySelectorAll('[data-av-color]').forEach((b) => {
           b.addEventListener('click', () => updateColor(b.getAttribute('data-av-color')));
         });
         const picker = bodyEl.querySelector('#v2-av-custom-color');
         if (picker) picker.addEventListener('input', () => updateColor(picker.value));
-
-        bodyEl.addEventListener('click', async (ev) => {
-          const mintBtn = ev.target.closest('[data-mint-avatar]');
-          if (mintBtn) {
-            const baseId = String(mintBtn.getAttribute('data-mint-avatar') || '').toUpperCase();
-            const cleanHex = selectedColor.replace(/^#/, '').toUpperCase();
-            const variantId = `${baseId}-${cleanHex}`;
-            mintBtn.disabled = true;
-            try {
-              const qRes = await V2.apiGet(`/api/v1/avatars/price?base_id=${encodeURIComponent(baseId)}&bg_color=${encodeURIComponent(selectedColor)}&address=${encodeURIComponent(myWallet.address)}`, { force: true, ttl: 0 }).catch(() => null);
-              const qPrice = qRes && (qRes.data?.price ?? qRes.price);
-              const auth = await V2.signAction(`AVATAR_MINT:${myWallet.address}:${variantId}`, true);
-              const r = await V2.apiPost('/api/v1/avatars/mint', {
-                buyer: myWallet.address, base_id: baseId, bg_color: selectedColor,
-                ...(qPrice != null ? { max_price: Number(qPrice) * 1.05 } : {}),
-                auto_equip: true, ...auth
-              });
-              if (r.success === false) throw new Error(r.message || 'Mint failed');
-              V2.toast(`Avatar ${variantId} minted & equipped!`);
-              await Promise.all([loadHeader(), renderAvatarsTab()]);
-            } catch (err) { V2.toast(err.message || 'Mint failed', true); }
-            finally { mintBtn.disabled = false; }
-            return;
-          }
-
-          const eqBtn = ev.target.closest('[data-equip-avatar]');
-          if (eqBtn) {
-            const vid = String(eqBtn.getAttribute('data-equip-avatar') || '').toUpperCase();
-            if (!global.confirm(vid ? 'Equip this avatar on your profile? (Network fee: 0.20 BCT)' : 'Unequip current avatar? (Network fee: 0.20 BCT)')) return;
-            eqBtn.disabled = true;
-            try {
-              const auth = await V2.signAction(`AVATAR_EQUIP:${myWallet.address}:${vid}`, true);
-              const r = await V2.apiPost('/api/v1/avatars/equip', { owner: myWallet.address, variant_id: vid, ...auth });
-              if (r.success === false) throw new Error(r.message || 'Action failed');
-              V2.toast(vid ? 'Avatar equipped!' : 'Avatar unequipped');
-              await Promise.all([loadHeader(), renderAvatarsTab()]);
-            } catch (err) { V2.toast(err.message || 'Action failed', true); }
-            finally { eqBtn.disabled = false; }
-          }
-        }, { once: false });
       } catch (_e) {
         bodyEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load Avatar Studio.</div></div>`;
       }
@@ -374,9 +338,47 @@
       });
     });
 
-    bodyEl.addEventListener('click', (ev) => {
+    bodyEl.addEventListener('click', async (ev) => {
       const postBtn = ev.target.closest('[data-open-post]');
-      if (postBtn) V2.openPostModal(postBtn.getAttribute('data-open-post'));
+      if (postBtn) { V2.openPostModal(postBtn.getAttribute('data-open-post')); return; }
+
+      const mintBtn = ev.target.closest('[data-mint-avatar]');
+      if (mintBtn && myWallet) {
+        const baseId = String(mintBtn.getAttribute('data-mint-avatar') || '').toUpperCase();
+        const chosenColor = (bodyEl.dataset.selectedColor || CURATED_COLORS[0]).toUpperCase();
+        const variantId = `${baseId}-${chosenColor.replace(/^#/, '')}`;
+        mintBtn.disabled = true;
+        try {
+          const qRes = await V2.apiGet(`/api/v1/avatars/price?base_id=${encodeURIComponent(baseId)}&bg_color=${encodeURIComponent(chosenColor)}&address=${encodeURIComponent(myWallet.address)}`, { force: true, ttl: 0 }).catch(() => null);
+          const qPrice = qRes && (qRes.data?.price ?? qRes.price);
+          const auth = await V2.signAction(`AVATAR_MINT:${myWallet.address}:${variantId}`, true);
+          const r = await V2.apiPost('/api/v1/avatars/mint', {
+            buyer: myWallet.address, base_id: baseId, bg_color: chosenColor,
+            ...(qPrice != null ? { max_price: Number(qPrice) * 1.05 } : {}),
+            auto_equip: true, ...auth
+          });
+          if (r.success === false) throw new Error(r.message || 'Mint failed');
+          V2.toast(`Avatar ${variantId} minted & equipped!`);
+          await Promise.all([loadHeader(), renderAvatarsTab()]);
+        } catch (err) { V2.toast(err.message || 'Mint failed', true); }
+        finally { mintBtn.disabled = false; }
+        return;
+      }
+
+      const eqBtn = ev.target.closest('[data-equip-avatar]');
+      if (eqBtn && myWallet) {
+        const vid = String(eqBtn.getAttribute('data-equip-avatar') || '').toUpperCase();
+        if (!global.confirm(vid ? 'Equip this avatar on your profile? (Network fee: 0.20 BCT)' : 'Unequip current avatar? (Network fee: 0.20 BCT)')) return;
+        eqBtn.disabled = true;
+        try {
+          const auth = await V2.signAction(`AVATAR_EQUIP:${myWallet.address}:${vid}`, true);
+          const r = await V2.apiPost('/api/v1/avatars/equip', { owner: myWallet.address, variant_id: vid, ...auth });
+          if (r.success === false) throw new Error(r.message || 'Action failed');
+          V2.toast(vid ? 'Avatar equipped!' : 'Avatar unequipped');
+          await Promise.all([loadHeader(), renderAvatarsTab()]);
+        } catch (err) { V2.toast(err.message || 'Action failed', true); }
+        finally { eqBtn.disabled = false; }
+      }
     });
 
     await loadHeader();
