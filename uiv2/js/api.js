@@ -209,6 +209,46 @@
     return data;
   };
 
+  /* ── Non-Custodial Client-Side ECDSA Signing (SECP256k1 + SHA-256 + Nonce) ── */
+  V2.signAction = async function signAction(canonicalPayload, requireNonce = true) {
+    const w = V2.state.wallet;
+    if (!w || !w.address) {
+      throw new Error('Bu işlem için önce bir cüzdan bağlayın.');
+    }
+    const privRaw = String(w.private_key || '').trim().replace(/^0x/i, '');
+    if (!privRaw || privRaw.length !== 64) {
+      throw new Error('İmzalama için cüzdanınızı 12 kelime veya özel anahtar ile UI v2 içinde içe aktarın.');
+    }
+    if (!global.ethers || !global.ethers.SigningKey) {
+      throw new Error('Kriptografik imzalama kütüphanesi yüklenemedi.');
+    }
+
+    let nonce = 0;
+    if (requireNonce) {
+      const balRes = await V2.apiGet('/api/v1/balance/' + encodeURIComponent(w.address), { force: true, ttl: 0 });
+      const d = balRes.data || balRes;
+      nonce = Number(d.nonce ?? 0);
+    }
+
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signedStr = requireNonce
+      ? `${canonicalPayload}:${timestamp}:${nonce}`
+      : `${canonicalPayload}:${timestamp}`;
+
+    const digest = global.ethers.sha256(global.ethers.toUtf8Bytes(signedStr));
+    const sk = new global.ethers.SigningKey('0x' + privRaw);
+    const sig = sk.sign(digest);
+    const signature = sig.r.replace(/^0x/, '') + sig.s.replace(/^0x/, '');
+    const public_key = (w.public_key || sk.publicKey.replace(/^0x04/, '').replace(/^0x/, '')).trim();
+
+    return {
+      public_key,
+      signature,
+      timestamp,
+      ...(requireNonce ? { nonce } : {})
+    };
+  };
+
   /* ── Wallet Storage Compatibility (Exact Pro Mode Keys + v2 List) ── */
   const PRO_ACTIVE_KEY = 'locktrace_active_wallet_v2';
   const PRO_VAULT_KEY = 'locktrace_saved_wallets_v1';

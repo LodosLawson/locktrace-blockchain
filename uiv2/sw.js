@@ -1,11 +1,12 @@
 /* LockTrace UI v2 — Minimal PWA Service Worker (Network-First for API, Cache-First for Shell) */
-const CACHE_NAME = 'locktrace-uiv2-shell-v2';
+const CACHE_NAME = 'locktrace-uiv2-shell-v3';
 const SHELL_ASSETS = [
   '/uiv2/',
   '/uiv2/index.html',
   '/uiv2/manifest.json',
   '/uiv2/css/v2-tokens.css',
   '/uiv2/css/v2-app.css',
+  '/vendor/ethers.umd.min.js',
   '/uiv2/js/api.js',
   '/uiv2/js/pages-core.js',
   '/uiv2/js/pages-pro.js',

@@ -1070,3 +1070,178 @@ html, body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ── iPhone & Compact Small Screens (<= 480px) — Crisp Scaled Typography ── */
+@media (max-width: 480px) {
+  :root {
+    --v2-header-h: 50px;
+    --v2-bottom-nav-h: 58px;
+  }
+
+  html, body {
+    font-size: 13.5px;
+    line-height: 1.45;
+  }
+
+  .v2-main {
+    padding: calc(var(--v2-header-h) + var(--v2-safe-top) + 12px) 12px calc(var(--v2-bottom-nav-h) + var(--v2-safe-bottom) + 16px);
+  }
+
+  .v2-container {
+    gap: 14px;
+  }
+
+  .v2-mobile-header-inner {
+    padding: 0 12px;
+  }
+
+  .v2-mobile-title {
+    font-size: 15px;
+    gap: 6px;
+  }
+
+  .v2-page-title {
+    font-size: 19px;
+  }
+
+  .v2-page-sub {
+    font-size: 12.5px;
+  }
+
+  .v2-card {
+    padding: 14px;
+    border-radius: 16px;
+  }
+
+  .v2-card.hero {
+    padding: 18px 15px;
+    border-radius: 20px;
+  }
+
+  .v2-card-title {
+    font-size: 14.5px;
+  }
+
+  .v2-card-label {
+    font-size: 10px;
+  }
+
+  .v2-balance-amount {
+    font-size: 27px;
+  }
+
+  .v2-balance-sub {
+    font-size: 12px;
+  }
+
+  .v2-stat {
+    padding: 12px;
+    border-radius: 12px;
+  }
+
+  .v2-stat-val {
+    font-size: 16.5px;
+  }
+
+  .v2-stat-lbl {
+    font-size: 11px;
+  }
+
+  .v2-list-item {
+    padding: 10px 12px;
+    gap: 9px;
+    border-radius: 12px;
+  }
+
+  .v2-avatar {
+    width: 34px;
+    height: 34px;
+    font-size: 12px;
+  }
+
+  .v2-btn {
+    height: 39px;
+    padding: 0 14px;
+    font-size: 13px;
+    gap: 5px;
+  }
+
+  .v2-btn.sm {
+    height: 34px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  .v2-btn.xs {
+    height: 28px;
+    padding: 0 9px;
+    font-size: 11px;
+  }
+
+  .v2-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .v2-pill {
+    padding: 6px 11px;
+    font-size: 12px;
+  }
+
+  .v2-chip {
+    padding: 2px 8px;
+    font-size: 11px;
+  }
+
+  .v2-input, .v2-textarea, .v2-select {
+    padding: 10px 12px;
+    font-size: 14px;
+    border-radius: 12px;
+  }
+
+  .v2-input.lg {
+    font-size: 18px;
+    padding: 11px 13px;
+  }
+
+  .v2-label {
+    font-size: 12px;
+  }
+
+  .v2-post {
+    padding: 14px;
+    border-radius: 16px;
+  }
+
+  .v2-post-body {
+    font-size: 13.5px;
+  }
+
+  .v2-bottom-btn {
+    font-size: 10px;
+    gap: 2px;
+    padding: 4px 2px;
+  }
+
+  .v2-bottom-btn .material-symbols-outlined {
+    font-size: 19px;
+  }
+
+  .v2-modal {
+    padding: 16px;
+    padding-bottom: calc(18px + var(--v2-safe-bottom));
+    gap: 12px;
+  }
+
+  .v2-empty {
+    padding: 24px 14px;
+  }
+
+  .v2-empty-title {
+    font-size: 14.5px;
+  }
+
+  .v2-empty-desc {
+    font-size: 12px;
+  }
+}
