@@ -1344,8 +1344,15 @@
 
     const loadDetail = async () => {
       try {
-        const res = await V2.apiGet('/api/v1/space/post/' + encodeURIComponent(postId), { force: true, ttl: 0 });
+        const isGuest = Boolean(V2.isGuestSharedLocked && V2.isGuestSharedLocked());
+        const [res, intRes] = await Promise.all([
+          V2.apiGet('/api/v1/space/post/' + encodeURIComponent(postId), { force: true, ttl: 0 }),
+          isGuest ? V2.apiGet('/api/v1/frontend/integrity').catch(() => null) : Promise.resolve(null),
+          isGuest ? V2.refreshNetwork().catch(() => null) : Promise.resolve(null)
+        ]);
         const p = res.data || res.post || res;
+        const st = V2.state.stats || {};
+        const intOk = Boolean(intRes && (intRes.verified || (intRes.data && intRes.data.verified)));
         const w = V2.state.wallet;
         const comments = Array.isArray(p.comments) ? p.comments : [];
         const likers = Array.isArray(p.likers_details) ? p.likers_details : [];
@@ -1364,6 +1371,37 @@
         const likeCnt = likers.length || p.likes_count || (Array.isArray(p.likes) ? p.likes.length : 0);
 
         wrap.innerHTML = `
+          ${isGuest ? `
+            <header class="v2-guest-verify-bar">
+              <div class="v2-row between wrap" style="gap:8px;">
+                <div class="v2-row" style="gap:8px;">
+                  <span class="v2-brand-icon" style="width:28px;height:28px;border-radius:8px;">
+                    <svg width="15" height="15" viewBox="0 0 36 36" fill="none">
+                      <path d="M18 4L30 11V25L18 32L6 25V11L18 4Z" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"></path>
+                      <circle cx="18" cy="18" r="3.4" fill="currentColor"></circle>
+                    </svg>
+                  </span>
+                  <div>
+                    <div style="font-weight:700;font-size:13.5px;line-height:1.2;">BlocTag · LockTrace MainNet</div>
+                    <div class="mono" style="font-size:11px;color:var(--v2-text-muted);">Block Height #${V2.esc(V2.fmtNum(st.total_blocks ?? 0, 0))} · locktrace.space</div>
+                  </div>
+                </div>
+                <button type="button" class="v2-btn v2-btn-primary xs" id="v2-guest-top-pwa">
+                  <span class="material-symbols-outlined" style="font-size:14px;">install_mobile</span>
+                  <span>Get App</span>
+                </button>
+              </div>
+              <div class="v2-row wrap" style="gap:6px;">
+                <span class="v2-chip ${intOk ? 'ok' : 'info'}">
+                  <span class="material-symbols-outlined" style="font-size:13px;">verified_user</span>
+                  <span>${intOk ? 'Page Integrity Verified (SHA-256)' : 'Signed On-Chain Post'}</span>
+                </span>
+                ${p.block_index ? `<span class="v2-chip mono">Sealed Block #${V2.esc(p.block_index)}</span>` : ''}
+                ${p.tx_hash ? `<span class="v2-chip mono">Tx ${V2.esc(V2.shortAddr(p.tx_hash, 8, 6))}</span>` : ''}
+              </div>
+            </header>
+          ` : ''}
+
           <article class="v2-card hero v2-stack">
             <div class="v2-row between wrap">
               <button type="button" class="v2-row" data-open-profile="${V2.esc(authorAddr)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;min-width:0;">
@@ -1488,6 +1526,8 @@
 
         const pwaCta = wrap.querySelector('#v2-pd-pwa-cta');
         if (pwaCta) pwaCta.addEventListener('click', () => V2.openPwaGateModal());
+        const guestTopPwa = wrap.querySelector('#v2-guest-top-pwa');
+        if (guestTopPwa) guestTopPwa.addEventListener('click', () => V2.openPwaGateModal());
 
         const lBtn = wrap.querySelector('#v2-pd-like-btn');
         if (lBtn) {

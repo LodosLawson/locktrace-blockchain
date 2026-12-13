@@ -970,6 +970,7 @@
     const initial = parseHashRoute(global.location.hash);
     if ((initial.page === 'post' || (initial.page === 'rooms' && initial.opts.roomId)) && !V2.state.wallet && !V2.isStandalonePwa()) {
       V2.state.guestSharedEntry = true;
+      document.body.classList.add('v2-guest-shared');
     }
     V2.navigate(initial.page, { ...(initial.opts || {}), _allowGuestInitial: true });
   }
