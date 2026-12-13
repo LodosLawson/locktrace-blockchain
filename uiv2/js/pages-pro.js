@@ -1243,7 +1243,7 @@
   /* ── 13. SECURITY & SETTINGS ── */
   P.settings = async function renderSettings(container) {
     container.className = 'v2-container narrow';
-    const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+    const currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
 
     container.innerHTML = `
       <div class="v2-page-head">
@@ -1391,8 +1391,8 @@
     container.querySelectorAll('[data-set-theme]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const t = btn.getAttribute('data-set-theme');
-        document.documentElement.setAttribute('data-theme', t);
-        try { localStorage.setItem('locktrace_uiv2_theme', t); } catch (_e) {}
+        if (V2.applyTheme) V2.applyTheme(t);
+        else document.documentElement.setAttribute('data-theme', t);
         container.querySelectorAll('[data-set-theme]').forEach((b) => b.classList.toggle('active', b === btn));
         V2.toast(t === 'dark' ? 'Dark theme enabled' : 'Light theme enabled');
       });

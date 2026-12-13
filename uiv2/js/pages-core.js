@@ -77,6 +77,21 @@
         </button>
       </div>
 
+      <div class="v2-home-orbs-row">
+        <button type="button" class="v2-orb-item" data-switch-classic="pro" title="Switch to Pro Mode">
+          <span class="v2-orb-btn"><span class="material-symbols-outlined">terminal</span></span>
+          <span class="v2-orb-lbl">Pro</span>
+        </button>
+        <button type="button" class="v2-orb-item" data-switch-classic="simple" title="Switch to Simple Mode">
+          <span class="v2-orb-btn"><span class="material-symbols-outlined">bolt</span></span>
+          <span class="v2-orb-lbl">Simple</span>
+        </button>
+        <button type="button" class="v2-orb-item" data-toggle-theme title="Toggle Light / Dark Theme">
+          <span class="v2-orb-btn"><span class="material-symbols-outlined" data-theme-ico>${(document.documentElement.getAttribute('data-theme') || 'light') === 'dark' ? 'light_mode' : 'dark_mode'}</span></span>
+          <span class="v2-orb-lbl" data-theme-lbl>${(document.documentElement.getAttribute('data-theme') || 'light') === 'dark' ? 'Light' : 'Dark'}</span>
+        </button>
+      </div>
+
       <div class="v2-grid-2" style="gap:10px;">
         <button type="button" class="v2-hub-tile" data-nav="system-wallets">
           <span class="material-symbols-outlined">account_balance</span>

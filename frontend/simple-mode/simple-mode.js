@@ -2669,6 +2669,23 @@
           </div>
         </div>
 
+        <!-- Recommended UI v2 Banner -->
+        <a href="/uiv2/" class="mb-3 p-3 rounded-2xl bg-primary/10 border border-primary/30 flex items-center justify-between gap-2.5 no-underline">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-8 h-8 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined notranslate text-[18px]" translate="no">auto_awesome</span>
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-bold text-on-surface">LockTrace UI v2</span>
+                <span class="px-1.5 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[9px] font-bold">RECOMMENDED</span>
+              </div>
+              <div class="text-[11px] text-on-surface-variant truncate">New clean Web &amp; PWA interface</div>
+            </div>
+          </div>
+          <span class="material-symbols-outlined notranslate text-primary text-[18px] shrink-0" translate="no">arrow_forward</span>
+        </a>
+
         <!-- Interactive Tag Preview Badge -->
         <div class="flex items-center justify-center mb-4">
           <div class="inline-flex items-center gap-2 py-1.5 px-3.5 rounded-full bg-surface-container-low text-on-surface-variant text-xs border border-outline-variant/15 shadow-sm">

@@ -755,6 +755,61 @@ button.v2-stat.clickable:active {
   transform: scale(0.97);
 }
 
+/* Home Circular Quick-Switch Orbs (Pro, Simple, Day/Night) */
+.v2-home-orbs-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: 2px 0;
+}
+
+.v2-orb-item {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: var(--v2-text-secondary);
+  font-family: var(--v2-font-sans);
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.v2-orb-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 9999px;
+  background: var(--v2-surface-low);
+  border: 1px solid var(--v2-border);
+  color: var(--v2-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--v2-shadow-sm);
+  transition: transform var(--v2-ease-fast), border-color var(--v2-ease-fast), background var(--v2-ease-fast);
+}
+
+.v2-orb-btn .material-symbols-outlined {
+  font-size: 21px;
+}
+
+.v2-orb-item:hover .v2-orb-btn {
+  border-color: var(--v2-primary);
+  background: var(--v2-primary-tint);
+}
+
+.v2-orb-item:active .v2-orb-btn {
+  transform: scale(0.92);
+}
+
+.v2-orb-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--v2-text-muted);
+}
+
 /* Global Desktop Back Bar & Compact Rooms/Topics Header */
 .v2-desktop-back-wrap {
   max-width: 980px;

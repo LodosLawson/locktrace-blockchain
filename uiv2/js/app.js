@@ -9,6 +9,27 @@
   const V2 = global.LTv2;
   V2.state.likedIds = V2.state.likedIds || new Set();
 
+  V2.applyTheme = function applyTheme(theme) {
+    const t = theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', t);
+    try { localStorage.setItem('locktrace_uiv2_theme', t); } catch (_e) {}
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', t === 'dark' ? '#131315' : '#f4f6f8');
+    document.querySelectorAll('[data-theme-ico]').forEach((el) => {
+      el.textContent = t === 'dark' ? 'light_mode' : 'dark_mode';
+    });
+    document.querySelectorAll('[data-theme-lbl]').forEach((el) => {
+      el.textContent = t === 'dark' ? 'Light' : 'Dark';
+    });
+    return t;
+  };
+
+  V2.toggleTheme = function toggleTheme() {
+    const cur = document.documentElement.getAttribute('data-theme') || 'light';
+    const next = V2.applyTheme(cur === 'dark' ? 'light' : 'dark');
+    V2.toast(next === 'dark' ? 'Dark theme enabled' : 'Light theme enabled');
+  };
+
   V2.isStandalonePwa = function isStandalonePwa() {
     try {
       return Boolean(
@@ -800,6 +821,22 @@
       return;
     }
 
+    const themeBtn = ev.target.closest('[data-toggle-theme]');
+    if (themeBtn) {
+      ev.preventDefault();
+      V2.toggleTheme();
+      return;
+    }
+
+    const classicBtn = ev.target.closest('[data-switch-classic]');
+    if (classicBtn) {
+      ev.preventDefault();
+      const mode = classicBtn.getAttribute('data-switch-classic');
+      try { localStorage.setItem('locktrace_ui_simple_mode_v1', mode === 'simple' ? 'true' : 'false'); } catch (_e) {}
+      global.location.href = '/';
+      return;
+    }
+
     const xferEl = ev.target.closest('[data-transfer-asset]');
     if (xferEl) {
       ev.preventDefault();
@@ -816,9 +853,7 @@
   function init() {
     try {
       const savedTheme = localStorage.getItem('locktrace_uiv2_theme');
-      if (savedTheme === 'light' || savedTheme === 'dark') {
-        document.documentElement.setAttribute('data-theme', savedTheme);
-      }
+      V2.applyTheme(savedTheme === 'dark' ? 'dark' : 'light');
     } catch (_e) { /* ignore */ }
 
     V2.loadWallets();
