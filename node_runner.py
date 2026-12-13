@@ -2327,7 +2327,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-KDnvkQTFQ5scVUpLttJtxYIMJlNyTfhmMdkjwTwIbyk=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-2moU4foYCOkcrSH7czH4vRZfGDnuAWsUY9u50FvsN2s=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],

@@ -3075,18 +3075,35 @@ class Blockchain:
     def get_space_post(self, post_id: str) -> Optional[dict]:
         with self.lock:
             self._load_state()
-            p = self.space_posts.get(post_id.strip())
-            if p:
-                is_anon = bool(p.get("is_anonymous") or p.get("author_bns") == "anonymous")
-                author_addr = normalize_bct_address(str(p.get("author", "")))
-                p["author_is_validator"] = False if is_anon else self.is_active_validator(author_addr)
-                p["author_avatar"] = None if is_anon else self.avatar_equipped.get(author_addr)
-                self._enrich_post_royalty_meta(p)
-                for cmt in p.get("comments", []):
-                    c_anon = bool(cmt.get("is_anonymous") or cmt.get("commenter_bns") == "anonymous")
-                    cmt_addr = normalize_bct_address(str(cmt.get("commenter", "")))
-                    cmt["commenter_is_validator"] = False if c_anon else self.is_active_validator(cmt_addr)
-                    cmt["commenter_avatar"] = None if c_anon else self.avatar_equipped.get(cmt_addr)
+            raw_p = self.space_posts.get(post_id.strip())
+            if not raw_p:
+                return None
+            p = dict(raw_p)
+            is_anon = bool(p.get("is_anonymous") or p.get("author_bns") == "anonymous")
+            author_addr = normalize_bct_address(str(p.get("author", "")))
+            p["author_is_validator"] = False if is_anon else self.is_active_validator(author_addr)
+            p["author_avatar"] = None if is_anon else self.avatar_equipped.get(author_addr)
+            self._enrich_post_royalty_meta(p)
+            for cmt in p.get("comments", []):
+                c_anon = bool(cmt.get("is_anonymous") or cmt.get("commenter_bns") == "anonymous")
+                cmt_addr = normalize_bct_address(str(cmt.get("commenter", "")))
+                cmt["commenter_is_validator"] = False if c_anon else self.is_active_validator(cmt_addr)
+                cmt["commenter_avatar"] = None if c_anon else self.avatar_equipped.get(cmt_addr)
+            likers_details = []
+            for l_raw in (p.get("likes") or []):
+                l_addr = normalize_bct_address(str(l_raw or ""))
+                if not l_addr:
+                    continue
+                l_bns = self.bns_reverse.get(l_addr, "")
+                l_val = self.is_active_validator(l_addr)
+                likers_details.append({
+                    "address": l_addr,
+                    "bns_name": l_bns,
+                    "avatar": self.avatar_equipped.get(l_addr),
+                    "is_validator": l_val,
+                    "is_verified": bool(l_bns or l_val),
+                })
+            p["likers_details"] = likers_details
             return p
 
     def get_suggested_voices(self, viewer_address: str = "", limit: int = 5) -> List[dict]:

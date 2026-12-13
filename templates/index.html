@@ -5496,56 +5496,86 @@
             <!-- Populated dynamically by openSpacePostDetail(postId) -->
           </div>
 
-          <!-- Sticky Bottom Comment Composer Bar (Exact Stitch Screen F - Compact & Reply Banner) -->
+          <!-- Sticky Bottom Comment Composer Bar (Optimized v2.36.1 — Compact Single-Line Meta & Safe-Area Pill) -->
           <div
-            class="fixed md:sticky bottom-0 left-0 right-0 z-50 bg-surface/95 backdrop-blur-xl px-2 sm:px-3 py-2.5 pb-safe border-t border-outline-variant/20 shadow-[0_-4px_24px_rgba(0,0,0,0.4)] md:rounded-2xl md:mt-4">
-            <div class="max-w-[600px] mx-auto flex flex-col gap-1.5">
+            class="fixed md:sticky bottom-0 left-0 right-0 z-50 bg-surface/95 backdrop-blur-xl px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-outline-variant/20 shadow-[0_-6px_28px_rgba(0,0,0,0.22)] md:rounded-2xl md:border md:mt-4">
+            <div class="max-w-[600px] mx-auto flex flex-col gap-2">
               <!-- Active Reply Target Banner -->
               <div id="detailCommentReplyBanner"
-                class="hidden items-center justify-between px-2.5 py-1 rounded-lg bg-primary/10 border border-primary/20 text-xs text-primary font-mono">
+                class="hidden items-center justify-between px-3 py-1.5 rounded-xl bg-primary/10 border border-primary/20 text-xs text-primary font-mono">
                 <div class="flex items-center gap-1.5 truncate">
                   <span class="material-symbols-outlined notranslate text-[14px]" translate="no">reply</span>
                   <span id="detailCommentReplyTarget">Replying to @...</span>
                 </div>
                 <button type="button" data-lt-click="lt_click_17d9681c99"
-                  class="text-on-surface-variant hover:text-on-surface p-0.5" title="Cancel Reply">
+                  class="text-on-surface-variant hover:text-on-surface p-0.5 rounded-full" title="Cancel Reply" aria-label="Cancel Reply">
                   <span class="material-symbols-outlined notranslate text-[15px]" translate="no">close</span>
                 </button>
               </div>
-              <div class="flex items-center justify-between text-xs px-2 text-on-surface-variant">
-                <span class="flex items-center gap-1 font-mono text-[11px]"><span
-                    class="material-symbols-outlined notranslate text-[13px] text-primary" translate="no">chat</span> On-Chain Comment (0.02
-                  BCT)</span>
-                <div class="flex items-center gap-1.5">
-                  <span class="text-[11px]">As:</span>
+              <!-- Compact Single-Line Fee & Identity Selector Row -->
+              <div class="flex items-center justify-between gap-2 px-0.5">
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary font-mono text-[10.5px] font-semibold whitespace-nowrap shrink-0">
+                  <span class="material-symbols-outlined notranslate text-[13px]" translate="no">chat</span>
+                  <span>0.02 BCT</span>
+                </span>
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="text-[10.5px] text-on-surface-variant font-medium shrink-0">Post as</span>
                   <select id="detailCommentHandleSelect"
-                    class="bg-surface-container-high text-on-surface border border-outline-variant/30 text-[11px] rounded-md px-1.5 py-0.5 focus:outline-none focus:border-primary font-mono cursor-pointer"
-                    title="Select comment identity">
-                    <option value="address">💳 My Wallet</option>
+                    class="max-w-[195px] sm:max-w-[240px] truncate bg-surface-container-high text-on-surface border border-outline-variant/25 text-[11px] rounded-full px-2.5 py-1 focus:outline-none focus:border-primary font-mono cursor-pointer transition-colors"
+                    title="Select comment identity" aria-label="Select comment identity">
+                    <option value="address">My Wallet</option>
                   </select>
                 </div>
               </div>
+              <!-- Clean Pill Input + Real Avatar + Send Row -->
               <div class="flex items-center gap-2">
-                <div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0">
-                  <span class="material-symbols-outlined notranslate text-on-primary text-[16px]" translate="no">person</span>
+                <div id="detailComposerAvatar" class="w-9 h-9 rounded-full bg-primary/15 text-primary ring-1 ring-primary/30 flex items-center justify-center shrink-0 overflow-hidden font-bold text-xs">
+                  <span class="material-symbols-outlined notranslate text-[18px]" translate="no">person</span>
                 </div>
-                <div class="relative flex-1 min-w-0 flex items-center">
+                <div class="relative flex-1 min-w-0 flex items-center bg-surface-container-high rounded-full border border-outline-variant/20 focus-within:border-primary/60 focus-within:bg-surface-container-highest transition-all">
                   <input
-                    class="w-full h-10 bg-surface-container-high rounded-full pl-3.5 pr-8 text-on-surface font-body-sm text-xs sm:text-sm placeholder:text-on-surface-variant focus:outline-none focus:bg-surface-container-highest transition-colors"
+                    class="w-full h-10 bg-transparent pl-3.5 pr-9 text-on-surface font-body-sm text-[13px] sm:text-sm placeholder:text-on-surface-variant/80 focus:outline-none"
                     id="detailCommentInput" maxlength="140"
                     data-lt-keydown="lt_keydown_1f943bb326"
-                    placeholder="Write a comment..." type="text" />
+                    placeholder="Write an on-chain comment..." type="text" />
                   <button aria-label="Add emoji tag"
-                    class="absolute right-2.5 text-on-surface-variant hover:text-primary flex items-center justify-center"
+                    class="absolute right-2 text-on-surface-variant hover:text-primary w-7 h-7 rounded-full flex items-center justify-center transition-colors"
                     data-lt-click="lt_click_eadd80bce5" type="button">
                     <span class="material-symbols-outlined notranslate text-[18px]" translate="no">sentiment_satisfied</span>
                   </button>
                 </div>
                 <button
-                  class="h-10 px-4 rounded-full bg-primary text-on-primary font-label-md text-xs sm:text-sm font-semibold flex items-center justify-center space-x-1 hover:brightness-95 active:scale-95 transition-all shrink-0"
-                  id="detailSubmitCommentBtn" data-lt-click="lt_click_7aaacb833f" type="button">
+                  class="h-10 px-4 rounded-full bg-primary text-on-primary font-label-md text-xs sm:text-sm font-semibold flex items-center justify-center gap-1 shadow-sm hover:brightness-105 active:scale-95 transition-all shrink-0 cursor-pointer"
+                  id="detailSubmitCommentBtn" data-lt-click="lt_click_7aaacb833f" type="button" aria-label="Send Comment">
                   <span>Send</span>
+                  <span class="material-symbols-outlined notranslate text-[15px]" translate="no">send</span>
                 </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Space Post Likes (On-Chain Likers) Modal -->
+          <div id="spacePostLikesModal" data-lt-click="lt_click_close_post_likes"
+            class="fixed inset-0 z-[90] hidden items-end sm:items-center justify-center bg-black/65 backdrop-blur-sm p-0 sm:p-4">
+            <div class="w-full sm:max-w-[440px] max-h-[82vh] bg-surface-container rounded-t-3xl sm:rounded-2xl border border-outline-variant/20 shadow-2xl flex flex-col overflow-hidden">
+              <div class="flex items-center justify-between px-4 py-3.5 border-b border-outline-variant/15 shrink-0">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-8 h-8 rounded-full bg-tertiary/15 text-tertiary flex items-center justify-center shrink-0">
+                    <span class="material-symbols-outlined notranslate text-[18px]" style="font-variation-settings: 'FILL' 1;" translate="no">favorite</span>
+                  </span>
+                  <div class="min-w-0">
+                    <h3 class="text-sm font-bold text-on-surface truncate" id="spacePostLikesTitle">Liked by</h3>
+                    <p class="text-[11px] text-on-surface-variant font-mono truncate" id="spacePostLikesSubtitle">Verified on-chain likes</p>
+                  </div>
+                </div>
+                <button type="button" data-lt-click="lt_click_close_post_likes" data-lt-force-close="1"
+                  class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface-variant hover:text-on-surface flex items-center justify-center transition-colors cursor-pointer"
+                  aria-label="Close likes list">
+                  <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
+                </button>
+              </div>
+              <div id="spacePostLikesList" class="flex-1 overflow-y-auto p-3 space-y-2">
+                <!-- Populated dynamically with real on-chain likers -->
               </div>
             </div>
           </div>
@@ -18468,6 +18498,31 @@
         }
       }
 
+      window.__currentSpaceDetailPost = post;
+      const _renderDetailAvatar = (avObj, isAnonFlag, bnsLabel, addrLabel, sizeCls = 'w-10 h-10', ringCls = 'ring-2 ring-primary/40') => {
+        if (!isAnonFlag && avObj && typeof avObj.image_url === 'string' && /^\/avatars\/[a-zA-Z0-9_\/.-]+$/.test(avObj.image_url) && !avObj.image_url.includes('..')) {
+          const safeBg = /^#[0-9A-Fa-f]{6}$/.test(String(avObj.bg_color || '')) ? String(avObj.bg_color) : '#10B981';
+          return `<div class="${sizeCls} rounded-full overflow-hidden ${ringCls} shrink-0" style="background-color:${safeBg};"><img src="${escapeHtml(avObj.image_url)}" alt="avatar" class="w-full h-full object-contain p-0.5" loading="lazy" /></div>`;
+        }
+        const initCh = isAnonFlag ? '?' : (bnsLabel ? String(bnsLabel).charAt(0).toUpperCase() : (addrLabel ? String(addrLabel).slice(3, 4).toUpperCase() : 'U'));
+        return `<div class="${sizeCls} rounded-full bg-primary/15 text-primary font-bold text-sm flex items-center justify-center ${ringCls} shrink-0">${escapeHtml(initCh)}</div>`;
+      };
+      const isPostAnon = (post.author_bns === 'anonymous' || post.is_anonymous);
+      const authorAvatarHtml = _renderDetailAvatar(post.author_avatar, isPostAnon, post.author_bns, post.author, 'w-10 h-10', 'ring-2 ring-primary/40');
+      const composerAvEl = document.getElementById('detailComposerAvatar');
+      if (composerAvEl) {
+        const myAv = (typeof currentWalletEquippedAvatar !== 'undefined' && currentWalletEquippedAvatar) ? currentWalletEquippedAvatar : (window._myEquippedAvatar || null);
+        const myAddr = (typeof activeWallet !== 'undefined' && activeWallet && activeWallet.address) ? activeWallet.address : '';
+        if (myAv && typeof myAv.image_url === 'string' && /^\/avatars\/[a-zA-Z0-9_\/.-]+$/.test(myAv.image_url) && !myAv.image_url.includes('..')) {
+          const myBg = /^#[0-9A-Fa-f]{6}$/.test(String(myAv.bg_color || '')) ? String(myAv.bg_color) : '#10B981';
+          composerAvEl.style.backgroundColor = myBg;
+          composerAvEl.innerHTML = `<img src="${escapeHtml(myAv.image_url)}" alt="Your avatar" class="w-full h-full object-contain p-0.5" />`;
+        } else if (myAddr) {
+          composerAvEl.style.backgroundColor = '';
+          composerAvEl.textContent = myAddr.slice(3, 4).toUpperCase();
+        }
+      }
+
       container.innerHTML = `
         <!-- Expanded Main Post Card (Pro Mode — Clean Web3 Hierarchy, 100% Info Preserved) -->
         <article class="bg-surface-container rounded-2xl p-4 sm:p-5 space-y-3.5 border border-outline-variant/15 shadow-sm">
@@ -18475,9 +18530,7 @@
           <div class="flex items-start justify-between gap-2.5">
             <div class="flex items-start gap-3 min-w-0">
               <div class="relative shrink-0 cursor-pointer hover:scale-105 transition" data-lt-click="lt_click_bdd702cf55" data-lt-a0="${sanitizeJsAttr(post.author)}" title="View profile">
-                <div class="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center ring-2 ring-primary/40">
-                  <span class="material-symbols-outlined notranslate text-primary text-[21px]" translate="no">person</span>
-                </div>
+                ${authorAvatarHtml}
                 <span class="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-primary flex items-center justify-center">
                   <span class="material-symbols-outlined notranslate text-on-primary text-[10px] font-bold" translate="no">check</span>
                 </span>
@@ -18540,9 +18593,13 @@
           <!-- Clean Metrics & Copyable Tx Hash Row -->
           <div class="pt-2.5 flex items-center justify-between gap-2 flex-wrap text-xs text-on-surface-variant border-t border-outline-variant/15">
             <div class="flex items-center gap-3.5">
-              <span><strong class="text-on-surface font-semibold">${likesCount}</strong> Likes</span>
-              <span><strong class="text-on-surface font-semibold">${comments.length}</strong> Yorum</span>
-              <span><strong class="text-primary font-semibold">+${formatBct(earned, 3)} BCT</strong> Telif</span>
+              <button type="button" data-lt-click="lt_click_open_post_likes" data-lt-a0="${pid}"
+                class="inline-flex items-center gap-1 hover:text-primary transition-colors cursor-pointer group" title="View who liked this post">
+                <strong class="text-on-surface group-hover:text-primary font-semibold underline decoration-outline-variant/40 underline-offset-2">${likesCount}</strong>
+                <span class="group-hover:underline">${likesCount === 1 ? 'Like' : 'Likes'}</span>
+              </button>
+              <span><strong class="text-on-surface font-semibold">${comments.length}</strong> ${comments.length === 1 ? 'Comment' : 'Comments'}</span>
+              <span><strong class="text-primary font-semibold">+${formatBct(earned, 3)} BCT</strong> Royalty</span>
             </div>
             <button type="button" data-lt-click="lt_click_36ab31a6fd" data-lt-a0="${sanitizeJsAttr(post.tx_hash || '')}"
               class="px-2 py-0.5 rounded-md bg-surface-container-low text-[10px] text-outline hover:text-primary font-mono flex items-center gap-1 cursor-pointer">
@@ -18553,21 +18610,21 @@
 
           <!-- Balanced 4-Col Action Buttons Grid -->
           <div class="grid grid-cols-4 gap-1.5 pt-0.5">
-            <button class="h-9 flex items-center justify-center gap-1 px-1.5 rounded-xl ${likedByMe ? 'bg-tertiary/15 text-tertiary font-bold border border-tertiary/30' : 'bg-surface-container-high text-on-surface hover:bg-surface-variant border border-outline-variant/10'} transition-all active:scale-95 text-[11.5px] font-semibold cursor-pointer" data-lt-click="lt_click_330a997383" data-lt-a0="${pid}" type="button">
-              <span class="material-symbols-outlined notranslate text-[16px]" ${likedByMe ? 'style="font-variation-settings: \'FILL\' 1;"' : ''} translate="no">favorite</span>
-              <span class="truncate">Like</span>
+            <button class="h-9 flex items-center justify-center gap-1 px-1 rounded-xl ${likedByMe ? 'bg-tertiary/15 text-tertiary font-bold border border-tertiary/30' : 'bg-surface-container-high text-on-surface hover:bg-surface-variant border border-outline-variant/10'} transition-all active:scale-95 text-[11px] font-semibold cursor-pointer" data-lt-click="lt_click_330a997383" data-lt-a0="${pid}" type="button">
+              <span class="material-symbols-outlined notranslate text-[15px] shrink-0" ${likedByMe ? 'style="font-variation-settings: \'FILL\' 1;"' : ''} translate="no">favorite</span>
+              <span>Like</span>
             </button>
-            <button class="h-9 flex items-center justify-center gap-1 px-1.5 rounded-xl bg-surface-container-high text-on-surface hover:bg-surface-variant border border-outline-variant/10 transition-all active:scale-95 text-[11.5px] font-semibold cursor-pointer" data-lt-click="lt_click_ad4a120957" type="button">
-              <span class="material-symbols-outlined notranslate text-[16px]" translate="no">chat_bubble</span>
-              <span class="truncate">Comment</span>
+            <button class="h-9 flex items-center justify-center gap-1 px-1 rounded-xl bg-surface-container-high text-on-surface hover:bg-surface-variant border border-outline-variant/10 transition-all active:scale-95 text-[11px] font-semibold cursor-pointer" data-lt-click="lt_click_ad4a120957" type="button">
+              <span class="material-symbols-outlined notranslate text-[15px] shrink-0" translate="no">chat_bubble</span>
+              <span>Reply</span>
             </button>
-            <button class="h-9 flex items-center justify-center gap-1 px-1.5 rounded-xl bg-surface-container-high text-on-surface hover:bg-surface-variant border border-outline-variant/10 transition-all active:scale-95 text-[11.5px] font-semibold cursor-pointer" data-lt-click="lt_click_8e79d22f7d" data-lt-a0="${pid}" type="button">
-              <span class="material-symbols-outlined notranslate text-[16px]" translate="no">repeat</span>
-              <span class="truncate">Quote</span>
+            <button class="h-9 flex items-center justify-center gap-1 px-1 rounded-xl bg-surface-container-high text-on-surface hover:bg-surface-variant border border-outline-variant/10 transition-all active:scale-95 text-[11px] font-semibold cursor-pointer" data-lt-click="lt_click_8e79d22f7d" data-lt-a0="${pid}" type="button">
+              <span class="material-symbols-outlined notranslate text-[15px] shrink-0" translate="no">repeat</span>
+              <span>Quote</span>
             </button>
-            <button class="h-9 flex items-center justify-center gap-1 px-1.5 rounded-xl bg-primary/15 text-primary hover:bg-primary/25 border border-primary/25 transition-all active:scale-95 text-[11.5px] font-semibold cursor-pointer" data-lt-click="lt_click_48e0f39e02" data-lt-a0="${sanitizeJsAttr(post.author)}" type="button">
-              <span class="material-symbols-outlined notranslate text-[16px]" translate="no">bolt</span>
-              <span class="truncate">Tip</span>
+            <button class="h-9 flex items-center justify-center gap-1 px-1 rounded-xl bg-primary/15 text-primary hover:bg-primary/25 border border-primary/25 transition-all active:scale-95 text-[11px] font-semibold cursor-pointer" data-lt-click="lt_click_48e0f39e02" data-lt-a0="${sanitizeJsAttr(post.author)}" type="button">
+              <span class="material-symbols-outlined notranslate text-[15px] shrink-0" translate="no">bolt</span>
+              <span>Tip</span>
             </button>
           </div>
         </article>
@@ -18584,13 +18641,13 @@
             <div class="bg-surface-container-low rounded-2xl p-space-md space-y-2.5 border border-outline-variant/10">
               <div class="flex items-start justify-between">
                 <div class="flex items-center space-x-2.5">
-                  <div class="w-8 h-8 rounded-full bg-surface-container-high flex items-center justify-center shrink-0 cursor-pointer hover:ring-2 hover:ring-primary/40 transition" data-lt-click="lt_click_bdd702cf55" data-lt-a0="${sanitizeJsAttr(c.commenter)}" title="View profile">
-                    <span class="material-symbols-outlined notranslate text-secondary text-[16px]" translate="no">person</span>
+                  <div class="shrink-0 cursor-pointer hover:scale-105 transition" data-lt-click="lt_click_bdd702cf55" data-lt-a0="${sanitizeJsAttr(c.commenter)}" title="View profile">
+                    ${_renderDetailAvatar(c.commenter_avatar, (c.commenter_bns === 'anonymous' || c.is_anonymous), c.commenter_bns, c.commenter, 'w-8 h-8', 'ring-1 ring-primary/30')}
                   </div>
                   <div>
                     <div class="flex items-center space-x-1.5 flex-wrap">
                       ${(c.commenter_bns === 'anonymous' || c.is_anonymous) ? `
-                        <span class="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-label-sm text-[11px] font-bold">🕵️ Anonim</span>
+                        <span class="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-label-sm text-[11px] font-bold">🕵️ Anonymous</span>
                       ` : (c.commenter_bns ? `
                         <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-label-sm text-[11px] font-bold cursor-pointer hover:underline" data-lt-click="lt_click_bdd702cf55" data-lt-a0="${sanitizeJsAttr(c.commenter_bns)}">@${escapeHtml(c.commenter_bns)}</span>
                         <span class="font-label-md text-label-md text-on-surface font-semibold font-mono cursor-pointer hover:text-primary transition-colors" data-lt-click="lt_click_bdd702cf55" data-lt-a0="${sanitizeJsAttr(c.commenter)}">${escapeHtml(shortAddr(c.commenter))}</span>
@@ -25525,9 +25582,156 @@
       showToast('Menu icon reset to default', 'info');
     }
 
+    // ── Space Post Likes (On-Chain Likers) Modal Controller ──
+    function closeSpacePostLikesModal() {
+      const modal = document.getElementById('spacePostLikesModal');
+      if (!modal) return;
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function openSpacePostLikesModal(postId) {
+      const modal = document.getElementById('spacePostLikesModal');
+      const listEl = document.getElementById('spacePostLikesList');
+      const titleEl = document.getElementById('spacePostLikesTitle');
+      const subEl = document.getElementById('spacePostLikesSubtitle');
+      if (!modal || !listEl) return;
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      listEl.innerHTML = `<div class="py-10 text-center text-xs text-on-surface-variant font-mono">Loading on-chain likes...</div>`;
+
+      let post = (window.__currentSpaceDetailPost && String(window.__currentSpaceDetailPost.id || '') === String(postId || ''))
+        ? window.__currentSpaceDetailPost
+        : null;
+
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/space/post/${encodeURIComponent(postId || '')}`);
+        const json = await res.json();
+        if (json && json.success && json.data) {
+          post = json.data;
+          window.__currentSpaceDetailPost = post;
+        }
+      } catch (_e) { }
+
+      const rawDetails = Array.isArray(post && post.likers_details) ? post.likers_details : [];
+      const fallbackAddrs = (!rawDetails.length && Array.isArray(post && post.likes))
+        ? post.likes.map((a) => ({ address: String(a || ''), bns_name: '', avatar: null, is_validator: false, is_verified: false }))
+        : [];
+      const likers = rawDetails.length ? rawDetails : fallbackAddrs;
+
+      if (titleEl) titleEl.textContent = `Liked by (${likers.length})`;
+      if (subEl) subEl.textContent = likers.length === 1 ? '1 verified on-chain like' : `${likers.length} verified on-chain likes`;
+
+      if (!likers.length) {
+        listEl.innerHTML = `
+          <div class="py-12 px-4 text-center space-y-2">
+            <div class="w-12 h-12 mx-auto rounded-full bg-surface-container-high flex items-center justify-center text-on-surface-variant">
+              <span class="material-symbols-outlined notranslate text-[24px]" translate="no">favorite_border</span>
+            </div>
+            <p class="text-sm font-semibold text-on-surface">No likes yet</p>
+            <p class="text-xs text-on-surface-variant">Be the first to like this on-chain post (0.01 BCT).</p>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = likers.map((u) => {
+        const addr = String(u.address || '').trim();
+        const bns = String(u.bns_name || '').trim();
+        const av = (u.avatar && typeof u.avatar.image_url === 'string' && /^\/avatars\/[a-zA-Z0-9_\/.-]+$/.test(u.avatar.image_url) && !u.avatar.image_url.includes('..')) ? u.avatar : null;
+        const safeBg = (av && /^#[0-9A-Fa-f]{6}$/.test(String(av.bg_color || ''))) ? String(av.bg_color) : '#10B981';
+        const initCh = bns ? bns.charAt(0).toUpperCase() : (addr ? addr.slice(3, 4).toUpperCase() : 'U');
+        const avHtml = av
+          ? `<div class="w-10 h-10 rounded-full overflow-hidden ring-1 ring-primary/35 shrink-0" style="background-color:${safeBg};"><img src="${escapeHtml(av.image_url)}" alt="avatar" class="w-full h-full object-contain p-0.5" loading="lazy" /></div>`
+          : `<div class="w-10 h-10 rounded-full bg-primary/15 text-primary font-bold text-sm flex items-center justify-center ring-1 ring-primary/30 shrink-0">${escapeHtml(initCh)}</div>`;
+        return `
+          <button type="button" data-lt-click="lt_click_like_profile" data-lt-a0="${sanitizeJsAttr(bns || addr)}"
+            class="w-full flex items-center justify-between gap-3 p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container-high border border-outline-variant/10 transition-all text-left cursor-pointer active:scale-[0.99]">
+            <div class="flex items-center gap-2.5 min-w-0">
+              ${avHtml}
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-xs sm:text-sm font-bold text-on-surface truncate">${bns ? '@' + escapeHtml(bns) : escapeHtml(shortAddr(addr))}</span>
+                  ${u.is_verified ? `<span class="material-symbols-outlined notranslate text-primary text-[14px] shrink-0" style="font-variation-settings:'FILL' 1;" title="Verified Profile" translate="no">verified</span>` : ''}
+                  ${u.is_validator ? `<span class="material-symbols-outlined notranslate text-amber-400 text-[14px] shrink-0" style="font-variation-settings:'FILL' 1;" title="Active Validator" translate="no">shield</span>` : ''}
+                </div>
+                <div class="text-[11px] text-on-surface-variant font-mono truncate">${escapeHtml(shortAddr(addr))}</div>
+              </div>
+            </div>
+            <span class="material-symbols-outlined notranslate text-on-surface-variant text-[18px] shrink-0" translate="no">chevron_right</span>
+          </button>
+        `;
+      }).join('');
+    }
+
     let lastMenuSlotClickTime = 0;
+    let _mobileNavMenuLongPressFired = false;
+    let _mobileNavMenuLongPressTimer = null;
+
+    (function initMobileNavMenuLongPress() {
+      function bindLongPress() {
+        const btn = document.getElementById('mobileNavMenuBtn');
+        if (!btn || btn.dataset.longPressBound === '1') return;
+        btn.dataset.longPressBound = '1';
+        let startX = 0;
+        let startY = 0;
+
+        const clearTimer = () => {
+          if (_mobileNavMenuLongPressTimer) {
+            clearTimeout(_mobileNavMenuLongPressTimer);
+            _mobileNavMenuLongPressTimer = null;
+          }
+        };
+
+        const onStart = (ev) => {
+          _mobileNavMenuLongPressFired = false;
+          const pt = (ev.touches && ev.touches[0]) ? ev.touches[0] : ev;
+          startX = pt ? (pt.clientX || 0) : 0;
+          startY = pt ? (pt.clientY || 0) : 0;
+          clearTimer();
+          _mobileNavMenuLongPressTimer = setTimeout(() => {
+            _mobileNavMenuLongPressTimer = null;
+            _mobileNavMenuLongPressFired = true;
+            try { if (navigator.vibrate) navigator.vibrate(15); } catch (_v) { }
+            openMobileMenuModal();
+          }, 380);
+        };
+
+        const onMove = (ev) => {
+          if (!_mobileNavMenuLongPressTimer) return;
+          const pt = (ev.touches && ev.touches[0]) ? ev.touches[0] : ev;
+          const dx = Math.abs((pt ? (pt.clientX || 0) : 0) - startX);
+          const dy = Math.abs((pt ? (pt.clientY || 0) : 0) - startY);
+          if (dx > 12 || dy > 12) clearTimer();
+        };
+
+        btn.addEventListener('touchstart', onStart, { passive: true });
+        btn.addEventListener('touchmove', onMove, { passive: true });
+        btn.addEventListener('touchend', clearTimer, { passive: true });
+        btn.addEventListener('touchcancel', clearTimer, { passive: true });
+        btn.addEventListener('mousedown', (ev) => { if (ev.button === 0) onStart(ev); });
+        btn.addEventListener('mouseup', clearTimer);
+        btn.addEventListener('mouseleave', clearTimer);
+        btn.addEventListener('contextmenu', (ev) => {
+          ev.preventDefault();
+          clearTimer();
+          openMobileMenuModal();
+        });
+      }
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindLongPress, { once: true });
+      } else {
+        bindLongPress();
+      }
+    })();
 
     function handleMobileNavMenuClick(e) {
+      if (_mobileNavMenuLongPressFired) {
+        _mobileNavMenuLongPressFired = false;
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        return;
+      }
       // 1. If user hasn't selected any menu tool yet (still initial "Menu" button):
       // Single click opens the menu widget directly
       if (!lastMenuSelectedTab) {
@@ -30664,6 +30868,9 @@
       'lt_click_e343f16c70': function(event) { if(event.target===this) closePostJourneyModal(); },
       'lt_click_e42291ed73': function(event) { event.stopPropagation(); filterSpaceByEntity(this.dataset.entity) },
       'lt_click_e43441aa29': function(event) { copySharePostLink() },
+      'lt_click_open_post_likes': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); event.stopPropagation(); openSpacePostLikesModal(_a0); },
+      'lt_click_close_post_likes': function(event) { if (event.target === this || this.dataset.ltForceClose === '1') closeSpacePostLikesModal(); },
+      'lt_click_like_profile': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); closeSpacePostLikesModal(); openUserProfile(_a0); },
       'lt_click_e52bab636f': function(event) { insertSpaceTokenTag('$BCT') },
       'lt_click_e537d4a77d': function(event) { executeImportWallet() },
       'lt_click_e5a1ed0fd3': function(event) { event.stopPropagation() },
