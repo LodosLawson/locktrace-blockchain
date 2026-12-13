@@ -654,7 +654,7 @@ class Blockchain:
         genesis_node = {
             "node_id": "node-stockholm-validator-01",
             "name": "LockTrace Genesis Validator #1",
-            "endpoint": "http://129.151.205.219:5000",
+            "endpoint": "https://locktrace.space",
             "public_url": "https://locktrace.space",
             "role": "Genesis Validator / Archival Seed",
             "location": "Stockholm, Sweden (Oracle Cloud)",
@@ -668,6 +668,7 @@ class Blockchain:
         if "node-stockholm-validator-01" not in self.nodes:
             self.nodes["node-stockholm-validator-01"] = genesis_node
         else:
+            self.nodes["node-stockholm-validator-01"]["endpoint"] = "https://locktrace.space"
             self.nodes["node-stockholm-validator-01"]["last_seen"] = time.time()
             self.nodes["node-stockholm-validator-01"]["block_height"] = len(self.chain)
             self.nodes["node-stockholm-validator-01"]["version"] = PROTOCOL_VERSION
