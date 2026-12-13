@@ -344,15 +344,10 @@
     `);
   };
 
-  /* ── All Pages Mobile Sheet ── */
+  /* ── Mobile Menu Sheet (Excludes items already in Bottom Nav: Wallet, Space, Send, Rooms) ── */
   V2.openAllPagesSheet = function openAllPagesSheet() {
     const items = [
       { id: 'home', icon: 'home', label: 'Home' },
-      { id: 'wallet', icon: 'account_balance_wallet', label: 'Wallet' },
-      { id: 'send', icon: 'north_east', label: 'Send & QR' },
-      { id: 'create-wallet', icon: 'add_card', label: 'Create / Import' },
-      { id: 'space', icon: 'groups', label: 'Space' },
-      { id: 'rooms', icon: 'forum', label: 'Rooms' },
       { id: 'profile', icon: 'person', label: 'Profile & Avatars' },
       { id: 'bns', icon: 'alternate_email', label: 'BNS Domains' },
       { id: 'explorer', icon: 'explore', label: 'Explorer' },
@@ -360,14 +355,15 @@
       { id: 'bridge', icon: 'sync_alt', label: 'Bridge' },
       { id: 'system-wallets', icon: 'account_balance', label: 'System Wallets' },
       { id: 'api-docs', icon: 'code', label: 'API & Dev' },
+      { id: 'create-wallet', icon: 'add_card', label: 'Create / Import' },
       { id: 'settings', icon: 'tune', label: 'Security & Settings' }
     ];
-    V2.openModal('All Pages', `
+    V2.openModal('Menu', `
       <div class="v2-grid-2">
         ${items.map((it) => `
           <button type="button" class="v2-list-item clickable" data-nav="${it.id}" style="width:100%;justify-content:flex-start;">
             <span class="material-symbols-outlined" style="color:var(--v2-primary);">${it.icon}</span>
-            <span style="font-weight:600;font-size:13px;">${it.label}</span>
+            <span class="v2-truncate" style="font-weight:600;font-size:13px;">${it.label}</span>
           </button>
         `).join('')}
       </div>
