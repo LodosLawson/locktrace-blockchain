@@ -562,16 +562,16 @@
           return;
         }
         listEl.innerHTML = blocks.slice(0, 15).map((b) => `
-          <div class="v2-list-item">
+          <button type="button" class="v2-list-item clickable" data-open-block="${V2.esc(b.index ?? b.height ?? 0)}" style="width:100%;text-align:left;">
             <div class="v2-row">
               <span class="v2-chip ok mono">#${V2.esc(b.index ?? b.height ?? 0)}</span>
               <div>
-                <div class="mono" style="font-size:13px;font-weight:600;">${V2.esc(V2.shortAddr(b.hash, 12, 10))}</div>
-                <div style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(b.transaction_count ?? (b.transactions || []).length)} işlem · ${V2.esc(V2.timeAgo(b.timestamp))}</div>
+                <div class="mono" style="font-size:12.5px;font-weight:600;">${V2.esc(V2.shortAddr(b.hash, 12, 10))}</div>
+                <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(b.transaction_count ?? (b.transactions || []).length)} işlem · ${V2.esc(V2.timeAgo(b.timestamp))}</div>
               </div>
             </div>
-            <span class="mono" style="font-size:12px;color:var(--v2-text-secondary);">${V2.esc(V2.shortAddr(b.miner || b.validator || ''))}</span>
-          </div>
+            <span class="mono" style="font-size:11.5px;color:var(--v2-text-secondary);">${V2.esc(V2.shortAddr(b.miner || b.validator || ''))}</span>
+          </button>
         `).join('');
       } catch (_e) {
         listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Bloklar yüklenemedi.</div></div>`;
@@ -588,19 +588,89 @@
           listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-title">İşlem bulunamadı</div></div>`;
           return;
         }
-        listEl.innerHTML = txs.slice(0, 20).map((tx) => `
-          <div class="v2-list-item">
-            <div>
-              <div class="mono" style="font-size:13px;font-weight:600;">${V2.esc(V2.shortAddr(tx.sender || tx.from))} → ${V2.esc(V2.shortAddr(tx.recipient || tx.to))}</div>
-              <div style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(tx.type || 'TRANSFER')} · ${V2.esc(V2.timeAgo(tx.timestamp))}</div>
-            </div>
-            <span class="mono" style="font-weight:600;color:var(--v2-primary);">${V2.esc(V2.fmtBct(tx.amount || 0))}</span>
-          </div>
-        `).join('');
+        listEl.innerHTML = txs.slice(0, 20).map((tx) => {
+          const toAddr = tx.receiver || tx.recipient || tx.to || '';
+          const tType = String(tx.tx_type || tx.type || 'transfer').toUpperCase();
+          return `
+            <button type="button" class="v2-list-item clickable" data-open-tx="${V2.esc(tx.tx_hash || tx.hash || '')}" style="width:100%;text-align:left;">
+              <div>
+                <div class="mono" style="font-size:12.5px;font-weight:600;">${V2.esc(V2.shortAddr(tx.sender || tx.from))} → ${V2.esc(V2.shortAddr(toAddr))}</div>
+                <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(tType)} · ${V2.esc(V2.timeAgo(tx.timestamp))}</div>
+              </div>
+              <span class="mono" style="font-weight:600;color:var(--v2-primary);">${V2.esc(V2.fmtBct(tx.amount || 0))}</span>
+            </button>
+          `;
+        }).join('');
       } catch (_e) {
         listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">İşlemler yüklenemedi.</div></div>`;
       }
     };
+
+    listEl.addEventListener('click', async (ev) => {
+      const blkBtn = ev.target.closest('[data-open-block]');
+      if (blkBtn) {
+        const q = blkBtn.getAttribute('data-open-block');
+        V2.openModal('Blok #' + q, V2.skeletonRows(2));
+        try {
+          const r = await V2.apiGet('/api/v1/explorer/block/' + encodeURIComponent(q));
+          const b = r.data || r;
+          document.getElementById('v2-modal-body').innerHTML = `
+            <div class="v2-stack">
+              <div class="v2-grid-2">
+                <div class="v2-stat"><span class="v2-stat-lbl">İşlem Sayısı</span><span class="v2-stat-val mono">${V2.esc(b.transaction_count ?? 0)}</span></div>
+                <div class="v2-stat"><span class="v2-stat-lbl">Finalite</span><span class="v2-stat-val mono">${b.finalized ? 'Kesinleşti' : 'Onaylı'}</span></div>
+              </div>
+              <div class="v2-list-item"><span style="font-size:12px;color:var(--v2-text-muted);">Hash</span><span class="mono" style="font-size:11.5px;word-break:break-all;">${V2.esc(b.hash)}</span></div>
+              <div class="v2-list-item"><span style="font-size:12px;color:var(--v2-text-muted);">Merkle Root</span><span class="mono" style="font-size:11.5px;word-break:break-all;">${V2.esc(b.merkle_root)}</span></div>
+              <div class="v2-list-item"><span style="font-size:12px;color:var(--v2-text-muted);">Madenci</span><span class="mono" style="font-size:11.5px;">${V2.esc(b.miner || '—')}</span></div>
+            </div>
+          `;
+        } catch (_e) { document.getElementById('v2-modal-body').innerHTML = '<div class="v2-empty">Blok detayı alınamadı.</div>'; }
+        return;
+      }
+
+      const txBtn = ev.target.closest('[data-open-tx]');
+      if (txBtn) {
+        const hash = txBtn.getAttribute('data-open-tx');
+        if (!hash) return;
+        V2.openModal('İşlem Detayı', V2.skeletonRows(2));
+        try {
+          const r = await V2.apiGet('/api/v1/explorer/tx/' + encodeURIComponent(hash));
+          const t = r.data || r;
+          document.getElementById('v2-modal-body').innerHTML = `
+            <div class="v2-stack">
+              <div class="v2-row between">
+                <span class="v2-chip ok">${V2.esc(String(t.tx_type || 'transfer').toUpperCase())}</span>
+                <span class="v2-chip">${V2.esc(t.status || 'confirmed')} · ${V2.esc(t.confirmations ?? 0)} onay</span>
+              </div>
+              <div class="v2-list-item"><span style="font-size:12px;color:var(--v2-text-muted);">Tutar</span><span class="mono" style="font-weight:700;color:var(--v2-primary);">${V2.esc(V2.fmtBct(t.amount || 0))}</span></div>
+              <div class="v2-list-item"><span style="font-size:12px;color:var(--v2-text-muted);">Gönderen</span><span class="mono" style="font-size:11.5px;">${V2.esc(V2.shortAddr(t.sender, 10, 8))}</span></div>
+              <div class="v2-list-item"><span style="font-size:12px;color:var(--v2-text-muted);">Alıcı</span><span class="mono" style="font-size:11.5px;">${V2.esc(V2.shortAddr(t.receiver, 10, 8))}</span></div>
+              <div class="v2-list-item"><span style="font-size:12px;color:var(--v2-text-muted);">Tx Hash</span><span class="mono" style="font-size:11px;word-break:break-all;">${V2.esc(t.tx_hash || hash)}</span></div>
+              <button type="button" class="v2-btn v2-btn-secondary sm block" id="v2-verify-merkle-btn">
+                <span class="material-symbols-outlined">verified</span>
+                <span>SPV Merkle Kanıtını Doğrula</span>
+              </button>
+              <div id="v2-merkle-out" hidden></div>
+            </div>
+          `;
+          document.getElementById('v2-verify-merkle-btn').addEventListener('click', async (mev) => {
+            const mb = mev.currentTarget;
+            mb.disabled = true;
+            const out = document.getElementById('v2-merkle-out');
+            try {
+              const mr = await V2.apiGet('/api/v1/explorer/merkle-proof/' + encodeURIComponent(hash));
+              const md = mr.data || mr;
+              out.hidden = false;
+              out.innerHTML = `<div class="v2-list-item"><span style="font-size:12px;">Merkle Doğrulama</span><span class="v2-chip ${md.verified ? 'ok' : 'err'}">${md.verified ? 'GEÇERLİ (Blok #' + md.block_index + ')' : 'GEÇERSİZ'}</span></div>`;
+            } catch (merr) {
+              out.hidden = false;
+              out.innerHTML = `<div class="v2-list-item"><span style="color:var(--v2-error);font-size:12px;">${V2.esc(merr.message || 'Kanıt alınamadı')}</span></div>`;
+            } finally { mb.disabled = false; }
+          });
+        } catch (_e) { document.getElementById('v2-modal-body').innerHTML = '<div class="v2-empty">İşlem detayı alınamadı.</div>'; }
+      }
+    });
 
     const loadHolders = async () => {
       titleEl.textContent = 'En Büyük Cüzdanlar';
@@ -639,14 +709,15 @@
     await loadBlocks();
   };
 
-  /* ── 9. DÜĞÜM & STAKING (nodes) ── */
+  /* ── 9. DÜĞÜM & STAKING (Canlı Stake / Unstake + Düğümler) ── */
   P.nodes = async function renderNodes(container) {
     container.className = 'v2-container';
+    const w = V2.state.wallet;
     container.innerHTML = `
       <div class="v2-page-head">
         <div>
           <h1 class="v2-page-title">Düğüm &amp; Staking</h1>
-          <p class="v2-page-sub">Ağı doğrulayan düğümleri ve stake katılımcılarını sade biçimde izleyin.</p>
+          <p class="v2-page-sub">BCT kilitleyerek Gözlemci (100+ BCT) veya Doğrulayıcı (1.000+ BCT) olun.</p>
         </div>
         <a href="/node_runner.py" download class="v2-btn v2-btn-primary sm">
           <span class="material-symbols-outlined">download</span>
@@ -654,15 +725,35 @@
         </a>
       </div>
 
+      ${w ? `
+        <section class="v2-card hero v2-stack" id="v2-my-stake-card">
+          <div class="v2-row between wrap">
+            <div>
+              <span class="v2-card-label">Kişisel Stake Durumum</span>
+              <div class="mono" id="v2-my-staked-val" style="font-size:24px;font-weight:700;margin-top:2px;">Yükleniyor…</div>
+            </div>
+            <span class="v2-chip" id="v2-my-stake-tier">—</span>
+          </div>
+          <div class="v2-grid-2">
+            <form class="v2-row" id="v2-stake-form">
+              <input class="v2-input mono" id="v2-stake-amt" type="number" step="any" min="1" placeholder="Stake BCT (İlk: 100+)" required style="flex:1;">
+              <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-stake-btn">Stake Et</button>
+            </form>
+            <form class="v2-row" id="v2-unstake-form">
+              <input class="v2-input mono" id="v2-unstake-amt" type="number" step="any" min="1" placeholder="Çekilecek BCT" required style="flex:1;">
+              <button type="submit" class="v2-btn v2-btn-secondary sm" id="v2-unstake-btn">Unstake</button>
+            </form>
+          </div>
+        </section>
+      ` : ''}
+
       <div class="v2-grid-2">
         <section class="v2-card v2-stack">
           <div class="v2-card-head">
             <h2 class="v2-card-title">Aktif Düğümler</h2>
             <span class="v2-chip ok" id="v2-nodes-count">—</span>
           </div>
-          <div class="v2-stack" id="v2-nodes-list">
-            <div class="v2-empty"><div class="v2-empty-desc">Düğümler yükleniyor...</div></div>
-          </div>
+          <div class="v2-stack" id="v2-nodes-list">${V2.skeletonRows(3)}</div>
         </section>
 
         <section class="v2-card v2-stack">
@@ -670,12 +761,60 @@
             <h2 class="v2-card-title">Staking Katılımcıları</h2>
             <span class="v2-chip" id="v2-stakes-count">—</span>
           </div>
-          <div class="v2-stack" id="v2-stakes-list">
-            <div class="v2-empty"><div class="v2-empty-desc">Stake verisi yükleniyor...</div></div>
-          </div>
+          <div class="v2-stack" id="v2-stakes-list">${V2.skeletonRows(3)}</div>
         </section>
       </div>
     `;
+
+    const refreshMyStake = async () => {
+      if (!w) return;
+      try {
+        const res = await V2.apiGet('/api/v1/validator/stake/' + encodeURIComponent(w.address), { force: true, ttl: 0 });
+        const d = res.data || res;
+        const amt = Number(d.staked_amount || 0);
+        container.querySelector('#v2-my-staked-val').textContent = V2.fmtBct(amt);
+        const tierEl = container.querySelector('#v2-my-stake-tier');
+        if (d.is_eligible_validator) { tierEl.textContent = 'Validator (1000+ BCT)'; tierEl.className = 'v2-chip ok'; }
+        else if (d.is_eligible_observer) { tierEl.textContent = 'Gözlemci (100+ BCT)'; tierEl.className = 'v2-chip info'; }
+        else { tierEl.textContent = 'Stake Yok'; tierEl.className = 'v2-chip'; }
+      } catch (_e) { /* ignore */ }
+    };
+
+    if (w) {
+      container.querySelector('#v2-stake-form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const amt = Number(container.querySelector('#v2-stake-amt').value);
+        const btn = container.querySelector('#v2-stake-btn');
+        btn.disabled = true;
+        try {
+          const auth = await V2.signAction(`VALIDATOR_STAKE:${w.address}:${amt}`, true);
+          const r = await V2.apiPost('/api/v1/validator/stake', { sender: w.address, amount: amt, ...auth });
+          if (r.success === false) throw new Error(r.message || 'Stake başarısız');
+          V2.toast(V2.fmtBct(amt) + ' stake edildi!');
+          ev.target.reset();
+          await Promise.all([refreshMyStake(), V2.refreshBalance(true)]);
+        } catch (err) { V2.toast(err.message || 'Stake başarısız', true); }
+        finally { btn.disabled = false; }
+      });
+
+      container.querySelector('#v2-unstake-form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const amt = Number(container.querySelector('#v2-unstake-amt').value);
+        const btn = container.querySelector('#v2-unstake-btn');
+        btn.disabled = true;
+        try {
+          const auth = await V2.signAction(`VALIDATOR_UNSTAKE:${w.address}:${amt}`, true);
+          const r = await V2.apiPost('/api/v1/validator/unstake', { sender: w.address, amount: amt, ...auth });
+          if (r.success === false) throw new Error(r.message || 'Unstake başarısız');
+          V2.toast(V2.fmtBct(amt) + ' kilidi açıldı!');
+          ev.target.reset();
+          await Promise.all([refreshMyStake(), V2.refreshBalance(true)]);
+        } catch (err) { V2.toast(err.message || 'Unstake başarısız', true); }
+        finally { btn.disabled = false; }
+      });
+
+      refreshMyStake();
+    }
 
     const [nodesRes, stakesRes] = await Promise.all([
       V2.apiGet('/api/v1/nodes').catch(() => null),
@@ -963,45 +1102,92 @@
     }
   };
 
-  /* ── 11. SİSTEM & BOT CÜZDANLARI (system-wallets) ── */
+  /* ── 11. SİSTEM & BOT CÜZDANLARI (L1 Protokol Kasaları + Base Botlar) ── */
   P['system-wallets'] = async function renderSystemWallets(container) {
     container.className = 'v2-container';
     container.innerHTML = `
       <div class="v2-page-head">
         <div>
           <h1 class="v2-page-title">Sistem Cüzdanları</h1>
-          <p class="v2-page-sub">Protokol hazinesi, stake/köprü kasaları ve şeffaf piyasa cüzdanları.</p>
+          <p class="v2-page-sub">L1 protokol kasaları ve Base Mainnet piyasa/relayer cüzdanları canlı şeffaflık görünümü.</p>
         </div>
       </div>
-      <div class="v2-stack" id="v2-sysw-list">
-        <div class="v2-empty"><div class="v2-empty-desc">Şeffaflık verileri yükleniyor...</div></div>
-      </div>
+
+      <section class="v2-card v2-stack">
+        <div class="v2-card-title">LockTrace L1 Protokol Kasaları</div>
+        <div class="v2-grid-2" id="v2-l1-vaults">${V2.skeletonRows(2)}</div>
+      </section>
+
+      <section class="v2-card v2-stack">
+        <div class="v2-card-head">
+          <h2 class="v2-card-title">Base Mainnet Bot &amp; Relayer Cüzdanları</h2>
+          <span class="v2-chip info" id="v2-bot-ver">Base</span>
+        </div>
+        <div class="v2-grid-2" id="v2-sysw-list">${V2.skeletonRows(2)}</div>
+      </section>
     `;
 
+    const [st, botRes] = await Promise.all([
+      V2.refreshNetwork(),
+      V2.apiGet('/api/v1/market/bot-wallets').catch(() => null)
+    ]);
+
+    const s = st || {};
+    const vaults = [
+      { name: 'Protokol Hazinesi', val: (s.treasury_formatted || V2.fmtNum(s.treasury_balance || 0)) + ' BCT', addr: 'BCT_HAZINE_0000000000000000000000000000000000000000', tag: 'L1 Hazine' },
+      { name: 'Köprü Kasası (Bridge Vault)', val: (s.bridge_vault_formatted || V2.fmtNum(s.bridge_vault_locked || 0)) + ' BCT', addr: 'BCT_BRIDGE_VAULT_000000000000000000000000000000000', tag: '1:1 Kilit' },
+      { name: 'Validator Stake Kasası', val: (s.validator_stake_vault_formatted || V2.fmtNum(s.validator_stake_vault_locked || 0)) + ' BCT', addr: s.validator_stake_vault_address || 'BCT_STAKE_VAULT_00000000000000000000000000000000', tag: 'Staking' },
+      { name: 'Yakım Adresi (Burn)', val: (s.burn_address_formatted || V2.fmtNum(s.burn_address_balance || 0)) + ' BCT', addr: 'BCT0000000000000000000000000000000000000000', tag: 'Yakılan' }
+    ];
+    container.querySelector('#v2-l1-vaults').innerHTML = vaults.map((v) => `
+      <div class="v2-list-item" style="flex-direction:column;align-items:stretch;gap:6px;">
+        <div class="v2-row between"><span style="font-weight:600;font-size:13.5px;">${V2.esc(v.name)}</span><span class="v2-chip ok">${V2.esc(v.tag)}</span></div>
+        <div class="mono" style="font-size:16px;font-weight:700;color:var(--v2-primary);">${V2.esc(v.val)}</div>
+        <div class="v2-row between">
+          <span class="mono" style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(v.addr, 12, 8))}</span>
+          <button type="button" class="v2-btn v2-btn-ghost xs" data-copy="${V2.esc(v.addr)}">Kopyala</button>
+        </div>
+      </div>
+    `).join('');
+
     const box = container.querySelector('#v2-sysw-list');
-    try {
-      const res = await V2.apiGet('/api/v1/market/bot-wallets');
-      const bots = V2.unwrapList(res, 'wallets');
-      if (!bots.length) {
-        box.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">account_balance</span><div class="v2-empty-title">Listelenecek sistem cüzdanı bulunamadı</div></div>`;
-        return;
-      }
-      box.innerHTML = `<div class="v2-grid-2">${bots.map((b) => `
-        <div class="v2-card v2-stack">
+    const bd = botRes && (botRes.data || botRes);
+    if (bd && bd.engine_version) container.querySelector('#v2-bot-ver').textContent = bd.engine_version;
+    const bots = V2.unwrapList(botRes, 'wallets');
+    const relayer = bd && bd.relayer;
+    const cards = bots.map((b) => `
+      <div class="v2-list-item" style="flex-direction:column;align-items:stretch;gap:6px;">
+        <div class="v2-row between">
+          <span style="font-weight:600;font-size:13.5px;">${V2.esc(b.name || 'Bot Cüzdanı')}</span>
+          <span class="v2-chip ${b.gas_ok ? 'ok' : 'warn'}">${V2.esc(b.status || b.role || 'Base')}</span>
+        </div>
+        <div class="mono" style="font-size:12.5px;color:var(--v2-text-secondary);">
+          ${V2.esc(b.eth_formatted || (V2.fmtNum(b.eth_balance || 0, 5) + ' ETH'))} ·
+          ${V2.esc(b.usdc_formatted || (V2.fmtNum(b.usdc_balance || 0, 2) + ' USDC'))} ·
+          <strong style="color:var(--v2-primary);">${V2.esc(b.wbct_formatted || (V2.fmtNum(b.wbct_balance || 0, 2) + ' wBCT'))}</strong>
+        </div>
+        <div class="v2-row between">
+          <span class="mono" style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(b.address, 10, 8))}</span>
+          <button type="button" class="v2-btn v2-btn-ghost xs" data-copy="${V2.esc(b.address)}">Kopyala</button>
+        </div>
+      </div>
+    `);
+    if (relayer && relayer.relayer_address) {
+      cards.unshift(`
+        <div class="v2-list-item" style="flex-direction:column;align-items:stretch;gap:6px;">
           <div class="v2-row between">
-            <span style="font-weight:600;font-size:15px;">${V2.esc(b.name || b.label || 'Sistem Cüzdanı')}</span>
-            <span class="v2-chip ok">${V2.esc(b.role || b.type || 'Şeffaf')}</span>
+            <span style="font-weight:600;font-size:13.5px;">Base Bridge Relayer</span>
+            <span class="v2-chip ${relayer.is_operational ? 'ok' : 'warn'}">${V2.esc(relayer.quorum_mode || 'Aktif')}</span>
           </div>
-          <div class="mono" style="font-size:20px;font-weight:700;color:var(--v2-primary);">${V2.esc(V2.fmtBct(b.balance ?? 0))}</div>
+          <div class="mono" style="font-size:15px;font-weight:700;color:var(--v2-primary);">${V2.esc(relayer.balance_formatted || '—')} <span style="font-size:12px;color:var(--v2-text-muted);">(${V2.esc(relayer.balance_usd_formatted || '')})</span></div>
           <div class="v2-row between">
-            <span class="mono" style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(b.address, 10, 8))}</span>
-            <button type="button" class="v2-btn v2-btn-ghost xs" data-copy="${V2.esc(b.address)}">Kopyala</button>
+            <span class="mono" style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(relayer.relayer_address, 10, 8))}</span>
+            <button type="button" class="v2-btn v2-btn-ghost xs" data-copy="${V2.esc(relayer.relayer_address)}">Kopyala</button>
           </div>
         </div>
-      `).join('')}</div>`;
-    } catch (_e) {
-      box.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Sistem cüzdanları şu an alınamadı.</div></div>`;
+      `);
     }
+    box.innerHTML = cards.length ? cards.join('') : `<div class="v2-empty"><div class="v2-empty-desc">Bot cüzdan verisi alınamadı.</div></div>`;
   };
 
   /* ── 12. API & GELİŞTİRİCİ (api-docs) ── */
@@ -1044,7 +1230,7 @@
       <section class="v2-card v2-stack" id="v2-api-output-card" hidden>
         <div class="v2-row between">
           <span class="v2-card-title mono" id="v2-api-output-title">Yanıt</span>
-          <span class="v2-chip ok">200 OK</span>
+          <span class="v2-chip ok" id="v2-api-output-status">200 OK</span>
         </div>
         <pre class="v2-code" id="v2-api-output"></pre>
       </section>
@@ -1056,14 +1242,21 @@
       const path = btn.getAttribute('data-test-api');
       const card = container.querySelector('#v2-api-output-card');
       const title = container.querySelector('#v2-api-output-title');
+      const stChip = container.querySelector('#v2-api-output-status');
       const pre = container.querySelector('#v2-api-output');
       card.hidden = false;
       title.textContent = path;
+      stChip.textContent = '…';
+      stChip.className = 'v2-chip';
       pre.textContent = 'İstek gönderiliyor...';
       try {
-        const res = await V2.apiGet(path);
+        const res = await V2.apiGet(path, { force: true, ttl: 0 });
+        stChip.textContent = '200 OK';
+        stChip.className = 'v2-chip ok';
         pre.textContent = JSON.stringify(res, null, 2);
       } catch (err) {
+        stChip.textContent = 'HATA';
+        stChip.className = 'v2-chip err';
         pre.textContent = 'Hata: ' + (err.message || err);
       }
     });
@@ -1113,7 +1306,10 @@
       </section>
 
       <section class="v2-card v2-stack">
-        <div class="v2-card-title">Ağ &amp; Bütünlük Doğrulaması</div>
+        <div class="v2-card-title">Ağ Sağlığı &amp; Bütünlük</div>
+        <div class="v2-list-item" id="v2-health-row">
+          <span style="font-size:13px;color:var(--v2-text-secondary);">Sunucu sağlık durumu kontrol ediliyor...</span>
+        </div>
         <div class="v2-list-item" id="v2-integrity-row">
           <span style="font-size:13px;color:var(--v2-text-secondary);">Ön yüz bütünlük durumu kontrol ediliyor...</span>
         </div>
@@ -1128,6 +1324,28 @@
           </a>
         </div>
       </section>
+
+      ${V2.state.wallet ? `
+        <form class="v2-card v2-stack" id="v2-notif-prefs-form">
+          <div class="v2-card-title">Bildirim Tercihleri</div>
+          <div class="v2-grid-2" id="v2-notif-prefs-grid">
+            ${[
+              ['likes', 'Beğeniler'],
+              ['comments', 'Yorumlar'],
+              ['follows', 'Takipçiler'],
+              ['transfers', 'Transferler'],
+              ['staking', 'Staking'],
+              ['system', 'Sistem']
+            ].map(([k, lbl]) => `
+              <label class="v2-list-item clickable" style="cursor:pointer;">
+                <span style="font-size:13px;font-weight:500;">${lbl}</span>
+                <input type="checkbox" data-pref-key="${k}" style="width:18px;height:18px;accent-color:var(--v2-primary);">
+              </label>
+            `).join('')}
+          </div>
+          <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-notif-save-btn">Tercihleri İmzala ve Kaydet</button>
+        </form>
+      ` : ''}
     `;
 
     container.querySelectorAll('[data-set-theme]').forEach((btn) => {
@@ -1147,6 +1365,52 @@
         await V2.state.deferredInstallPrompt.userChoice;
         V2.state.deferredInstallPrompt = null;
         installBtn.hidden = true;
+      });
+    }
+
+    const healthRow = container.querySelector('#v2-health-row');
+    try {
+      const hRes = await V2.apiGet('/api/v1/health', { force: true, ttl: 0 });
+      const hd = hRes.data || hRes;
+      healthRow.innerHTML = `
+        <div>
+          <div style="font-weight:600;font-size:13.5px;">Protokol v${V2.esc(hd.version || '—')} · ${V2.esc(hd.network || 'mainnet')}</div>
+          <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(hd.consensus || '')} · ${V2.esc(hd.storage_engine || '')}</div>
+        </div>
+        <span class="v2-chip ${hd.chain_valid !== false ? 'ok' : 'err'}">${hd.status === 'healthy' ? 'Sağlıklı' : V2.esc(hd.status || 'Aktif')}</span>
+      `;
+    } catch (_e) {
+      healthRow.innerHTML = `<span style="font-size:13px;color:var(--v2-text-muted);">Sağlık bilgisi alınamadı.</span>`;
+    }
+
+    const prefForm = container.querySelector('#v2-notif-prefs-form');
+    if (prefForm && V2.state.wallet) {
+      const w = V2.state.wallet;
+      V2.apiGet('/api/v1/notifications/preferences?wallet=' + encodeURIComponent(w.address), { force: true, ttl: 0 })
+        .then((pr) => {
+          const prefs = (pr.data && pr.data.preferences) || pr.preferences || {};
+          prefForm.querySelectorAll('[data-pref-key]').forEach((cb) => {
+            cb.checked = Boolean(prefs[cb.getAttribute('data-pref-key')]);
+          });
+        }).catch(() => {});
+
+      prefForm.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const btn = container.querySelector('#v2-notif-save-btn');
+        btn.disabled = true;
+        try {
+          const ordered = {};
+          ['comments', 'follows', 'likes', 'staking', 'system', 'transfers'].forEach((k) => {
+            const cb = prefForm.querySelector(`[data-pref-key="${k}"]`);
+            ordered[k] = Boolean(cb && cb.checked);
+          });
+          const pHash = global.ethers.sha256(global.ethers.toUtf8Bytes(JSON.stringify(ordered))).replace(/^0x/, '').slice(0, 16);
+          const auth = await V2.signAction(`LOCKTRACE_PUSH_PREFS:${w.address}:${pHash}`, false);
+          const r = await V2.apiPost('/api/v1/notifications/preferences', { wallet_address: w.address, preferences: ordered, ...auth });
+          if (r.success === false) throw new Error(r.message || 'Kaydedilemedi');
+          V2.toast('Bildirim tercihleri kaydedildi!');
+        } catch (err) { V2.toast(err.message || 'Tercihler kaydedilemedi', true); }
+        finally { btn.disabled = false; }
       });
     }
 

@@ -249,6 +249,70 @@
     };
   };
 
+  /* ── Client-Side Non-Custodial Key Derivation & Human-Challenge PoW ── */
+  V2.deriveWalletFromPrivateKey = function deriveWalletFromPrivateKey(privHex) {
+    if (!global.ethers || !global.ethers.SigningKey) {
+      throw new Error('Kriptografik kütüphane henüz yüklenmedi.');
+    }
+    const clean = String(privHex || '').trim().replace(/^0x/i, '').toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(clean)) {
+      throw new Error('Geçersiz özel anahtar (64 karakter hex gerekli).');
+    }
+    const sk = new global.ethers.SigningKey('0x' + clean);
+    const uncompressed = sk.publicKey.replace(/^0x04/i, '').replace(/^0x/i, '').toLowerCase();
+    const pubBytes = global.ethers.getBytes('0x' + uncompressed);
+    const h1 = global.ethers.sha256(pubBytes).replace(/^0x/, '').toLowerCase();
+    const h2 = global.ethers.sha256(global.ethers.toUtf8Bytes(h1)).replace(/^0x/, '').toLowerCase();
+    const address = 'BCT' + h2.slice(0, 40);
+    return { address, public_key: uncompressed, private_key: clean };
+  };
+
+  V2.deriveWalletFromMnemonic = function deriveWalletFromMnemonic(phrase) {
+    if (!global.ethers || !global.ethers.Mnemonic) {
+      throw new Error('Kriptografik kütüphane henüz yüklenmedi.');
+    }
+    const norm = String(phrase || '').normalize('NFKD').toLowerCase().trim().replace(/\s+/g, ' ');
+    const words = norm.split(' ').filter(Boolean);
+    if (words.length < 12) {
+      throw new Error('En az 12 kelimelik kurtarma ifadesi girin.');
+    }
+    const mn = global.ethers.Mnemonic.fromPhrase(norm);
+    const seedHex = mn.computeSeed().replace(/^0x/i, '');
+    const privHex = seedHex.slice(0, 64);
+    return { ...V2.deriveWalletFromPrivateKey(privHex), mnemonic: norm };
+  };
+
+  V2.generateMnemonic = function generateMnemonic() {
+    if (!global.ethers || !global.ethers.Mnemonic) {
+      throw new Error('Kriptografik kütüphane henüz yüklenmedi.');
+    }
+    return global.ethers.Mnemonic.fromEntropy(global.ethers.randomBytes(16)).phrase;
+  };
+
+  V2.solveHumanChallenge = async function solveHumanChallenge(ch) {
+    const bits = Number(ch.difficulty_bits || 14);
+    const prefix = `${ch.challenge_id}:${ch.salt}:`;
+    const enc = new TextEncoder();
+    const fullBytes = Math.floor(bits / 8);
+    const remBits = bits % 8;
+    const mask = remBits ? (0xff << (8 - remBits)) & 0xff : 0;
+
+    for (let nonce = 0; nonce < 5000000; nonce++) {
+      const buf = await crypto.subtle.digest('SHA-256', enc.encode(prefix + nonce));
+      const arr = new Uint8Array(buf);
+      let ok = true;
+      for (let i = 0; i < fullBytes; i++) {
+        if (arr[i] !== 0) { ok = false; break; }
+      }
+      if (ok && remBits > 0 && (arr[fullBytes] & mask) !== 0) ok = false;
+      if (ok) return String(nonce);
+      if (nonce % 400 === 399) {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+    throw new Error('İnsan doğrulaması zaman aşımına uğradı.');
+  };
+
   /* ── Wallet Storage Compatibility (Exact Pro Mode Keys + v2 List) ── */
   const PRO_ACTIVE_KEY = 'locktrace_active_wallet_v2';
   const PRO_VAULT_KEY = 'locktrace_saved_wallets_v1';
@@ -398,11 +462,18 @@
       return null;
     }
     try {
-      const res = await V2.apiGet('/api/v1/balance/' + encodeURIComponent(V2.state.wallet.address), { ttl: 8000, force });
+      const addr = V2.state.wallet.address;
+      const [res, bnsRes] = await Promise.all([
+        V2.apiGet('/api/v1/balance/' + encodeURIComponent(addr), { ttl: 8000, force }),
+        V2.apiGet('/api/v1/bns/lookup/' + encodeURIComponent(addr), { ttl: 30000, force }).catch(() => null)
+      ]);
       const d = res.data || res;
-      V2.state.balance = Number(d.balance ?? d.available ?? 0);
-      if (d.primary_bns && V2.state.wallet) {
-        V2.state.wallet.primary_bns = d.primary_bns;
+      V2.state.balance = Number(d.balance ?? 0);
+      V2.state.wallet.is_burned = Boolean(d.is_burned);
+      V2.state.wallet.nonce = Number(d.nonce ?? 0);
+      const bnsData = bnsRes && (bnsRes.data || bnsRes);
+      if (bnsData && (bnsData.primary_name || bnsData.name)) {
+        V2.state.wallet.primary_bns = bnsData.primary_name || bnsData.name;
       }
       if (typeof V2.syncWalletChrome === 'function') V2.syncWalletChrome();
       return d;

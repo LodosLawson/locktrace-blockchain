@@ -163,94 +163,184 @@
     `);
   };
 
-  /* ── Space Post Detail & Comments Modal ── */
+  /* ── Space Post Detail, Like & Comment Composer Modal ── */
   V2.openPostModal = async function openPostModal(postId) {
     if (!postId) return;
-    V2.openModal('Gönderi Detayı', `<div class="v2-empty"><div class="v2-empty-desc">Yükleniyor...</div></div>`);
-    try {
-      const res = await V2.apiGet('/api/v1/space/post/' + encodeURIComponent(postId));
-      const p = res.data || res.post || res;
-      const comments = Array.isArray(p.comments) ? p.comments : [];
-      modalBody().innerHTML = `
-        <div class="v2-stack">
-          <div class="v2-card compact">
-            <div style="font-weight:600;font-size:14px;">${V2.esc(p.author_bns || V2.shortAddr(p.author || p.address))}</div>
-            <div style="font-size:12px;color:var(--v2-text-muted);margin-bottom:8px;">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
-            <div class="v2-post-body">${V2.esc(p.content || p.text || '')}</div>
-          </div>
-          <div class="v2-card-label">Yorumlar (${comments.length})</div>
-          ${!comments.length
-            ? `<div class="v2-empty"><div class="v2-empty-desc">Henüz yorum yapılmamış.</div></div>`
-            : comments.map((c) => `
-                <div class="v2-list-item" style="align-items:flex-start;">
-                  <div>
-                    <div style="font-weight:600;font-size:13px;">${V2.esc(c.author_bns || V2.shortAddr(c.author || c.address))}</div>
-                    <div style="font-size:13px;color:var(--v2-text-secondary);margin-top:2px;">${V2.esc(c.content || c.text || '')}</div>
-                  </div>
-                  <span style="font-size:11px;color:var(--v2-text-muted);white-space:nowrap;">${V2.esc(V2.timeAgo(c.timestamp || c.created_at))}</span>
+    V2.openModal('Gönderi Detayı', V2.skeletonRows(2));
+    const renderPostDetail = async () => {
+      try {
+        const res = await V2.apiGet('/api/v1/space/post/' + encodeURIComponent(postId), { force: true, ttl: 0 });
+        const p = res.data || res.post || res;
+        const comments = Array.isArray(p.comments) ? p.comments : [];
+        const w = V2.state.wallet;
+        modalBody().innerHTML = `
+          <div class="v2-stack">
+            <div class="v2-card compact v2-stack">
+              <div class="v2-row between">
+                <div>
+                  <div style="font-weight:600;font-size:14px;">${V2.esc(p.author_bns || V2.shortAddr(p.author || p.address))}</div>
+                  <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
                 </div>
-              `).join('')}
-        </div>
-      `;
-    } catch (_e) {
-      modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Gönderi detayı alınamadı.</div></div>`;
-    }
+                <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-modal-like-btn">
+                  <span class="material-symbols-outlined" style="font-size:15px;">favorite</span>
+                  <span>${V2.esc(p.likes_count ?? p.likes ?? 0)}</span>
+                </button>
+              </div>
+              <div class="v2-post-body">${V2.esc(p.content || p.text || '')}</div>
+            </div>
+
+            ${w ? `
+              <form class="v2-row" id="v2-modal-comment-form">
+                <input class="v2-input" id="v2-modal-comment-input" type="text" maxlength="300" placeholder="Yorum yazın..." required style="flex:1;">
+                <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-modal-comment-btn">Gönder</button>
+              </form>
+            ` : ''}
+
+            <div class="v2-card-label">Yorumlar (${comments.length})</div>
+            ${!comments.length
+              ? `<div class="v2-empty"><div class="v2-empty-desc">Henüz yorum yapılmamış.</div></div>`
+              : comments.map((c) => `
+                  <div class="v2-list-item" style="align-items:flex-start;">
+                    <div>
+                      <div style="font-weight:600;font-size:13px;">${V2.esc(c.author_bns || V2.shortAddr(c.commenter || c.author || c.address))}</div>
+                      <div style="font-size:13px;color:var(--v2-text-secondary);margin-top:2px;">${V2.esc(c.content || c.text || '')}</div>
+                    </div>
+                    <span style="font-size:11px;color:var(--v2-text-muted);white-space:nowrap;">${V2.esc(V2.timeAgo(c.timestamp || c.created_at))}</span>
+                  </div>
+                `).join('')}
+          </div>
+        `;
+
+        const likeBtn = document.getElementById('v2-modal-like-btn');
+        if (likeBtn) {
+          likeBtn.addEventListener('click', async () => {
+            if (!V2.state.wallet) { V2.toast('Beğenmek için cüzdan bağlayın.', true); return; }
+            likeBtn.disabled = true;
+            try {
+              const auth = await V2.signAction(`SPACE_LIKE:${V2.state.wallet.address}:${postId}`);
+              const r = await V2.apiPost('/api/v1/space/like', { liker: V2.state.wallet.address, post_id: postId, ...auth });
+              if (r.success === false) throw new Error(r.message || 'Beğenilemedi');
+              V2.toast('Gönderi beğenildi!');
+              await renderPostDetail();
+            } catch (err) { V2.toast(err.message || 'Beğenilemedi', true); }
+            finally { likeBtn.disabled = false; }
+          });
+        }
+
+        const cForm = document.getElementById('v2-modal-comment-form');
+        if (cForm) {
+          cForm.addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            const txt = document.getElementById('v2-modal-comment-input').value.trim();
+            if (!txt) return;
+            const cBtn = document.getElementById('v2-modal-comment-btn');
+            cBtn.disabled = true;
+            try {
+              const auth = await V2.signAction(`SPACE_COMMENT:${V2.state.wallet.address}:${postId}:${txt}`);
+              const r = await V2.apiPost('/api/v1/space/comment', {
+                commenter: V2.state.wallet.address,
+                post_id: postId,
+                content: txt,
+                ...auth
+              });
+              if (r.success === false) throw new Error(r.message || 'Yorum gönderilemedi');
+              V2.toast('Yorumunuz zincire eklendi!');
+              await renderPostDetail();
+            } catch (err) { V2.toast(err.message || 'Yorum gönderilemedi', true); }
+            finally { cBtn.disabled = false; }
+          });
+        }
+      } catch (_e) {
+        modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Gönderi detayı alınamadı.</div></div>`;
+      }
+    };
+    await renderPostDetail();
   };
 
-  /* ── Space Profile, Followers & Following Modal (Real On-Chain Data Only) ── */
+  /* ── Space Profile, Follow & Followers/Following Modal (Real On-Chain Data Only) ── */
   V2.openProfileModal = async function openProfileModal(address) {
     if (!address) return;
-    V2.openModal('Kullanıcı Profili', `<div class="v2-empty"><div class="v2-empty-desc">Profil yükleniyor...</div></div>`);
-    try {
-      const res = await V2.apiGet('/api/v1/profile/' + encodeURIComponent(address));
-      const d = res.data || res;
-      const followers = Array.isArray(d.followers) ? d.followers : [];
-      const following = Array.isArray(d.following) ? d.following : [];
-      modalBody().innerHTML = `
-        <div class="v2-stack">
-          <div class="v2-row">
-            <span class="v2-avatar" style="width:48px;height:48px;">
-              ${d.avatar_url ? `<img src="${V2.esc(d.avatar_url)}" alt="">` : `<span class="material-symbols-outlined">person</span>`}
-            </span>
-            <div style="min-width:0;">
-              <div style="font-weight:700;font-size:16px;">${V2.esc(d.primary_bns || d.name || V2.shortAddr(address))}</div>
-              <div class="mono" style="font-size:12px;color:var(--v2-text-muted);word-break:break-all;">${V2.esc(address)}</div>
+    V2.openModal('Kullanıcı Profili', V2.skeletonRows(2));
+    const renderProf = async () => {
+      try {
+        const res = await V2.apiGet('/api/v1/profile/' + encodeURIComponent(address), { force: true, ttl: 0 });
+        const d = res.data || res;
+        const followers = Array.isArray(d.followers) ? d.followers : [];
+        const following = Array.isArray(d.following) ? d.following : [];
+        const w = V2.state.wallet;
+        const isSelf = w && w.address.toLowerCase() === String(address).toLowerCase();
+        const isFollowing = w && followers.some((f) => String(typeof f === 'string' ? f : (f.address || '')).toLowerCase() === w.address.toLowerCase());
+        const avUrl = d.avatar_url || (d.avatar && d.avatar.image_url) || '';
+
+        modalBody().innerHTML = `
+          <div class="v2-stack">
+            <div class="v2-row between wrap">
+              <div class="v2-row" style="min-width:0;">
+                <span class="v2-avatar" style="width:46px;height:46px;">
+                  ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : `<span class="material-symbols-outlined">person</span>`}
+                </span>
+                <div style="min-width:0;">
+                  <div style="font-weight:700;font-size:15px;">${V2.esc(d.primary_bns || d.name || V2.shortAddr(address))}</div>
+                  <div class="mono" style="font-size:11.5px;color:var(--v2-text-muted);word-break:break-all;">${V2.esc(V2.shortAddr(address, 10, 8))}</div>
+                </div>
+              </div>
+              ${w && !isSelf ? `
+                <button type="button" class="v2-btn ${isFollowing ? 'v2-btn-secondary' : 'v2-btn-primary'} sm" id="v2-modal-follow-btn">
+                  ${isFollowing ? 'Takibi Bırak' : 'Takip Et'}
+                </button>
+              ` : ''}
             </div>
+
+            <div class="v2-grid-2">
+              <div class="v2-stat">
+                <span class="v2-stat-lbl">Takipçiler</span>
+                <span class="v2-stat-val mono">${followers.length}</span>
+              </div>
+              <div class="v2-stat">
+                <span class="v2-stat-lbl">Takip Edilenler</span>
+                <span class="v2-stat-val mono">${following.length}</span>
+              </div>
+            </div>
+
+            <details class="v2-details">
+              <summary><span>Takipçiler (${followers.length})</span><span class="material-symbols-outlined">expand_more</span></summary>
+              <div class="v2-details-body v2-stack">
+                ${!followers.length
+                  ? `<div style="font-size:13px;color:var(--v2-text-muted);">Henüz takipçi yok.</div>`
+                  : followers.slice(0, 30).map((f) => `<div class="mono" style="font-size:12px;">${V2.esc(typeof f === 'string' ? f : (f.primary_bns || f.address || ''))}</div>`).join('')}
+              </div>
+            </details>
+
+            <details class="v2-details">
+              <summary><span>Takip Edilenler (${following.length})</span><span class="material-symbols-outlined">expand_more</span></summary>
+              <div class="v2-details-body v2-stack">
+                ${!following.length
+                  ? `<div style="font-size:13px;color:var(--v2-text-muted);">Henüz kimse takip edilmiyor.</div>`
+                  : following.slice(0, 30).map((f) => `<div class="mono" style="font-size:12px;">${V2.esc(typeof f === 'string' ? f : (f.primary_bns || f.address || ''))}</div>`).join('')}
+              </div>
+            </details>
           </div>
+        `;
 
-          <div class="v2-grid-2">
-            <div class="v2-stat">
-              <span class="v2-stat-lbl">Takipçiler</span>
-              <span class="v2-stat-val mono">${followers.length}</span>
-            </div>
-            <div class="v2-stat">
-              <span class="v2-stat-lbl">Takip Edilenler</span>
-              <span class="v2-stat-val mono">${following.length}</span>
-            </div>
-          </div>
-
-          <details class="v2-details">
-            <summary><span>Takipçiler (${followers.length})</span><span class="material-symbols-outlined">expand_more</span></summary>
-            <div class="v2-details-body v2-stack">
-              ${!followers.length
-                ? `<div style="font-size:13px;color:var(--v2-text-muted);">Henüz takipçi yok.</div>`
-                : followers.slice(0, 30).map((f) => `<div class="mono" style="font-size:12px;">${V2.esc(typeof f === 'string' ? f : (f.primary_bns || f.address || ''))}</div>`).join('')}
-            </div>
-          </details>
-
-          <details class="v2-details">
-            <summary><span>Takip Edilenler (${following.length})</span><span class="material-symbols-outlined">expand_more</span></summary>
-            <div class="v2-details-body v2-stack">
-              ${!following.length
-                ? `<div style="font-size:13px;color:var(--v2-text-muted);">Henüz kimse takip edilmiyor.</div>`
-                : following.slice(0, 30).map((f) => `<div class="mono" style="font-size:12px;">${V2.esc(typeof f === 'string' ? f : (f.primary_bns || f.address || ''))}</div>`).join('')}
-            </div>
-          </details>
-        </div>
-      `;
-    } catch (_e) {
-      modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Profil verisi alınamadı.</div></div>`;
-    }
+        const fBtn = document.getElementById('v2-modal-follow-btn');
+        if (fBtn) {
+          fBtn.addEventListener('click', async () => {
+            fBtn.disabled = true;
+            try {
+              const auth = await V2.signAction(`follow:${w.address}:${address}`);
+              const r = await V2.apiPost('/api/v1/space/follow', { follower: w.address, target: address, ...auth });
+              if (r.success === false) throw new Error(r.message || 'İşlem başarısız');
+              V2.toast(isFollowing ? 'Takipten çıkıldı' : 'Takip edildi!');
+              await renderProf();
+            } catch (err) { V2.toast(err.message || 'Takip işlemi başarısız', true); }
+            finally { fBtn.disabled = false; }
+          });
+        }
+      } catch (_e) {
+        modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Profil verisi alınamadı.</div></div>`;
+      }
+    };
+    await renderProf();
   };
 
   /* ── Router ── */
