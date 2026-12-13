@@ -399,15 +399,11 @@ def generate_pdf():
     doc.build(story, canvasmaker=NumberedCanvas)
     print(f"[SUCCESS] Built PDF: {PDF_OUTPUT_PATH} ({os.path.getsize(PDF_OUTPUT_PATH):,} bytes)")
 
-    # Distribute to all replica locations (both LockTrace_Whitepaper.pdf and BlocTag_Whitepaper.pdf)
+    # Distribute to canonical LockTrace_Whitepaper.pdf replica locations
     targets = [
         os.path.join(ROOT_DIR, "LockTrace_Whitepaper.pdf"),
-        os.path.join(ROOT_DIR, "BlocTag_Whitepaper.pdf"),
-        os.path.join(ROOT_DIR, "docs", "BlocTag_Whitepaper.pdf"),
         os.path.join(ROOT_DIR, "frontend", "LockTrace_Whitepaper.pdf"),
-        os.path.join(ROOT_DIR, "frontend", "BlocTag_Whitepaper.pdf"),
         os.path.join(ROOT_DIR, "frontend", "docs", "LockTrace_Whitepaper.pdf"),
-        os.path.join(ROOT_DIR, "frontend", "docs", "BlocTag_Whitepaper.pdf"),
     ]
     with open(PDF_OUTPUT_PATH, "rb") as f:
         pdf_bytes = f.read()
