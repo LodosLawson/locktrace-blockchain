@@ -342,7 +342,7 @@
         const tType = String(tx.tx_type || tx.type || 'transfer').toLowerCase();
         if (txFilter === 'in') return !isOut;
         if (txFilter === 'out') return isOut;
-        if (txFilter === 'space') return tType.includes('space') || tType.includes('room') || tType.includes('avatar');
+        if (txFilter === 'space') return /space|room|avatar|like|comment|follow|post|reply|topic|upvote/.test(tType);
         return true;
       });
       if (!filtered.length) {
@@ -988,6 +988,11 @@
             ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">`
             : `<span>${V2.esc(String(author).slice(0, 2).toUpperCase())}</span>`;
           const likeCnt = p.likes_count ?? (Array.isArray(p.likes) ? p.likes.length : (p.likes || 0));
+          const commentCnt = p.comments_count ?? p.comment_count ?? (Array.isArray(p.comments) ? p.comments.length : 0);
+          const isLiked = Boolean(
+            (V2.state.likedIds && V2.state.likedIds.has('post:' + pid))
+            || (w && V2.hasAddress && V2.hasAddress(p.likes, w.address))
+          );
           return `
             <article class="v2-post">
               <div class="v2-row between">
@@ -1006,11 +1011,11 @@
               <div class="v2-post-actions">
                 <button type="button" class="v2-btn v2-btn-ghost xs" data-open-post="${V2.esc(pid)}">
                   <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
-                  <span>${V2.esc(p.comment_count ?? (p.comments ? p.comments.length : 0))}</span>
+                  <span>${V2.esc(commentCnt)}</span>
                 </button>
-                <button type="button" class="v2-btn v2-btn-ghost xs" data-like-post="${V2.esc(pid)}">
-                  <span class="material-symbols-outlined" style="font-size:16px;">favorite</span>
-                  <span>${V2.esc(likeCnt)}</span>
+                <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-label="Like Post" title="Like Post">
+                  <span class="material-symbols-outlined">favorite</span>
+                  <span data-like-cnt>${V2.esc(likeCnt)}</span>
                 </button>
               </div>
             </article>
@@ -1222,8 +1227,12 @@
           const auth = await V2.signAction(`SPACE_LIKE:${V2.state.wallet.address}:${pid}`, true);
           const r = await V2.apiPost('/api/v1/space/like', { liker: V2.state.wallet.address, post_id: pid, ...auth });
           if (r.success === false) throw new Error(r.message || 'Like failed');
+          if (V2.state.likedIds) V2.state.likedIds.add('post:' + pid);
+          likeBtn.classList.add('v2-liked');
+          const cntEl = likeBtn.querySelector('[data-like-cnt]');
+          const srvCnt = r.data && (r.data.likes_count ?? (Array.isArray(r.data.likes) ? r.data.likes.length : null));
+          if (cntEl) cntEl.textContent = srvCnt != null ? String(srvCnt) : String(Number(cntEl.textContent || 0) + 1);
           V2.toast('Post liked!');
-          loadFeed();
         } catch (err) { V2.toast(err.message || 'Like failed', true); }
         finally { likeBtn.disabled = false; }
         return;
@@ -1349,11 +1358,12 @@
         const auth = await V2.signAction(`ROOM_UPVOTE:${w.address}:${tid}`, true);
         const r = await V2.apiPost('/api/v1/rooms/topics/' + encodeURIComponent(tid) + '/upvote', { voter: w.address, ...auth });
         if (r.success === false) throw new Error(r.message || 'Like failed');
+        if (V2.state.likedIds) V2.state.likedIds.add('topic:' + tid);
         likedTopics.add(String(tid));
         if (btnEl) {
           btnEl.classList.add('v2-liked');
           const cntEl = btnEl.querySelector('[data-like-cnt]');
-          const srvCnt = r.data && (r.data.upvotes_count ?? r.data.upvotes);
+          const srvCnt = r.data && (r.data.upvotes_count ?? (Array.isArray(r.data.upvotes) ? r.data.upvotes.length : null));
           if (cntEl) cntEl.textContent = srvCnt != null ? String(srvCnt) : String(Number(cntEl.textContent || 0) + 1);
         }
         V2.toast('Topic liked!');
@@ -1396,7 +1406,7 @@
                   <span class="v2-avatar">${avUrl ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">` : `<span class="material-symbols-outlined">tag</span>`}</span>
                   <div style="min-width:0;flex:1;">
                     <div class="v2-truncate" style="font-weight:600;font-size:14.5px;">${V2.esc(r.name || r.title || 'Room')}</div>
-                    <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(r.topic_count ?? 0)} topics · ${V2.esc(V2.timeAgo(r.last_activity || r.created_at))}</div>
+                    <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(r.topics_count ?? r.topic_count ?? 0)} topics · ${V2.esc(V2.timeAgo(r.last_activity || r.created_at))}</div>
                   </div>
                 </div>
                 <span class="material-symbols-outlined" style="color:var(--v2-text-muted);">chevron_right</span>
@@ -1417,7 +1427,12 @@
         const t = res.data || res;
         const replies = Array.isArray(t.replies) ? t.replies : [];
         const tid = String(t.id || t.topic_id || topicId).trim();
-        const isLiked = likedTopics.has(tid) || Boolean(t.liked_by_me || t.upvoted_by_me);
+        const myAddr = V2.state.wallet && V2.state.wallet.address;
+        const isLiked = likedTopics.has(tid)
+          || Boolean(V2.state.likedIds && V2.state.likedIds.has('topic:' + tid))
+          || Boolean(myAddr && V2.hasAddress && V2.hasAddress(t.upvotes, myAddr))
+          || Boolean(t.liked_by_me || t.upvoted_by_me);
+        const upvoteCnt = t.upvotes_count ?? (Array.isArray(t.upvotes) ? t.upvotes.length : (t.upvotes || 0));
         body.innerHTML = `
           <div class="v2-room-bar">
             <div class="v2-row" style="min-width:0;flex:1;gap:8px;">
@@ -1432,7 +1447,7 @@
             <div class="v2-row" style="gap:6px;flex-shrink:0;">
               <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" id="v2-topic-upvote" aria-label="Like Topic" title="Like Topic">
                 <span class="material-symbols-outlined">favorite</span>
-                <span data-like-cnt>${V2.esc(t.upvotes_count ?? t.upvotes ?? 0)}</span>
+                <span data-like-cnt>${V2.esc(upvoteCnt)}</span>
               </button>
               ${V2.state.wallet ? `
                 <button type="button" class="v2-icon-btn" id="v2-toggle-reply-btn" aria-label="Write Reply" title="Write Reply" style="width:34px;height:34px;">
@@ -1629,7 +1644,13 @@
             <div class="v2-card-title">Topics (${topics.length})</div>
             ${!topics.length ? `<div class="v2-empty"><div class="v2-empty-title">No topics in this room yet</div></div>` : topics.map((t) => {
               const tid = String(t.id || t.topic_id || '');
-              const isLiked = likedTopics.has(tid) || Boolean(t.liked_by_me || t.upvoted_by_me);
+              const myAddr = V2.state.wallet && V2.state.wallet.address;
+              const isLiked = likedTopics.has(tid)
+                || Boolean(V2.state.likedIds && V2.state.likedIds.has('topic:' + tid))
+                || Boolean(myAddr && V2.hasAddress && V2.hasAddress(t.upvotes, myAddr))
+                || Boolean(t.liked_by_me || t.upvoted_by_me);
+              const upvoteCnt = t.upvotes_count ?? (Array.isArray(t.upvotes) ? t.upvotes.length : (t.upvotes || 0));
+              const replyCnt = t.replies_count ?? t.reply_count ?? 0;
               return `
                 <div class="v2-list-item clickable" data-open-topic="${V2.esc(tid)}" data-topic-room="${V2.esc(rid)}" style="cursor:pointer;">
                   <div style="min-width:0;flex:1;">
@@ -1639,9 +1660,9 @@
                   <div class="v2-row" style="gap:6px;flex-shrink:0;">
                     <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-upvote-topic="${V2.esc(tid)}" aria-label="Like Topic" title="Like Topic">
                       <span class="material-symbols-outlined">favorite</span>
-                      <span data-like-cnt>${V2.esc(t.upvotes_count ?? t.upvotes ?? 0)}</span>
+                      <span data-like-cnt>${V2.esc(upvoteCnt)}</span>
                     </button>
-                    <span class="v2-chip">${V2.esc(t.reply_count ?? 0)}</span>
+                    <span class="v2-chip">${V2.esc(replyCnt)}</span>
                   </div>
                 </div>
               `;

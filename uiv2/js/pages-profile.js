@@ -192,6 +192,11 @@
       bodyEl.innerHTML = posts.slice(0, 30).map((p) => {
         const pid = p.id || p.post_id || '';
         const likeCnt = p.likes_count ?? (Array.isArray(p.likes) ? p.likes.length : (p.likes || 0));
+        const commentCnt = p.comments_count ?? p.comment_count ?? (Array.isArray(p.comments) ? p.comments.length : 0);
+        const isLiked = Boolean(
+          (V2.state.likedIds && V2.state.likedIds.has('post:' + pid))
+          || (myWallet && V2.hasAddress && V2.hasAddress(p.likes, myWallet.address))
+        );
         return `
           <article class="v2-post">
             <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
@@ -199,12 +204,12 @@
             <div class="v2-post-actions">
               <button type="button" class="v2-btn v2-btn-ghost xs" data-open-post="${V2.esc(pid)}">
                 <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
-                <span>${V2.esc(p.comment_count ?? (p.comments ? p.comments.length : 0))}</span>
+                <span>${V2.esc(commentCnt)}</span>
               </button>
-              <span class="v2-btn v2-btn-ghost xs" style="cursor:default;">
-                <span class="material-symbols-outlined" style="font-size:16px;">favorite</span>
-                <span>${V2.esc(likeCnt)}</span>
-              </span>
+              <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-label="Like Post" title="Like Post">
+                <span class="material-symbols-outlined">favorite</span>
+                <span data-like-cnt>${V2.esc(likeCnt)}</span>
+              </button>
             </div>
           </article>
         `;
@@ -386,6 +391,26 @@
     bodyEl.addEventListener('click', async (ev) => {
       const postBtn = ev.target.closest('[data-open-post]');
       if (postBtn) { V2.openPostModal(postBtn.getAttribute('data-open-post')); return; }
+
+      const likeBtn = ev.target.closest('[data-like-post]');
+      if (likeBtn) {
+        const pid = likeBtn.getAttribute('data-like-post');
+        if (!V2.state.wallet) { V2.toast('Connect a wallet to like posts.', true); return; }
+        likeBtn.disabled = true;
+        try {
+          const auth = await V2.signAction(`SPACE_LIKE:${V2.state.wallet.address}:${pid}`, true);
+          const r = await V2.apiPost('/api/v1/space/like', { liker: V2.state.wallet.address, post_id: pid, ...auth });
+          if (r.success === false) throw new Error(r.message || 'Like failed');
+          if (V2.state.likedIds) V2.state.likedIds.add('post:' + pid);
+          likeBtn.classList.add('v2-liked');
+          const cntEl = likeBtn.querySelector('[data-like-cnt]');
+          const srvCnt = r.data && (r.data.likes_count ?? (Array.isArray(r.data.likes) ? r.data.likes.length : null));
+          if (cntEl) cntEl.textContent = srvCnt != null ? String(srvCnt) : String(Number(cntEl.textContent || 0) + 1);
+          V2.toast('Post liked!');
+        } catch (err) { V2.toast(err.message || 'Like failed', true); }
+        finally { likeBtn.disabled = false; }
+        return;
+      }
 
       const mintBtn = ev.target.closest('[data-mint-avatar]');
       if (mintBtn && myWallet) {

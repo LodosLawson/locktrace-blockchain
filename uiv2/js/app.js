@@ -7,6 +7,18 @@
   'use strict';
 
   const V2 = global.LTv2;
+  V2.state.likedIds = V2.state.likedIds || new Set();
+
+  V2.hasAddress = function hasAddress(list, addr) {
+    if (!addr || !Array.isArray(list)) return false;
+    const target = String(addr).trim().toLowerCase();
+    return list.some((item) => {
+      const a = typeof item === 'string'
+        ? item
+        : (item && (item.address || item.wallet || item.liker || item.voter) || '');
+      return String(a).trim().toLowerCase() === target;
+    });
+  };
 
   const PAGE_TITLES = {
     home: 'Home',
@@ -404,12 +416,18 @@
         const comments = Array.isArray(p.comments) ? p.comments : [];
         const likers = Array.isArray(p.likers_details) ? p.likers_details : [];
         const w = V2.state.wallet;
+        const isLiked = Boolean(
+          V2.state.likedIds.has('post:' + postId)
+          || (w && (V2.hasAddress(likers, w.address) || V2.hasAddress(p.likes, w.address)))
+        );
+        const likeCount = likers.length || p.likes_count || (Array.isArray(p.likes) ? p.likes.length : 0);
+        const avBg = (p.author_avatar && p.author_avatar.bg_color) || 'var(--v2-surface-high)';
         modalBody().innerHTML = `
           <div class="v2-stack">
             <div class="v2-card compact v2-stack">
               <div class="v2-row between">
                 <button type="button" class="v2-row" data-open-profile="${V2.esc(p.author || p.address || '')}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;">
-                  <span class="v2-avatar" style="width:34px;height:34px;">
+                  <span class="v2-avatar" style="width:34px;height:34px;background:${V2.esc(avBg)};">
                     ${p.author_avatar && p.author_avatar.image_url ? `<img src="${V2.esc(p.author_avatar.image_url)}" alt="">` : `<span class="material-symbols-outlined">person</span>`}
                   </span>
                   <div>
@@ -417,9 +435,9 @@
                     <div style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
                   </div>
                 </button>
-                <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-modal-like-btn">
-                  <span class="material-symbols-outlined" style="font-size:15px;">favorite</span>
-                  <span>${V2.esc(likers.length || p.likes_count || (Array.isArray(p.likes) ? p.likes.length : 0))}</span>
+                <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" id="v2-modal-like-btn" aria-label="Like Post" title="Like Post">
+                  <span class="material-symbols-outlined">favorite</span>
+                  <span data-like-cnt>${V2.esc(likeCount)}</span>
                 </button>
               </div>
               <div class="v2-post-body">${V2.esc(p.content || p.text || '')}</div>
@@ -480,6 +498,8 @@
               const auth = await V2.signAction(`SPACE_LIKE:${V2.state.wallet.address}:${postId}`, true);
               const r = await V2.apiPost('/api/v1/space/like', { liker: V2.state.wallet.address, post_id: postId, ...auth });
               if (r.success === false) throw new Error(r.message || 'Like failed');
+              V2.state.likedIds.add('post:' + postId);
+              likeBtn.classList.add('v2-liked');
               V2.toast('Post liked!');
               await renderPostDetail();
             } catch (err) { V2.toast(err.message || 'Like failed', true); }
