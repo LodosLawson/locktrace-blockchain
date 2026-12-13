@@ -335,6 +335,7 @@
 
     V2.loadWallets();
     V2.syncWalletChrome();
+    V2.startNetworkHeartbeat();
 
     // Wire fixed shell buttons
     const sidebarWalletBtn = document.getElementById('v2-sidebar-wallet-btn');

@@ -1,6 +1,6 @@
 /* ==========================================================================
-   LockTrace UI v2 — Live API Client, Wallet Session & Utilities
-   Zero Mock Data: Every call hits real on-chain /api/v1/* endpoints.
+   LockTrace UI v2 — Optimized Live Network Client, Caching & Wallet Sync
+   Zero Mock Data: 100% live /api/v1/* data with SWR cache + heartbeat.
    ========================================================================== */
 
 (function (global) {
@@ -12,10 +12,40 @@
     page: 'wallet',
     stats: null,
     priceUsd: null,
-    wallet: null,       // { address, public_key, private_key?, mnemonic?, label?, primary_bns? }
+    netOnline: false,
+    netHeight: null,
+    wallet: null,
     wallets: [],
     balance: null,
     deferredInstallPrompt: null
+  };
+
+  /* ── In-Memory SWR Cache & In-Flight Request Deduplication ── */
+  const _cache = new Map();     // key -> { ts, data }
+  const _inflight = new Map();  // key -> Promise
+
+  V2.clearCache = function clearCache(prefix = '') {
+    if (!prefix) {
+      _cache.clear();
+      return;
+    }
+    for (const k of _cache.keys()) {
+      if (k.startsWith(prefix)) _cache.delete(k);
+    }
+  };
+
+  /* ── Resolve Custom RPC Base if configured in Pro Mode ── */
+  V2.getApiBase = function getApiBase() {
+    try {
+      const raw = localStorage.getItem('locktrace_rpc_settings_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.customEnabled && parsed.url && /^https?:\/\//i.test(parsed.url)) {
+          return String(parsed.url).replace(/\/+$/, '');
+        }
+      }
+    } catch (_e) { /* ignore */ }
+    return '';
   };
 
   /* ── Safe HTML Escaping ── */
@@ -26,6 +56,18 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  };
+
+  /* ── Smart Payload Unwrapper for LockTrace { success, data: { <key>: [...] } } ── */
+  V2.unwrapList = function unwrapList(res, key) {
+    if (!res) return [];
+    if (Array.isArray(res)) return res;
+    if (res.data) {
+      if (Array.isArray(res.data)) return res.data;
+      if (key && Array.isArray(res.data[key])) return res.data[key];
+    }
+    if (key && Array.isArray(res[key])) return res[key];
+    return [];
   };
 
   /* ── Formatters ── */
@@ -49,6 +91,7 @@
   V2.fmtUsd = function fmtUsd(bctAmount) {
     if (!V2.state.priceUsd || !Number.isFinite(Number(bctAmount))) return '';
     const usd = Number(bctAmount) * Number(V2.state.priceUsd);
+    if (usd > 0 && usd < 0.01) return '$' + usd.toFixed(4);
     return '$' + usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
@@ -66,6 +109,11 @@
     if (diff < 3600) return Math.floor(diff / 60) + ' dk önce';
     if (diff < 86400) return Math.floor(diff / 3600) + ' sa önce';
     return Math.floor(diff / 86400) + ' gün önce';
+  };
+
+  /* ── Skeleton Loader HTML ── */
+  V2.skeletonRows = function skeletonRows(count = 4) {
+    return Array.from({ length: count }, () => '<div class="v2-skel"></div>').join('');
   };
 
   /* ── Toast & Clipboard ── */
@@ -88,7 +136,7 @@
       el.style.opacity = '0';
       el.style.transition = 'opacity 200ms ease';
       setTimeout(() => el.remove(), 220);
-    }, 3200);
+    }, 3000);
   };
 
   V2.copyText = async function copyText(text, label = 'Kopyalandı') {
@@ -100,22 +148,52 @@
     }
   };
 
-  /* ── Live API Helpers ── */
-  V2.apiGet = async function apiGet(path) {
-    const res = await fetch(path, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      cache: 'no-store'
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok && data.success !== false) {
-      throw new Error(data.message || data.error || ('HTTP ' + res.status));
+  /* ── Optimized Live API Helpers (Deduplicated + TTL Cache + Timeout) ── */
+  V2.apiGet = async function apiGet(path, opts = {}) {
+    const ttl = typeof opts.ttl === 'number' ? opts.ttl : 12000;
+    const force = Boolean(opts.force);
+    const url = V2.getApiBase() + path;
+
+    if (!force && ttl > 0 && _cache.has(url)) {
+      const hit = _cache.get(url);
+      if (Date.now() - hit.ts < ttl) {
+        return hit.data;
+      }
     }
-    return data;
+
+    if (!force && _inflight.has(url)) {
+      return _inflight.get(url);
+    }
+
+    const reqPromise = (async () => {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), opts.timeout || 15000) : null;
+      try {
+        const res = await fetch(url, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          cache: 'no-store',
+          signal: ctrl ? ctrl.signal : undefined
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok && data.success !== false) {
+          throw new Error(data.message || data.error || ('HTTP ' + res.status));
+        }
+        if (ttl > 0) _cache.set(url, { ts: Date.now(), data });
+        return data;
+      } finally {
+        if (timer) clearTimeout(timer);
+        _inflight.delete(url);
+      }
+    })();
+
+    _inflight.set(url, reqPromise);
+    return reqPromise;
   };
 
   V2.apiPost = async function apiPost(path, payload) {
-    const res = await fetch(path, {
+    const url = V2.getApiBase() + path;
+    const res = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -127,10 +205,13 @@
     if (!res.ok && data.success !== false) {
       throw new Error(data.message || data.error || ('HTTP ' + res.status));
     }
+    V2.clearCache();
     return data;
   };
 
-  /* ── Wallet Storage Compatibility (Reads Classic LockTrace Vault + v2 List) ── */
+  /* ── Wallet Storage Compatibility (Exact Pro Mode Keys + v2 List) ── */
+  const PRO_ACTIVE_KEY = 'locktrace_active_wallet_v2';
+  const PRO_VAULT_KEY = 'locktrace_saved_wallets_v1';
   const V2_WALLETS_KEY = 'locktrace_uiv2_wallets_v1';
   const V2_ACTIVE_KEY = 'locktrace_uiv2_active_v1';
 
@@ -147,18 +228,24 @@
         private_key: w.private_key || existing.private_key || '',
         mnemonic: w.mnemonic || existing.mnemonic || '',
         label: w.label || w.name || existing.label || '',
-        primary_bns: w.primary_bns || existing.primary_bns || ''
+        primary_bns: w.primary_bns || existing.primary_bns || '',
+        vaultEncrypted: Boolean(w.vaultEncrypted || existing.vaultEncrypted)
       });
     };
 
-    // 1. Read classic LockTrace localStorage keys if present
-    ['locktrace_wallet_v1', 'bct_wallet', 'locktrace_active_wallet'].forEach((k) => {
+    let proActiveAddr = '';
+    [PRO_ACTIVE_KEY, 'locktrace_wallet_v1', 'bct_wallet'].forEach((k) => {
       try {
         const raw = localStorage.getItem(k);
-        if (raw) addWallet(JSON.parse(raw));
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          addWallet(parsed);
+          if (k === PRO_ACTIVE_KEY && parsed && parsed.address) proActiveAddr = String(parsed.address).trim();
+        }
       } catch (_e) { /* ignore */ }
     });
-    ['locktrace_wallets_vault_v1', 'locktrace_wallets_v1', V2_WALLETS_KEY].forEach((k) => {
+
+    [PRO_VAULT_KEY, 'locktrace_wallets_vault_v1', V2_WALLETS_KEY].forEach((k) => {
       try {
         const raw = localStorage.getItem(k);
         const arr = raw ? JSON.parse(raw) : [];
@@ -167,9 +254,10 @@
     });
 
     V2.state.wallets = Array.from(map.values());
-    const savedActive = localStorage.getItem(V2_ACTIVE_KEY);
+    const savedActive = localStorage.getItem(V2_ACTIVE_KEY) || proActiveAddr;
     V2.state.wallet =
       V2.state.wallets.find((w) => w.address === savedActive) ||
+      V2.state.wallets.find((w) => w.address === proActiveAddr) ||
       V2.state.wallets[0] ||
       null;
   };
@@ -220,30 +308,57 @@
     if (typeof V2.syncWalletChrome === 'function') V2.syncWalletChrome();
   };
 
-  /* ── Shared Live Stats & Price Refresh ── */
-  V2.refreshNetwork = async function refreshNetwork() {
+  /* ── Live Network Sync & Heartbeat ── */
+  V2.syncNetworkBadge = function syncNetworkBadge() {
+    const pill = document.getElementById('v2-net-pill');
+    const mobDot = document.getElementById('v2-mobile-net-dot');
+    const online = V2.state.netOnline;
+    const h = V2.state.netHeight;
+    if (pill) {
+      pill.className = 'v2-net-pill ' + (online ? 'online' : 'offline');
+      pill.textContent = online
+        ? ('Mainnet · #' + (h != null ? V2.fmtNum(h, 0) : '—'))
+        : 'Ağa bağlanıyor…';
+    }
+    if (mobDot) {
+      mobDot.className = 'v2-wallet-dot ' + (online ? '' : 'offline');
+      mobDot.title = online ? ('Mainnet #' + h) : 'Bağlantı bekleniyor';
+    }
+  };
+
+  V2.refreshNetwork = async function refreshNetwork(force = false) {
     try {
       const [statsRes, priceRes] = await Promise.all([
-        V2.apiGet('/api/v1/stats').catch(() => null),
-        V2.apiGet('/api/v1/market/price').catch(() => null)
+        V2.apiGet('/api/v1/stats', { ttl: 10000, force }).catch(() => null),
+        V2.apiGet('/api/v1/market/price', { ttl: 20000, force }).catch(() => null)
       ]);
-      if (statsRes && statsRes.data) V2.state.stats = statsRes.data;
-      else if (statsRes && typeof statsRes.blocks !== 'undefined') V2.state.stats = statsRes;
+      const st = statsRes && (statsRes.data || statsRes);
+      if (st && typeof st.total_blocks !== 'undefined') {
+        V2.state.stats = st;
+        V2.state.netOnline = true;
+        V2.state.netHeight = st.total_blocks;
+      } else {
+        V2.state.netOnline = false;
+      }
 
       const p = priceRes && (priceRes.data || priceRes);
       if (p && (p.price_usd || p.usd || p.price)) {
         V2.state.priceUsd = Number(p.price_usd || p.usd || p.price);
       }
-    } catch (_e) { /* silent */ }
+    } catch (_e) {
+      V2.state.netOnline = false;
+    }
+    V2.syncNetworkBadge();
+    return V2.state.stats;
   };
 
-  V2.refreshBalance = async function refreshBalance() {
+  V2.refreshBalance = async function refreshBalance(force = false) {
     if (!V2.state.wallet || !V2.state.wallet.address) {
       V2.state.balance = null;
       return null;
     }
     try {
-      const res = await V2.apiGet('/api/v1/balance/' + encodeURIComponent(V2.state.wallet.address));
+      const res = await V2.apiGet('/api/v1/balance/' + encodeURIComponent(V2.state.wallet.address), { ttl: 8000, force });
       const d = res.data || res;
       V2.state.balance = Number(d.balance ?? d.available ?? 0);
       if (d.primary_bns && V2.state.wallet) {
@@ -254,5 +369,18 @@
     } catch (_e) {
       return null;
     }
+  };
+
+  /* ── Battery-Friendly Live Polling (Only when tab is visible) ── */
+  let _pollTimer = null;
+  V2.startNetworkHeartbeat = function startNetworkHeartbeat() {
+    if (_pollTimer) return;
+    V2.refreshNetwork(true);
+    if (V2.state.wallet) V2.refreshBalance(true);
+    _pollTimer = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      V2.refreshNetwork(true);
+      if (V2.state.wallet) V2.refreshBalance(true);
+    }, 20000);
   };
 })(window);

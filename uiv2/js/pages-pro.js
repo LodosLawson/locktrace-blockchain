@@ -75,7 +75,7 @@
 
     try {
       const res = await V2.apiGet('/api/v1/bns/names');
-      const names = Array.isArray(res.data) ? res.data : (res.names || []);
+      const names = V2.unwrapList(res, 'names');
       countEl.textContent = names.length + ' isim';
       if (!names.length) {
         listEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">alternate_email</span><div class="v2-empty-title">Henüz kayıtlı BNS ismi yok</div></div>`;
@@ -175,9 +175,10 @@
 
     const loadBlocks = async () => {
       titleEl.textContent = 'Son Bloklar';
+      listEl.innerHTML = V2.skeletonRows(5);
       try {
         const res = await V2.apiGet('/api/v1/blocks/latest?limit=15');
-        const blocks = Array.isArray(res.data) ? res.data : (res.blocks || []);
+        const blocks = V2.unwrapList(res, 'blocks');
         if (!blocks.length) {
           listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-title">Blok verisi yok</div></div>`;
           return;
@@ -188,7 +189,7 @@
               <span class="v2-chip ok mono">#${V2.esc(b.index ?? b.height ?? 0)}</span>
               <div>
                 <div class="mono" style="font-size:13px;font-weight:600;">${V2.esc(V2.shortAddr(b.hash, 12, 10))}</div>
-                <div style="font-size:12px;color:var(--v2-text-muted);">${V2.esc((b.transactions || []).length)} işlem · ${V2.esc(V2.timeAgo(b.timestamp))}</div>
+                <div style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(b.transaction_count ?? (b.transactions || []).length)} işlem · ${V2.esc(V2.timeAgo(b.timestamp))}</div>
               </div>
             </div>
             <span class="mono" style="font-size:12px;color:var(--v2-text-secondary);">${V2.esc(V2.shortAddr(b.miner || b.validator || ''))}</span>
@@ -201,9 +202,10 @@
 
     const loadTxs = async () => {
       titleEl.textContent = 'Son İşlemler';
+      listEl.innerHTML = V2.skeletonRows(5);
       try {
         const res = await V2.apiGet('/api/v1/transactions/latest?limit=20');
-        const txs = Array.isArray(res.data) ? res.data : (res.transactions || []);
+        const txs = V2.unwrapList(res, 'transactions');
         if (!txs.length) {
           listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-title">İşlem bulunamadı</div></div>`;
           return;
@@ -224,9 +226,10 @@
 
     const loadHolders = async () => {
       titleEl.textContent = 'En Büyük Cüzdanlar';
+      listEl.innerHTML = V2.skeletonRows(5);
       try {
         const res = await V2.apiGet('/api/v1/explorer/holders?limit=20');
-        const holders = Array.isArray(res.data) ? res.data : (res.holders || []);
+        const holders = V2.unwrapList(res, 'holders');
         if (!holders.length) {
           listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-title">Veri yok</div></div>`;
           return;
@@ -301,21 +304,21 @@
       V2.apiGet('/api/v1/staking/participants').catch(() => null)
     ]);
 
-    const nodes = (nodesRes && (Array.isArray(nodesRes.data) ? nodesRes.data : nodesRes.nodes)) || [];
+    const nodes = V2.unwrapList(nodesRes, 'nodes');
     container.querySelector('#v2-nodes-count').textContent = nodes.length + ' düğüm';
     container.querySelector('#v2-nodes-list').innerHTML = !nodes.length
       ? `<div class="v2-empty"><span class="material-symbols-outlined">dns</span><div class="v2-empty-title">Kayıtlı aktif düğüm yok</div></div>`
       : nodes.slice(0, 15).map((n) => `
           <div class="v2-list-item">
             <div>
-              <div class="mono" style="font-weight:600;font-size:13px;">${V2.esc(n.node_id || n.name || V2.shortAddr(n.wallet_address || n.address))}</div>
-              <div style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(n.role || 'NODE')} · ${V2.esc(n.version || '')}</div>
+              <div style="font-weight:600;font-size:13px;">${V2.esc(n.name || n.node_id || V2.shortAddr(n.wallet_address || n.address))}</div>
+              <div style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(n.location || n.role || 'NODE')} · v${V2.esc(n.version || '')} · #${V2.esc(n.block_height ?? '—')}</div>
             </div>
-            <span class="v2-chip ok">${V2.esc(n.status || 'Çevrimiçi')}</span>
+            <span class="v2-chip ${n.status === 'online' ? 'ok' : ''}">${V2.esc(n.status === 'online' ? 'Çevrimiçi' : (n.status || 'Pasif'))}</span>
           </div>
         `).join('');
 
-    const stakes = (stakesRes && (Array.isArray(stakesRes.data) ? stakesRes.data : stakesRes.participants)) || [];
+    const stakes = V2.unwrapList(stakesRes, 'stakers');
     container.querySelector('#v2-stakes-count').textContent = stakes.length + ' katılımcı';
     container.querySelector('#v2-stakes-list').innerHTML = !stakes.length
       ? `<div class="v2-empty"><span class="material-symbols-outlined">verified_user</span><div class="v2-empty-title">Aktif stake kaydı yok</div></div>`
@@ -323,9 +326,9 @@
           <div class="v2-list-item">
             <div>
               <div class="mono" style="font-weight:600;font-size:13px;">${V2.esc(V2.shortAddr(s.address || s.wallet_address))}</div>
-              <div style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(s.role || s.tier || 'Validator')}</div>
+              <div style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(s.role || (s.is_active_validator ? 'Aktif Validator' : 'Stake Katılımcısı'))}</div>
             </div>
-            <span class="mono" style="font-weight:600;color:var(--v2-primary);">${V2.esc(V2.fmtBct(s.amount || s.staked_amount || 0))}</span>
+            <span class="mono" style="font-weight:600;color:var(--v2-primary);">${V2.esc(V2.fmtBct(s.staked_amount ?? s.amount ?? 0))}</span>
           </div>
         `).join('');
   };
@@ -359,28 +362,37 @@
     try {
       const res = await V2.apiGet('/api/v1/bridge/config');
       const d = res.data || res;
+      const feeText = d.fee_rate != null
+        ? ('%' + (Number(d.fee_rate) * 100).toFixed(2).replace(/\.00$/, ''))
+        : (d.fee_percent != null ? '%' + d.fee_percent : V2.fmtBct(d.fee ?? 0));
+      const vaultAddr = d.bridge_vault_address || d.vault_address || '';
+      const isOp = d.operational !== false && d.enabled !== false;
       cfgEl.innerHTML = `
         <div class="v2-row between wrap">
-          <span class="v2-chip ok">1 BCT = 1 wBCT (Base)</span>
-          <span class="v2-chip info">${d.enabled === false ? 'Bakımda' : 'Aktif'}</span>
+          <span class="v2-chip ok">${V2.esc(d.conversion_ratio || '1 BCT = 1 wBCT (Base)')}</span>
+          <span class="v2-chip ${isOp ? 'ok' : 'warn'}">${isOp ? 'Aktif' : 'Bakımda'}</span>
         </div>
-        <div class="v2-grid-2" style="margin-top:6px;">
+        <div class="v2-grid-3" style="margin-top:6px;">
           <div class="v2-stat">
-            <span class="v2-stat-lbl">Minimum Tutar</span>
-            <span class="v2-stat-val mono">${V2.esc(V2.fmtBct(d.min_amount ?? 1))}</span>
+            <span class="v2-stat-lbl">Minimum / Maksimum</span>
+            <span class="v2-stat-val mono" style="font-size:17px;">${V2.esc(d.min_amount ?? 15)} – ${V2.esc(d.max_amount ?? 50)} BCT</span>
           </div>
           <div class="v2-stat">
             <span class="v2-stat-lbl">Köprü Ücreti</span>
-            <span class="v2-stat-val mono">${V2.esc(d.fee_percent != null ? '%' + d.fee_percent : V2.fmtBct(d.fee ?? 0))}</span>
+            <span class="v2-stat-val mono" style="font-size:17px;">${V2.esc(feeText)}</span>
+          </div>
+          <div class="v2-stat">
+            <span class="v2-stat-lbl">Base Relayer Gazı</span>
+            <span class="v2-stat-val mono" style="font-size:17px;">${V2.esc(d.relayer?.balance_formatted || '—')}</span>
           </div>
         </div>
-        ${d.vault_address ? `
+        ${vaultAddr ? `
           <div class="v2-list-item">
             <div style="min-width:0;">
               <div style="font-size:12px;color:var(--v2-text-muted);">Köprü Kasası (Vault)</div>
-              <div class="mono" style="font-size:12px;word-break:break-all;">${V2.esc(d.vault_address)}</div>
+              <div class="mono" style="font-size:12px;word-break:break-all;">${V2.esc(vaultAddr)}</div>
             </div>
-            <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(d.vault_address)}">Kopyala</button>
+            <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(vaultAddr)}">Kopyala</button>
           </div>
         ` : ''}
       `;
@@ -436,7 +448,7 @@
     const box = container.querySelector('#v2-sysw-list');
     try {
       const res = await V2.apiGet('/api/v1/market/bot-wallets');
-      const bots = Array.isArray(res.data) ? res.data : (res.wallets || res.bot_wallets || []);
+      const bots = V2.unwrapList(res, 'wallets');
       if (!bots.length) {
         box.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">account_balance</span><div class="v2-empty-title">Listelenecek sistem cüzdanı bulunamadı</div></div>`;
         return;

@@ -73,7 +73,7 @@
           <button type="button" class="v2-btn v2-btn-ghost xs" data-nav="explorer">Tümünü Gör</button>
         </div>
         <div class="v2-stack" id="v2-home-txs">
-          <div class="v2-empty"><div class="v2-empty-desc">Canlı işlemler yükleniyor...</div></div>
+          ${V2.skeletonRows(4)}
         </div>
       </section>
     `;
@@ -137,7 +137,7 @@
     const txBox = container.querySelector('#v2-home-txs');
     try {
       const res = await V2.apiGet('/api/v1/transactions/latest?limit=5');
-      const list = Array.isArray(res.data) ? res.data : (res.transactions || []);
+      const list = V2.unwrapList(res, 'transactions');
       if (!list.length) {
         txBox.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">receipt_long</span><div class="v2-empty-title">Henüz işlem yok</div><div class="v2-empty-desc">Ağda yeni işlemler onaylandıkça burada canlı olarak görünür.</div></div>`;
       } else {
@@ -235,8 +235,8 @@
       const txEl = container.querySelector('#v2-w-txs');
       if (!txEl) return;
       try {
-        const res = await V2.apiGet('/api/v1/transactions/' + encodeURIComponent(w.address));
-        const list = Array.isArray(res.data) ? res.data : (res.transactions || []);
+        const res = await V2.apiGet('/api/v1/transactions/' + encodeURIComponent(w.address), { force: true });
+        const list = V2.unwrapList(res, 'transactions');
         if (!list.length) {
           txEl.innerHTML = `
             <div class="v2-empty">
@@ -569,11 +569,11 @@
     const contentEl = container.querySelector('#v2-space-content');
 
     const loadFeed = async (tagFilter = '') => {
-      contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Gönderiler yükleniyor...</div></div>`;
+      contentEl.innerHTML = V2.skeletonRows(4);
       try {
         const q = tagFilter ? ('?tag=' + encodeURIComponent(tagFilter)) : '';
         const res = await V2.apiGet('/api/v1/space/feed' + q);
-        const posts = Array.isArray(res.data) ? res.data : (res.posts || []);
+        const posts = V2.unwrapList(res, 'posts');
         if (!posts.length) {
           contentEl.innerHTML = `
             <div class="v2-empty">
@@ -588,8 +588,9 @@
           const author = p.author_bns || p.author_name || V2.shortAddr(p.author || p.address);
           const pid = p.id || p.post_id || '';
           const authorAddr = p.author || p.address || '';
-          const avatarHtml = p.avatar_url
-            ? `<img src="${V2.esc(p.avatar_url)}" alt="">`
+          const avUrl = p.avatar_url || (p.author_avatar && p.author_avatar.image_url) || '';
+          const avatarHtml = avUrl
+            ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">`
             : `<span>${V2.esc(String(author).slice(0, 2).toUpperCase())}</span>`;
           return `
             <article class="v2-post">
@@ -624,7 +625,7 @@
     const loadTags = async () => {
       try {
         const res = await V2.apiGet('/api/v1/space/trending_tags');
-        const tags = Array.isArray(res.data) ? res.data : (res.tags || []);
+        const tags = V2.unwrapList(res, 'tags');
         if (!tags.length) {
           contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">tag</span><div class="v2-empty-title">Henüz trend etiket yok</div></div>`;
           return;
@@ -651,7 +652,7 @@
       }
       try {
         const res = await V2.apiGet('/api/v1/rooms/notifications/' + encodeURIComponent(w.address));
-        const items = Array.isArray(res.data) ? res.data : (res.notifications || []);
+        const items = V2.unwrapList(res, 'notifications');
         if (!items.length) {
           contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">notifications_none</span><div class="v2-empty-title">Yeni bildirim yok</div><div class="v2-empty-desc">Bahsedilmeler, yanıtlar ve etkileşimler burada görünür.</div></div>`;
           return;
@@ -749,28 +750,32 @@
     const body = container.querySelector('#v2-rooms-body');
 
     const loadRoomList = async () => {
+      body.innerHTML = V2.skeletonRows(4);
       try {
         const res = await V2.apiGet('/api/v1/rooms');
-        const rooms = Array.isArray(res.data) ? res.data : (res.rooms || []);
+        const rooms = V2.unwrapList(res, 'rooms');
         if (!rooms.length) {
           body.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">Henüz oda bulunmuyor</div><div class="v2-empty-desc">Yeni topluluk odaları açıldığında burada sade kartlar halinde görünür.</div></div>`;
           return;
         }
-        body.innerHTML = `<div class="v2-grid-2">${rooms.map((r) => `
+        body.innerHTML = `<div class="v2-grid-2">${rooms.map((r) => {
+          const avUrl = (r.avatar && r.avatar.image_url) || r.avatar_url || '';
+          return `
           <button type="button" class="v2-card clickable" data-room-id="${V2.esc(r.id || r.room_id)}" style="text-align:left;cursor:pointer;">
             <div class="v2-row between">
               <div class="v2-row">
-                <span class="v2-avatar">${r.avatar_url ? `<img src="${V2.esc(r.avatar_url)}" alt="">` : `<span class="material-symbols-outlined">tag</span>`}</span>
+                <span class="v2-avatar">${avUrl ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">` : `<span class="material-symbols-outlined">tag</span>`}</span>
                 <div>
                   <div style="font-weight:600;font-size:15px;">${V2.esc(r.name || r.title || 'Oda')}</div>
-                  <div style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(r.topic_count ?? 0)} konu</div>
+                  <div style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(r.topic_count ?? 0)} konu · ${V2.esc(V2.timeAgo(r.last_activity || r.created_at))}</div>
                 </div>
               </div>
               <span class="material-symbols-outlined" style="color:var(--v2-text-muted);">chevron_right</span>
             </div>
             ${r.description ? `<p style="margin:10px 0 0;font-size:13px;color:var(--v2-text-secondary);">${V2.esc(r.description)}</p>` : ''}
           </button>
-        `).join('')}</div>`;
+        `;
+        }).join('')}</div>`;
       } catch (_e) {
         body.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Odalar şu an alınamadı.</div></div>`;
       }

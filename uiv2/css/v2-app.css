@@ -678,7 +678,43 @@ html, body {
   border-radius: var(--v2-radius-lg);
   background: var(--v2-surface-container);
   border: 1px solid var(--v2-border-subtle);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
   transition: border-color var(--v2-ease-fast), background var(--v2-ease-fast);
+}
+
+/* ── Live Network Pill & Shimmer Skeleton ── */
+.v2-net-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--v2-radius-full);
+  background: var(--v2-surface-container);
+  border: 1px solid var(--v2-border);
+  font-family: var(--v2-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--v2-text-muted);
+}
+
+.v2-net-pill.online {
+  color: var(--v2-primary);
+  border-color: var(--v2-outline-variant);
+  background: var(--v2-primary-tint);
+}
+
+.v2-skel {
+  height: 58px;
+  border-radius: var(--v2-radius-lg);
+  background: linear-gradient(90deg, var(--v2-surface-container) 25%, var(--v2-surface-high) 50%, var(--v2-surface-container) 75%);
+  background-size: 200% 100%;
+  animation: v2-shimmer 1.3s ease-in-out infinite;
+}
+
+@keyframes v2-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
 
 .v2-list-item.clickable {
