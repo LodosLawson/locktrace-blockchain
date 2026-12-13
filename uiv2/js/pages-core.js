@@ -1454,6 +1454,20 @@
             </form>
           ` : ''}
 
+          ${V2.isGuestSharedLocked && V2.isGuestSharedLocked() ? `
+            <section class="v2-card hero v2-stack" style="text-align:center;align-items:center;">
+              <div class="v2-row" style="gap:6px;color:var(--v2-primary);font-weight:700;font-size:14px;">
+                <span class="material-symbols-outlined">install_mobile</span>
+                <span>Shared Post · Guest Preview</span>
+              </div>
+              <p class="v2-page-sub" style="margin:0;max-width:360px;">Install the LockTrace App (PWA) to like, comment, tip creators, and explore the full LockTrace Space &amp; Wallet.</p>
+              <button type="button" class="v2-btn v2-btn-primary sm" id="v2-pd-pwa-cta">
+                <span class="material-symbols-outlined">download</span>
+                <span>Install LockTrace App</span>
+              </button>
+            </section>
+          ` : ''}
+
           <section class="v2-card v2-stack">
             <div class="v2-card-title">Comments (${comments.length})</div>
             ${!comments.length
@@ -1472,9 +1486,16 @@
           </section>
         `;
 
+        const pwaCta = wrap.querySelector('#v2-pd-pwa-cta');
+        if (pwaCta) pwaCta.addEventListener('click', () => V2.openPwaGateModal());
+
         const lBtn = wrap.querySelector('#v2-pd-like-btn');
         if (lBtn) {
           lBtn.addEventListener('click', async () => {
+            if (V2.isGuestSharedLocked && V2.isGuestSharedLocked()) {
+              V2.openPwaGateModal('Install the LockTrace App (PWA) to like posts and earn rewards.');
+              return;
+            }
             if (!V2.state.wallet) { V2.toast('Connect a wallet to like posts.', true); return; }
             lBtn.disabled = true;
             try {

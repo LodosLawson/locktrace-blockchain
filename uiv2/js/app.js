@@ -9,6 +9,67 @@
   const V2 = global.LTv2;
   V2.state.likedIds = V2.state.likedIds || new Set();
 
+  V2.isStandalonePwa = function isStandalonePwa() {
+    try {
+      return Boolean(
+        (global.matchMedia && global.matchMedia('(display-mode: standalone)').matches)
+        || global.navigator.standalone === true
+      );
+    } catch (_e) { return false; }
+  };
+
+  V2.isGuestSharedLocked = function isGuestSharedLocked() {
+    return Boolean(V2.state.guestSharedEntry && !V2.state.wallet && !V2.isStandalonePwa());
+  };
+
+  V2.openPwaGateModal = function openPwaGateModal(reasonText) {
+    const canInstall = Boolean(V2.state.deferredInstallPrompt);
+    V2.openModal('Install LockTrace App', `
+      <div class="v2-stack" style="text-align:center;align-items:center;">
+        <span class="v2-avatar" style="width:56px;height:56px;background:var(--v2-primary-tint);color:var(--v2-primary);">
+          <span class="material-symbols-outlined" style="font-size:30px;">install_mobile</span>
+        </span>
+        <div style="font-size:17px;font-weight:700;letter-spacing:-0.02em;">Install LockTrace PWA to Explore More</div>
+        <p class="v2-page-sub" style="margin:0;max-width:340px;">
+          ${V2.esc(reasonText || 'You are viewing a shared post in Guest mode. Install the LockTrace PWA app to browse Space, follow creators, send tips, join Rooms, and manage your BCT wallet.')}
+        </p>
+
+        ${canInstall ? `
+          <button type="button" class="v2-btn v2-btn-primary block" id="v2-gate-install-btn">
+            <span class="material-symbols-outlined">download</span>
+            <span>Install LockTrace App</span>
+          </button>
+        ` : ''}
+
+        <div class="v2-card compact v2-stack" style="width:100%;text-align:left;gap:8px;">
+          <div style="font-weight:600;font-size:13px;">How to Install (10 Seconds)</div>
+          <div class="v2-row" style="align-items:flex-start;gap:8px;font-size:12.5px;color:var(--v2-text-secondary);">
+            <span class="material-symbols-outlined" style="font-size:18px;color:var(--v2-primary);flex-shrink:0;">ios_share</span>
+            <div><strong>iOS (Safari):</strong> Tap the <em>Share</em> icon at the bottom → select <strong>Add to Home Screen</strong>.</div>
+          </div>
+          <div class="v2-row" style="align-items:flex-start;gap:8px;font-size:12.5px;color:var(--v2-text-secondary);">
+            <span class="material-symbols-outlined" style="font-size:18px;color:var(--v2-primary);flex-shrink:0;">more_vert</span>
+            <div><strong>Android (Chrome):</strong> Tap the top-right menu → select <strong>Install App</strong> or <strong>Add to Home screen</strong>.</div>
+          </div>
+        </div>
+
+        <button type="button" class="v2-btn v2-btn-ghost sm" id="v2-gate-dismiss-btn">Continue Viewing This Post</button>
+      </div>
+    `);
+
+    const instBtn = document.getElementById('v2-gate-install-btn');
+    if (instBtn && V2.state.deferredInstallPrompt) {
+      instBtn.addEventListener('click', async () => {
+        V2.state.deferredInstallPrompt.prompt();
+        await V2.state.deferredInstallPrompt.userChoice;
+        V2.state.deferredInstallPrompt = null;
+        V2.closeModal();
+      });
+    }
+    const disBtn = document.getElementById('v2-gate-dismiss-btn');
+    if (disBtn) disBtn.addEventListener('click', V2.closeModal);
+  };
+
   V2.hasAddress = function hasAddress(list, addr) {
     if (!addr || !Array.isArray(list)) return false;
     const target = String(addr).trim().toLowerCase();
@@ -423,6 +484,7 @@
 
   /* ── Tip Creator Modal (Non-Custodial Signed BCT Transfer) ── */
   V2.openTipModal = function openTipModal(targetAddr, recipientLabel) {
+    if (V2.isGuestSharedLocked()) { V2.openPwaGateModal('Install the LockTrace App (PWA) to tip creators with BCT.'); return; }
     const w = V2.state.wallet;
     if (!w) { V2.toast('Connect a wallet to send a tip.', true); return; }
     const dest = V2.normalizeAddr(targetAddr);
@@ -607,6 +669,17 @@
 
   V2.navigate = async function navigate(pageId, opts = {}) {
     const target = V2.pages[pageId] ? pageId : 'wallet';
+
+    /* Guest Shared Post Gate: guests viewing a shared post must install the PWA to browse other pages */
+    if (V2.isGuestSharedLocked() && !opts._allowGuestInitial) {
+      const samePost = target === 'post' && opts && opts.postId && _currentOpts && opts.postId === _currentOpts.postId;
+      const sameRoom = target === 'rooms' && opts && opts.roomId && _currentOpts && opts.roomId === _currentOpts.roomId;
+      if (!samePost && !sameRoom) {
+        V2.openPwaGateModal('Install the LockTrace App (PWA) to explore other pages, profiles, and your BCT wallet.');
+        return;
+      }
+    }
+
     const prevPage = V2.state.page;
     const prevAddr = (_currentOpts && _currentOpts.address) || '';
     const nextAddr = (opts && opts.address) || '';
@@ -646,6 +719,8 @@
     const view = document.getElementById('v2-view');
     if (!view) return;
     window.scrollTo({ top: 0, behavior: 'instant' });
+    const mainEl = document.getElementById('v2-main');
+    if (mainEl) mainEl.scrollTop = 0;
     await V2.pages[target](view, opts);
   };
 
@@ -754,11 +829,17 @@
     if (sidebarWalletBtn) sidebarWalletBtn.addEventListener('click', V2.openWalletsModal);
 
     const mobileWalletBtn = document.getElementById('v2-mobile-wallet-btn');
-    if (mobileWalletBtn) mobileWalletBtn.addEventListener('click', V2.openWalletsModal);
+    if (mobileWalletBtn) {
+      mobileWalletBtn.addEventListener('click', () => {
+        if (V2.isGuestSharedLocked()) { V2.openPwaGateModal('Install the LockTrace App (PWA) to create or connect your BCT wallet.'); return; }
+        V2.openWalletsModal();
+      });
+    }
 
     const mobileNotifBtn = document.getElementById('v2-mobile-notif-btn');
     if (mobileNotifBtn) {
       mobileNotifBtn.addEventListener('click', async () => {
+        if (V2.isGuestSharedLocked()) { V2.openPwaGateModal('Install the LockTrace App (PWA) to receive real-time alerts.'); return; }
         const w = V2.state.wallet;
         if (!w) { V2.toast('Connect a wallet to view alerts.', true); return; }
         V2.openModal('Alerts', V2.skeletonRows(3));
@@ -887,7 +968,10 @@
     });
 
     const initial = parseHashRoute(global.location.hash);
-    V2.navigate(initial.page, initial.opts);
+    if ((initial.page === 'post' || (initial.page === 'rooms' && initial.opts.roomId)) && !V2.state.wallet && !V2.isStandalonePwa()) {
+      V2.state.guestSharedEntry = true;
+    }
+    V2.navigate(initial.page, { ...(initial.opts || {}), _allowGuestInitial: true });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
