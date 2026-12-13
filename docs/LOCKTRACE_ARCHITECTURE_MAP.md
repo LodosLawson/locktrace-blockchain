@@ -29,7 +29,7 @@ Bir kullanıcı arayüzden herhangi bir işlem (Örn: BCT Transferi, .bct Alan A
     ▼
 [P2P Dağıtım & Doğrulayıcı Ağı (node_runner.py)]
     │ 10. Yeni blok P2P eşlerine duyurulur, LockTraceNode eşleri bloğu bağımsız doğrular
-    │ 11. BFT Quorum eşiği (%30) sağlandığında blok kesinleşir (Finality)
+    │ 11. BFT Quorum eşiği (%66.7 / 2/3) sağlandığında blok kesinleşir (Finality)
     ▼
 [Bildirim Servisi (core/push_service.py)]
     │ 12. Alıcı cüzdana veya etiketlenen (#handle.bct) kişiye VAPID Web Push bildirimi yollanır
@@ -68,15 +68,15 @@ Sistemin en büyük ve en kritik modülüdür. Blok üretimi, madencilik, deflas
 3. **BNS (.bct Alan Adı Sistemi & Pazar Yeri):**
    - `register_bns_handle(handle, owner, signature)`: Yeni alan adı kaydı açar; ödenen tutarın **%80'ini Hazineye geri döndürür, %20'sini madencilere** verir.
    - `list_bns_for_sale(handle, price, seller_sig)`: Alan adını pazar yerinde sabit fiyata satışa çıkarır.
-   - `buy_bns_handle(handle, buyer, signature)`: Pazar yerinden alan adını satın alır (%2 protokol komisyonu).
+   - `buy_bns_handle(handle, buyer, signature)`: Pazar yerinden alan adını satın alır (%1 protokol komisyonu).
    - `create_bns_offer(handle, buyer, offer_amount, signature)`: Satışta olsun/olmasın isme **Non-Custodial Escrow teklifi** verir; para kilitlenir.
    - `accept_bns_offer(handle, offer_id, owner_sig)`: Teklifi kabul eder; kilitli para satıcıya, isim alıcıya geçer.
    - `cancel_bns_offer(handle, offer_id, buyer_sig)`: Teklifi iptal eder; kilitli BCT teklif sahibine anında iade edilir.
    - `get_bns_sales_history()` & `get_bns_analytics()`: Tüm el değiştirmelerin geçmiş kaydını ve fiyat grafiğini sunar.
 4. **BlocTag (Sosyal Ağ Modülü):**
-   - `create_space_post(author, content, signature)`: 0.05 BCT karşılığı kalıcı on-chain gönderi yazar.
-   - `like_space_post(post_id, sender_address, signature)`: 0.003 BCT'lik beğeninin **+0.002 BCT'sini içerik sahibine telif olarak öder**.
-   - `comment_space_post(post_id, author, text, signature)`: 0.02 BCT'lik yorumun **+0.005 BCT'sini içerik sahibine telif olarak aktarır**.
+   - `create_space_post(author, content, signature)`: 0.10 BCT karşılığı kalıcı on-chain gönderi yazar.
+   - `like_space_post(post_id, sender_address, signature)`: 0.01 BCT'lik beğeninin **+0.002 BCT'sini içerik sahibine telif olarak öder**.
+   - `comment_space_post(post_id, author, text, signature)`: 0.02 BCT'lik yorumun **+0.004 BCT'sini içerik sahibine telif olarak aktarır**.
    - `tip_space_author(post_id, sender, amount, signature)`: %0 komisyonla doğrudan bahşiş transferi yapar.
 
 ---
@@ -114,7 +114,7 @@ Blokzincir durumunu JSON dosyaları yerine atomik, yüksek hızlı SQLite Write-
 - `confirm_l1_lock(order_id)`: BCT'lerin `BCT_BRIDGE_VAULT` kasasına kilitlendiğini doğrular.
 
 #### Sınıf: `BridgeRelayer` (7/24 Arka Plan Servisi)
-- `process_pending_locks()`: Kilitlenen emirleri okur ve Base Mainnet üzerindeki `wBCT` ERC-20 kontratında (`0xA3C743...`) `mint()` işlemini çağırır.
+- `process_pending_locks()`: Kilitlenen emirleri okur ve Base Mainnet üzerindeki `WrappedBlocTag` ERC-20 kontratında (`0xCa6152...0EB28`) `mintFromBridge()` işlemini çağırır.
 - `process_pending_burns()`: Base üzerinde yakılan wBCT fişlerini doğrular ve L1 kasasından BCT'leri serbest bırakır (`unlock`).
 
 ---
@@ -151,4 +151,4 @@ Blokzincir durumunu JSON dosyaları yerine atomik, yüksek hızlı SQLite Write-
 - `__init__(port, miner_wallet, public_endpoint)`: Düğüm kimliğini ve RPC sunucusunu başlatır.
 - `_sync_chain()`: Ana ağdan (`locktrace.space`) yeni blokları indirir ve yerel SQLite'a işler.
 - `start_mining()`: Boş işlemcide PoW hash döngüsü çalıştırır; blok bulursa ana ağa duyurur.
-- `sign_quorum_block(block_hash)`: Yeni bloklar için BFT Quorum imzasını üretip ağa iletir (%30 ödül payı kazanır).
+- `sign_quorum_block(block_hash)`: Yeni bloklar için BFT Quorum imzasını üretip ağa iletir (%40 Aktif Doğrulayıcı Quorum ödül havuzundan pay kazanır).

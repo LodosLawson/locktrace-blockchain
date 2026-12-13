@@ -11,13 +11,13 @@
 
 ## 1. Executive Summary & Architecture
 
-LockTrace is an independent, non-custodial Layer-1 blockchain operating a hybrid consensus mechanism (70% CPU PoW Merkle + 30% Validator Quorum). Because LockTrace Layer-1 is an autonomous blockchain (similar to Bitcoin or Kaspa) with its own native cryptographic signature scheme, it connects to EVM decentralized finance (DeFi) via a **Decentralized Lock-and-Mint Cross-Chain Bridge**.
+LockTrace is an independent, non-custodial Layer-1 blockchain operating a tri-tier hybrid consensus mechanism (50% CPU/GPU PoW Merkle + 40% Active Validator Quorum + 10% Observer Staking Pool). Because LockTrace Layer-1 is an autonomous blockchain (similar to Bitcoin or Kaspa) with its own native cryptographic signature scheme, it connects to EVM decentralized finance (DeFi) via a **Decentralized Lock-and-Mint Cross-Chain Bridge**.
 
 ```
 +------------------------------------+           +------------------------------------+
 |       LockTrace Layer-1            |           |         Base Mainnet (EVM)         |
 |                                    |           |                                    |
-| [User Wallet]                      |           | [Uniswap v3 Pool: wBCT / USDT]     |
+| [User Wallet]                      |           | [Uniswap v4 Pool: wBCT / ETH-USDC] |
 |      |                             |           |                 ^                  |
 |      | (1) Lock BCT                |           |                 |                  |
 |      v                             |           |                 |                  |
@@ -32,7 +32,7 @@ LockTrace is an independent, non-custodial Layer-1 blockchain operating a hybrid
 
 ### Key Advantages:
 1. **Ultra-Low Gas Fees:** Base L2 transactions cost $< \$0.01$, ensuring maximum trading efficiency.
-2. **Deep Liquidity:** Instant integration with Uniswap v3, Aerodrome, and DEX aggregators.
+2. **Deep Liquidity:** Instant integration with Uniswap v4, Aerodrome, and DEX aggregators.
 3. **No Dilution:** Total circulating supply across L1 and EVM never exceeds the mathematical cap. Every `wBCT` in existence represents exactly one `BCT` locked in the Layer-1 Vault.
 
 ---
@@ -61,20 +61,20 @@ The active verified Base Mainnet smart contract is located at [`contracts/Wrappe
    - Click **Deploy** (Estimated Base network fee: $\approx \$0.05$).
 6. Save the deployed contract address (active Base Mainnet: `0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28`).
 
-#### Method B: Via Thirdweb CLI / Hardhat
+#### Method B: Via Hardhat / Foundry (CLI)
 ```bash
-npx thirdweb deploy -k YOUR_THIRDWEB_SECRET_KEY --network base
+forge create contracts/WrappedBlocTag.sol:WrappedBlocTag --rpc-url https://mainnet.base.org --constructor-args <INITIAL_RELAYER_ADDRESS>
 ```
 
 ---
 
-## 3. Creating the Liquidity Pool on Uniswap v3 (Base)
+## 3. Creating the Liquidity Pool on Uniswap v4 (Base)
 
-Once `WrappedBCT` is deployed, create the primary liquidity pool on Uniswap v3 to establish initial coin valuation and allow anyone worldwide to buy and sell.
+Once `WrappedBlocTag` is deployed, create the primary liquidity pool on Uniswap v4 to establish initial coin valuation and allow anyone worldwide to buy and sell.
 
 ### Step-by-Step Pool Creation:
 
-1. **Open Uniswap v3 on Base:**
+1. **Open Uniswap v4 on Base:**
    - URL: [https://app.uniswap.org/#/pool?chain=base](https://app.uniswap.org/#/pool?chain=base)
    - Ensure your wallet is switched to **Base Network**.
 
@@ -105,7 +105,7 @@ Once `WrappedBCT` is deployed, create the primary liquidity pool on Uniswap v3 t
 
 ## 4. Indexing on DexScreener & GeckoTerminal
 
-The moment the Uniswap v3 pool is created on Base, decentralized indexers automatically discover the pair:
+The moment the Uniswap v4 pool is created on Base, decentralized indexers automatically discover the pair:
 
 - **DexScreener:** `https://dexscreener.com/base/<YOUR_POOL_OR_TOKEN_ADDRESS>`
 - **GeckoTerminal:** `https://www.geckoterminal.com/base/pools/<YOUR_POOL_ADDRESS>`
@@ -140,7 +140,7 @@ To connect your deployed EVM contract with the LockTrace web application and bri
    sudo systemctl restart blockchaint.service
    ```
 
-The web interface will automatically display your verified contract address, link directly to your Uniswap v3 pool, and enable 1-click token addition to MetaMask.
+The web interface will automatically display your verified contract address, link directly to your Uniswap v4 pool, and enable 1-click token addition to MetaMask.
 
 ---
 
@@ -151,5 +151,5 @@ The web interface will automatically display your verified contract address, lin
 | **Double Minting** | `processedL1Transactions` mapping and M-of-N `requiredApprovals` quorum in `WrappedBlocTag.sol` prevent replay attacks; each L1 tx can only be minted once. |
 | **Fractional Reserve** | wBCT total supply can never exceed total BCT locked in `BCT_BRIDGE_VAULT_000000000000000000000000000000000`. |
 | **Unwrap Guarantee** | Anyone can burn wBCT at any time via `burnToBridge()` to unlock native BCT on Layer-1. |
-| **Slippage & MEV** | Uniswap v3 concentrated liquidity protects traders from front-running on Base L2. |
+| **Slippage & MEV** | Uniswap v4 concentrated liquidity protects traders from front-running on Base L2. |
 

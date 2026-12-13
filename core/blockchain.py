@@ -3,7 +3,7 @@ BlockChainT - Enterprise Grade Blockchain Core (Hardened & Transparent)
 ========================================================================
 Total Supply: 1 Trillion BCT
 Wallet Genesis Reward: 1.00 BCT
-Transaction Fee: 1% (Returned to Treasury Vault)
+Transaction Fee: 1% (50% Treasury Vault, 50% Block Reward Pool: 50% PoW / 40% Validators / 10% Observers)
 Atomic Persistence & On-Chain Ledger Verification
 """
 
@@ -95,7 +95,7 @@ except ImportError:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from config import Config
 
-PROTOCOL_VERSION = getattr(Config, "PROTOCOL_VERSION", "2.2.0")
+PROTOCOL_VERSION = getattr(Config, "PROTOCOL_VERSION", "2.36.0")
 
 FEE_PERCENT = 0.01                       # 1%
 MINER_FEE_SHARE = 0.50                   # 50% of the 1% fee allocated to block/validator reward pool
@@ -2591,7 +2591,7 @@ class Blockchain:
                 if normalize_bct_address(room.get("creator", "")) != clean_from:
                     return False, "Only the current room owner can propose transferring this room.", None
                 clean_aid = rid
-                asset_label = f"Oda: {room.get('name', rid)} ({rid})"
+                asset_label = f"Room: {room.get('name', rid)} ({rid})"
                 fee_bct = float(getattr(Config, "ROOM_TRANSFER_FEE", 0.50))
             elif atype == "post_royalty":
                 post = self.space_posts.get(clean_aid)
@@ -2608,7 +2608,7 @@ class Blockchain:
                 if recent_cnt >= POST_ROYALTY_MAX_PER_YEAR:
                     return False, f"Annual royalty transfer limit reached ({POST_ROYALTY_MAX_PER_YEAR}/{POST_ROYALTY_MAX_PER_YEAR} in the last 365 days).", None
                 snippet = str(post.get("content", "") or "").strip().replace("\n", " ")[:48]
-                asset_label = f"Paylaşım Telifi ({clean_aid[:12]}): {snippet}"
+                asset_label = f"Post Royalty ({clean_aid[:12]}): {snippet}"
                 fee_bct = POST_ROYALTY_TRANSFER_FEE
             elif atype == "post_royalty_all":
                 prev = self.get_bulk_royalty_transfer_preview(clean_from)
@@ -2616,7 +2616,7 @@ class Blockchain:
                 if elig_cnt <= 0:
                     return False, "You have no eligible Space posts available for bulk royalty transfer.", None
                 clean_aid = f"ALL:{clean_from}"
-                asset_label = f"Toplu Telif Devri ({elig_cnt} paylaşım)"
+                asset_label = f"Bulk Royalty Transfer ({elig_cnt} posts)"
                 fee_bct = POST_ROYALTY_BULK_FEE
 
             # Auto-cancel stale pending proposals whose from_address no longer owns the asset
@@ -2635,7 +2635,7 @@ class Blockchain:
                 for p in self.pending_asset_transfers.values()
             )
             if dup:
-                return False, "Bu varlık için zaten alıcı onayı bekleyen bir devir teklifi var.", None
+                return False, "A transfer proposal for this asset is already awaiting recipient approval.", None
 
             # Verify sender currently has enough balance (fee is charged ONLY when recipient accepts)
             sender_bal = self.verify_and_recalc_balance(clean_from)
@@ -2665,7 +2665,7 @@ class Blockchain:
             self._save_state()
 
             to_lbl = prop["to_bns"] or (clean_to[:10] + "...")
-            return True, f"Devir teklifi {to_lbl} alıcısına gönderildi! Alıcı onayladığında ({fee_bct:,.2f} BCT ücretle) zincire işlenecektir.", self._public_proposal_view(prop)
+            return True, f"Transfer proposal sent to {to_lbl}! It will be recorded on-chain ({fee_bct:,.2f} BCT fee) once accepted by the recipient.", self._public_proposal_view(prop)
 
     def get_pending_asset_transfers(self, address: str) -> dict:
         with self.lock:
@@ -2786,7 +2786,7 @@ class Blockchain:
             prop["recipient_signature"] = signature
             prop["tx_hash"] = (res or {}).get("tx_hash", "")
             self._save_state()
-            return True, f"Devir onaylandı ve zincire işlendi! {msg}", {
+            return True, f"Transfer approved and recorded on-chain! {msg}", {
                 "proposal": self._public_proposal_view(prop),
                 "execution": res,
             }
@@ -2822,7 +2822,7 @@ class Blockchain:
             prop["status"] = "rejected"
             prop["rejected_at"] = time.time()
             self._save_state()
-            return True, "Devir teklifi reddedildi. Herhangi bir ücret kesilmedi.", self._public_proposal_view(prop)
+            return True, "Transfer proposal rejected. No fee was charged.", self._public_proposal_view(prop)
 
     def cancel_asset_transfer(
         self,
@@ -2855,7 +2855,7 @@ class Blockchain:
             prop["status"] = "cancelled"
             prop["cancelled_at"] = time.time()
             self._save_state()
-            return True, "Devir teklifi iptal edildi.", self._public_proposal_view(prop)
+            return True, "Transfer proposal cancelled.", self._public_proposal_view(prop)
 
     @staticmethod
     def extract_space_entities(text: str) -> dict:
@@ -3364,7 +3364,7 @@ class Blockchain:
                 "status": "confirmed" if block else "mempool",
                 "new_balance": self.balances[clean_owner]
             }
-            return True, f"'{full_name}' successfully registered! 80% ({treasury_cut} BCT) returned to Treasury pool (Havuza Dönüş), 20% ({fee} BCT) returned to supply rewards.", res
+            return True, f"'{full_name}' successfully registered! 80% ({treasury_cut} BCT) returned to the Treasury pool, 20% ({fee} BCT) allocated to supply rewards.", res
 
     def bns_transfer(self, name: str, current_owner: str, to_address: str,
                      signature: str = "", public_key: str = "", signed_payload: str = "") -> Tuple[bool, str, Optional[dict]]:
@@ -4338,22 +4338,22 @@ class Blockchain:
             is_validator = self.is_active_validator(norm_target)
 
             if norm_target in self.slashed_validators:
-                tag = "İşaretli / Slashed Hesap (Kural İhlali)"
+                tag = "Slashed Account (Protocol Violation)"
                 tag_type = "slashed"
                 is_validator = False
                 val_stake = 0.0
                 is_slashed = True
-                slashed_note = "Bu hesap geçmişte protokol kurallarını ihlal ettiği (çift çekim / yetkisiz blok üretimi) için sistem tarafından işaretlenmiştir. Doğrulayıcı (validator) hakları kalıcı olarak iptal edilmiştir. Hesap bakiyesi dondurulmamıştır ve standart transfer yapabilir."
+                slashed_note = "This account was flagged by the protocol for violating consensus rules (equivocation / unauthorized block production). Validator privileges are permanently revoked. Liquid balance is not frozen and standard transfers remain enabled."
             elif any(target_address.lower() == addr.lower() for addr in LOST_KEY_TEST_WALLETS):
-                tag = "Geliştirici Doğruladı: Private Key Kayıp (Özel Test Adresi)"
+                tag = "Developer Verified: Lost Private Key (Test Address)"
                 tag_type = "lost_key_burn"
                 is_lost_key_burn = True
-                lost_key_note = "Geliştirici doğruladı: Private key kayıp özel test adresidir (Dolaşım dışı / Fiili Yakım / Kilitli)"
+                lost_key_note = "Developer verified: Test address with permanently lost private key (Out of circulation / Effective Burn / Locked)."
             elif target_address == BURN_ADDRESS:
-                tag = "Protokol Yakım Adresi (Kalıcı / Private Key Bulunmaz)"
+                tag = "Protocol Burn Address (Permanent / No Private Key)"
                 tag_type = "burn"
                 is_lost_key_burn = True
-                lost_key_note = "Kalıcı matematiksel sıfır adresidir. Buraya gönderilen coinler geri alınamaz ve dolaşımdan kalıcı olarak silinir."
+                lost_key_note = "Permanent mathematical zero address. Coins sent here are irrecoverable and permanently removed from circulation."
             elif target_address == TREASURY_ADDRESS:
                 tag = "Genesis Treasury (Escrowed)"
                 tag_type = "treasury"
@@ -4571,7 +4571,7 @@ class Blockchain:
                 masked_ep = "P2P Mesh Private"
                 if "local-only" in raw_ep or "127.0.0.1" in raw_ep or "localhost" in raw_ep:
                     port_str = raw_ep.split(":")[-1] if ":" in raw_ep else "5050"
-                    masked_ep = f"Yerel Düğüm (Port {port_str})"
+                    masked_ep = f"Local Node (Port {port_str})"
                 elif raw_ep.startswith("http"):
                     # Mask IP for security / anti-DDoS
                     cleaned = raw_ep.replace("http://", "").replace("https://", "")
@@ -4595,16 +4595,16 @@ class Blockchain:
                     "last_seen_seconds_ago": last_seen_sec,
                     "is_online": last_seen_sec <= 90,
                     "hashrate_hs": matched_node.get("hashrate_hs", 0.0),
-                    "version": matched_node.get("version", "2.2.0"),
+                    "version": matched_node.get("version", PROTOCOL_VERSION),
                     "auth_verified": bool(matched_node.get("auth_verified"))
                 }
 
             # Calculate dynamic staking yield (APR) based on 20s block time
             active_vals_list = self.get_eligible_validators(exclude_miner="", block_index=len(self.chain), now=now)
             active_validators_count = len(active_vals_list)
-            # Daily validator pool: 4320 blocks/day * 0.015 BCT = 64.8 BCT/day
-            daily_val_pool = 64.8
-            yearly_val_pool = 23652.0
+            # Daily validator pool (40% Quorum Pool): 4320 blocks/day * 0.05 BCT * 0.40 = 86.4 BCT/day
+            daily_val_pool = round(4320 * BLOCK_REWARD * VALIDATOR_POOL_SHARE, 4)
+            yearly_val_pool = round(daily_val_pool * 365.0, 2)
             effective_vals = max(1, active_validators_count if is_eligible else (active_validators_count + 1))
             est_daily_bct = round(daily_val_pool / effective_vals, 4)
             est_yearly_bct = round(yearly_val_pool / effective_vals, 2)
@@ -4670,24 +4670,24 @@ class Blockchain:
 
                 if is_slashed:
                     tier = "slashed"
-                    role_title = "Cezalandırılmış (Slashed)"
-                    pool_share = "%0 (Donduruldu)"
+                    role_title = "Slashed Validator"
+                    pool_share = "0% (Frozen)"
                 elif is_active_val and staked_bct >= MIN_VALIDATOR_STAKE:
                     tier = "active_validator"
-                    role_title = "Aktif Doğrulayıcı (Validator Quorum)"
+                    role_title = "Active Validator (Validator Quorum)"
                     if staked_bct > MIN_VALIDATOR_STAKE:
                         excess = staked_bct - MIN_VALIDATOR_STAKE
-                        pool_share = f"%40 Düğüm (1.000 BCT) + %10 Gözlemci ({excess:,.0f} BCT)"
+                        pool_share = f"40% Node (1,000 BCT) + 10% Observer ({excess:,.0f} BCT)"
                     else:
-                        pool_share = "%40 Düğüm Havuzu"
+                        pool_share = "40% Validator Quorum Pool"
                 elif staked_bct >= MIN_VALIDATOR_STAKE:
                     tier = "inactive_validator"
-                    role_title = "Çevrimdışı Validator (Düğüm Bekleniyor)"
-                    pool_share = "%10 Gözlemci Havuzu (Düğüm açılınca %40)"
+                    role_title = "Offline Validator (Awaiting Node)"
+                    pool_share = "10% Observer Pool (40% when node is online)"
                 else:
                     tier = "observer"
-                    role_title = "Pasif Gözlemci (Observer Staker)"
-                    pool_share = "%10 Gözlemci Havuzu"
+                    role_title = "Passive Observer (Observer Staker)"
+                    pool_share = "10% Observer Pool"
 
                 rewards_earned = float(Decimal(int(self._confirmed_rewards_earned_map.get(clean_addr, 0))) / Decimal(ATOMIC_UNIT))
 
@@ -4814,9 +4814,9 @@ class Blockchain:
                 return False, f"Maximum total stake per wallet is {MAX_OBSERVER_STAKE:,.2f} BCT (Current: {cur_staked:,.2f} BCT, Remaining room: {rem_room:,.2f} BCT).", None
 
             if any(tx.tx_type == "validator_unstake" and normalize_bct_address(tx.receiver) == clean_sender for tx in self.pending_transactions):
-                return False, "Bekleyen (henüz blokta onaylanmamış) bir unstake işleminiz var. Lütfen önce mevcut unstake işleminin blokta onaylanmasını bekleyin.", None
+                return False, "You have a pending unstake transaction in the mempool. Please wait for it to confirm in a block first.", None
             if any(tx.tx_type == "validator_stake" and normalize_bct_address(tx.sender) == clean_sender for tx in self.pending_transactions):
-                return False, "Bekleyen bir stake işleminiz zaten havuzda. Lütfen önce mevcut işlemin blokta onaylanmasını bekleyin.", None
+                return False, "You already have a pending stake transaction in the mempool. Please wait for it to confirm in a block first.", None
 
             bal = self.verify_and_recalc_balance(clean_sender)
             if bal < amt:
@@ -4895,9 +4895,9 @@ class Blockchain:
                 return False, "Unstake amount must be greater than zero.", None
 
             if any(tx.tx_type == "validator_stake" and normalize_bct_address(tx.sender) == clean_sender for tx in self.pending_transactions):
-                return False, "Bekleyen (henüz blokta onaylanmamış) bir stake işleminiz var. Lütfen önce mevcut stake işleminin blokta onaylanmasını bekleyin.", None
+                return False, "You have a pending stake transaction in the mempool. Please wait for it to confirm in a block first.", None
             if any(tx.tx_type == "validator_unstake" and normalize_bct_address(tx.receiver) == clean_sender for tx in self.pending_transactions):
-                return False, "Bekleyen (henüz blokta onaylanmamış) bir unstake işleminiz zaten havuzda. Lütfen önce mevcut işlemin blokta onaylanmasını bekleyin.", None
+                return False, "You already have a pending unstake transaction in the mempool. Please wait for it to confirm in a block first.", None
 
             cur_staked = self.get_validator_stake(clean_sender)
             if cur_staked < amt:
@@ -4912,7 +4912,7 @@ class Blockchain:
                     remain_min = max(1, int((lockup_sec - elapsed + 59) // 60))
                     return (
                         False,
-                        f"Teminat kilit süresi (anti-flash-staking) aktif. Çekim yapabilmek için yaklaşık {remain_min} dakika daha beklemeniz gerekiyor.",
+                        f"Collateral lockup period (anti-flash-staking) is active. Please wait approximately {remain_min} more minute(s) before unstaking.",
                         None,
                     )
 
@@ -4927,7 +4927,7 @@ class Blockchain:
                         remain_hrs = max(1, int((unbond_sec - att_elapsed + 3599) // 3600))
                         return (
                             False,
-                            f"Validator unbonding süresi aktif (slashing koruması). Son blok onayınızdan sonra çekim için yaklaşık {remain_hrs} saat beklemeniz gerekiyor.",
+                            f"Validator unbonding period is active (slashing protection). Please wait approximately {remain_hrs} hour(s) after your last block attestation before unstaking.",
                             None,
                         )
 
@@ -4936,7 +4936,7 @@ class Blockchain:
             if 0 < remaining_after < MIN_OBSERVER_STAKE:
                 return (
                     False,
-                    f"Kısmi çekim sonrası kalan teminat en az {MIN_OBSERVER_STAKE:.2f} BCT olmalı veya tamamını ({cur_staked:.4f} BCT) çekmelisiniz.",
+                    f"Remaining stake after a partial withdrawal must be at least {MIN_OBSERVER_STAKE:.2f} BCT, or you must withdraw the full balance ({cur_staked:.4f} BCT).",
                     None,
                 )
 
@@ -5158,7 +5158,7 @@ class Blockchain:
 
     def get_eligible_validators(self, exclude_miner: str, block_index: int, now: Optional[float] = None) -> List[dict]:
         """
-        Returns up to 10 verified online peer validator nodes eligible for the 30% Validator Attestation Pool.
+        Returns up to 10 verified online peer validator nodes eligible for the 40% Active Validator Quorum Pool.
         Requires cryptographic node identity (`auth_verified=True`), recent synced/attested block height,
         and Sybil deduplication across both wallet address and physical host/IP.
         """
@@ -6161,7 +6161,7 @@ class Blockchain:
             if not self.is_active_validator(clean_miner):
                 return (
                     False,
-                    f"Blok üretmek ve doğrulayıcı ödülü kazanmak için en az {MIN_VALIDATOR_STAKE:,.0f} BCT aktif Validator Stake kilidi ve doğrulanmış aktif bir Validator Düğümü (auth_verified) gereklidir.",
+                    f"Producing blocks and earning validator rewards requires at least {MIN_VALIDATOR_STAKE:,.0f} BCT in active Validator Stake and a verified online Validator Node (auth_verified).",
                     None,
                 )
 
@@ -6236,7 +6236,7 @@ class Blockchain:
         """
         Zero-trust external PoW block verifier (`submitblock`).
         Verifies miner ECDSA signature, chain tip linkage, mempool transaction membership,
-        exact protocol reward distribution (70% Proposer / 30% Validators), Merkle root, and SHA-256 PoW!
+        exact protocol reward distribution (50% Proposer / 40% Validators / 10% Observers), Merkle root, and SHA-256 PoW!
         """
         with self.lock:
             self._load_state(sweep_overdue=False)
@@ -6253,7 +6253,7 @@ class Blockchain:
             if not self.is_active_validator(clean_miner):
                 return (
                     False,
-                    f"Yalnızca doğrulanmış ve ağda aktif olan bir Validator Düğümü (>= {MIN_VALIDATOR_STAKE:,.0f} BCT kilitli teminata sahip ve auth_verified) blok gönderebilir ve konsensüs ödülü kazanabilir.",
+                    f"Only a verified online Validator Node (>= {MIN_VALIDATOR_STAKE:,.0f} BCT locked collateral and auth_verified) can submit blocks and earn consensus rewards.",
                     None,
                 )
 
@@ -7310,10 +7310,10 @@ class Blockchain:
                 tag = "User Wallet"
                 tag_type = "user"
                 if any(clean_addr.lower() == a.lower() for a in LOST_KEY_TEST_WALLETS):
-                    tag = "Geliştirici Doğruladı: Private Key Kayıp (Özel Test Adresi)"
+                    tag = "Developer Verified: Lost Private Key (Test Address)"
                     tag_type = "lost_key_burn"
                 elif clean_addr in self.slashed_validators:
-                    tag = "İşaretli Hesap (Slashed Validator)"
+                    tag = "Flagged Account (Slashed Validator)"
                     tag_type = "slashed"
                 elif clean_addr == BURN_ADDRESS:
                     tag = "Deflationary Burn Address (Provably Unspendable)"
@@ -7325,10 +7325,10 @@ class Blockchain:
                     tag = "Bridge Vault (Base 1:1 wBCT)"
                     tag_type = "bridge_vault"
                 elif clean_addr == VALIDATOR_STAKE_VAULT_ADDRESS:
-                    tag = "Validator Staking Vault (PoS Kilitli Teminat)"
+                    tag = "Validator Staking Vault (Locked PoS Collateral)"
                     tag_type = "stake_vault"
                 elif clean_addr == BNS_ESCROW_VAULT_ADDRESS:
-                    tag = "BNS Offer Escrow Vault (Kilitli Teklif Emaneti)"
+                    tag = "BNS Offer Escrow Vault (Locked Offer Escrow)"
                     tag_type = "bns_escrow_vault"
                 elif clean_addr in validator_addrs:
                     tag = "Validator / Mining Node"
@@ -9958,8 +9958,8 @@ class Blockchain:
                             "type": "room_transfer",
                             "room_id": rid,
                             "topic_id": "",
-                            "title": "🔑 Oda Sahipliği Size Devredildi!",
-                            "body": f"{frm_lbl}, '{room.get('name', rid)}' odasını size devretti.",
+                            "title": "🔑 Room Ownership Transferred to You!",
+                            "body": f"{frm_lbl} transferred ownership of '{room.get('name', rid)}' to you.",
                             "icon": "swap_horiz",
                             "timestamp": float(h_ev.get("timestamp") or 0),
                         })
@@ -9982,7 +9982,7 @@ class Blockchain:
                             "type": "room_topic",
                             "room_id": rid,
                             "topic_id": tid,
-                            "title": f"🏛️ {room_name}: Yeni Mevzu!",
+                            "title": f"🏛️ {room_name}: New Topic!",
                             "body": f"{t_author_lbl}: \"{str(topic.get('title', ''))[:65]}\"",
                             "icon": "meeting_room",
                             "timestamp": float(topic.get("timestamp") or 0),
@@ -9993,8 +9993,8 @@ class Blockchain:
                             "type": "room_mention",
                             "room_id": rid,
                             "topic_id": tid,
-                            "title": f"📢 {room_name} Odasında Etiketlendiniz!",
-                            "body": f"{t_author_lbl} mevzuda sizden bahsetti: \"{str(topic.get('title', ''))[:55]}\"",
+                            "title": f"📢 Mentioned in {room_name}!",
+                            "body": f"{t_author_lbl} mentioned you in a topic: \"{str(topic.get('title', ''))[:55]}\"",
                             "icon": "alternate_email",
                             "timestamp": float(topic.get("timestamp") or 0),
                         })
@@ -10021,7 +10021,7 @@ class Blockchain:
                             "type": "room_reply",
                             "room_id": rid,
                             "topic_id": tid,
-                            "title": f"↩️ {room_name}: Yanıtınıza Cevap!",
+                            "title": f"↩️ {room_name}: Reply to Your Comment!",
                             "body": f"{r_lbl}: \"{snippet}\"",
                             "icon": "reply",
                             "timestamp": float(rep.get("timestamp") or 0),
@@ -10032,7 +10032,7 @@ class Blockchain:
                             "type": "room_reply",
                             "room_id": rid,
                             "topic_id": tid,
-                            "title": f"💬 Mevzunuza Yeni Yanıt!",
+                            "title": f"💬 New Reply on Your Topic!",
                             "body": f"{r_lbl} ({str(topic.get('title', ''))[:28]}): \"{snippet}\"",
                             "icon": "chat_bubble",
                             "timestamp": float(rep.get("timestamp") or 0),
@@ -10043,7 +10043,7 @@ class Blockchain:
                             "type": "room_mention",
                             "room_id": rid,
                             "topic_id": tid,
-                            "title": f"📢 {room_name}: Yorumda Etiketlendiniz!",
+                            "title": f"📢 {room_name}: Mentioned in a Reply!",
                             "body": f"{r_lbl}: \"{snippet}\"",
                             "icon": "alternate_email",
                             "timestamp": float(rep.get("timestamp") or 0),
@@ -10054,7 +10054,7 @@ class Blockchain:
                             "type": "room_reply",
                             "room_id": rid,
                             "topic_id": tid,
-                            "title": f"🏛️ {room_name}: Yeni Tartışma!",
+                            "title": f"🏛️ {room_name}: New Discussion!",
                             "body": f"{r_lbl}: \"{snippet}\"",
                             "icon": "forum",
                             "timestamp": float(rep.get("timestamp") or 0),

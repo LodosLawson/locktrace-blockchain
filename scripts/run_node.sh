@@ -4,24 +4,24 @@
 # =====================================================================
 set -e
 
-echo "=== LockTrace Decentralized Node & Web Setup (v2.9.4) ==="
+echo "=== LockTrace Decentralized Node & Web Setup (v2.36.0) ==="
 
 if ! command -v python3 &> /dev/null; then
     echo "Python 3 is required. Please install python3."
     exit 1
 fi
 
-read -r -p "Dugum Adi (orn: Istanbul-Node-01): " NODE_NAME
-read -r -p "Konum (orn: Istanbul, TR): " NODE_LOC
+read -r -p "Node Name (e.g. Node-01): " NODE_NAME
+read -r -p "Location (e.g. Stockholm, SE): " NODE_LOC
 NODE_NAME=${NODE_NAME:-"Community-Peer"}
 NODE_LOC=${NODE_LOC:-"Global"}
 
 echo ""
-echo "Frontend Calisma Modunu Secin:"
-echo "  [1] Yerel Mod (Sadece bu bilgisayarda ac: http://127.0.0.1:5050 + Tarayiciyi Ac)"
-echo "  [2] Sunucu Modu (Agda / Internette sunucu olarak ac: http://0.0.0.0:5050)"
-echo "  [3] Sadece P2P Madenci/Dogrulayici (Web arayuzu kapali)"
-read -r -p "Seciminiz (Varsayilan: 2): " MODE
+echo "Select Frontend Mode:"
+echo "  [1] Local Mode (Only on this computer: http://127.0.0.1:5050 + Open Browser)"
+echo "  [2] Server Mode (Expose on LAN / Internet: http://0.0.0.0:5050)"
+echo "  [3] P2P Miner / Validator Only (Web UI disabled)"
+read -r -p "Selection (Default: 2): " MODE
 
 if [ "$MODE" = "1" ]; then
     python3 node_runner.py --name "$NODE_NAME" --location "$NODE_LOC" --local --open

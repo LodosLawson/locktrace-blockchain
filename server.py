@@ -224,29 +224,29 @@ def check_wallet_cooldown(wallet: str, action: str) -> Optional[Tuple[bool, str,
     ok, remain = rate_limiter.check_action_cooldown(wallet, action, cd_sec)
     if not ok:
         action_names = {
-            "transfer": "Para transferi",
-            "space_post": "Post paylaşımı",
-            "space_like": "Beğeni",
-            "space_comment": "Yorum",
-            "space_follow": "Takip etme",
-            "space_royalty_transfer": "Telif hakkı devri",
-            "space_royalty_transfer_all": "Toplu telif hakkı devri",
-            "bns_register": "Alan adı kaydı",
-            "bns_set_primary": "Birincil alan adı değişikliği",
-            "bns_set_price": "Alan adı satış fiyatı güncelleme",
-            "bns_offer": "Alan adı teklifi",
-            "bns_cancel_offer": "Alan adı teklif iptali",
-            "room_create": "Oda oluşturma",
-            "room_set_avatar": "Oda avatarı mühürleme",
-            "room_transfer": "Oda devretme",
-            "room_topic": "Mevzu açma",
-            "room_reply": "Mevzu yanıtı",
-            "room_upvote": "Mevzu oylama",
-            "validator_stake": "Teminat kilitleme",
-            "validator_unstake": "Teminat çözme",
+            "transfer": "Transfer",
+            "space_post": "Post publication",
+            "space_like": "Like",
+            "space_comment": "Comment",
+            "space_follow": "Follow",
+            "space_royalty_transfer": "Royalty transfer",
+            "space_royalty_transfer_all": "Bulk royalty transfer",
+            "bns_register": "Domain registration",
+            "bns_set_primary": "Primary domain update",
+            "bns_set_price": "Domain price update",
+            "bns_offer": "Domain offer",
+            "bns_cancel_offer": "Domain offer cancellation",
+            "room_create": "Room creation",
+            "room_set_avatar": "Room avatar seal",
+            "room_transfer": "Room transfer",
+            "room_topic": "Topic creation",
+            "room_reply": "Topic reply",
+            "room_upvote": "Topic upvote",
+            "validator_stake": "Collateral staking",
+            "validator_unstake": "Collateral unstaking",
         }
         name = action_names.get(action, action)
-        return False, f"{name} için bekleme süresi aktif. Lütfen {remain:.0f} saniye sonra tekrar deneyin.", 429
+        return False, f"Cooldown active for {name}. Please try again in {remain:.0f} seconds.", 429
     return None
 
 
@@ -562,7 +562,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-gCjbx0mxqSFdwGRqWXzo1W1A8/6rADH6HeqJJFiqfWY=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-PvC17eM2DDt06EHsSoOQt1WULkJpRRYXm0eRGDpVZJU=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -1114,8 +1114,8 @@ def api_notifications_test_push():
 
     push_service.send_push_to_wallet(
         wallet_address,
-        title="🔔 LockTrace Web Push Testi",
-        body="Tebrikler! Apple APNs / Google Push üzerinden kilit ekranınıza başarıyla ulaştı. Kriptografik doğrulama aktif.",
+        title="🔔 LockTrace Web Push Test",
+        body="Success! Delivered to your device via Apple APNs / Google Push with cryptographic verification active.",
         url="/#cuzdanim",
         category="test"
     )
@@ -1866,8 +1866,8 @@ def api_transaction():
             try:
                 push_service.send_push_to_wallet(
                     receiver,
-                    title=(f"⏳ +{amount:.4f} BCT Gelen Transfer (Onay Bekliyor)" if is_mempool_tx else f"🎉 +{amount:.4f} BCT Alındı!"),
-                    body=(f"{sender[:8]}... adresinden transfer mempool'a ulaştı, blok onayı bekleniyor." if is_mempool_tx else f"{sender[:8]}... adresinden transfer hesabınıza ulaştı."),
+                    title=(f"⏳ +{amount:.4f} BCT Incoming Transfer (Pending)" if is_mempool_tx else f"🎉 +{amount:.4f} BCT Received!"),
+                    body=(f"Transfer from {sender[:8]}... entered the mempool, awaiting block confirmation." if is_mempool_tx else f"Transfer from {sender[:8]}... has been confirmed in your wallet."),
                     url="/#cuzdanim",
                     category="transfer"
                 )
@@ -2216,9 +2216,9 @@ def api_explorer_block(query):
         if is_slashed:
             node_meta = {
                 "node_id": "slashed-malicious-actor",
-                "name": f"⛔ Cezalı Madenci ({miner_addr[:10]}...{miner_addr[-4:]})",
-                "location": "Ağdan İhraç Edildi (Slashed)",
-                "role": "Cezalandırılmış Doğrulayıcı (Kural İhlali / Çift Çekim)",
+                "name": f"⛔ Slashed Miner ({miner_addr[:10]}...{miner_addr[-4:]})",
+                "location": "Expelled from Network (Slashed)",
+                "role": "Slashed Validator (Protocol Violation / Equivocation)",
                 "version": "Slashed",
                 "status": "slashed",
                 "is_slashed": True
@@ -2641,7 +2641,7 @@ def api_ping_node():
 
 @app.route("/api/v1/nodes/attest", methods=["POST"])
 def api_attest_block():
-    """Cryptographic ECDSA block attestation from peer validator nodes (unlocks 30% Validator Reward Pool)."""
+    """Cryptographic ECDSA block attestation from peer validator nodes (unlocks 40% Active Validator Quorum Pool)."""
     if not check_rate_limit("node_attest", limit=60, window_seconds=60):
         return api_response(False, message="Attestation rate limit exceeded", status=429)
 
@@ -2706,16 +2706,16 @@ def api_validator_stake():
     if cur_staked_now < MIN_OBSERVER_STAKE and round(cur_staked_now + amount, 8) < MIN_OBSERVER_STAKE:
         return api_response(
             False,
-            message=f"Minimum kilitlenebilir teminat {MIN_OBSERVER_STAKE:.2f} BCT'dir (%10 Gözlemci havuzu). Aktif Validator düğüm havuzu (%40) için en az {MIN_VALIDATOR_STAKE:.2f} BCT gereklidir.",
+            message=f"Minimum stakeable collateral is {MIN_OBSERVER_STAKE:.2f} BCT (10% Observer pool). Active Validator Quorum pool (40%) requires at least {MIN_VALIDATOR_STAKE:.2f} BCT.",
             status=400
         )
     if amount <= 0 or (cur_staked_now >= MIN_OBSERVER_STAKE and amount < 1.0):
-        return api_response(False, message="Ek teminat tutarı en az 1.00 BCT olmalıdır.", status=400)
+        return api_response(False, message="Additional stake amount must be at least 1.00 BCT.", status=400)
     if round(cur_staked_now + amount, 8) > MAX_OBSERVER_STAKE:
         rem_cap = max(0.0, round(MAX_OBSERVER_STAKE - cur_staked_now, 8))
         return api_response(
             False,
-            message=f"Cüzdan başına maksimum toplam teminat {MAX_OBSERVER_STAKE:,.2f} BCT'dir (Kalan limit: {rem_cap:,.2f} BCT).",
+            message=f"Maximum total collateral per wallet is {MAX_OBSERVER_STAKE:,.2f} BCT (Remaining limit: {rem_cap:,.2f} BCT).",
             status=400
         )
 
@@ -3152,8 +3152,8 @@ def api_space_like():
             if parent_post and parent_post.get("author") and parent_post["author"] != liker:
                 push_service.send_push_to_wallet(
                     parent_post["author"],
-                    title="❤️ Gönderiniz Beğenildi!",
-                    body=f"{liker[:8]}... Space gönderinizi beğendi (+0.002 BCT telif).",
+                    title="❤️ Your Post Was Liked!",
+                    body=f"{liker[:8]}... liked your Space post (+0.002 BCT royalty).",
                     url="/#space",
                     category="likes"
                 )
@@ -3221,7 +3221,7 @@ def api_space_comment():
             if parent_post and parent_post.get("author") and parent_post["author"] != commenter:
                 push_service.send_push_to_wallet(
                     parent_post["author"],
-                    title="💬 Gönderinize Yorum Yapıldı!",
+                    title="💬 New Comment on Your Post!",
                     body=f"{display_commenter}: \"{snippet}...\"",
                     url="/#space",
                     category="comments"
@@ -3288,8 +3288,8 @@ def api_space_follow():
         try:
             push_service.send_push_to_wallet(
                 target,
-                title="🌟 Yeni Bir Takipçiniz Var!",
-                body=f"{follower[:8]}... sizi takip etmeye başladı (+0.50 BCT kazanç).",
+                title="🌟 You Have a New Follower!",
+                body=f"{follower[:8]}... started following you (+0.50 BCT earned).",
                 url="/#space",
                 category="follows"
             )
@@ -3703,8 +3703,8 @@ def api_space_post_royalty_transfer(post_id):
         try:
             push_service.send_push_to_wallet(
                 result["to_address"],
-                title="📩 Telif Devri Onayınız Bekleniyor!",
-                body=f"{result.get('asset_label', pid)} için devir teklifi geldi. Your Account üzerinden onaylayabilir veya reddedebilirsiniz.",
+                title="📩 Royalty Transfer Awaiting Your Approval!",
+                body=f"Transfer proposal received for {result.get('asset_label', pid)}. Approve or reject it in Your Account.",
                 url="/#space",
                 category="transfers",
             )
@@ -3779,8 +3779,8 @@ def api_space_post_royalty_transfer_all():
         try:
             push_service.send_push_to_wallet(
                 result["to_address"],
-                title="📩 Toplu Telif Devri Onayınız Bekleniyor!",
-                body=f"{result.get('asset_label', 'Toplu Telif Devri')} için onayınız bekleniyor. Your Account üzerinden onaylayın veya reddedin.",
+                title="📩 Bulk Royalty Transfer Awaiting Your Approval!",
+                body=f"Your approval is required for {result.get('asset_label', 'Bulk Royalty Transfer')}. Approve or reject it in Your Account.",
                 url="/#space",
                 category="transfers",
             )
@@ -3831,8 +3831,8 @@ def api_asset_transfer_accept(proposal_id):
         try:
             push_service.send_push_to_wallet(
                 prop["from_address"],
-                title="✅ Devir Teklifiniz Onaylandı!",
-                body=f"{prop.get('asset_label', pid)} devri alıcı tarafından onaylandı ve zincire işlendi.",
+                title="✅ Transfer Proposal Approved!",
+                body=f"Your transfer of {prop.get('asset_label', pid)} was approved by the recipient and recorded on-chain.",
                 url="/#space",
                 category="transfers",
             )
@@ -3956,8 +3956,8 @@ def api_rooms_transfer(room_id):
         try:
             push_service.send_push_to_wallet(
                 result["to_address"],
-                title="📩 Oda Devri Onayınız Bekleniyor!",
-                body=f"{result.get('asset_label', rid)} size devredilmek isteniyor. Your Account üzerinden onaylayın veya reddedin.",
+                title="📩 Room Transfer Awaiting Your Approval!",
+                body=f"Ownership transfer requested for {result.get('asset_label', rid)}. Approve or reject it in Your Account.",
                 url="/#rooms",
                 category="transfers",
             )
@@ -4021,7 +4021,7 @@ def api_rooms_create_topic(room_id):
                 notified.add(room_obj["creator"])
                 push_service.send_push_to_wallet(
                     room_obj["creator"],
-                    title=f"🏛️ {room_obj.get('name', rid)}: Yeni Mevzu!",
+                    title=f"🏛️ {room_obj.get('name', rid)}: New Topic!",
                     body=f"{display_author}: \"{snippet}\"",
                     url="/#rooms",
                     category="comments",
@@ -4107,7 +4107,7 @@ def api_rooms_create_reply(topic_id):
                     notified.add(parent_rep["author"])
                     push_service.send_push_to_wallet(
                         parent_rep["author"],
-                        title="↩️ Oda Yanıtınıza Cevap Geldi!",
+                        title="↩️ New Reply to Your Room Comment!",
                         body=f"{display_author}: \"{snippet}\"",
                         url="/#rooms",
                         category="comments",
@@ -4116,7 +4116,7 @@ def api_rooms_create_reply(topic_id):
                 notified.add(topic_obj["author"])
                 push_service.send_push_to_wallet(
                     topic_obj["author"],
-                    title="💬 Mevzunuza Yeni Yanıt Geldi!",
+                    title="💬 New Reply on Your Topic!",
                     body=f"{display_author}: \"{snippet}\"",
                     url="/#rooms",
                     category="comments",
@@ -4137,7 +4137,7 @@ def api_rooms_create_reply(topic_id):
                 notified.add(room_obj["creator"])
                 push_service.send_push_to_wallet(
                     room_obj["creator"],
-                    title=f"🏛️ {room_obj.get('name', '')}: Yeni Tartışma!",
+                    title=f"🏛️ {room_obj.get('name', '')}: New Discussion!",
                     body=f"{display_author}: \"{snippet}\"",
                     url="/#rooms",
                     category="comments",
@@ -4182,8 +4182,8 @@ def api_rooms_upvote_topic(topic_id):
             if topic_obj and topic_obj.get("author") and topic_obj["author"] != voter:
                 push_service.send_push_to_wallet(
                     topic_obj["author"],
-                    title="⬆️ Mevzunuz Oylandı!",
-                    body=f"{voter[:8]}... mevzunuza oy verdi: \"{str(topic_obj.get('title', ''))[:50]}\"",
+                    title="⬆️ Your Topic Was Upvoted!",
+                    body=f"{voter[:8]}... upvoted your topic: \"{str(topic_obj.get('title', ''))[:50]}\"",
                     url="/#rooms",
                     category="likes",
                 )
@@ -4346,8 +4346,8 @@ def api_bns_transfer():
         try:
             push_service.send_push_to_wallet(
                 result["to_address"],
-                title="📩 .bct Alan Adı Devri Onayınız Bekleniyor!",
-                body=f"@{norm} alan adı size devredilmek isteniyor. Your Account üzerinden onaylayın veya reddedin.",
+                title="📩 .bct Domain Transfer Awaiting Your Approval!",
+                body=f"Transfer requested for @{norm}. Approve or reject it in Your Account.",
                 url="/#space",
                 category="transfers",
             )
@@ -4595,8 +4595,8 @@ def api_bns_offer():
         try:
             push_service.send_push_to_wallet(
                 owner,
-                title=f"🏷️ @{norm} İçin Yeni Teklif!",
-                body=f"{bidder[:8]}... adresi @{norm} için {amount:.2f} BCT teklif sundu.",
+                title=f"🏷️ New Offer for @{norm}!",
+                body=f"{bidder[:8]}... submitted an offer of {amount:.2f} BCT for @{norm}.",
                 url="/#bns",
                 category="bns_offer"
             )
@@ -4664,8 +4664,8 @@ def api_bns_offer_accept():
         try:
             push_service.send_push_to_wallet(
                 bidder,
-                title=f"🎉 @{norm} Teklifiniz Kabul Edildi!",
-                body=f"Tebrikler! @{norm} alan adı teklifiniz kabul edildi ve cüzdanınıza aktarıldı.",
+                title=f"🎉 Your Offer for @{norm} Was Accepted!",
+                body=f"Congratulations! Your offer for @{norm} was accepted and transferred to your wallet.",
                 url="/#bns",
                 category="bns_offer"
             )
@@ -4733,8 +4733,8 @@ def api_bns_offer_cancel():
         try:
             push_service.send_push_to_wallet(
                 bidder,
-                title=f"❌ @{norm} Teklifiniz Reddedildi",
-                body=f"Alan adı sahibi @{norm} için sunduğunuz teklifi reddetti.",
+                title=f"❌ Your Offer for @{norm} Was Declined",
+                body=f"The domain owner declined your offer for @{norm}.",
                 url="/#bns",
                 category="bns_offer"
             )
@@ -5351,7 +5351,7 @@ def api_bridge_claim_burn():
                     "bridge_id": bridge_id,
                     "confirmations": event_data.get("confirmations", 0),
                     "required": event_data.get("required", 12)
-                }, message=f"Base onayları bekleniyor ({v_msg}). İşleminiz kayıt altına alındı ve relayer tarafından otomatik tamamlanacaktır.", status=409)
+                }, message=f"Awaiting Base confirmations ({v_msg}). Your transaction has been recorded and will be completed automatically by the relayer.", status=409)
             else:
                 err_msg = f"Burn could not be verified on Base Mainnet: {v_msg}"
                 with _BRIDGE_CLAIM_LOCK:

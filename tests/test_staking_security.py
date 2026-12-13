@@ -134,7 +134,7 @@ class TestStakingSecurityHardening(unittest.TestCase):
         # 5. Anti-flash-staking lockup: immediate unstake within 1-hour lockup MUST BE REJECTED
         ok, msg, _ = self._unstake(self.staker, 1000.0)
         self.assertFalse(ok)
-        self.assertIn("kilit", msg.lower())
+        self.assertIn("lockup", msg.lower())
 
         # 6. Simulate lockup expiry -> partial unstake leaving < 100 BCT dust MUST BE REJECTED
         self.bc.stake_lockup_seconds = 0

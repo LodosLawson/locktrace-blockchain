@@ -6,8 +6,8 @@ The following versions of LockTrace are actively supported with security patches
 
 | Version | Supported          | Status |
 | ------- | ------------------ | ------ |
-| 2.35.x (v2.35.0+) | :white_check_mark: | **Current Active Mainnet Release** (Multi-RPC Bridge Quorum, Node Runner Hardening, Non-Custodial Audit Remediation) |
-| 2.26.x - 2.34.x | :white_check_mark: | Supported (Upgrade Recommended to v2.35.0) |
+| 2.36.x (v2.36.0+) | :white_check_mark: | **Current Active Mainnet Release** (Full English UI/API Parity, 40% Validator APR Fix, 24h Staking Unbonding, Multi-RPC Bridge Quorum) |
+| 2.26.x - 2.35.x | :white_check_mark: | Supported (Upgrade Recommended to v2.36.0) |
 | 2.24.x  | :white_check_mark: | Supported (Upgrade Recommended to v2.25.0) |
 | 2.10.x  | :white_check_mark: | Legacy Consensus Supported |
 | < 2.10.0 | :x:                | Deprecated (Upgrade Mandatory) |
@@ -25,9 +25,10 @@ The following versions of LockTrace are actively supported with security patches
    - Immunity to CVE-2012-2459 duplicate transaction Merkle tree collision attacks.
 
 3. **Cross-Chain Bridge Defense:**
-   - Base L2 `WrappedBCT` ERC-20 (`0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28`) enforces `maxMintPerTx` (1M wBCT) and `dailyMintLimit` (5M wBCT) with timelocked governance changes.
-   - Two-step ownership transfer (`Ownable2Step`) prevents accidental irreversible owner transfers.
-   - Proof-of-Reserve validation requires at least 12 EVM confirmations on Base Mainnet and 4-8 block confirmation depth on Layer-1 to defend against chain reorgs.
+   - Base L2 `WrappedBlocTag` ERC-20 (`0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28`) is an immutable, verified contract governed by a 2-of-3 Gnosis Safe owner (`0x59699ae96c27164dd4f5c048c84d41662fce8620`) with M-of-N multi-relayer mint approval support (`setBridgeRelayer`, `setRequiredApprovals`).
+   - Off-chain relayer circuit breakers (`core/bridge.py`) enforce `maxMintPerTx` (5,000 BCT) and `dailyMintLimit` (50,000 BCT) alongside multi-RPC burn quorum verification (`>= 2` independent Base RPCs) and isolated `/etc/locktrace-relayer/relayer.env` key storage.
+   - Proof-of-Reserve validation requires at least 12 EVM confirmations on Base Mainnet and 3-block confirmation depth on Layer-1 to defend against chain reorgs.
+   - Staking unstake requests enforce a 24-hour (`86400s`) unbonding period before principal release to prevent post-slash stake withdrawal.
 
 4. **P2P Network & SSRF Defenses:**
    - P2P gossip peer endpoints are strictly validated against SSRF attacks; private, loopback, link-local, and multicast IP ranges are blocked, and HTTP 3xx redirects are rejected.

@@ -17,9 +17,9 @@ sys.path.insert(0, WORKSPACE)
 
 try:
     from config import Config
-    VERSION = f"v{getattr(Config, 'PROTOCOL_VERSION', '2.12.3')}"
+    VERSION = f"v{getattr(Config, 'PROTOCOL_VERSION', '2.36.0')}"
 except Exception:
-    VERSION = "v2.12.3"
+    VERSION = "v2.36.0"
 
 STAMP = datetime.now().strftime("%Y-%m-%d_%H%M%S")
 BACKUP_ROOT = os.path.join(os.path.dirname(WORKSPACE), "BlockChainT_Backups", f"{VERSION}_{STAMP}")

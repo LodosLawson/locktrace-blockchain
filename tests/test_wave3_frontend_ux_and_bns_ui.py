@@ -49,28 +49,29 @@ class TestWave3FrontendUxAndBnsUi(unittest.TestCase):
         self.assertIn('self._invalidate_asset_proposals("bns", norm, reason="sold_via_offer")', src)
         self.assertIn('self._invalidate_asset_proposals("room", rid, reason="transferred_directly")', src)
 
-    def test_v235_full_version_parity(self):
+    def test_v236_full_version_parity(self):
         from config import Config
-        self.assertEqual(Config.PROTOCOL_VERSION, "2.35.0")
+        ver = Config.PROTOCOL_VERSION
+        self.assertEqual(ver, "2.36.0")
 
         pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
-        self.assertEqual(pkg["version"], "2.35.0")
+        self.assertEqual(pkg["version"], ver)
 
         nr = (ROOT / "node_runner.py").read_text(encoding="utf-8")
-        self.assertIn('VERSION = "2.35.0"', nr)
+        self.assertIn(f'VERSION = "{ver}"', nr)
 
         cargo = (ROOT / "crates" / "locktrace_core" / "Cargo.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "2.35.0"', cargo)
+        self.assertIn(f'version = "{ver}"', cargo)
 
         librs = (ROOT / "crates" / "locktrace_core" / "src" / "lib.rs").read_text(encoding="utf-8")
-        self.assertIn('m.add("__version__", "2.35.0")?;', librs)
+        self.assertIn(f'm.add("__version__", "{ver}")?;', librs)
 
         sw = (ROOT / "frontend" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("locktrace-pwa-v133", sw)
+        self.assertIn("locktrace-pwa-v134", sw)
 
         for doc in ("README.md", "docs/WHITEPAPER.md", "frontend/docs/WHITEPAPER.md", "docs/LOCKTRACE_NOTION_WORKSPACE.md"):
             txt = (ROOT / doc).read_text(encoding="utf-8")
-            self.assertIn("2.35.0", txt, f"Missing 2.35.0 in {doc}")
+            self.assertIn(ver, txt, f"Missing {ver} in {doc}")
 
 
 if __name__ == "__main__":

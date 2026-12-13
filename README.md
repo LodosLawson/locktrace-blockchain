@@ -43,7 +43,7 @@
 | **Total Supply** | **1,000,000,000,000.00 BCT** (1 Trillion) | Fixed in Genesis Block #0. Mathematically hard-capped; zero future minting or inflation. |
 | **Genesis Treasury Vault** | `BCT_HAZINE_0000000000000000000000000000000000000000` | Holds uncirculated reserves, genesis subsidies, and welcome grants. |
 | **Cross-Chain Bridge Vault** | `BCT_BRIDGE_VAULT_000000000000000000000000000000000` | Holds 1:1 escrowed L1 collateral backing EVM wrapped tokens (43 chars). |
-| **Validator Staking Vault** | `BCT_STAKE_VAULT_00000000000000000000000000000000` | Holds 1,000.00 BCT PoS validator collateral qualifying for 30% Quorum Pool. |
+| **Validator Staking Vault** | `BCT_STAKE_VAULT_00000000000000000000000000000000` | Holds 1,000.00 BCT PoS validator collateral qualifying for 40% Active Validator Quorum Pool (24h unbonding on unstake). |
 | **Provable Burn Address** | `BCT0000000000000000000000000000000000000000` | Deflationary burn address (effectively provable lost key sink). |
 | **Welcome Grant** | **1.00 BCT** automated protocol grant | Granted directly from Treasury Vault to every newly generated wallet address. |
 | **Transaction Fee** | **1.0%** automated protocol fee | **50% permanently locked to Treasury** (deflationary supply reduction). Remaining 50% split **50% to Block Proposer/Miner**, **40% to Validator Quorum**, and **10% to Observer Stakers Pool**. |
@@ -116,7 +116,7 @@ LockTrace v2.4.0 features an on-chain **Validator Staking Vault** that empowers 
 ### 🏛️ Staking Vault Specifications
 * **Vault Address:** `BCT_STAKE_VAULT_00000000000000000000000000000000`
 * **Collateral Tiers & Cap:** **100.00 – 100,000.00 BCT** cumulative Observer Staking Pool (`>= 100 BCT`, top-ups allowed, `< 100 BCT` partial-unstake dust guard); **$\ge 1{,}000.00\text{ BCT}$** required for Active Validator Quorum nodes.
-* **Anti-Flash-Staking Lockup:** **1-hour (`STAKE_LOCKUP_SECONDS = 3600`)** minimum lockup window after stake deposits + per-wallet stake/unstake cooldowns.
+* **Anti-Flash-Staking Lockup & Unbonding:** **1-hour (`STAKE_LOCKUP_SECONDS = 3600`)** minimum lockup window after stake deposits, **24-hour (`UNSTAKE_UNBONDING_SECONDS = 86400`)** unbonding delay on unstake, plus per-wallet stake/unstake cooldowns.
 * **Vault Accounting Transparency:** `/api/v1/staking/participants` reports `total_staked_bct` (active non-slashed stakers), `forfeited_vault_bct` (slashed/burned collateral), and `vault_total_bct` (exact `VALIDATOR_STAKE_VAULT` balance matching the System page 1:1).
 * **Non-Custodial Cryptographic Security:** Staking operations are executed entirely client-side using deterministic SECP256k1 ECDSA signatures (`VALIDATOR_STAKE:<sender>:<amount>:<nonce>`).
 * **Consensus Split:** Every 20-second block reward is divided into **50% to winning PoW Miner / Block Proposer**, **40% to Active Staked Quorum Validators**, and **10% pro-rata to Observer Stakers (100 – 100,000 BCT)**.
@@ -157,7 +157,7 @@ Built directly into the **My Wallet** interface, the v2.4.0 **Financial Analytic
 LockTrace features a native, non-custodial cross-chain bridge architecture linking the native Layer-1 network with Ethereum Layer-2 (Base Mainnet):
 
 - **Wrapped BCT Contract (Base):** [`0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28`](https://basescan.org/token/0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28)
-- **Collateral Vault (L1):** `BCT_BRIDGE_VAULT_0000000000000000000000000000000`
+- **Collateral Vault (L1):** `BCT_BRIDGE_VAULT_000000000000000000000000000000000`
 - **Bridge-In (L1 &rarr; Base L2):** Native BCT is locked into the verifiable L1 bridge vault. The bridge relayer oracles verify finality and mint the exact 1:1 equivalent wBCT on Base.
 - **Bridge-Out (Base L2 &rarr; L1):** User calls `burn()` on the wBCT ERC-20 contract. The relayer verifies the burn transaction on Base (minimum 12 confirmations + canonical `blockHash` verification via `eth_getBlockByNumber`) and releases the equivalent native BCT from the L1 bridge vault.
 - **DEX Liquidity Pool:** Integrated with **Uniswap v4** on Base Mainnet for decentralized trading pairs (wBCT / ETH, wBCT / USDC).
@@ -259,7 +259,7 @@ curl -s "https://locktrace.space/api/v1/health"
   "data": {
     "status": "healthy",
     "network": "mainnet",
-    "version": "2.35.0",
+    "version": "2.36.0",
     "chain_valid": true,
     "consensus": "pow-v2-merkle-quorum",
     "storage_engine": "sqlite-wal",
@@ -332,7 +332,7 @@ curl -s "https://locktrace.space/api/v1/validator/telemetry/BCT3fec00e39c728050c
       "last_seen_seconds_ago": 0,
       "is_online": true,
       "hashrate_hs": 59369.73,
-      "version": "2.35.0"
+      "version": "2.36.0"
     },
     "blocks_produced": 139,
     "rewards_earned": 157.6394503
@@ -381,7 +381,7 @@ curl -s "https://locktrace.space/api/v1/nodes"
 2. **Deterministic State Resolution:** Account balances and BNS ownerships are dynamically derived through verified transaction graph evaluation across immutable blocks, eliminating mutable state tampering.
 3. **Replay & Double-Spend Protection:** Every transaction enforces sequential integer `nonce` validation and cryptographic SECP256k1 signature verification.
 4. **Comprehensive Security & Audit Hardening Suite (v2.4.0):**
-   - **[LT-01] Quorum Proof-of-Attestation & Anti-Fake-Uptime:** Strictly enforces active cryptographic attestation within the last 3 blocks + 1,000 BCT stake in vault for 30% consensus reward participation.
+   - **[LT-01] Quorum Proof-of-Attestation & Anti-Fake-Uptime:** Strictly enforces active cryptographic attestation within the last 3 blocks + 1,000 BCT stake in vault for 40% Active Validator Quorum reward participation.
    - **[LT-02] Cross-Chain Bridge Reorg & Double-Spend Defense:** Configurable L1 confirmation depth (`BRIDGE_MIN_L1_CONFIRMATIONS`, default `3` blocks), fail-closed 12-block Base EVM confirmation depth verification, SQLite unique index, O(1) indexed unlock deduplication, and atomic in-flight mutex locks.
    - **[LT-03] Local Node Daemon Host & Origin CSRF Isolation:** Rigorous Host header and Origin/Sec-Fetch-Site checking on `node_runner.py` rejecting unauthorized third-party cross-origin RPC executions.
    - **[LT-04] SECP256k1 Low-S Signature Malleability Immunity:** Full compliance with BIP-62 / BIP-146 / EIP-2 rejecting $s > \lfloor N/2 \rfloor$, coupled with deterministic canonical signatures.
@@ -674,6 +674,14 @@ MIT License. Built for decentralization, transparency, and sovereign peer-to-pee
 - **Frontend XSS Defense, Nginx & Stitch Day/Night Theme Suite (`frontend/`, `templates/`, `deploy/nginx_ssl.conf`):**
   - **Stitch Night/Day Theme across Web, Pro Mobile & Simple Mode:** Full Day/Light & Night/Dark Stitch theme engine with desktop top-bar toggle, Pro Mode Preferences & PWA settings toggle, Simple Mode frame/header/glass-solid bottom nav contrast overrides, and Day/Night adaptation for toast popups, notification drawer, and modals.
   - Replaced inline `onclick` `esc()`/`escapeHtml()` sinks with `sanitizeJsAttr()`, validated `basescan_tx_url` (`https://basescan.org/tx/0x...`), `/avatars/` image paths, and `#RRGGBB` hex colors, added `server_tokens off` + HSTS `preload` in `nginx_ssl.conf`, synced pinned CSP/SRI hashes, and verified **58/58 automated local security & consensus tests passing**.
+
+### v2.36.0 Release: Full English UI/API Standardization, Validator APR Fix & Protocol Parity
+- **Protocol & Tokenomics Parity (`core/blockchain.py`, `config.py`, `docs/`, `frontend/`):**
+  - Fixed `get_validator_telemetry()` validator staking APR calculation to use the canonical **40% Validator Quorum Pool** (`86.4 BCT/day`, `31,536.0 BCT/year`) instead of the legacy 30% constant (`64.8 BCT/day`).
+  - Added `UNSTAKE_UNBONDING_SECONDS = 86400` (24h unbonding) to `config.py` SSOT, fixed `MAX_SUPPLY` (`1 Trillion`), slashing (`100%`), PBKDF2 (`600,000` iterations), Uniswap v4, and 50/40/10 reward split references across frontend and docs.
+  - Synchronized protocol version to **`v2.36.0`** across `config.py`, `node_runner.py`, `package.json`, Rust crate metadata, Simple Mode, Service Worker, Whitepaper, and helper scripts.
+- **Full English Language Standardization (`server.py`, `core/blockchain.py`, `frontend/index.html`, `frontend/simple-mode/simple-mode.js`):**
+  - Standardized API responses, action cooldowns, staking/proposal/mining errors, slashed validator metadata, in-app room notifications, all 18 VAPID Web Push notifications, and unguarded frontend UI copy to English.
 
 ### v2.35.0 Release: Full-Stack 3-Wave Deep Security & Reliability Remediation
 - **Wave 1 (`v2.33.0`):** Block v3/v4 Merkle & PoW 7-field header parity across core/GPU/native/node_runner, `validator_slash` dedup/vault guard & priority mempool preemption, strict `escrow_refunds` consensus verification, Rust `compact.rs` schema alignment, IndexedDB `DeviceKeyStore` race/fallback/epoch hardening, PIN unlock mutex & backoff, Simple Mode delegation & modal fixes, Service Worker Network-First SRI/vendor protection & open-redirect defense.

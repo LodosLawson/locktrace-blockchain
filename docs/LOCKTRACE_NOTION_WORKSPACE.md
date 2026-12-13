@@ -34,10 +34,10 @@ Aşağıdaki modüllerin tamamı sıfırdan geliştirilmiş, güvenlik testlerin
 
 ### ✅ A. Layer-1 Blokzincir Çekirdeği & Ekonomik Kurallar
 - [x] **1 Trilyon Sabit Arz:** Genesis Blok (`Blok #0`) ile üretildi. Sonradan coin basımı (minting) matematiksel olarak imkansızdır.
-- [x] **Hibrit Konsensüs (%70 PoW + %30 BFT Quorum):** Hem SHA-256 Proof-of-Work madenciliği hem de doğrulayıcı düğümlerin (Validator Nodes) ECDSA imzalı oylaması ile bloklar mühürlenir.
+- [x] **Üç Kademeli Hibrit Konsensüs (%50 PoW + %40 BFT Quorum + %10 Gözlemci Staking):** Hem SHA-256 Proof-of-Work madenciliği hem de doğrulayıcı düğümlerin (Validator Nodes) ECDSA imzalı oylaması ile bloklar mühürlenir.
 - [x] **Otomatik İşlem Ücreti & Arz Daraltma (%1 Fee):**
   - Her transferdeki %1 kesintinin **%50'si Hazine Kasasına (`BCT_HAZINE_...`) geri dönerek** dolaşımdaki arzı daraltır.
-  - Kalan **%50'si ise %70 Blok Madencisine, %30 Doğrulayıcı Quorum Düğümlerine** ödül olarak dağıtılır.
+  - Kalan **%50'si ise %50 Blok Madencisine (%25 net), %40 Aktif Doğrulayıcı Quorum'a (%20 net) ve %10 Gözlemci Staking Havuzuna (%5 net)** ödül olarak dağıtılır.
 - [x] **Hoş Geldin Hibe Sistemi (1.00 BCT):** Yeni oluşturulan her cüzdana ağ kullanımını başlatabilmesi için Hazine'den otomatik 1 BCT tanımlanır (Sybil ve bot korumalı).
 - [x] **SQLite WAL & SPV Merkle Kanıtı:** Yüksek hızlı `sqlite-wal` depolama motoru ve her işlemin blok içinde kriptografik olarak doğrulanmasını sağlayan Merkle Tree (SPV Proof) yapısı.
 
@@ -46,25 +46,26 @@ Aşağıdaki modüllerin tamamı sıfırdan geliştirilmiş, güvenlik testlerin
 - [x] **SECP256k1 ECDSA İmzalar:** Hiçbir özel anahtar (private key) sunucuya gönderilmez. Tüm transfer, beğeni, yorum, alan adı alımı ve teklif işlemleri **kullanıcının tarayıcısında (client-side)** imzalanır.
 
 ### ✅ C. BlocTag (Sansürsüz On-Chain Sosyal Medya & İçerik Ekonomisi)
-- [x] **Zincir Üstü Gönderi Paylaşımı (`space_post` - 0.05 BCT):** Düşünceler doğrudan blokzincir bloklarına yazılır, silinemez ve sansürlenemez.
+- [x] **Zincir Üstü Gönderi Paylaşımı (`space_post` - 0.10 BCT):** Düşünceler doğrudan blokzincir bloklarına yazılır, silinemez ve sansürlenemez.
 - [x] **Doğrudan İçerik Üretici Telifi (Creator Royalties):**
-  - **Beğeni (`space_like` - 0.003 BCT):** Beğeni ücretinin **+0.002 BCT'si anında içerik sahibinin cüzdanına** yatar.
-  - **Yorum (`space_comment` - 0.02 BCT):** Yorum ücretinin **+0.005 BCT'si doğrudan içerik sahibine** ödenir.
+  - **Beğeni (`space_like` - 0.01 BCT):** Beğeni ücretinin **+0.002 BCT'si (%20) anında içerik sahibinin cüzdanına** yatar.
+  - **Yorum (`space_comment` - 0.02 BCT):** Yorum ücretinin **+0.004 BCT'si (%20) doğrudan içerik sahibine** ödenir.
+  - **Takip (`space_follow` - 1.00 BCT):** Takip ücretinin **+0.50 BCT'si (%50) doğrudan içerik sahibine** ödenir (%20 Hazine, %30 Madenci/Validator).
   - **Bahşiş (`space_tip`):** %0 komisyonla içerik üreticisine doğrudan BCT gönderimi.
-- [x] **Hibrit Batching Sequencer (Zaman + Kota):** Beğeniler 20 saniye veya 15 adet kotasıyla, yorumlar 15 saniye veya 5 adet kotasıyla tek blokta birleştirilerek zincir şişmesi (bloat) önlenir.
+- [x] **Hibrit Batching Sequencer (Zaman + Kota):** Beğeniler 20 saniye veya 15 adet kotasıyla, yorumlar 50 saniye veya 10 adet kotasıyla tek blokta birleştirilerek zincir şişmesi (bloat) önlenir.
 - [x] **Akıllı `#` Etiketleme & Bahsetme (Mention) Sistemi:** Gönderi veya yorumlarda `#BCT...` cüzdan adresi ya da `#isim.bct` alan adı etiketlendiğinde, ilgili cüzdan veya alan adı sahibine anında bildirim gönderilir.
 - [x] **Gelişmiş Kullanıcı Profili Modalı:** Kullanıcının `@handle.bct` kimliği, rol rozeti (Validator / Community Member), cüzdan bakiyesi, kazandığı telif gelirleri, gönderileri, sahip olduğu `.bct` alan adları ve zincir üstü işlem geçmişi tek ekranda sunulur.
 - [x] **On-Chain Soulbound Profil Avatarları (Bonding Curve):** Devredilemez/satılamaz zincir üstü avatar varyantları (`0.10 BCT` başlangıç + her mint'te `%25` artış; donatma/çıkarma `0.20 BCT`, değiştirme `0.40 BCT`; gelir dağılımı `%30 Hazine / %70 Blok Ödül Havuzu`).
 - [x] **Konsensüs & Depolama Sertleştirmesi:** Kümülatif LWMA zorluk ayarlaması, SQLite'a kalıcı yazılan Post-Block `2/3` BFT Finality checkpoint'i (`finalized_height`), çoklu worker uyumlu artımlı mempool birleştirmesi ve Base L2 köprü `blockHash` kanonik doğrulaması.
 
 ### ✅ D. BNS (`.bct` Blokzincir Alan Adı Sistemi & İkincil Pazar Yeri)
-- [x] **Kademeli Alan Adı Fiyatlandırması:** 3 karakter (500 BCT), 4 karakter (150 BCT), 5+ karakter (25 BCT).
+- [x] **Kademeli Alan Adı Fiyatlandırması:** 3 karakter (100 BCT), 4 karakter (50 BCT), 5+ karakter (10 BCT).
 - [x] **%80 Hazine Havuzu Dönüşü & %20 Madenci Ödülü:** Yeni alınan her `.bct` alan adı ücretinin **%80'i Hazine Kasasına (`Treasury Vault`) geri dönerek dolaşımdaki arzı azaltır**, **%20'si ise aktif PoW madencilerine ve doğrulayıcı düğümlere** dağıtılır.
 - [x] **İkincil Pazar Yeri (Sabit Fiyatlı Satış):** Alan adı sahipleri `.bct` isimlerini istedikleri fiyattan satışa çıkarabilir; alıcı tek işlemle ödemeyi yapar ve mülkiyet atomik olarak devredilir.
 - [x] **Non-Custodial Teklif Verme (Make Offer / Escrow) Sistemi:**
   - Satışta olmayan veya fiyatı yüksek bulunan herhangi bir `xxx.bct` alan adına kullanıcılar BCT teklifi (`bns_offer`) verebilir.
   - Teklif tutarı zincir üstü güvenli emanet (Escrow) hesabında kilitlenir.
-  - İsim sahibi teklifi kabul ederse (`bns_accept_offer`) para satıcıya (%2 protokol kesintisiyle), isim alıcıya anında geçer. İptal edilirse (`bns_cancel_offer`) kilitli BCT anında teklif sahibine iade edilir.
+  - İsim sahibi teklifi kabul ederse (`bns_accept_offer`) para satıcıya (%1 protokol kesintisiyle), isim alıcıya anında geçer. İptal edilirse (`bns_cancel_offer`) kilitli BCT anında teklif sahibine iade edilir.
 - [x] **Tam Satış Geçmişi & Analitik (Sales History Tape):** Bir alan adı kaç kez el değiştirirse değiştirsin (ister doğrudan pazar yeri satışı, ister kabul edilen teklif olsun) tüm geçmiş satışları, hacmi ve fiyat grafiği kaydedilir.
 
 ### ✅ E. Base L2 Köprüsü (`wBCT` Cross-Chain Bridge)
@@ -98,8 +99,7 @@ BlockChainT/
 │   ├── native_bridge.py     # Rust (crates/locktrace_core) ve OpenSSL çift motorlu köprü (Dual-Engine)
 │   ├── bridge.py            # Base L2 <-> LockTrace L1 köprü doğrulama ve kilit mantığı
 │   ├── bridge_relayer.py    # Base Mainnet kontratını dinleyen ve transferleri tamamlayan arka plan servisi
-│   ├── push_service.py      # VAPID tabanlı Web Push (iOS/Android/Web) bildirim gönderim motoru
-│   └── thirdweb_service.py  # EVM / Base L2 kontrat etkileşim yardımcı servisi
+│   └── push_service.py      # VAPID tabanlı Web Push (iOS/Android/Web) bildirim gönderim motoru
 ├── crates/
 │   └── locktrace_core/      # Rust native performans modülleri (crypto, merkle, pow, compact)
 ├── frontend/
@@ -119,7 +119,7 @@ BlockChainT/
    - **Konum:** Oracle Cloud Stockholm (`129.151.205.219` / `https://locktrace.space`)
    - **Servisler:** `nginx` (SSL + Statik hızlandırma), `blockchaint.service` (Gunicorn/Flask L1 Node), `blockchaint-relayer.service` (Base L2 Köprü Relayer).
 2. **Harici Doğrulayıcı & Madenci Düğümler (Validator Nodes):**
-   - Yerel veya bulut tabanlı `node_runner.py` çalıştıran düğümler (Örn: `LockTrace-Ngrok-Validator` port `5050`). Ana ağa P2P bağlanır, blokları doğrular ve %30 Quorum ödülü + %20 BNS ödülü kazanır.
+   - Yerel veya bulut tabanlı `node_runner.py` çalıştıran düğümler (Örn: `LockTrace-Ngrok-Validator` port `5050`). Ana ağa P2P bağlanır, blokları doğrular ve %40 Aktif Doğrulayıcı Quorum ödülü + %20 BNS ödül havuzundan pay kazanır.
 
 ---
 
@@ -198,8 +198,8 @@ Reklam çalışmalarında, sosyal medya gönderilerinde, influencer işbirlikler
 #### 🎯 Kampanya 3: Madenci & Doğrulayıcı (Validator Node) Odaklı
 > **Başlık:** Kendi Bilgisayarını Bir Blokzincir Düğümüne (Node) Dönüştür! 🖥️⛏️  
 > **Metin:**  
-> Pahalı ASIC cihazlara gerek yok! LockTrace'in **Hibrit %70 PoW + %30 BFT Quorum** mimarisiyle kendi doğrulayıcı düğümünü çalıştır:  
-> ⚡ Blok üretim ödüllerinden **%30 Quorum payı** kazan.  
+> Pahalı ASIC cihazlara gerek yok! LockTrace'in **Hibrit %50 PoW + %40 BFT Quorum + %10 Gözlemci Staking** mimarisiyle kendi doğrulayıcı düğümünü çalıştır:  
+> ⚡ Blok üretim ödüllerinden **%40 Aktif Doğrulayıcı Quorum payı** kazan.  
 > ⚡ Satılan her `.bct` alan adından **%20 madenci/doğrulayıcı havuzu payı** al.  
 > ⚡ Ağın merkeziyetsizliğine güç kat, gerçek zamanlı Explorer'da kendi düğümünü izle!  
 > 📖 Dokümantasyon & Kurulum: https://locktrace.space
@@ -218,16 +218,16 @@ Reklam çalışmalarında, sosyal medya gönderilerinde, influencer işbirlikler
 
 | Parametre | Değer | Açıklama |
 | :--- | :--- | :--- |
-| **Ağ Sürümü** | `v2.35.0` | Multi-RPC Köprü Uzlaşması, Node Runner Doğrulama Sertleştirmesi, Adaptive Abuse Shield & Non-Custodial Güvenlik Denetimi |
+| **Ağ Sürümü** | `v2.36.0` | Tam İngilizce Arayüz/API Standardizasyonu, %40 Validator APR Düzeltmesi, 24 Saat Staking Unbonding & Multi-RPC Köprü Uzlaşması |
 | **Konsensüs** | `pow-v2-merkle-quorum` | %50 SHA-256 PoW + %40 ECDSA Validator Quorum + %10 Gözlemci (Observer) Staking |
-| **Validator Teminatı** | `1.000,0 BCT` (Min 100 BCT Gözlemci) | %40 Quorum (1.000+ BCT + Düğüm) ve %10 Gözlemci Staking Havuzu |
-| **Transfer Ücreti** | `%1.0` | %50 Hazine Havuzu Kilidi, %35 Madenci, %15 Doğrulayıcılar |
+| **Validator Teminatı** | `1.000,0 BCT` (Min 100 BCT Gözlemci) | %40 Quorum (1.000+ BCT + Düğüm) ve %10 Gözlemci Staking Havuzu (24 saat unbonding) |
+| **Transfer Ücreti** | `%1.0` | %50 Hazine Havuzu Kilidi, %25 Madenci, %20 Aktif Doğrulayıcılar, %5 Gözlemciler |
 | **BNS Kayıt Dağılımı** | `%80 / %20` | %80 Hazine Havuzuna Dönüş (Arz Azaltma), %20 Madenci & Validator |
-| **BNS Pazar Yeri Komisyonu** | `%2.0` | İkincil satışlarda ve kabul edilen tekliflerde %2 protokol ücreti |
+| **BNS Pazar Yeri Komisyonu** | `%1.0` | İkincil satışlarda ve kabul edilen tekliflerde %1 protokol ücreti (`0.05 BCT` teklif ücreti) |
 | **Gönderi / Beğeni / Yorum** | `0.10` / `0.01` / `0.02 BCT` | Yaratıcıya anında +0.002 BCT (beğeni) ve +0.004 BCT (yorum) telif |
 | **Hazine Adresi** | `BCT_HAZINE_0000000000000000000000000000000000000000` | Rezerv, Hibe ve Arz Daraltma Havuzu |
 | **Staking Kasası** | `BCT_STAKE_VAULT_00000000000000000000000000000000` | PoS Doğrulayıcı Teminat Kasası |
-| **Köprü Kasası Adresi** | `BCT_BRIDGE_VAULT_0000000000000000000000000000000` | Base L2 `wBCT` 1:1 Karşılık Kasası |
+| **Köprü Kasası Adresi** | `BCT_BRIDGE_VAULT_000000000000000000000000000000000` | Base L2 `wBCT` 1:1 Karşılık Kasası |
 
 ---
 
@@ -872,6 +872,10 @@ LockTrace v2.8.9 sürümü ile çözülen 8 kritik bulgu ve optimizasyon:
 2. **Tarayıcı Cüzdan Kasası Kriptografik Yükseltmesi (`frontend/index.html`):**
    - **PIN Kasası:** `PBKDF2-SHA256` iterasyon sayısı `100,000` → `600,000` (`v: 2`, OWASP 2023+ standardı) seviyesine yükseltildi; eski `100k` kasalar ilk başarılı PIN açılışında sessizce `600k` sürümüne yükseltiliyor.
    - **PIN'siz Cihaz Kasası (`v4`):** Özel SHA-256 CTR XOR + `localStorage` `locktrace_device_entropy` yapısı, `IndexedDB` (`locktrace_keystore_v4`) içinde saklanan **WebCrypto `non-extractable` 256-bit `AES-GCM` `CryptoKey`** ile değiştirildi; eski `v2`/`v3` kasalar otomatik `v4:` formatına taşınıp `locktrace_device_entropy` siliniyor.
+
+## 🛡️ 52. BlocTag / LockTrace v2.36.0: Tam İngilizce Standardizasyon, Validator APR Düzeltmesi & Protokol Paritesi
+- **Tokenomik & Sürüm Paritesi (`core/blockchain.py`, `config.py`, `docs/`, `frontend/`):** `get_validator_telemetry()` validatör APR hesabı %40 Quorum havuzuna (`86.4 BCT/gün`, `31,536 BCT/yıl`) düzeltildi; `UNSTAKE_UNBONDING_SECONDS = 86400` (24 saat) SSOT'a eklendi; `MAX_SUPPLY` (`1 Trillion`), slashing (`%100`), PBKDF2 (`600,000`), Uniswap v4 ve 50/40/10 dağılım metinleri tüm dokümanlar ve arayüzle eşitlendi.
+- **İngilizce Dil Birliği (`server.py`, `core/blockchain.py`, `frontend/index.html`, `frontend/simple-mode/simple-mode.js`):** API yanıtları, bekleme süresi (cooldown) hataları, staking/teklif/madencilik hata mesajları, oda bildirimleri, tüm 18 VAPID Web Push bildirimi ve arayüzdeki sabit Türkçe metinler standart İngilizceye çevrildi.
 
 ## 🛡️ 51. BlocTag / LockTrace v2.35.0: Tam Yığın 3 Dalgalı Derin Güvenlik & Güvenilirlik İyileştirmesi
 - **Dalga 1 (`v2.33.0`):** Blok v3/v4 Merkle & 7-alanlı kanonik PoW başlığı paritesi, `validator_slash` çoklu kesinti engeli & öncelikli mempool kabulü, sıkı `escrow_refunds` konsensüs doğrulaması, Rust `compact.rs` şema hizalaması, `DeviceKeyStore` yarış/epoch/fallback sertleştirmesi, PIN kilit mutex & üstel bekleme, Simple Mode delegasyon/modal düzeltmeleri, Service Worker SRI/vendor Network-First & open-redirect koruması.

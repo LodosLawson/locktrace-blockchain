@@ -129,11 +129,11 @@
     crossorigin="anonymous" defer></script>
 
   <!-- Stitch Simplified Mobile UI Module (Modular Pro / Simple Mode) -->
-  <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=2.35.0" integrity="sha256-BGGKkuXah0jZPF32EAV8R6wYFFRaoYujw4iDOtjY/2g=" crossorigin="anonymous" />
-  <script src="/simple-mode/simple-mode.js?v=2.35.0" integrity="sha256-SbPlAmO2KfZbS+mkh5yQInfyIIpjz1aXPcOICK5kf0M=" crossorigin="anonymous" defer></script>
+  <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=2.36.0" integrity="sha256-zq7OKwNwVMnXbyGVw8iMjAHKKFs+0RkavS5wvqp6etE=" crossorigin="anonymous" />
+  <script src="/simple-mode/simple-mode.js?v=2.36.0" integrity="sha256-JZq6za8Vz6+hVssd3raCUD/gYka6JMg+AQG9MNqTqXw=" crossorigin="anonymous" defer></script>
 
   <!-- Self-hosted Precompiled Tailwind CSS (Exact Stitch Design Tokens, SRI Verified) -->
-  <link rel="stylesheet" href="/vendor/tailwind.min.css?v=2.35.0" integrity="sha256-Psabu4JTsjvuxSQ4DwycNDY0diVgJmnW5V/WxipAdZc=" crossorigin="anonymous" />
+  <link rel="stylesheet" href="/vendor/tailwind.min.css?v=2.36.0" integrity="sha256-Psabu4JTsjvuxSQ4DwycNDY0diVgJmnW5V/WxipAdZc=" crossorigin="anonymous" />
 
   <style>
     /* Default Stitch Dark Theme Tokens (Night Mode - Default) */
@@ -1014,7 +1014,7 @@
           <span
             class="font-headline-sm text-headline-sm text-on-surface font-semibold leading-tight text-base tracking-tight">BlocTag</span>
           <span class="text-[9.5px] font-mono text-on-surface-variant font-medium leading-none">Developed by LockTrace</span>
-          <span class="font-label-sm text-label-sm text-primary uppercase tracking-wider text-[10px] mt-0.5">Mainnet v2.35.0</span>
+          <span class="font-label-sm text-label-sm text-primary uppercase tracking-wider text-[10px] mt-0.5">Mainnet v2.36.0</span>
           <span id="sidebarBrandNodeVal" class="hidden"></span>
         </div>
       </div>
@@ -1245,7 +1245,7 @@
           <div class="flex flex-col min-w-0 leading-none">
             <span
               class="font-label-sm text-[10px] sm:text-[11px] text-on-surface tracking-wide uppercase font-semibold shrink-0"
-              id="mobileNetLabel">Mainnet v2.35.0</span>
+              id="mobileNetLabel">Mainnet v2.36.0</span>
             <span class="text-[9px] font-mono text-on-surface-variant truncate max-w-[85px] xs:max-w-[110px]"
               id="mobileNetNodeUrl">net: <span class="text-primary font-medium"
                 id="mobileNetNodeVal">locktrace.space</span></span>
@@ -1347,7 +1347,7 @@
         <span class="w-2 h-2 rounded-full bg-primary animate-pulse shrink-0" id="desktopNetDot"></span>
         <div class="flex flex-col min-w-0 leading-tight">
           <span class="font-label-sm text-label-sm text-on-surface tracking-wide uppercase font-semibold"
-            id="desktopNetLabel">BlocTag Mainnet v2.35.0</span>
+            id="desktopNetLabel">BlocTag Mainnet v2.36.0</span>
           <span class="text-[10px] font-mono text-on-surface-variant truncate max-w-[150px]" id="desktopNetNodeUrl">net:
             <span class="text-primary font-medium" id="desktopNetNodeVal">locktrace.space</span></span>
         </div>
@@ -1371,7 +1371,7 @@
       <button id="desktopThemeToggleBtn"
         class="flex items-center gap-1.5 bg-surface-container-low hover:bg-surface-container px-3 py-1.5 rounded-full border border-outline-variant/30 transition-all cursor-pointer active:scale-95 text-xs font-semibold text-on-surface"
         data-lt-click="lt_click_b9be2557b2"
-        title="Gece / Gündüz Modu (Night / Day Theme)" type="button">
+        title="Night / Day Theme" type="button">
         <span id="desktopThemeToggleIcon" class="material-symbols-outlined notranslate text-[16px] text-primary" translate="no">dark_mode</span>
         <span id="desktopThemeToggleLabel" class="font-label-sm text-[11px]">Gece</span>
       </button>
@@ -2233,7 +2233,7 @@
                 <span class="text-[11px] font-mono text-on-surface-variant/80" id="cardBalancePricePerBct">(1 BCT ≈ $0.00)</span>
                 <button type="button" data-lt-click="lt_click_821c2dc0fe"
                   class="ml-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 text-[11px] font-mono font-bold transition-all active:scale-95 cursor-pointer shadow-sm"
-                  id="btnWalletBalanceChartToggle" title="Bakiye Grafiğini Aç / Kapat">
+                  id="btnWalletBalanceChartToggle" title="Toggle Balance Chart">
                   <span class="material-symbols-outlined notranslate text-[14px]" id="walletBalanceChartIcon" translate="no">show_chart</span>
                   <span id="walletBalanceChartText">Balance Chart</span>
                 </button>
@@ -2263,16 +2263,16 @@
                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
                 <div class="flex items-center gap-1 bg-surface-container-lowest/90 p-0.5 rounded-xl border border-outline-variant/20 shadow-sm">
                   <button type="button" id="btnWalletTabUserBal" data-lt-click="lt_click_40235fcf8a"
-                    class="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 transition-all cursor-pointer">Bakiye Geçmişim</button>
+                    class="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 transition-all cursor-pointer">Balance History</button>
                   <button type="button" id="btnWalletTabDex" data-lt-click="lt_click_2e156e9903"
-                    class="px-2.5 py-1 rounded-lg text-xs font-mono font-medium text-on-surface-variant hover:text-on-surface transition-all cursor-pointer">DEX Piyasası</button>
+                    class="px-2.5 py-1 rounded-lg text-xs font-mono font-medium text-on-surface-variant hover:text-on-surface transition-all cursor-pointer">DEX Market</button>
                 </div>
               </div>
               <div class="flex items-center gap-1.5">
-                <button type="button" data-lt-click="lt_click_ee9f4671f4" class="p-1.5 rounded-xl hover:bg-surface-variant text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer" title="Yenile">
+                <button type="button" data-lt-click="lt_click_ee9f4671f4" class="p-1.5 rounded-xl hover:bg-surface-variant text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer" title="Refresh">
                   <span class="material-symbols-outlined notranslate text-[16px]" translate="no">refresh</span>
                 </button>
-                <button type="button" data-lt-click="lt_click_821c2dc0fe" class="p-1.5 rounded-xl hover:bg-surface-variant text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer" title="Kapat">
+                <button type="button" data-lt-click="lt_click_821c2dc0fe" class="p-1.5 rounded-xl hover:bg-surface-variant text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer" title="Close">
                   <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
                 </button>
               </div>
@@ -2283,19 +2283,19 @@
               <!-- Stats Row: Current Bal, Min, Max, Tx Count -->
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono">
                 <div class="p-2.5 rounded-2xl bg-surface-container-lowest/90 border border-outline-variant/15 flex flex-col">
-                  <span class="text-[10px] uppercase text-outline">Anlık Bakiye</span>
+                  <span class="text-[10px] uppercase text-outline">Current Balance</span>
                   <span class="text-sm font-bold text-emerald-400 truncate mt-0.5" id="walletBalChartCurrent">0.00 BCT</span>
                 </div>
                 <div class="p-2.5 rounded-2xl bg-surface-container-lowest/90 border border-outline-variant/15 flex flex-col">
-                  <span class="text-[10px] uppercase text-outline">Dip Değer</span>
+                  <span class="text-[10px] uppercase text-outline">Lowest Value</span>
                   <span class="text-xs font-bold text-on-surface truncate mt-0.5" id="walletBalChartMin">0.00 BCT</span>
                 </div>
                 <div class="p-2.5 rounded-2xl bg-surface-container-lowest/90 border border-outline-variant/15 flex flex-col">
-                  <span class="text-[10px] uppercase text-outline">Zirve Değer</span>
+                  <span class="text-[10px] uppercase text-outline">Peak Value</span>
                   <span class="text-xs font-bold text-emerald-300 truncate mt-0.5" id="walletBalChartMax">0.00 BCT</span>
                 </div>
                 <div class="p-2.5 rounded-2xl bg-surface-container-lowest/90 border border-outline-variant/15 flex flex-col">
-                  <span class="text-[10px] uppercase text-outline">İşlem Hacmi</span>
+                  <span class="text-[10px] uppercase text-outline">Transactions</span>
                   <span class="text-xs font-bold text-primary truncate mt-0.5" id="walletBalChartTxs">0 Tx</span>
                 </div>
               </div>
@@ -2325,9 +2325,9 @@
 
               <!-- Timeline Axis Footer -->
               <div class="flex items-center justify-between text-[10.5px] font-mono text-outline pt-1 border-t border-outline-variant/10">
-                <span id="walletBalChartStartLabel" class="text-on-surface-variant font-medium">İlk İşlem</span>
-                <span class="text-on-surface-variant/70 font-sans text-[11px]">&bull; Kişisel Bakiye Değişim Eğrisi &bull;</span>
-                <span id="walletBalChartEndLabel" class="text-emerald-400 font-semibold">Anlık</span>
+                <span id="walletBalChartStartLabel" class="text-on-surface-variant font-medium">First Tx</span>
+                <span class="text-on-surface-variant/70 font-sans text-[11px]">&bull; Personal Balance Curve &bull;</span>
+                <span id="walletBalChartEndLabel" class="text-emerald-400 font-semibold">Live</span>
               </div>
             </div>
 
@@ -2342,14 +2342,14 @@
                 </div>
                 <a id="walletDexExternalLink" href="https://dexscreener.com/base/0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28" target="_blank" rel="noopener noreferrer"
                   class="text-xs text-emerald-400 hover:underline flex items-center gap-0.5 font-mono">
-                  <span>Tam Ekran Aç</span>
+                  <span>Open Fullscreen</span>
                   <span class="material-symbols-outlined notranslate text-[12px]" translate="no">open_in_new</span>
                 </a>
               </div>
               <div class="w-full h-[380px] sm:h-[440px] relative">
                 <div id="walletDexLoader" class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0c1015] text-on-surface-variant z-0 pointer-events-none">
                   <div class="w-7 h-7 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin"></div>
-                  <span class="text-xs font-mono">Piyasa Grafiği Yükleniyor...</span>
+                  <span class="text-xs font-mono">Loading Market Chart...</span>
                 </div>
                 <iframe id="walletDexIframe" src="" 
                   class="w-full h-full border-0 relative z-10" loading="lazy" allow="clipboard-write" sandbox="allow-scripts allow-same-origin allow-popups allow-forms"></iframe>
@@ -2704,7 +2704,7 @@
                       </div>
                       <div class="flex flex-col min-w-0">
                         <span class="font-semibold text-on-surface truncate">PoS Validator Tasdiki</span>
-                        <span class="text-[10px] text-on-surface-variant truncate">30% Quorum Block Attestation</span>
+                        <span class="text-[10px] text-on-surface-variant truncate">40% Active Validator Quorum</span>
                       </div>
                     </div>
                     <span class="font-mono font-bold text-cyan-400 shrink-0 ml-2" id="breakdownStakingAmt">+0.00
@@ -2721,7 +2721,7 @@
                       </div>
                       <div class="flex flex-col min-w-0">
                         <span class="font-semibold text-on-surface truncate">PoW Madencilik Geliri</span>
-                        <span class="text-[10px] text-on-surface-variant truncate">70% Block Mining Reward</span>
+                        <span class="text-[10px] text-on-surface-variant truncate">50% Block Mining Reward</span>
                       </div>
                     </div>
                     <span class="font-mono font-bold text-indigo-400 shrink-0 ml-2" id="breakdownMiningAmt">+0.00
@@ -3338,8 +3338,8 @@
                     <div>
                       <p class="font-body-md text-body-md text-on-surface font-medium leading-none">BlocTag Mainnet L1
                       </p>
-                      <span class="font-label-sm text-label-sm text-on-surface-variant">Multi-Node PoW + Quorum • 70%
-                        Proposer / 30% Validator Pool</span>
+                      <span class="font-label-sm text-label-sm text-on-surface-variant">Tri-Tier PoW + Quorum • 50%
+                        Proposer / 40% Validator / 10% Observer</span>
                     </div>
                   </div>
                   <div class="flex items-center gap-1 bg-surface-container px-2.5 py-0.5 rounded-full">
@@ -3824,7 +3824,7 @@
               <span>← Back to Wallet</span>
             </button>
             <div class="flex items-center gap-2">
-              <span class="text-xs font-mono text-on-surface-variant hidden sm:inline">BlocTag PoS v2.35.0</span>
+              <span class="text-xs font-mono text-on-surface-variant hidden sm:inline">BlocTag PoS v2.36.0</span>
             </div>
           </div>
 
@@ -3835,7 +3835,7 @@
                 <span class="font-label-sm text-label-sm text-primary uppercase tracking-wider font-mono">P2P
                   Decentralized Infrastructure</span>
                 <span
-                  class="px-2 py-0.5 rounded-full bg-primary/15 text-primary font-mono text-[10px] font-bold">v2.35.0</span>
+                  class="px-2 py-0.5 rounded-full bg-primary/15 text-primary font-mono text-[10px] font-bold">v2.36.0</span>
               </div>
               <h1 class="font-headline-md text-headline-md text-on-surface tracking-tight font-semibold">Node &amp;
                 Validator Hub</h1>
@@ -4259,7 +4259,7 @@
                 <div class="flex flex-col">
                   <span class="font-bold text-on-surface">Option A: Post-Block Finality Checkpoint &amp; 1,000 BCT
                     Stake</span>
-                  <span class="text-on-surface-variant">To qualify as a validator and receive 30% attestation rewards, your wallet must hold at least 1,000 BCT locked collateral.</span>
+                  <span class="text-on-surface-variant">To qualify as an active validator and receive 40% Quorum Pool rewards, your wallet must hold at least 1,000 BCT locked collateral.</span>
                 </div>
               </div>
               <button data-lt-click="lt_click_0e9fc79d0a"
@@ -4416,7 +4416,7 @@
                     <h3 class="font-body-lg text-body-lg text-on-surface font-bold">Wrapped BlocTag (wBCT) Smart Contract
                     </h3>
                     <p class="text-body-sm text-on-surface-variant mt-0.5">
-                      Audited multi-chain token enabling BCT utility, Uniswap v3 liquidity, and DeFi interoperability on
+                      Audited multi-chain token enabling BCT utility, Uniswap v4 liquidity, and DeFi interoperability on
                       Base Ethereum Layer-2.
                     </p>
                   </div>
@@ -5049,14 +5049,14 @@
                     </span>
                     <span
                       class="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 text-[10.5px] font-mono font-bold">PoW
-                      + 30% Quorum</span>
+                      + 40% Quorum</span>
                   </div>
                   <div>
                     <h3 class="font-body-lg text-body-lg text-on-surface font-bold">LockTrace-Ngrok-Validator (Your PC
                       Node)</h3>
                     <p class="text-body-sm text-on-surface-variant mt-0.5">
                       Your decentralized node running on this PC. Proposes blocks via CPU PoW and signs cryptographic
-                      block attestations for the 30% validator reward pool.
+                      block attestations for the 40% active validator reward pool.
                     </p>
                   </div>
                 </div>
@@ -5166,7 +5166,7 @@
                 </button>
                 <button id="btnProSpaceReels" aria-label="Reels Modu"
                   class="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant hover:text-primary active:scale-95 transition-all border border-outline-variant/20 cursor-pointer"
-                  data-lt-click="lt_click_d1e3d4118d" title="Reels Modu (Aç/Kapat)" type="button">
+                  data-lt-click="lt_click_d1e3d4118d" title="Toggle Reels Mode" type="button">
                   <span id="iconProSpaceReels" class="material-symbols-outlined notranslate text-[18px]" translate="no">movie</span>
                 </button>
                 <button aria-label="Search Feed"
@@ -5568,14 +5568,14 @@
             <div class="flex items-center gap-2">
               <span
                 class="px-2.5 py-0.5 rounded-full bg-primary/15 text-primary font-mono text-[11px] font-semibold">LOCKTRACE
-                MASTER DOCS v2.35.0</span>
+                MASTER DOCS v2.36.0</span>
               <span class="text-outline text-xs">•</span>
               <span class="text-on-surface-variant font-mono text-xs">Open Source &amp; Decentralized Protocol</span>
             </div>
             <h1 class="font-headline-md md:text-3xl text-on-surface font-bold">BlocTag Protocol Handbook (Developed by LockTrace)
             </h1>
             <p class="font-body-sm text-body-sm text-on-surface-variant max-w-2xl">
-              Comprehensive v2.35.0 architectural guide: 3-Phase Atomic CAS Consensus, O(1) Delta SQLite WAL Engine,
+              Comprehensive v2.36.0 architectural guide: 3-Phase Atomic CAS Consensus, O(1) Delta SQLite WAL Engine,
               Anti-Stall Emergency LWMA, Priority RBF Mempool, P2P Compact Block Relay, State Snapshot Warp Sync, OpenCL
               GPU Mining, Anti-DDoS &amp; Sybil /24 Subnet Defense, and REST/P2P API reference.
             </p>
@@ -5645,9 +5645,9 @@
               <div class="flex flex-col">
                 <div class="flex items-center gap-2">
                   <h2 class="font-headline-sm text-sm sm:text-base text-on-surface font-bold leading-tight">Official
-                    Technical Whitepaper (v2.35.0)</h2>
+                    Technical Whitepaper (v2.36.0)</h2>
                   <span class="px-2 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[10px] font-bold">PDF
-                    &bull; v2.35.0</span>
+                    &bull; v2.36.0</span>
                 </div>
                 <p class="text-xs text-on-surface-variant line-clamp-1">3-Phase Atomic CAS Consensus, Compact Block
                   Relay, State Snapshot Warp Sync, OpenCL GPU Mining, Anti-Stall LWMA &amp; RBF</p>
@@ -5736,7 +5736,7 @@
                     To eliminate Sybil attacks, consensus validators lock <strong>1,000.00 BCT</strong> in <code
                       class="text-on-surface font-mono">BCT_STAKE_VAULT_...</code> via 100% non-custodial ECDSA
                     signatures. Staked validators share the <strong>40% Quorum Attestation Pool</strong> (with <strong>10%
-                      Observer Staking Pool</strong> for passive collateral) and face a 50%
+                      Observer Staking Pool</strong> for passive collateral) and face a 100%
                     on-chain slash penalty for double-signing.
                   </p>
                 </div>
@@ -5793,7 +5793,7 @@
                   <span
                     class="px-2.5 py-1 rounded-full bg-primary/10 border border-primary/30 text-primary font-mono text-[11px] font-semibold flex items-center gap-1">
                     <span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-                    <span>v2.35.0 Active</span>
+                    <span>v2.36.0 Active</span>
                   </span>
                   <span
                     class="px-2.5 py-1 rounded-full bg-surface-container border border-outline-variant/20 text-on-surface-variant font-mono text-[11px]">
@@ -6139,8 +6139,8 @@
                   </div>
                   <code
                     class="text-on-surface bg-surface-container p-2 rounded">python node_runner.py --wallet BCTyourwalletaddress...</code>
-                  <span class="text-on-surface-variant font-sans text-xs">Directs all earned PoW proposer rewards (70%)
-                    and Quorum validator distributions (30%) straight into your web wallet address.</span>
+                  <span class="text-on-surface-variant font-sans text-xs">Directs all earned PoW proposer rewards (50%)
+                    and Active Validator Quorum distributions (40%) straight into your web wallet address.</span>
                 </div>
 
                 <div
@@ -6230,7 +6230,7 @@
                   <span class="font-mono font-bold text-primary uppercase">3. AES-256-GCM PIN Vault</span>
                   <p class="text-on-surface-variant leading-relaxed">
                     When encrypting your wallet with a PIN, private keys are protected client-side via WebCrypto PBKDF2
-                    (100,000 iterations), random 16-byte salt, and 12-byte IV using AES-256-GCM. Unencrypted keys are
+                    (600,000 iterations), random 16-byte salt, and 12-byte IV using AES-256-GCM. Unencrypted keys are
                     never saved to disk.
                   </p>
                 </div>
@@ -7038,7 +7038,7 @@
               <div class="flex flex-col">
                 <div class="flex flex-wrap items-center gap-2">
                   <h3 class="font-headline-sm text-sm sm:text-base font-semibold text-on-surface">Cryptographic
-                    Integrity Shield (v2.35.0)</h3>
+                    Integrity Shield (v2.36.0)</h3>
                   <span
                     class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-mono text-[10px] font-bold">ACTIVE
                     &bull; VERIFIED</span>
@@ -7172,8 +7172,8 @@
                   mempool double-spend balances.</li>
                 <li><strong>1% Protocol Fee Split &amp; Deflation:</strong> Out of the automated 1% transaction fee,
                   <strong>50% is permanently locked into the Treasury Vault</strong> (deflationary supply reduction),
-                  <strong>35% goes to the block proposer</strong>, and <strong>15% rewards the validator
-                    quorum</strong>.</li>
+                  <strong>25% goes to the block proposer</strong>, <strong>20% rewards the active validator
+                    quorum</strong>, and <strong>5% rewards the observer staking pool</strong>.</li>
               </ul>
             </div>
           </div>
@@ -7783,7 +7783,7 @@
             <button
               id="mobileMenuResetSlotBtn"
               class="hidden px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-surface-variant text-[11px] font-mono text-on-surface-variant hover:text-primary transition-colors flex items-center gap-1"
-              data-lt-click="lt_click_e7e64439e3" type="button" title="Varsayılan menü ikonuna sıfırla">
+              data-lt-click="lt_click_e7e64439e3" type="button" title="Reset to default menu icon">
               <span class="material-symbols-outlined notranslate text-[14px]" translate="no">refresh</span>
               <span>Reset</span>
             </button>
@@ -8075,14 +8075,14 @@
             </div>
             <div class="flex flex-col min-w-0">
               <div class="flex items-center gap-1.5">
-                <span class="text-xs font-bold text-on-surface truncate">Pro / Simple Mod</span>
+                <span class="text-xs font-bold text-on-surface truncate">Pro / Simple Mode</span>
                 <span class="px-1.5 py-0.2 rounded-full bg-primary/15 text-primary font-mono text-[9px] font-bold">Stitch</span>
               </div>
-              <span class="text-[10px] text-on-surface-variant line-clamp-1">Sadeleştirilmiş animasyonlu mobil arayüz (Simple / Pro)</span>
+              <span class="text-[10px] text-on-surface-variant line-clamp-1">Simplified mobile interface (Simple / Pro)</span>
             </div>
           </div>
           <div class="flex items-center gap-2 shrink-0">
-            <div class="bloctag-mode-pill-switch" data-lt-click="lt_click_2d28062b6a" title="Pro / Simple Mod Değiştir">
+            <div class="bloctag-mode-pill-switch" data-lt-click="lt_click_2d28062b6a" title="Switch Pro / Simple Mode">
               <span class="bloctag-mode-pill-option active-pro" data-mode-opt="pro">PRO</span>
               <span class="bloctag-mode-pill-option text-on-surface-variant" data-mode-opt="simple">SIMPLE</span>
             </div>
@@ -8104,22 +8104,22 @@
             </div>
             <div class="flex flex-col min-w-0">
               <div class="flex items-center gap-1.5">
-                <span class="text-xs font-bold text-on-surface truncate">Gece / Gündüz Modu</span>
+                <span class="text-xs font-bold text-on-surface truncate">Night / Day Theme</span>
                 <span class="px-1.5 py-0.2 rounded-full bg-primary/15 text-primary font-mono text-[9px] font-bold">Stitch</span>
               </div>
-              <span id="proMobileThemeSub" class="text-[10px] text-on-surface-variant line-clamp-1">Gece Modu • Varsayılan Koyu Tema</span>
+              <span id="proMobileThemeSub" class="text-[10px] text-on-surface-variant line-clamp-1">Night Mode • Default Dark Theme</span>
             </div>
           </div>
           <div class="flex items-center p-0.5 rounded-full bg-surface-container border border-outline-variant/25 shrink-0">
             <button type="button" data-pro-theme-opt="dark" data-lt-click="lt_click_ba70ceee74"
               class="h-7 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer bg-primary text-on-primary shadow-sm">
               <span class="material-symbols-outlined notranslate text-[14px]" translate="no">dark_mode</span>
-              <span>Gece</span>
+              <span>Night</span>
             </button>
             <button type="button" data-pro-theme-opt="light" data-lt-click="lt_click_9dbd8267d8"
               class="h-7 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer text-on-surface-variant">
               <span class="material-symbols-outlined notranslate text-[14px]" translate="no">light_mode</span>
-              <span>Gündüz</span>
+              <span>Day</span>
             </button>
           </div>
         </div>
@@ -8499,8 +8499,8 @@
             <span class="material-symbols-outlined notranslate text-[16px]" translate="no">auto_awesome</span>
           </div>
           <div class="flex flex-col min-w-0">
-            <span class="font-label-md text-xs font-semibold text-on-surface">Pro / Simple Mod</span>
-            <span class="text-[10px] text-on-surface-variant truncate">Stitch sadeleştirilmiş mobil arayüz</span>
+            <span class="font-label-md text-xs font-semibold text-on-surface">Pro / Simple Mode</span>
+            <span class="text-[10px] text-on-surface-variant truncate">Simplified mobile interface</span>
           </div>
         </div>
         <label class="relative inline-flex items-center cursor-pointer shrink-0">
@@ -8517,7 +8517,7 @@
           class="w-full h-[42px] rounded-full bg-error/10 hover:bg-error/20 text-error font-label-md text-xs font-bold border border-error/30 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
           data-lt-click="lt_click_a59359bce3" type="button">
           <span class="material-symbols-outlined notranslate text-[16px]" translate="no">local_fire_department</span>
-          <span>Cüzdanı Kalıcı Olarak Yak / Kapat</span>
+          <span>Permanently Burn / Close Wallet</span>
         </button>
         <div class="flex items-center gap-2">
           <button
@@ -8547,33 +8547,33 @@
         <span class="material-symbols-outlined notranslate text-[26px]" translate="no">local_fire_department</span>
       </div>
       <div class="text-center">
-        <h3 class="font-headline-sm text-lg font-bold text-error">Cüzdanı Kalıcı Olarak Yak</h3>
+        <h3 class="font-headline-sm text-lg font-bold text-error">Permanently Burn Wallet</h3>
         <p class="font-body-sm text-xs text-on-surface-variant mt-1.5 leading-relaxed">
-          Bu işlem <strong>geri alınamaz</strong>. Cüzdanınız zincir üzerinde kalıcı olarak kapatılır, kalan BCT bakiyesi protokol rezervine absorbe edilir ve bu adresten (veya bu adrese) bir daha asla işlem yapılamaz.
+          This action is <strong>irreversible</strong>. Your wallet will be permanently closed on-chain, remaining BCT balance will be absorbed into the protocol reserve, and this address can never send or receive transactions again.
         </p>
       </div>
       <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col gap-1.5 text-[11px] font-mono">
-        <div class="text-on-surface-variant">Yakılacak Cüzdan:</div>
+        <div class="text-on-surface-variant">Wallet to Burn:</div>
         <div id="walletBurnTargetAddr" class="text-on-surface font-bold break-all">—</div>
         <div class="text-amber-400 mt-1 leading-relaxed">
-          <strong>Telif Kuralı (v2.35.0):</strong> Kapatılan cüzdana gelecek tüm Space (beğeni, yorum, takip) ve Protocol Rooms (oda, mevzu, yanıt) telif gelirleri otomatik olarak <strong>Protokol Hazinesi'ne (TREASURY)</strong> aktarılır.
+          <strong>Royalty Rule (v2.36.0):</strong> All future Space (likes, comments, follows) and Protocol Rooms (rooms, topics, replies) royalties destined for a burned wallet are automatically redirected to the <strong>Protocol Treasury</strong>.
         </div>
-        <div class="text-on-surface-variant leading-relaxed">İpucu: Korumak istediğiniz BCT, .bct alan adı, oda veya paylaşım telif haklarınızı yakmadan önce yeni bir cüzdana devredin.</div>
+        <div class="text-on-surface-variant leading-relaxed">Tip: Transfer any BCT, .bct handles, rooms, or post royalty rights you want to keep to another wallet before burning.</div>
       </div>
       <div class="flex flex-col gap-1.5">
-        <label class="text-xs font-bold text-on-surface">Onaylamak için aşağıya <span class="text-error font-mono">YAK</span> yazın:</label>
-        <input id="walletBurnConfirmInput" type="text" maxlength="10" autocomplete="off" placeholder="YAK"
+        <label class="text-xs font-bold text-on-surface">Type <span class="text-error font-mono">BURN</span> below to confirm:</label>
+        <input id="walletBurnConfirmInput" type="text" maxlength="10" autocomplete="off" placeholder="BURN"
           class="w-full bg-surface-container-low rounded-xl px-4 py-2.5 text-center font-mono text-sm font-bold tracking-widest text-error placeholder:text-outline focus:outline-none border border-error/30 focus:border-error" />
       </div>
       <div class="flex items-center gap-2 pt-1">
         <button type="button" data-lt-click="lt_click_eb478f08fe"
           class="flex-1 h-[42px] rounded-full bg-surface-container-high text-on-surface text-xs font-semibold cursor-pointer">
-          Vazgeç
+          Cancel
         </button>
         <button id="walletBurnSubmitBtn" type="button" data-lt-click="lt_click_276b2aa02d"
           class="flex-1 h-[42px] rounded-full bg-error hover:brightness-110 text-on-error text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5">
           <span class="material-symbols-outlined notranslate text-[16px]" translate="no">local_fire_department</span>
-          <span>İmzala ve Yak</span>
+          <span>Sign &amp; Burn</span>
         </button>
       </div>
     </div>
@@ -8590,55 +8590,55 @@
         <span class="material-symbols-outlined notranslate text-[26px]" translate="no">currency_exchange</span>
       </div>
       <div class="text-center">
-        <h3 class="font-headline-sm text-lg font-bold text-on-surface">Paylaşım Telif Hakkı Devri</h3>
+        <h3 class="font-headline-sm text-lg font-bold text-on-surface">Post Royalty Rights Transfer</h3>
         <p class="font-body-sm text-xs text-on-surface-variant mt-1 leading-relaxed">
-          Tek bir paylaşımın veya sahip olduğunuz <strong>tüm paylaşımların</strong> gelecek beğeni/yorum telif gelirlerini devredin.
+          Transfer future like and comment royalty earnings for a single post or <strong>all posts</strong> you own.
         </p>
       </div>
       <!-- Scope Selector: Single Post (0.50 BCT) vs All Posts (1,000 BCT) -->
       <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-surface-container-low border border-outline-variant/20">
         <button id="royaltyModeSingleBtn" type="button" data-lt-click="lt_click_2194a071bd"
           class="py-2 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer bg-emerald-500/20 text-emerald-400 border border-emerald-500/35">
-          Tek Paylaşım (0.50 BCT)
+          Single Post (0.50 BCT)
         </button>
         <button id="royaltyModeAllBtn" type="button" data-lt-click="lt_click_f924b9b3e6"
           class="py-2 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer text-on-surface-variant hover:text-on-surface border border-transparent">
-          Hepsi (1,000 BCT)
+          All Posts (1,000 BCT)
         </button>
       </div>
       <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col gap-1.5 text-[11px] font-mono">
         <div id="royaltyTransferSingleRow" class="flex items-center justify-between gap-2">
-          <span class="text-on-surface-variant">Paylaşım ID:</span>
+          <span class="text-on-surface-variant">Post ID:</span>
           <span id="royaltyTransferPostId" class="text-on-surface font-bold truncate">—</span>
         </div>
         <div class="flex items-center justify-between gap-2">
-          <span id="royaltyTransferQuotaLabel" class="text-on-surface-variant">Yıllık Devir Hakkı:</span>
-          <span id="royaltyTransferQuotaBadge" class="text-emerald-400 font-bold">3 / 3 kalan</span>
+          <span id="royaltyTransferQuotaLabel" class="text-on-surface-variant">Annual Transfer Quota:</span>
+          <span id="royaltyTransferQuotaBadge" class="text-emerald-400 font-bold">3 / 3 left</span>
         </div>
         <div class="flex items-center justify-between gap-2">
-          <span class="text-on-surface-variant">Protokol Ücreti:</span>
+          <span class="text-on-surface-variant">Protocol Fee:</span>
           <span id="royaltyTransferFeeBadge" class="text-amber-300 font-bold">0.50 BCT</span>
         </div>
         <div class="text-[10.5px] font-sans text-on-surface-variant pt-1 border-t border-outline-variant/15 leading-relaxed">
-          • <strong>Alıcı Onayı Zorunludur (v2.35.0):</strong> Devir teklifi alıcıya gönderilir; alıcı <em>Your Account</em> üzerinden imzalayıp onayladığında devir gerçekleşir ve ücret o an kesilir (reddedilirse ücret kesilmez).<br />
-          • <strong>Yıllık 3 devir limiti cüzdandan bağımsız olarak her paylaşımın kendi üzerinde hesaplanır</strong> (son 365 gün). Toplu devirde 3/3 limitine ulaşan paylaşımlar otomatik atlanır.<br />
-          • Kapatılmış (yakılmış) cüzdanlara devir yapılamaz; kapatılan cüzdanların telifleri otomatik olarak <strong>Protokol Hazinesi'ne</strong> aktarılır.
+          • <strong>Recipient Approval Required (v2.36.0):</strong> The transfer proposal is sent to the recipient; the transfer executes and the fee is charged only when the recipient signs and approves it in <em>Your Account</em> (no fee if rejected).<br />
+          • <strong>The 3 transfers/year limit is tracked per post independently of wallet</strong> (rolling 365 days). Posts already at 3/3 are automatically skipped during bulk transfer.<br />
+          • Transfers to permanently burned wallets are blocked; royalties for burned wallets automatically route to the <strong>Protocol Treasury</strong>.
         </div>
       </div>
       <div class="flex flex-col gap-1.5">
-        <label class="text-xs font-bold text-on-surface">Yeni Telif Sahibi (BCT Adresi veya @handle.bct):</label>
-        <input id="royaltyTransferTargetInput" type="text" maxlength="80" autocomplete="off" placeholder="BCT... veya @kullanici.bct"
+        <label class="text-xs font-bold text-on-surface">New Royalty Holder (BCT Address or @handle.bct):</label>
+        <input id="royaltyTransferTargetInput" type="text" maxlength="80" autocomplete="off" placeholder="BCT... or @handle.bct"
           class="w-full bg-surface-container-low rounded-xl px-3.5 py-2.5 font-mono text-xs text-on-surface placeholder:text-outline focus:outline-none border border-outline-variant/30 focus:border-emerald-400" />
       </div>
       <div class="flex items-center gap-2 pt-1">
         <button type="button" data-lt-click="lt_click_b5a3e63eac"
           class="flex-1 h-[42px] rounded-full bg-surface-container-high text-on-surface text-xs font-semibold cursor-pointer">
-          Vazgeç
+          Cancel
         </button>
         <button id="royaltyTransferSubmitBtn" type="button" data-lt-click="lt_click_54a02f7a0b"
           class="flex-1 h-[42px] rounded-full bg-emerald-500 hover:brightness-110 text-slate-950 text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5">
           <span class="material-symbols-outlined notranslate text-[16px]" translate="no">verified_user</span>
-          <span>İmzala ve Devret</span>
+          <span>Sign &amp; Transfer</span>
         </button>
       </div>
     </div>
@@ -8778,40 +8778,40 @@
                   <span class="material-symbols-outlined notranslate text-[18px]" translate="no">notifications_active</span>
                 </span>
                 <div class="min-w-0">
-                  <div class="text-xs font-bold text-on-surface">Bildirim Türleri</div>
-                  <div class="text-[10.5px] text-on-surface-variant">Varsayılan: Beğeni, Yorum ve Takip açık; diğerlerini aç/kapat</div>
+                  <div class="text-xs font-bold text-on-surface">Notification Categories</div>
+                  <div class="text-[10.5px] text-on-surface-variant">Default: Likes, Comments &amp; Follows enabled; toggle others below</div>
                 </div>
               </div>
               <div class="grid grid-cols-3 gap-1.5 pl-10">
                 <button type="button" data-lt-click="lt_click_afdd6685c6" id="accNotifPrefLikes"
                   class="px-2 py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all">
-                  <span>Beğeni</span>
-                  <span class="font-mono text-[9.5px]" data-pref-state>Açık</span>
+                  <span>Likes</span>
+                  <span class="font-mono text-[9.5px]" data-pref-state>On</span>
                 </button>
                 <button type="button" data-lt-click="lt_click_413c4b7562" id="accNotifPrefComments"
                   class="px-2 py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all">
-                  <span>Yorum</span>
-                  <span class="font-mono text-[9.5px]" data-pref-state>Açık</span>
+                  <span>Comments</span>
+                  <span class="font-mono text-[9.5px]" data-pref-state>On</span>
                 </button>
                 <button type="button" data-lt-click="lt_click_9e9da8938f" id="accNotifPrefFollows"
                   class="px-2 py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all">
-                  <span>Takip/İstek</span>
-                  <span class="font-mono text-[9.5px]" data-pref-state>Açık</span>
+                  <span>Follows</span>
+                  <span class="font-mono text-[9.5px]" data-pref-state>On</span>
                 </button>
                 <button type="button" data-lt-click="lt_click_0460443f01" id="accNotifPrefStaking"
                   class="px-2 py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all">
-                  <span>Staking Ödül</span>
-                  <span class="font-mono text-[9.5px]" data-pref-state>Kapalı</span>
+                  <span>Staking</span>
+                  <span class="font-mono text-[9.5px]" data-pref-state>Off</span>
                 </button>
                 <button type="button" data-lt-click="lt_click_a871262c6d" id="accNotifPrefTransfers"
                   class="px-2 py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all">
-                  <span>Transfer</span>
-                  <span class="font-mono text-[9.5px]" data-pref-state>Kapalı</span>
+                  <span>Transfers</span>
+                  <span class="font-mono text-[9.5px]" data-pref-state>Off</span>
                 </button>
                 <button type="button" data-lt-click="lt_click_2b4849627b" id="accNotifPrefSystem"
                   class="px-2 py-1.5 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all">
-                  <span>Oda/Sistem</span>
-                  <span class="font-mono text-[9.5px]" data-pref-state>Kapalı</span>
+                  <span>Rooms/System</span>
+                  <span class="font-mono text-[9.5px]" data-pref-state>Off</span>
                 </button>
               </div>
             </div>
@@ -8820,13 +8820,13 @@
 
         <!-- 3. Royalty & Asset Transfers -->
         <div class="flex flex-col gap-2">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant px-1">Telif ve Varlık Devirleri</div>
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant px-1">Royalty &amp; Asset Transfers</div>
           <div class="grid grid-cols-2 gap-2">
             <button type="button" data-lt-click="lt_click_d25be73e21"
               class="p-3 rounded-2xl bg-emerald-500/10 hover:bg-emerald-500/18 border border-emerald-500/25 flex flex-col items-start gap-1 text-left transition-all active:scale-[0.98] cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[20px] text-emerald-400" translate="no">currency_exchange</span>
-              <span class="text-xs font-bold text-on-surface">Toplu Telif Devri</span>
-              <span class="text-[10px] text-emerald-300 font-mono">Hepsi · 1,000 BCT</span>
+              <span class="text-xs font-bold text-on-surface">Bulk Royalty Transfer</span>
+              <span class="text-[10px] text-emerald-300 font-mono">All Posts · 1,000 BCT</span>
             </button>
             <button type="button" data-lt-click="lt_click_67e82c3d41"
               class="p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 flex flex-col items-start gap-1 text-left transition-all active:scale-[0.98] cursor-pointer">
@@ -8899,8 +8899,8 @@
               <div class="flex items-center gap-2.5">
                 <span class="material-symbols-outlined notranslate text-[18px] text-error" translate="no">local_fire_department</span>
                 <div>
-                  <div class="text-xs font-bold text-error">Cüzdanı Kalıcı Olarak Yak</div>
-                  <div class="text-[10px] text-on-surface-variant">Geri alınamaz kapatma (telifler Hazine'ye gider)</div>
+                  <div class="text-xs font-bold text-error">Permanently Burn Wallet</div>
+                  <div class="text-[10px] text-on-surface-variant">Irreversible closure (royalties route to Treasury)</div>
                 </div>
               </div>
               <span class="material-symbols-outlined notranslate text-[16px] text-error" translate="no">chevron_right</span>
@@ -8962,7 +8962,7 @@
         </button>
       </div>
       <div id="roomJourneyBody" class="p-4 sm:p-5 flex flex-col gap-4 pb-8">
-        <div class="py-8 text-center text-xs text-on-surface-variant font-mono">Oda geçmişi yükleniyor...</div>
+        <div class="py-8 text-center text-xs text-on-surface-variant font-mono">Loading room history...</div>
       </div>
     </div>
   </div>
@@ -8985,8 +8985,8 @@
             <span class="material-symbols-outlined notranslate text-[19px]" translate="no">switch_account</span>
           </div>
           <div>
-            <h3 class="text-sm font-bold text-on-surface leading-tight" id="walletSwitcherTitle">Cüzdanlarım</h3>
-            <p class="text-[11px] text-on-surface-variant font-mono" id="walletSwitcherSubtitle">Profilde basılı tutarak hızlı geçiş yap</p>
+            <h3 class="text-sm font-bold text-on-surface leading-tight" id="walletSwitcherTitle">My Wallets</h3>
+            <p class="text-[11px] text-on-surface-variant font-mono" id="walletSwitcherSubtitle">Long-press profile to switch quickly</p>
           </div>
         </div>
         <div class="flex items-center gap-2">
@@ -9003,18 +9003,18 @@
       <!-- Footer Actions -->
       <div class="px-4 py-3.5 border-t border-outline-variant/15 bg-surface-container-low/70 flex flex-col gap-2">
         <div id="walletSwitcherLimitNotice" class="hidden text-center text-[11px] text-amber-400 font-medium py-1">
-          Maksimum 10 cüzdan limitine ulaşıldı. Yeni eklemek için mevcut bir cüzdanı kaldırın.
+          Maximum limit of 10 wallets reached. Remove an existing wallet to add a new one.
         </div>
         <div id="walletSwitcherAddBtns" class="grid grid-cols-2 gap-2">
           <button type="button" data-lt-click="lt_click_e942e77734"
             class="h-10 rounded-xl bg-primary hover:bg-primary/90 text-on-primary text-xs font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer shadow-sm">
             <span class="material-symbols-outlined notranslate text-[16px]" translate="no">add_circle</span>
-            <span id="walletSwitcherCreateLbl">Yeni Cüzdan</span>
+            <span id="walletSwitcherCreateLbl">New Wallet</span>
           </button>
           <button type="button" data-lt-click="lt_click_832bcaf7fc"
             class="h-10 rounded-xl bg-surface-container-high hover:bg-surface-variant text-on-surface border border-outline-variant/25 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer">
             <span class="material-symbols-outlined notranslate text-[16px]" translate="no">vpn_key</span>
-            <span id="walletSwitcherImportLbl">Cüzdan Ekle</span>
+            <span id="walletSwitcherImportLbl">Import Wallet</span>
           </button>
         </div>
       </div>
@@ -9214,7 +9214,7 @@
             <span id="secModalStatusText">Verifying Signed Release...</span>
           </span>
           <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary font-mono text-[10px]"
-            id="secModalVersionBadge">v2.35.0</span>
+            id="secModalVersionBadge">v2.36.0</span>
         </div>
         <div class="grid grid-cols-1 gap-1.5 font-mono text-[11px] text-on-surface-variant pt-1">
           <div class="flex flex-col bg-surface-container p-2 rounded-lg">
@@ -9957,7 +9957,7 @@
           <div class="flex items-center justify-between gap-2 px-1">
             <div class="flex items-center gap-1.5">
               <span class="material-symbols-outlined notranslate text-[17px] text-amber-400" translate="no">mark_email_unread</span>
-              <span class="text-xs font-bold text-on-surface">Gelen &amp; Bekleyen Devir Onayları</span>
+              <span class="text-xs font-bold text-on-surface">Incoming &amp; Pending Transfer Approvals</span>
             </div>
             <span id="proProfilePendingTransfersBadge" class="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant text-[10px] font-mono font-bold">0</span>
           </div>
@@ -10367,7 +10367,7 @@
         <button type="button" data-lt-click="lt_click_e6a0a0e075"
           class="w-full py-2 px-3 rounded-xl bg-surface-container-high hover:bg-surface-variant text-on-surface text-xs font-semibold flex items-center justify-center gap-1.5 border border-outline-variant/20 transition-all cursor-pointer">
           <span class="material-symbols-outlined notranslate text-[15px]" translate="no">check</span>
-          <span>Adresi Kaydet &amp; Köprüde Kullan</span>
+          <span>Save Address &amp; Use in Bridge</span>
         </button>
       </div>
     </div>
@@ -10417,7 +10417,7 @@
         <div class="flex items-center justify-between text-[11px]">
           <span class="text-on-surface-variant font-medium">Base EVM Address (Chain 8453)</span>
           <a id="botDetailBaseScanLink" href="#" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline flex items-center gap-0.5 font-semibold">
-            <span>BaseScan'de Gör</span>
+            <span>View on BaseScan</span>
             <span class="material-symbols-outlined notranslate text-[12px]" translate="no">open_in_new</span>
           </a>
         </div>
@@ -10472,7 +10472,7 @@
       <!-- Recent Swaps & Activity List -->
       <div class="flex flex-col gap-2">
         <div class="flex items-center justify-between px-0.5">
-          <span class="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">Son Bot İşlemleri / Recent Swaps</span>
+          <span class="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">Recent Bot Swaps</span>
           <span class="text-[10px] text-emerald-400 font-mono font-semibold">Live On-Chain</span>
         </div>
         <div id="botDetailRecentActivityList" class="flex flex-col gap-1.5 max-h-[160px] overflow-y-auto no-scrollbar">
@@ -10601,7 +10601,7 @@
           <div class="flex items-center gap-1.5">
             <button
               class="w-8 h-8 rounded-full bg-surface-container-high hover:bg-surface-variant flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors text-xs"
-              data-lt-click="lt_click_cae2ee1cd9" title="Bildirim Ayarları & Susturma Modları" type="button" id="btnToggleNotifSettings">
+              data-lt-click="lt_click_cae2ee1cd9" title="Notification Settings & Mute Modes" type="button" id="btnToggleNotifSettings">
               <span class="material-symbols-outlined notranslate text-[18px]" translate="no">tune</span>
             </button>
             <button
@@ -10662,49 +10662,49 @@
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <span class="material-symbols-outlined notranslate text-primary text-[18px]" translate="no">tune</span>
-            <span class="text-xs font-bold text-on-surface">Bildirim Tercihleri (Aç / Kapat)</span>
+            <span class="text-xs font-bold text-on-surface">Notification Preferences (On / Off)</span>
           </div>
           <span class="text-[10px] text-on-surface-variant font-mono">Anti-Spam Active</span>
         </div>
         <p class="text-[11px] text-on-surface-variant leading-relaxed">
-          Varsayılan olarak yalnızca <strong>Beğeni, Yorum ve Takip/İstek</strong> bildirimleri açıktır. <strong>Staking Ödülleri, Transfer ve Oda/Sistem</strong> bildirimlerini buradan dilediğiniz gibi açıp kapatabilirsiniz.
+          By default, only <strong>Likes, Comments, and Follows/Requests</strong> are enabled. You can toggle <strong>Staking Rewards, Transfers, and Rooms/System</strong> notifications here at any time.
         </p>
         <div class="grid grid-cols-3 gap-1.5 pt-0.5">
           <button type="button" data-lt-click="lt_click_afdd6685c6" id="modalNotifPrefLikes"
             class="p-2 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 text-center cursor-pointer transition-all">
             <span class="material-symbols-outlined notranslate text-[18px]" translate="no">favorite</span>
-            <span>Beğeniler</span>
-            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>Açık</span>
+            <span>Likes</span>
+            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>On</span>
           </button>
           <button type="button" data-lt-click="lt_click_413c4b7562" id="modalNotifPrefComments"
             class="p-2 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 text-center cursor-pointer transition-all">
             <span class="material-symbols-outlined notranslate text-[18px]" translate="no">chat_bubble</span>
-            <span>Yorumlar</span>
-            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>Açık</span>
+            <span>Comments</span>
+            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>On</span>
           </button>
           <button type="button" data-lt-click="lt_click_9e9da8938f" id="modalNotifPrefFollows"
             class="p-2 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 text-center cursor-pointer transition-all">
             <span class="material-symbols-outlined notranslate text-[18px]" translate="no">person_add</span>
-            <span>Takip &amp; İstek</span>
-            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>Açık</span>
+            <span>Follows</span>
+            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>On</span>
           </button>
           <button type="button" data-lt-click="lt_click_0460443f01" id="modalNotifPrefStaking"
             class="p-2 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 text-center cursor-pointer transition-all">
             <span class="material-symbols-outlined notranslate text-[18px]" translate="no">verified_user</span>
-            <span>Staking Ödül</span>
-            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>Kapalı</span>
+            <span>Staking</span>
+            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>Off</span>
           </button>
           <button type="button" data-lt-click="lt_click_a871262c6d" id="modalNotifPrefTransfers"
             class="p-2 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 text-center cursor-pointer transition-all">
             <span class="material-symbols-outlined notranslate text-[18px]" translate="no">arrow_downward</span>
-            <span>Transfer/BNS</span>
-            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>Kapalı</span>
+            <span>Transfers/BNS</span>
+            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>Off</span>
           </button>
           <button type="button" data-lt-click="lt_click_2b4849627b" id="modalNotifPrefSystem"
             class="p-2 rounded-xl border text-[10px] font-semibold flex flex-col items-center gap-1 text-center cursor-pointer transition-all">
             <span class="material-symbols-outlined notranslate text-[18px]" translate="no">settings</span>
-            <span>Oda &amp; Sistem</span>
-            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>Kapalı</span>
+            <span>Rooms &amp; System</span>
+            <span class="text-[9px] px-1.5 rounded-full font-mono" data-pref-state>Off</span>
           </button>
         </div>
       </div>
@@ -11735,7 +11735,7 @@
                 </div>
                 <button type="button" data-lt-click="lt_click_5a9608f948" data-lt-a0="${cardId}"
                   class="px-2.5 py-1 rounded-xl bg-surface-container-high hover:bg-surface-variant border border-outline-variant/30 text-on-surface text-[11px] font-mono font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer shadow-sm"
-                  title="24 Saatlik Geçmiş ve Günlük Grafiği Genişlet">
+                  title="Expand 24h History and Daily Chart">
                   <span class="material-symbols-outlined notranslate text-[13px] text-primary" translate="no">timeline</span>
                   <span class="text-[10.5px]">24h Grafik</span>
                   <span class="material-symbols-outlined notranslate text-[13px]" translate="no">expand_more</span>
@@ -11748,11 +11748,11 @@
               <div class="flex items-center justify-between text-[10.5px] sm:text-[11px] font-mono text-on-surface-variant">
                 <div class="flex items-center gap-1.5 font-semibold text-on-surface">
                   <span class="w-2 h-2 rounded-full ${isUp ? 'bg-emerald-400' : 'bg-rose-400'} animate-pulse"></span>
-                  <span>Günlük &bull; 24 Saatlik Hareket Seyri</span>
+                  <span>Daily &bull; 24-Hour Price Action</span>
                 </div>
                 <div class="flex items-center gap-3">
-                  <span>En Düşük: <strong class="text-on-surface font-mono">${rangeLow}</strong></span>
-                  <span>En Yüksek: <strong class="text-on-surface font-mono">${rangeHigh}</strong></span>
+                  <span>24h Low: <strong class="text-on-surface font-mono">${rangeLow}</strong></span>
+                  <span>24h High: <strong class="text-on-surface font-mono">${rangeHigh}</strong></span>
                 </div>
               </div>
 
@@ -11772,12 +11772,12 @@
 
               <!-- 24h Metric Footer (Timeline, Liquidity, Bridge / Market Telemetry) -->
               <div class="flex items-center justify-between text-[9.5px] sm:text-[10.5px] text-on-surface-variant font-mono pt-0.5">
-                <span>Dün Bu Saat: <strong class="text-on-surface font-semibold">${rangeLow}</strong></span>
+                <span>24h Ago: <strong class="text-on-surface font-semibold">${rangeLow}</strong></span>
                 <span class="flex items-center gap-1 text-primary">
                   <span class="material-symbols-outlined notranslate text-[12px]" translate="no">verified</span>
                   <span>On-Chain Telemetri</span>
                 </span>
-                <span>Anlık: <strong class="${colorClass} font-bold">${safePrice}</strong></span>
+                <span>Live: <strong class="${colorClass} font-bold">${safePrice}</strong></span>
               </div>
             </div>
           </div>
@@ -12375,7 +12375,7 @@
       const netTxt = isLocal ? 'Local Node Active' : 'BlocTag Mainnet';
       const mobLbl = document.getElementById('mobileNetLabel');
       const dskLbl = document.getElementById('desktopNetLabel');
-      const currentVer = (rpcState.integrityStatus && rpcState.integrityStatus.version) ? ('v' + rpcState.integrityStatus.version) : 'v2.35.0';
+      const currentVer = (rpcState.integrityStatus && rpcState.integrityStatus.version) ? ('v' + rpcState.integrityStatus.version) : 'v2.36.0';
       if (mobLbl && (!rpcState.integrityStatus || rpcState.integrityStatus.verified !== false)) mobLbl.textContent = isLocal ? `Local ${currentVer}` : `Mainnet ${currentVer}`;
       if (dskLbl && (!rpcState.integrityStatus || rpcState.integrityStatus.verified !== false)) dskLbl.textContent = isLocal ? `Local Node Active (${currentVer})` : `LockTrace Mainnet ${currentVer}`;
     }
@@ -13119,7 +13119,7 @@
       const list = getSavedWalletsList();
       const entry = list.find(w => String(w.address || '').toLowerCase() === targetLow);
       if (!entry) {
-        showToast('Seçilen cüzdan bulunamadı.', 'error', true);
+        showToast('Selected wallet was not found.', 'error', true);
         return false;
       }
       if (currentAccount && String(currentAccount.address || '').toLowerCase() === targetLow) {
@@ -13140,7 +13140,7 @@
 
       const hydrated = _hydrateSavedWalletEntry(entry);
       if (!hydrated) {
-        showToast('Cüzdan verisi çözülemedi.', 'error', true);
+        showToast('Could not decrypt wallet data.', 'error', true);
         return false;
       }
       // If target wallet is PIN-encrypted, keep sessionUnlockedKeys null (locked until PIN entry)
@@ -13165,7 +13165,7 @@
       }
       closeWalletSwitcherModal();
       const displayLabel = hydrated.bns_name ? '@' + String(hydrated.bns_name).replace(/^@/, '') : shortAddr(hydrated.address);
-      showToast(`${displayLabel} cüzdanına geçildi`, 'switch_account');
+      showToast(`Switched to wallet ${displayLabel}`, 'switch_account');
       return true;
     }
 
@@ -13179,7 +13179,7 @@
 
       const target = list[idx];
       const disp = target.bns_name ? '@' + String(target.bns_name).replace(/^@/, '') : shortAddr(target.address);
-      if (!force && !confirm(`${disp} cüzdanını bu cihazdan kaldırmak istediğinize emin misiniz?\n(12 kelimelik kurtarma ifadenizle istediğiniz zaman geri yükleyebilirsiniz)`)) {
+      if (!force && !confirm(`Are you sure you want to remove wallet ${disp} from this device?\n(You can restore it anytime with your 12-word recovery phrase.)`)) {
         return false;
       }
 
@@ -13211,7 +13211,7 @@
           window.BlocTagSimpleMode.refresh();
         }
       }
-      showToast(`${disp} cihazdan kaldırıldı`, 'delete_outline');
+      showToast(`${disp} removed from device`, 'delete_outline');
       return true;
     }
 
@@ -13234,8 +13234,8 @@
         listEl.innerHTML = `
           <div class="py-8 text-center flex flex-col items-center gap-2 text-on-surface-variant">
             <span class="material-symbols-outlined notranslate text-[32px] opacity-60" translate="no">account_balance_wallet</span>
-            <p class="text-xs font-medium">Henüz kayıtlı cüzdan yok</p>
-            <p class="text-[11px] opacity-75">Bu PWA üzerinde 10 adede kadar cüzdan ekleyebilirsiniz.</p>
+            <p class="text-xs font-medium">No saved wallets yet</p>
+            <p class="text-[11px] opacity-75">You can add up to 10 wallets on this device.</p>
           </div>`;
         return;
       }
@@ -13312,7 +13312,7 @@
 
         const rmBtn = document.createElement('button');
         rmBtn.type = 'button';
-        rmBtn.title = 'Cüzdanı cihazdan kaldır';
+        rmBtn.title = 'Remove wallet from device';
         rmBtn.setAttribute('aria-label', 'Remove wallet');
         rmBtn.className = 'w-7 h-7 rounded-full hover:bg-rose-500/15 text-on-surface-variant hover:text-rose-400 flex items-center justify-center transition-colors cursor-pointer';
         rmBtn.addEventListener('click', (ev) => {
@@ -13354,7 +13354,7 @@
       if (_isWalletSwitcherBlocked()) return;
       const list = getSavedWalletsList();
       if (list.length >= MAX_SAVED_WALLETS) {
-        showToast(`Maksimum ${MAX_SAVED_WALLETS} cüzdan eklenebilir.`, 'warning', true);
+        showToast(`Maximum of ${MAX_SAVED_WALLETS} wallets can be added.`, 'warning', true);
         return;
       }
       closeWalletSwitcherModal();
@@ -13464,7 +13464,7 @@
           }
         }
         if (!upRes.ok && upRes.reason === 'limit') {
-          showToast(`Maksimum ${MAX_SAVED_WALLETS} kayıtlı cüzdan limitine ulaşıldı. Yeni cüzdan aktif edildi ancak listeye eklenmedi.`, 'warning', true);
+          showToast(`Maximum limit of ${MAX_SAVED_WALLETS} saved wallets reached. New wallet is active but was not added to the saved list.`, 'warning', true);
         }
         const newAddr = String(acc.address || '').toLowerCase();
         if (newAddr && newAddr !== _lastBnsSyncedAddress) {
@@ -14301,14 +14301,14 @@
         counterparty = 'BlocTag Genesis Vault';
         prefixLabel = 'Protocol';
       } else if (txType === 'mining_reward') {
-        title = 'PoW Block Mining Reward (70%)';
+        title = 'PoW Block Mining Reward (50%)';
         icon = 'memory';
         iconColor = 'text-primary';
         sign = '+';
         counterparty = 'Mining Consensus Pool';
         prefixLabel = 'Protocol';
       } else if (txType === 'validator_reward' || txType === 'attestation_reward') {
-        title = 'Validator Quorum Reward (30%)';
+        title = 'Validator Quorum Reward (40%)';
         icon = 'verified_user';
         iconColor = 'text-secondary';
         sign = '+';
@@ -16197,7 +16197,7 @@
 
         const existingList = typeof getSavedWalletsList === 'function' ? getSavedWalletsList() : [];
         if (existingList.length >= MAX_SAVED_WALLETS && !existingList.some(w => String(w.address || '').toLowerCase() === addr.toLowerCase())) {
-          showToast(`Maksimum ${MAX_SAVED_WALLETS} cüzdan limitine ulaşıldı. Yeni cüzdan oluşturmak için önce mevcut bir cüzdanı kaldırın.`, 'warning', true);
+          showToast(`Maximum limit of ${MAX_SAVED_WALLETS} wallets reached. Remove an existing wallet before creating a new one.`, 'warning', true);
           return false;
         }
         if (typeof closePinUnlockModal === 'function') closePinUnlockModal(false);
@@ -16482,7 +16482,7 @@
 
         const existingImpList = typeof getSavedWalletsList === 'function' ? getSavedWalletsList() : [];
         if (existingImpList.length >= MAX_SAVED_WALLETS && !existingImpList.some(w => String(w.address || '').toLowerCase() === addr.toLowerCase())) {
-          showToast(`Maksimum ${MAX_SAVED_WALLETS} cüzdan limitine ulaşıldı. Yeni cüzdan eklemek için önce mevcut bir cüzdanı kaldırın.`, 'warning', true);
+          showToast(`Maximum limit of ${MAX_SAVED_WALLETS} wallets reached. Remove an existing wallet before importing a new one.`, 'warning', true);
           return false;
         }
         if (typeof closePinUnlockModal === 'function') closePinUnlockModal(false);
@@ -17863,15 +17863,15 @@
                       <span>Tip</span>
                     </button>` : ''}
                     ${isMine ? `
-                    <button type="button" data-lt-click="lt_click_b5c7a6cc22" data-lt-a0="${pid}" title="Telif Devret"
+                    <button type="button" data-lt-click="lt_click_b5c7a6cc22" data-lt-a0="${pid}" title="Transfer Royalty"
                       class="p-1.5 rounded-xl bg-surface-container text-emerald-400 hover:bg-emerald-500/15 border border-outline-variant/20 flex items-center justify-center cursor-pointer active:scale-95">
                       <span class="material-symbols-outlined notranslate text-[16px]" translate="no">currency_exchange</span>
                     </button>` : ''}
-                    <button type="button" data-lt-click="lt_click_e3306bf897" data-lt-a0="${pid}" title="On-Chain Geçmiş"
+                    <button type="button" data-lt-click="lt_click_e3306bf897" data-lt-a0="${pid}" title="On-Chain Provenance"
                       class="p-1.5 rounded-xl bg-surface-container text-on-surface-variant hover:text-primary border border-outline-variant/20 flex items-center justify-center cursor-pointer active:scale-95">
                       <span class="material-symbols-outlined notranslate text-[16px]" translate="no">history</span>
                     </button>
-                    <button type="button" data-lt-click="lt_click_197b4f18f0" data-lt-a0="${pid}" title="Alıntıla"
+                    <button type="button" data-lt-click="lt_click_197b4f18f0" data-lt-a0="${pid}" title="Quote Post"
                       class="p-1.5 rounded-xl bg-surface-container text-on-surface-variant hover:text-primary border border-outline-variant/20 flex items-center justify-center cursor-pointer active:scale-95">
                       <span class="material-symbols-outlined notranslate text-[16px]" translate="no">repeat</span>
                     </button>
@@ -18860,7 +18860,7 @@
       const sampleTx = personalTxCache[0] ? (personalTxCache[0].tx_hash || '') : '';
       const endpoints = [
         { method: 'GET', path: '/api/v1/health', desc: 'Consensus health, SQLite WAL storage, Merkle root, and node status', testable: '/health' },
-        { method: 'GET', path: '/api/v1/stats', desc: '100 Million max supply, circulating BCT, block height, and active difficulty', testable: '/stats' },
+        { method: 'GET', path: '/api/v1/stats', desc: '1 Trillion max supply, circulating BCT, block height, and active difficulty', testable: '/stats' },
         { method: 'GET', path: '/api/v1/frontend/integrity', desc: 'Frontend SHA-256 checksum, IPFS CIDv1, and ECDSA Release Authority signature', testable: '/frontend/integrity' },
         { method: 'GET', path: '/api/v1/profile/<address_or_bns_handle>', desc: 'On-chain user portfolio, balance, BNS handles, and post history', testable: '/profile/locktrace.bct' },
         { method: 'GET', path: '/api/v1/bns/lookup/<query>', desc: 'BNS handle lookup & reverse address resolution (.bct handle to address)', testable: '/bns/lookup/locktrace.bct' },
@@ -19240,7 +19240,7 @@
         // Fail-closed on non-localhost when integrity manifest cannot be fetched while online
         if (!info) {
           if (!isLocalHost) {
-            rpcState.integrityStatus = { verified: false, devMode: false, sigValid: false, version: '2.35.0', sha256: '--', ipfsCid: '--', onchainBlock: null };
+            rpcState.integrityStatus = { verified: false, devMode: false, sigValid: false, version: '2.36.0', sha256: '--', ipfsCid: '--', onchainBlock: null };
             if (typeof updateHomeSecurityDomainBadge === 'function') updateHomeSecurityDomainBadge(false);
             setIntegrityWarningState(true, {
               description: 'Official frontend integrity manifest could not be retrieved.',
@@ -19288,7 +19288,7 @@
           verified: allOk,
           devMode: isLocalHost,
           sigValid: Boolean(sigValid),
-          version: info.version || '2.35.0',
+          version: info.version || '2.36.0',
           sha256: info.index_html_sha256 || '--',
           ipfsCid: info.ipfs_cid_v1 || '--',
           onchainBlock: info.onchain_anchor ? info.onchain_anchor.block_index : null
@@ -20056,7 +20056,7 @@
         switchWalletChartTab(walletCurrentActiveTab || 'balance');
       } else {
         box.classList.add('hidden');
-        if (text) text.textContent = 'Bakiye Grafiği';
+        if (text) text.textContent = 'Balance Chart';
         if (icon) icon.textContent = 'show_chart';
       }
     }
@@ -20187,7 +20187,7 @@
       }
 
       if (startEl && history[0].time) startEl.textContent = formatTimeAgo(history[0].time);
-      if (endEl && history[history.length - 1].time) endEl.textContent = 'Şimdi';
+      if (endEl && history[history.length - 1].time) endEl.textContent = 'Now';
 
       const bals = history.map(h => h.bal);
       const minB = Math.min(...bals);
@@ -20417,8 +20417,8 @@
       const btnText = document.getElementById('mmActionBannerBtnText');
       const altBtn = document.getElementById('mmActionBannerAltBtn');
 
-      if (tEl) tEl.textContent = title || 'MetaMask Onayı Bekleniyor';
-      if (sEl) sEl.textContent = subtitle || 'MetaMask uygulamasını açıp onaylamak için butona dokunun';
+      if (tEl) tEl.textContent = title || 'Awaiting MetaMask Approval';
+      if (sEl) sEl.textContent = subtitle || 'Tap the button below to open MetaMask and approve';
 
       const isPwa = isStandalonePwa();
       const effectiveLink = targetLink || latestMetaMaskUniversalLink || latestMetaMaskDeeplink || (isPwa ? 'metamask://' : 'https://metamask.app.link');
@@ -20429,7 +20429,7 @@
         btn.setAttribute('rel', 'noopener noreferrer');
         btn.onclick = null;
         btn.classList.remove('opacity-60', 'pointer-events-none');
-        if (btnText) btnText.textContent = 'MetaMask\'ı Aç (Onayla)';
+        if (btnText) btnText.textContent = 'Open MetaMask (Approve)';
       }
 
       if (altBtn) {
@@ -20564,8 +20564,8 @@
 
       if (isMobileUser()) {
         showMetaMaskActionBanner(
-          'MetaMask Bağlantısı Hazır',
-          'MetaMask uygulamasını açıp onaylamak için aşağıdaki butona dokunun:',
+          'MetaMask Connection Ready',
+          'Tap the button below to open MetaMask and approve:',
           primary,
           alt
         );
@@ -21044,8 +21044,8 @@
         const { primary, alt } = getPreferredMetaMaskLinks();
         if (isMobileUser()) {
           showMetaMaskActionBanner(
-            primary ? 'MetaMask Bağlantısı Hazır' : 'MetaMask\'a Bağlanılıyor...',
-            primary ? 'Onaylamak için aşağıdaki "MetaMask\'ı Aç" butonuna dokunun:' : 'Güvenli bağlantı kanalı hazırlanıyor...',
+            primary ? 'MetaMask Connection Ready' : 'MetaMask\'a Bağlanılıyor...',
+            primary ? 'Tap "Open MetaMask" below to approve:' : 'Preparing secure connection channel...',
             primary,
             alt
           );
@@ -21067,7 +21067,7 @@
         }
       }
       if (!sdk) {
-        showToast('MetaMask SDK hazırlanıyor. Lütfen bir saniye sonra tekrar dokunun.', 'warning');
+        showToast('MetaMask SDK is initializing. Please tap again in a second.', 'warning');
         return null;
       }
 
@@ -21078,8 +21078,8 @@
       if (isMobileUser()) {
         const { primary, alt } = getPreferredMetaMaskLinks();
         showMetaMaskActionBanner(
-          primary ? 'MetaMask Bağlantısı Hazır' : 'MetaMask\'a Bağlanılıyor...',
-          primary ? 'Onaylamak için "MetaMask\'ı Aç" butonuna dokunun:' : 'MetaMask bağlantısı hazırlanıyor...',
+          primary ? 'MetaMask Connection Ready' : 'MetaMask\'a Bağlanılıyor...',
+          primary ? 'Tap "Open MetaMask" to approve:' : 'Preparing MetaMask connection...',
           primary,
           alt
         );
@@ -21087,8 +21087,8 @@
 
       try {
         showToast(isMobileUser()
-          ? 'MetaMask onayı bekleniyor... Hazır olduğunda MetaMask\'ı Aç butonuna dokunun.'
-          : 'MetaMask bağlantısı başlatılıyor...', 'info');
+          ? 'Awaiting MetaMask approval... Tap Open MetaMask when ready.'
+          : 'Initiating MetaMask connection...', 'info');
 
         if (typeof sdk.init === 'function' && !sdk._initialized) {
           await sdk.init();
@@ -21099,7 +21099,7 @@
           activeMetaMaskCancelReject = reject;
           // Generous 120s window on mobile for FaceID + approval + returning to PWA
           timeoutId = setTimeout(() => {
-            reject(new Error('MetaMask onayı zaman aşımına uğradı. Lütfen tekrar deneyin.'));
+            reject(new Error('MetaMask approval timed out. Please try again.'));
           }, 120000);
         });
 
@@ -21111,7 +21111,7 @@
 
         const provider = sdk.getProvider();
         if (!provider || !accounts || accounts.length === 0) {
-          throw new Error('MetaMask cüzdan bağlantısı alınamadı.');
+          throw new Error('Could not establish MetaMask wallet connection.');
         }
 
         if (typeof provider._setConnected === 'function') {
@@ -21128,7 +21128,7 @@
         } catch (_e) { }
         bindEvmProviderListeners(provider);
 
-        showToast(`MetaMask Bağlandı: ${accounts[0].substring(0, 6)}...${accounts[0].substring(38)}`, 'success');
+        showToast(`MetaMask Connected: ${accounts[0].substring(0, 6)}...${accounts[0].substring(38)}`, 'success');
 
         // Note: Do NOT call ensureBaseNetworkOnProvider on mobile MetaMask SDK right after connect(),
         // because MetaMask Mobile is now in the background and eth_chainId would hang the RPC stream.
@@ -21158,11 +21158,11 @@
         hideMetaMaskActionBanner();
         console.warn('MetaMask SDK connect error:', err);
         if (err && err.code === 4001) {
-          showToast('MetaMask bağlantı isteği iptal edildi.', 'info');
+          showToast('MetaMask connection request cancelled.', 'info');
         } else {
           // Reset poisoned/timed-out SDK instance so next attempt starts 100% fresh!
           resetMetaMaskSdkInstance(true);
-          showToast((err && err.message) || 'MetaMask bağlantısı tamamlanamadı.', 'error');
+          showToast((err && err.message) || 'MetaMask connection failed.', 'error');
         }
         return null;
       }
@@ -21187,7 +21187,7 @@
               bindEvmProviderListeners(provider);
               isMetaMaskConnecting = false;
               hideMetaMaskActionBanner();
-              showToast(`MetaMask Bağlandı: ${accs[0].substring(0, 6)}...${accs[0].substring(38)}`, 'success');
+              showToast(`MetaMask Connected: ${accs[0].substring(0, 6)}...${accs[0].substring(38)}`, 'success');
               if (currentBridgeDirection === 'L1_TO_EVM') {
                 const destInput = document.getElementById('bridgeDestinationInput');
                 if (destInput && (!destInput.value || /^BCT[0-9a-fA-F]{40}$/i.test(destInput.value))) {
@@ -21260,7 +21260,7 @@
         if (isMobileUser()) {
           const currentUrl = window.location.origin + window.location.pathname;
           const trustDappUrl = `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(currentUrl)}`;
-          showToast('Trust Wallet Web3 DApp açılıyor... Uygulama izni bekleniyor.', 'info');
+          showToast('Opening Trust Wallet Web3 DApp... Awaiting app permission.', 'info');
           try {
             window.location.href = trustDappUrl;
           } catch (_e) { }
@@ -21268,7 +21268,7 @@
         }
 
         // 5. Desktop fallback: open Trust Wallet extension download page
-        showToast('Trust Wallet eklentisi bulunamadı. Kurulum sayfası açılıyor...', 'info');
+        showToast('Trust Wallet extension not found. Opening install page...', 'info');
         window.open('https://trustwallet.com/browser-extension', '_blank', 'noopener,noreferrer');
         return;
       }
@@ -21309,7 +21309,7 @@
         if (isMobileUser()) {
           const currentUrl = window.location.origin + window.location.pathname;
           const cbDappUrl = `https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(currentUrl)}`;
-          showToast('Coinbase Wallet Web3 DApp açılıyor... Uygulama izni bekleniyor.', 'info');
+          showToast('Opening Coinbase Wallet Web3 DApp... Awaiting app permission.', 'info');
           try {
             window.location.href = cbDappUrl;
           } catch (_e) { }
@@ -21317,7 +21317,7 @@
         }
 
         // 5. Desktop fallback: open Coinbase Wallet extension page
-        showToast('Coinbase Wallet eklentisi bulunamadı. Kurulum sayfası açılıyor...', 'info');
+        showToast('Coinbase Wallet extension not found. Opening install page...', 'info');
         window.open('https://www.coinbase.com/wallet', '_blank', 'noopener,noreferrer');
         return;
       }
@@ -21998,7 +21998,7 @@
           ]);
           const encodedData = wbctIface.encodeFunctionData("burnToBridge", [amountWei, cleanDest]);
 
-          const activeWalletTitle = activeEvmWalletName || 'Web3 Cüzdanı';
+          const activeWalletTitle = activeEvmWalletName || 'Web3 Wallet';
           if (btnText) btnText.textContent = `Confirm in ${activeWalletTitle}...`;
           showToast(`Opening ${activeWalletTitle} to sign ${formatBct(amount, 2)} wBCT burn transaction...`, 'info');
 
@@ -25361,7 +25361,7 @@
 
       if (mutedNotifCategories.has(cat)) {
         mutedNotifCategories.delete(cat);
-        showToast(`${cat.toUpperCase()} bildirimlerinin sesi açıldı (Aktif)`, 'info');
+        showToast(`${cat.toUpperCase()} notification sound enabled`, 'info');
       } else {
         mutedNotifCategories.add(cat);
         showToast(`${cat.toUpperCase()} bildirimleri susturuldu (Sessiz)`, 'warning');
@@ -25453,7 +25453,7 @@
       } catch (_e) {}
       updateMobileNavMenuButtonState();
       closeMobileMenuModal();
-      showToast('Menü ikonu varsayılana sıfırlandı', 'info');
+      showToast('Menu icon reset to default', 'info');
     }
 
     let lastMenuSlotClickTime = 0;
@@ -25521,13 +25521,13 @@
         btn.className = 'mobile-nav-btn relative flex flex-col items-center justify-center flex-1 h-full gap-0.5 text-emerald-400 font-semibold transition-colors active:scale-95 cursor-pointer';
         icon.className = 'material-symbols-outlined notranslate text-[22px] leading-none text-emerald-400';
         label.className = 'font-label-sm text-[10px] font-semibold text-emerald-400 leading-none';
-        btn.setAttribute('title', `${config.label} (Tekrar dokununca menüyü açar)`);
+        btn.setAttribute('title', `${config.label} (Tap again to open menu)`);
         if (indicator) indicator.classList.add('hidden');
       } else {
         btn.className = 'mobile-nav-btn relative flex flex-col items-center justify-center flex-1 h-full gap-0.5 text-on-surface-variant hover:text-on-surface transition-colors active:scale-95 cursor-pointer';
         icon.className = 'material-symbols-outlined notranslate text-[22px] leading-none text-on-surface-variant';
         label.className = 'font-label-sm text-[10px] font-medium text-on-surface-variant leading-none';
-        btn.setAttribute('title', lastMenuSelectedTab ? `${config.label} sayfasına dön` : 'Menu');
+        btn.setAttribute('title', lastMenuSelectedTab ? `Return to ${config.label}` : 'Menu');
         if (indicator) {
           if (lastMenuSelectedTab) {
             indicator.classList.remove('hidden');
@@ -25602,7 +25602,7 @@
     function copyBotDetailAddress() {
       if (!currentViewingBotAddress) return;
       navigator.clipboard.writeText(currentViewingBotAddress).then(() => {
-        showToast('Bot adresi panoya kopyalandı', 'success');
+        showToast('Bot address copied to clipboard', 'success');
       }).catch(() => {
         showToast(currentViewingBotAddress, 'info');
       });
@@ -27353,7 +27353,7 @@
       const amt = Number(amountBct || 1000);
       const curStaked = Number(currentValidatorStakedBCT || 0);
       if (isNaN(amt) || amt <= 0) {
-        showToast('Geçerli bir teminat tutarı girin.', 'warning');
+        showToast('Please enter a valid stake amount.', 'warning');
         return;
       }
       if (curStaked < 100 && (curStaked + amt) < 100) {
@@ -27361,12 +27361,12 @@
         return;
       }
       if (curStaked >= 100 && amt < 1) {
-        showToast('Ek teminat tutarı en az 1.00 BCT olmalıdır.', 'warning');
+        showToast('Additional stake amount must be at least 1.00 BCT.', 'warning');
         return;
       }
       if ((curStaked + amt) > 100000) {
         const remCap = Math.max(0, 100000 - curStaked);
-        showToast(`Cüzdan başına maksimum toplam teminat 100,000 BCT'dir (Kalan limit: ${remCap.toLocaleString('en-US')} BCT).`, 'warning');
+        showToast(`Maximum total stake per wallet is 100,000 BCT (Remaining limit: ${remCap.toLocaleString('en-US')} BCT).`, 'warning');
         return;
       }
       const curBal = Number(currentAccount.balance || 0);
@@ -27839,7 +27839,7 @@
         return `
           <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold select-none" title="Doğrulanmış Resmi BlocTag Odası">
             <span class="material-symbols-outlined notranslate text-[13px]" translate="no">verified</span>
-            <span>Doğrulanmış</span>
+            <span>Verified</span>
           </span>
         `;
       }
@@ -27903,7 +27903,7 @@
         try {
           const { ok, body } = await apiFetch('/rooms?limit=5&sort=active&_nc=' + Date.now());
           if (!ok || !body || !body.data) {
-            container.innerHTML = `<div class="text-xs text-on-surface-variant text-center py-4">Odalar yüklenemedi.</div>`;
+            container.innerHTML = `<div class="text-xs text-on-surface-variant text-center py-4">Failed to load rooms.</div>`;
             return;
           }
           const rooms = Array.isArray(body.data.rooms) ? body.data.rooms : [];
@@ -27912,10 +27912,10 @@
             container.innerHTML = `
               <div class="flex flex-col items-center justify-center gap-2 py-4 text-center">
                 <span class="material-symbols-outlined notranslate text-primary/60 text-[24px]" translate="no">meeting_room</span>
-                <p class="text-[11.5px] text-on-surface-variant">Henüz zincir üstü oda açılmadı. İlk özel ID'li odayı sen kur!</p>
+                <p class="text-[11.5px] text-on-surface-variant">No on-chain rooms yet. Create the first room with a unique ID!</p>
                 <button type="button" data-lt-click="lt_click_4a44da8b29"
                   class="px-3 py-1 rounded-full bg-primary text-on-primary text-[11px] font-bold cursor-pointer hover:brightness-95 transition-all">
-                  İlk Odayı Oluştur
+                  Create First Room
                 </button>
               </div>
             `;
@@ -27935,14 +27935,14 @@
                 <div class="flex items-center gap-2.5 mt-1 text-[10px] font-mono text-on-surface-variant/80">
                   <span>${Number(r.topics_count || 0)} mevzu</span>
                   <span>•</span>
-                  <span>${Number(r.replies_count || 0)} yanıt</span>
+                  <span>${Number(r.replies_count || 0)} replies</span>
                 </div>
               </div>
             </button>
           `).join('');
         } catch (err) {
           console.error('ProtocolRooms sidebar error:', err);
-          container.innerHTML = `<div class="text-xs text-on-surface-variant text-center py-4">Bağlantı hatası.</div>`;
+          container.innerHTML = `<div class="text-xs text-on-surface-variant text-center py-4">Connection error.</div>`;
         }
       }
 
@@ -28106,7 +28106,7 @@
           if (ok && body && body.data) {
             state.activeRoom = body.data;
           } else {
-            showToast((body && body.message) || 'Oda bulunamadı', 'error', true);
+            showToast((body && body.message) || 'Room not found', 'error', true);
             if (!isGuestLockedRoomSession()) state.view = 'list';
           }
         } catch (e) {
@@ -28139,7 +28139,7 @@
           if (ok && body && body.data) {
             state.activeTopic = body.data;
           } else {
-            showToast((body && body.message) || 'Mevzu bulunamadı', 'error', true);
+            showToast((body && body.message) || 'Topic not found', 'error', true);
           }
         } catch (e) {
           console.error(e);
@@ -28174,7 +28174,7 @@
         const name = String(state.createForm.name || '').trim();
         if (name.length < 3) {
           state.quote = null;
-          state.quoteError = name.length > 0 ? 'Oda adı en az 3 karakter olmalıdır.' : '';
+          state.quoteError = name.length > 0 ? 'Room name must be at least 3 characters.' : '';
           updateQuotePreviewDOM();
           return;
         }
@@ -28185,11 +28185,11 @@
             state.quoteError = '';
           } else {
             state.quote = null;
-            state.quoteError = (body && body.message) || 'Geçersiz oda adı.';
+            state.quoteError = (body && body.message) || 'Invalid room name.';
           }
         } catch (e) {
           state.quote = null;
-          state.quoteError = 'Fiyat sorgulanamadı.';
+          state.quoteError = 'Could not fetch price quote.';
         }
         updateQuotePreviewDOM();
       }
@@ -28202,17 +28202,17 @@
           return;
         }
         if (!state.quote) {
-          box.innerHTML = `<div class="text-[11px] font-mono text-on-surface-variant">Oda adını yazın — Özel ID (RM-...) ve kademeli fiyat otomatik hesaplanır.</div>`;
+          box.innerHTML = `<div class="text-[11px] font-mono text-on-surface-variant">Enter a room name — Special ID (RM-...) and tiered price are calculated automatically.</div>`;
           return;
         }
         const q = state.quote;
         const availBadge = q.available
-          ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold">Müsait</span>`
-          : `<span class="px-2 py-0.5 rounded-full bg-error/15 text-error border border-error/30 text-[10px] font-bold">Kullanımda</span>`;
+          ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold">Available</span>`
+          : `<span class="px-2 py-0.5 rounded-full bg-error/15 text-error border border-error/30 text-[10px] font-bold">Taken</span>`;
         box.innerHTML = `
           <div class="flex flex-col gap-1.5 text-xs">
             <div class="flex items-center justify-between">
-              <span class="font-mono text-on-surface-variant">Özel ID: <strong class="text-primary">${esc(q.room_id)}</strong></span>
+              <span class="font-mono text-on-surface-variant">Special ID: <strong class="text-primary">${esc(q.room_id)}</strong></span>
               ${availBadge}
             </div>
             <div class="flex items-center justify-between text-[11px]">
@@ -28227,7 +28227,7 @@
       async function submitCreateRoom() {
         if (state.busy) return;
         if (!currentAccount || !currentAccount.address) {
-          showToast('Oda oluşturmak için cüzdan bağlamanız gerekiyor.', 'account_balance_wallet', true);
+          showToast('Connect your wallet to create a room.', 'account_balance_wallet', true);
           return;
         }
         const nameEl = document.getElementById('roomCreateNameInput');
@@ -28235,14 +28235,14 @@
         const name = String(nameEl ? nameEl.value : state.createForm.name).trim();
         const desc = String(descEl ? descEl.value : state.createForm.description).trim();
         if (name.length < 3 || desc.length < 5) {
-          showToast('Oda adı (min 3) ve açıklaması (min 5 karakter) gereklidir.', 'warning', true);
+          showToast('Room name (min 3) and description (min 5 chars) are required.', 'warning', true);
           return;
         }
         if (!state.quote || !state.quote.slug) {
           await fetchCreateQuote();
         }
         if (!state.quote || !state.quote.available) {
-          showToast(state.quoteError || 'Bu oda adı kullanımda veya geçersiz.', 'error', true);
+          showToast(state.quoteError || 'This room name is taken or invalid.', 'error', true);
           return;
         }
         state.busy = true;
@@ -28266,17 +28266,17 @@
             body: JSON.stringify(payload),
           });
           if (ok && body && body.data) {
-            showToast(`Oda mühürlendi: ${body.data.room_id}!`, 'verified');
+            showToast(`Room sealed on-chain: ${body.data.room_id}!`, 'verified');
             state.createForm = { name: '', description: '', useAvatar: false, avatarBaseId: state.createForm.avatarBaseId, avatarBgColor: '#10B981' };
             if (typeof refreshCurrentAccountBalance === 'function') refreshCurrentAccountBalance();
             loadSidebar();
             await openRoom(body.data.room_id);
           } else {
-            showToast((body && body.message) || 'Oda oluşturulamadı.', 'error', true);
+            showToast((body && body.message) || 'Could not create room.', 'error', true);
           }
         } catch (err) {
           console.error(err);
-          showToast('İşlem imzalanırken hata oluştu.', 'error', true);
+          showToast('Error while signing transaction.', 'error', true);
         } finally {
           state.busy = false;
           render();
@@ -28286,14 +28286,14 @@
       async function submitSealRoomAvatar() {
         if (state.busy || !state.activeRoom) return;
         if (!currentAccount || !currentAccount.address) {
-          showToast('Cüzdan gerekli.', 'warning', true);
+          showToast('Wallet required.', 'warning', true);
           return;
         }
         const rid = state.activeRoom.room_id;
         const baseId = state.sealAvatarForm.avatarBaseId;
         const bgColor = state.sealAvatarForm.avatarBgColor || '#FFFFFF';
         if (!baseId) {
-          showToast('Lütfen bir avatar seçin.', 'warning', true);
+          showToast('Please select an avatar.', 'warning', true);
           return;
         }
         const vid = `${baseId.toUpperCase()}-${bgColor.replace('#', '').toUpperCase()}`;
@@ -28311,16 +28311,16 @@
             }, authFields)),
           });
           if (ok) {
-            showToast('Oda avatarı kalıcı olarak mühürlendi!', 'verified');
+            showToast('Room avatar permanently sealed!', 'verified');
             if (typeof refreshCurrentAccountBalance === 'function') refreshCurrentAccountBalance();
             loadSidebar();
             await openRoom(rid);
           } else {
-            showToast((body && body.message) || 'Avatar mühürlenemedi.', 'error', true);
+            showToast((body && body.message) || 'Could not seal avatar.', 'error', true);
           }
         } catch (err) {
           console.error(err);
-          showToast('İmza hatası.', 'error', true);
+          showToast('Signature error.', 'error', true);
         } finally {
           state.busy = false;
           render();
@@ -28330,18 +28330,18 @@
       async function submitTransferRoom() {
         if (state.busy || !state.activeRoom) return;
         if (!currentAccount || !currentAccount.address) {
-          showToast('Oda devri için cüzdan bağlayın.', 'account_balance_wallet', true);
+          showToast('Connect your wallet to transfer the room.', 'account_balance_wallet', true);
           return;
         }
         const rid = state.activeRoom.room_id;
         const inp = document.getElementById('roomTransferToInput');
         const toAddr = String(inp ? inp.value : state.transferForm.toAddress || '').trim();
         if (!toAddr || toAddr.length < 4) {
-          showToast('Lütfen geçerli bir alıcı BCT adresi veya .bct alan adı girin.', 'warning', true);
+          showToast('Please enter a valid recipient BCT address or .bct handle.', 'warning', true);
           return;
         }
         if (toAddr.toLowerCase() === currentAccount.address.toLowerCase()) {
-          showToast('Odayı kendi cüzdanınıza devredemezsiniz.', 'warning', true);
+          showToast('You cannot transfer a room to your own wallet.', 'warning', true);
           return;
         }
         state.busy = true;
@@ -28357,7 +28357,7 @@
             }, authFields)),
           });
           if (ok && body && body.data) {
-            showToast(`Oda başarıyla devredildi: ${body.data.new_owner_bns ? '@' + body.data.new_owner_bns : shortAddr(body.data.new_owner)}!`, 'verified');
+            showToast(`Room transferred successfully: ${body.data.new_owner_bns ? '@' + body.data.new_owner_bns : shortAddr(body.data.new_owner)}!`, 'verified');
             state.transferForm.toAddress = '';
             if (typeof refreshCurrentAccountBalance === 'function') refreshCurrentAccountBalance();
             loadSidebar();
@@ -28367,7 +28367,7 @@
           }
         } catch (err) {
           console.error(err);
-          showToast('Devir işlemi imzalanırken hata oluştu.', 'error', true);
+          showToast('Error while signing transfer.', 'error', true);
         } finally {
           state.busy = false;
           render();
@@ -28377,7 +28377,7 @@
       async function submitTopic() {
         if (state.busy || !state.activeRoom) return;
         if (!currentAccount || !currentAccount.address) {
-          showToast('Mevzu açmak için cüzdan bağlayın.', 'account_balance_wallet', true);
+          showToast('Connect your wallet to open a topic.', 'account_balance_wallet', true);
           return;
         }
         const titleEl = document.getElementById('roomNewTopicTitle');
@@ -28385,7 +28385,7 @@
         const title = String(titleEl ? titleEl.value : '').trim();
         const content = String(bodyEl ? bodyEl.value : '').trim();
         if (title.length < 3 || content.length < 3) {
-          showToast('Mevzu başlığı ve içeriği en az 3 karakter olmalıdır.', 'warning', true);
+          showToast('Topic title and content must be at least 3 characters.', 'warning', true);
           return;
         }
         const rid = state.activeRoom.room_id;
@@ -28403,17 +28403,17 @@
             }, authFields)),
           });
           if (ok && body && body.data) {
-            showToast('Mevzu zincire mühürlendi! (0.25 BCT)', 'verified');
+            showToast('Topic sealed on-chain! (0.25 BCT)', 'verified');
             state.topicComposerOpen = false;
             if (typeof refreshCurrentAccountBalance === 'function') refreshCurrentAccountBalance();
             loadSidebar();
             await fetchRoomDetail(rid);
           } else {
-            showToast((body && body.message) || 'Mevzu açılamadı.', 'error', true);
+            showToast((body && body.message) || 'Could not create topic.', 'error', true);
           }
         } catch (err) {
           console.error(err);
-          showToast('Mevzu imzalama hatası.', 'error', true);
+          showToast('Error signing topic.', 'error', true);
         } finally {
           state.busy = false;
           render();
@@ -28423,13 +28423,13 @@
       async function submitReply() {
         if (state.busy || !state.activeTopic) return;
         if (!currentAccount || !currentAccount.address) {
-          showToast('Yanıt yazmak için cüzdan bağlayın.', 'account_balance_wallet', true);
+          showToast('Connect your wallet to post a reply.', 'account_balance_wallet', true);
           return;
         }
         const inp = document.getElementById('roomReplyInput');
         const content = String(inp ? inp.value : '').trim();
         if (!content) {
-          showToast('Yanıt içeriği boş olamaz.', 'warning', true);
+          showToast('Reply content cannot be empty.', 'warning', true);
           return;
         }
         const tid = state.activeTopic.topic_id;
@@ -28450,18 +28450,18 @@
             }, authFields)),
           });
           if (ok) {
-            showToast('Yanıt zincire mühürlendi! (0.05 BCT)', 'verified');
+            showToast('Reply sealed on-chain! (0.05 BCT)', 'verified');
             state.replyTargetId = '';
             state.replyTargetPreview = '';
             if (typeof refreshCurrentAccountBalance === 'function') refreshCurrentAccountBalance();
             loadSidebar();
             await fetchTopicDetail(tid);
           } else {
-            showToast((body && body.message) || 'Yanıt gönderilemedi.', 'error', true);
+            showToast((body && body.message) || 'Could not send reply.', 'error', true);
           }
         } catch (err) {
           console.error(err);
-          showToast('Yanıt imzalama hatası.', 'error', true);
+          showToast('Error signing reply.', 'error', true);
         } finally {
           state.busy = false;
           render();
@@ -28472,7 +28472,7 @@
         if (ev) ev.stopPropagation();
         if (state.busy) return;
         if (!currentAccount || !currentAccount.address) {
-          showToast('Oy vermek için cüzdan bağlayın.', 'account_balance_wallet', true);
+          showToast('Connect your wallet to vote.', 'account_balance_wallet', true);
           return;
         }
         state.busy = true;
@@ -28484,7 +28484,7 @@
             body: JSON.stringify(Object.assign({ voter: currentAccount.address }, authFields)),
           });
           if (ok) {
-            showToast('Mevzu oylandı! (+0.01 BCT)', 'thumb_up');
+            showToast('Topic upvoted! (0.01 BCT)', 'thumb_up');
             if (typeof refreshCurrentAccountBalance === 'function') refreshCurrentAccountBalance();
             if (state.view === 'topic' && state.activeTopic) await fetchTopicDetail(topicId);
             else if (state.view === 'room' && state.activeRoom) await fetchRoomDetail(state.activeRoom.room_id);
@@ -28516,7 +28516,7 @@
         const cat = state.avatarCatalog;
         const items = cat ? (Array.isArray(cat.items) ? cat.items : (Array.isArray(cat.catalog) ? cat.catalog : [])) : [];
         if (!items || items.length === 0) {
-          return `<div class="text-xs text-on-surface-variant py-4 text-center">Avatar kataloğu yükleniyor...</div>`;
+          return `<div class="text-xs text-on-surface-variant py-4 text-center">Loading avatar catalog...</div>`;
         }
         const safeBg = /^#[0-9A-Fa-f]{6}$/.test(String(selectedBg || '')) ? String(selectedBg).toUpperCase() : '#10B981';
         const selItem = items.find(it => it.base_id === selectedBaseId) || items[0];
@@ -28552,7 +28552,7 @@
                 <span class="text-[10.5px] font-mono text-primary/90 truncate">${esc(liveVid)}</span>
                 <span class="text-[10px] font-semibold text-amber-400 flex items-center gap-1">
                   <span class="material-symbols-outlined notranslate text-[13px]" translate="no">lock</span>
-                  <span>Tek Seferlik & Kalıcı — Asla Değiştirilemez</span>
+                  <span>One-Time & Permanent — Immutable Forever</span>
                 </span>
               </div>
             </div>
@@ -28564,7 +28564,7 @@
                 <div class="flex items-center gap-1.5">
                   <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface-container-low border border-outline-variant/25 text-[10.5px] font-semibold text-on-surface cursor-pointer hover:border-primary/50">
                     <span class="material-symbols-outlined notranslate text-[14px] text-primary" translate="no">palette</span>
-                    <span>Özel Renk</span>
+                    <span>Custom Color</span>
                     <input type="color" value="${esc(safeBg)}"
                       data-lt-input="lt_color_input" data-lt-a0="${onSelectColorFn}"
                       class="w-4 h-4 rounded cursor-pointer border-0 bg-transparent p-0" />
@@ -28610,18 +28610,18 @@
         if (!el) return;
 
         let headerTitle = 'Protocol Rooms';
-        let headerSub = 'Özel ID\'li Açık Zincir Üstü Odalar';
+        let headerSub = 'Public On-Chain Rooms with Unique IDs';
         let bodyHtml = '';
 
         if (state.view === 'list') {
           bodyHtml = `
             <div class="flex flex-col gap-3">
               <div class="flex flex-wrap items-center gap-2">
-                <input type="text" value="${esc(state.listQuery)}" placeholder="Oda adı veya Özel ID (RM-...) ara..."
+                <input type="text" value="${esc(state.listQuery)}" placeholder="Search room name or Special ID (RM-...)..."
                   data-lt-input="lt_input_56a281f074"
                   class="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-surface-container border border-outline-variant/25 text-xs text-on-surface focus:outline-none focus:border-primary" />
                 <div class="flex items-center gap-1">
-                  ${[['active', 'Aktif'], ['newest', 'Yeni'], ['topics', 'En Çok Mevzu']].map(([k, lbl]) => `
+                  ${[['active', 'Active'], ['newest', 'Newest'], ['topics', 'Most Topics']].map(([k, lbl]) => `
                     <button type="button" data-lt-click="lt_click_4eeeacf334" data-lt-a0="${k}"
                       class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer ${state.listSort === k ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant hover:text-on-surface'}">${lbl}</button>
                   `).join('')}
@@ -28629,14 +28629,14 @@
                 <button type="button" data-lt-click="lt_click_4a44da8b29"
                   class="px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer hover:brightness-95 flex items-center gap-1">
                   <span class="material-symbols-outlined notranslate text-[16px]" translate="no">add_circle</span>
-                  <span>Yeni Oda Aç</span>
+                  <span>Create Room</span>
                 </button>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 ${state.rooms.length === 0 ? `
                   <div class="col-span-full py-10 text-center flex flex-col items-center gap-2">
                     <span class="material-symbols-outlined notranslate text-4xl text-primary/50" translate="no">forum</span>
-                    <div class="text-sm font-bold text-on-surface">Henüz açık oda yok</div>
+                    <div class="text-sm font-bold text-on-surface">No open rooms yet</div>
                     <p class="text-xs text-on-surface-variant max-w-sm">Kendi özel ID'li topluluk odanı oluştur; açılan her mevzudan %30, her yanıttan %20 kurucu geliri kazan!</p>
                   </div>
                 ` : state.rooms.map(r => `
@@ -28651,7 +28651,7 @@
                         </div>
                         <div class="flex items-center gap-1 shrink-0">
                           <button type="button" data-lt-click="lt_click_5bd091c0da" data-lt-a0="${sanitizeJsAttr(r.room_id)}"
-                            title="Oda Geçmişi &amp; Yolculuğu" aria-label="Oda Geçmişi"
+                            title="Room Provenance History" aria-label="Room History"
                             class="w-6 h-6 rounded-full bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 flex items-center justify-center cursor-pointer transition-all active:scale-90">
                             <span class="material-symbols-outlined notranslate text-[15px]" translate="no">history</span>
                           </button>
@@ -28661,8 +28661,8 @@
                       <p class="text-xs text-on-surface-variant line-clamp-2 mt-1">${esc(r.description)}</p>
                       <div class="flex items-center gap-3 mt-2 text-[10.5px] font-mono text-on-surface-variant/80">
                         <span>${Number(r.topics_count || 0)} mevzu</span>
-                        <span>${Number(r.replies_count || 0)} yanıt</span>
-                        ${r.avatar_locked ? `<span class="text-emerald-400">🔒 Mühürlü Avatar</span>` : ''}
+                        <span>${Number(r.replies_count || 0)} replies</span>
+                        ${r.avatar_locked ? `<span class="text-emerald-400">🔒 Sealed Avatar</span>` : ''}
                       </div>
                     </div>
                   </div>
@@ -28671,29 +28671,29 @@
             </div>
           `;
         } else if (state.view === 'create') {
-          headerTitle = 'Yeni Protocol Room Oluştur';
-          headerSub = 'Özel ID\'li, herkese açık, kalıcı zincir üstü oda';
+          headerTitle = 'Create New Protocol Room';
+          headerSub = 'Public, permanent on-chain room with a unique ID';
           bodyHtml = `
             <div class="flex flex-col gap-3.5">
               <div class="flex flex-col gap-1">
-                <label class="text-xs font-bold text-on-surface">Oda Adı (3–48 karakter)</label>
+                <label class="text-xs font-bold text-on-surface">Room Name (3–48 chars)</label>
                 <input id="roomCreateNameInput" type="text" maxlength="48" value="${esc(state.createForm.name)}"
-                  placeholder="örn: LockTrace Analiz, Kripto TR, Yapay Zeka"
+                  placeholder="e.g. LockTrace Research, DeFi Builders, AI"
                   data-lt-input="lt_input_6be51b6327"
                   class="px-3.5 py-2.5 rounded-xl bg-surface-container border border-outline-variant/25 text-sm text-on-surface focus:outline-none focus:border-primary" />
               </div>
               <div id="roomCreateQuoteBox" class="p-3 rounded-xl bg-surface-container-low border border-primary/20"></div>
               <div class="flex flex-col gap-1">
-                <label class="text-xs font-bold text-on-surface">Oda Açıklaması (5–240 karakter)</label>
+                <label class="text-xs font-bold text-on-surface">Room Description (5–240 chars)</label>
                 <textarea id="roomCreateDescInput" rows="3" maxlength="240"
                   data-lt-input="lt_input_841f950e13"
-                  placeholder="Bu odada hangi mevzular tartışılacak? Açık ve net bir açıklama yazın..."
+                  placeholder="What topics will be discussed in this room? Write a clear description..."
                   class="px-3.5 py-2.5 rounded-xl bg-surface-container border border-outline-variant/25 text-xs text-on-surface focus:outline-none focus:border-primary resize-none">${esc(state.createForm.description)}</textarea>
               </div>
               <div class="flex items-center justify-between p-3 rounded-xl bg-surface-container-low border border-outline-variant/20">
                 <div>
-                  <div class="text-xs font-bold text-on-surface">Kalıcı Oda Avatarı Mühürle (+2.00 BCT)</div>
-                  <div class="text-[11px] text-on-surface-variant">Opsiyonel — 1 adet seçilebilir ve mühürlendikten sonra asla değiştirilemez.</div>
+                  <div class="text-xs font-bold text-on-surface">Seal Permanent Room Avatar (+2.00 BCT)</div>
+                  <div class="text-[11px] text-on-surface-variant">Optional — choose once; permanently immutable after sealing.</div>
                 </div>
                 <input type="checkbox" ${state.createForm.useAvatar ? 'checked' : ''}
                   data-lt-change="lt_change_0eae93a876"
@@ -28707,10 +28707,10 @@
               ) : ''}
               <div class="flex items-center justify-end gap-2 pt-2">
                 <button type="button" data-lt-click="lt_click_5c4ca3ce9a"
-                  class="px-4 py-2 rounded-xl bg-surface-container text-on-surface text-xs font-semibold cursor-pointer">İptal</button>
+                  class="px-4 py-2 rounded-xl bg-surface-container text-on-surface text-xs font-semibold cursor-pointer">Cancel</button>
                 <button type="button" ${state.busy ? 'disabled' : ''} data-lt-click="lt_click_eae6aaf88f"
                   class="px-5 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer hover:brightness-95 disabled:opacity-50">
-                  ${state.busy ? 'İmzalanıyor...' : 'Odayı Zincire Mühürle'}
+                  ${state.busy ? 'Signing...' : 'Seal Room On-Chain'}
                 </button>
               </div>
             </div>
@@ -28718,10 +28718,10 @@
         } else if (state.view === 'room') {
           const r = state.activeRoom;
           if (!r) {
-            bodyHtml = `<div class="py-12 text-center text-xs text-on-surface-variant">Oda yükleniyor...</div>`;
+            bodyHtml = `<div class="py-12 text-center text-xs text-on-surface-variant">Loading room...</div>`;
           } else {
             headerTitle = r.name;
-            headerSub = `Özel ID: ${r.room_id} • r/${r.slug}`;
+            headerSub = `Special ID: ${r.room_id} • r/${r.slug}`;
             const isCreator = currentAccount && currentAccount.address && currentAccount.address.toLowerCase() === String(r.creator || '').toLowerCase();
             const isReleaseAuthority = currentAccount && currentAccount.address && currentAccount.address.toLowerCase() === RELEASE_AUTHORITY_ADDRESS.toLowerCase();
             const topics = Array.isArray(r.topics) ? r.topics : [];
@@ -28738,25 +28738,25 @@
                         class="text-[10.5px] font-mono px-2 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/30 cursor-pointer" title="Kopyala">
                         ${esc(r.room_id)}
                       </button>
-                      ${r.avatar_locked ? `<span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">🔒 Kalıcı Avatar</span>` : ''}
+                      ${r.avatar_locked ? `<span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">🔒 Permanent Avatar</span>` : ''}
                     </div>
                     <p class="text-xs text-on-surface-variant mt-1.5 leading-relaxed">${esc(r.description)}</p>
                     <div class="flex flex-wrap items-center gap-3 mt-2.5 text-[11px] font-mono text-on-surface-variant/85">
                       <span>Sahip: ${esc(r.creator_bns ? '@' + r.creator_bns : shortAddr(r.creator))}</span>
                       ${Number(r.transfer_count || 0) > 0 ? `<span class="text-sky-400">• ${Number(r.transfer_count)}x Devredildi</span>` : ''}
                       <span>• ${Number(r.topics_count || 0)} Mevzu</span>
-                      <span>• ${Number(r.replies_count || 0)} Yanıt</span>
+                      <span>• ${Number(r.replies_count || 0)} Replies</span>
                       <span class="text-primary">• Kurucu Geliri: ${Number(r.creator_earnings || 0).toFixed(3)} BCT</span>
                     </div>
                     <div class="flex flex-wrap items-center gap-2 mt-2.5">
                       <button type="button" data-lt-click="lt_click_149e1d4146" data-lt-a0="${sanitizeJsAttr(r.room_id)}"
-                        title="Oda Paylaşım Bağlantısını Kopyala"
+                        title="Copy Room Share Link"
                         class="px-3 py-1.5 rounded-xl bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-[11px] font-bold cursor-pointer inline-flex items-center gap-1">
                         <span class="material-symbols-outlined notranslate text-[15px]" translate="no">share</span>
                         Paylaş
                       </button>
                       <button type="button" data-lt-click="lt_click_b72ee4d8d9" data-lt-a0="${sanitizeJsAttr(r.room_id)}"
-                        title="Oda Detayları &amp; Geçmiş Yolculuğu"
+                        title="Room Details &amp; Provenance History"
                         class="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-[11px] font-bold cursor-pointer inline-flex items-center gap-1">
                         <span class="material-symbols-outlined notranslate text-[15px]" translate="no">history</span>
                         Geçmiş
@@ -28765,21 +28765,21 @@
                         <button type="button" data-lt-click="lt_click_dbe5c83a6b"
                           class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/30 text-[11px] font-bold cursor-pointer inline-flex items-center gap-1">
                           <span class="material-symbols-outlined notranslate text-[15px]" translate="no">lock</span>
-                          Tek Seferlik Kalıcı Avatar Mühürle (2.00 BCT)
+                          Seal Permanent Avatar (2.00 BCT)
                         </button>
                       ` : ''}
                       ${isCreator ? `
                         <button type="button" data-lt-click="lt_click_029fd881ee"
                           class="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-[11px] font-bold cursor-pointer inline-flex items-center gap-1">
                           <span class="material-symbols-outlined notranslate text-[15px]" translate="no">swap_horiz</span>
-                          Odayı Devret (0.50 BCT)
+                          Transfer Room (0.50 BCT)
                         </button>
                       ` : ''}
                       ${isReleaseAuthority ? `
                         <button type="button" data-lt-click="lt_click_fd42bebd81" data-lt-a0="${sanitizeJsAttr(r.room_id)}" data-lt-a1="${!r.is_verified}"
                           class="px-3 py-1.5 rounded-xl ${r.is_verified ? 'bg-error/15 text-error border-error/30' : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'} border text-[11px] font-bold cursor-pointer inline-flex items-center gap-1">
                           <span class="material-symbols-outlined notranslate text-[15px]" translate="no">${r.is_verified ? 'remove_moderator' : 'verified'}</span>
-                          ${r.is_verified ? 'Doğrulamayı Kaldır (Geliştirici)' : 'Odayı Doğrula (Geliştirici)'}
+                          ${r.is_verified ? 'Remove Verification (Dev)' : 'Verify Room (Dev)'}
                         </button>
                       ` : ''}
                     </div>
@@ -28791,20 +28791,20 @@
                   <button type="button" data-lt-click="lt_click_4f2a5f5cd5"
                     class="w-full py-3 px-4 rounded-2xl bg-primary/15 hover:bg-primary/25 border border-primary/35 text-primary text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.99]">
                     <span class="material-symbols-outlined notranslate text-[18px]" translate="no">add_comment</span>
-                    <span>Yeni Mevzu Aç (0.25 BCT)</span>
+                    <span>New Topic (0.25 BCT)</span>
                   </button>
                 ` : `
                   <div class="p-3.5 rounded-2xl bg-surface-container border border-primary/30 flex flex-col gap-2.5 shadow-sm">
                     <div class="flex items-center justify-between">
                       <span class="text-xs font-bold text-on-surface flex items-center gap-1.5">
                         <span class="material-symbols-outlined notranslate text-primary text-[16px]" translate="no">edit_note</span>
-                        Yeni Mevzu Aç
+                        Open New Topic
                       </span>
                       <span class="text-[10.5px] font-mono text-primary">0.25 BCT (%30 Oda Kurucusu)</span>
                     </div>
-                    <input id="roomNewTopicTitle" type="text" maxlength="120" placeholder="Mevzu başlığı (3–120 karakter)..."
+                    <input id="roomNewTopicTitle" type="text" maxlength="120" placeholder="Topic title (3–120 chars)..."
                       class="px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/25 text-xs text-on-surface focus:outline-none focus:border-primary" />
-                    <textarea id="roomNewTopicBody" rows="3" maxlength="500" placeholder="Mevzu detayını veya ilk tweet'ini yaz (3–500 karakter)..."
+                    <textarea id="roomNewTopicBody" rows="3" maxlength="500" placeholder="Write topic details or opening post (3–500 chars)..."
                       class="px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/25 text-xs text-on-surface focus:outline-none focus:border-primary resize-none"></textarea>
                     <div class="flex items-center justify-end gap-2">
                       <button type="button" data-lt-click="lt_click_4613d7a124"
@@ -28814,7 +28814,7 @@
                       <button type="button" ${state.busy ? 'disabled' : ''} data-lt-click="lt_click_941fb3e3e2"
                         class="px-4 py-1.5 rounded-xl bg-primary text-on-primary text-xs font-bold cursor-pointer hover:brightness-95 disabled:opacity-50 inline-flex items-center gap-1">
                         <span class="material-symbols-outlined notranslate text-[15px]" translate="no">check_circle</span>
-                        <span>${state.busy ? 'Mühürleniyor...' : 'Onayla ve Aç (0.25 BCT)'}</span>
+                        <span>${state.busy ? 'Sealing...' : 'Confirm & Post (0.25 BCT)'}</span>
                       </button>
                     </div>
                   </div>
@@ -28824,7 +28824,7 @@
                 <div class="flex items-center justify-between">
                   <span class="text-xs font-bold text-on-surface">Mevzular (${topics.length})</span>
                   <div class="flex items-center gap-1">
-                    ${[['hot', 'Popüler'], ['new', 'Yeni'], ['top', 'En Çok Oy']].map(([k, lbl]) => `
+                    ${[['hot', 'Hot'], ['new', 'New'], ['top', 'Top Voted']].map(([k, lbl]) => `
                       <button type="button" data-lt-click="lt_click_d64110da75" data-lt-a0="${k}"
                         class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${state.roomSort === k ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant'}">${lbl}</button>
                     `).join('')}
@@ -28832,7 +28832,7 @@
                 </div>
                 <div class="flex flex-col gap-2">
                   ${topics.length === 0 ? `
-                    <div class="py-8 text-center text-xs text-on-surface-variant">Bu odada henüz mevzu açılmadı. Yukarıdan ilk mevzuyu başlat!</div>
+                    <div class="py-8 text-center text-xs text-on-surface-variant">No topics in this room yet. Start the first topic above!</div>
                   ` : topics.map(t => `
                     <div data-lt-click="lt_click_8cb4bcc8a3" data-lt-a0="${sanitizeJsAttr(t.topic_id)}"
                       class="p-3.5 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 hover:border-primary/35 transition-all flex items-start gap-3 cursor-pointer">
@@ -28850,7 +28850,7 @@
                         <div class="flex items-center gap-3 mt-2 text-[10.5px] font-mono text-on-surface-variant/80">
                           <span>${esc(t.author_bns ? '@' + t.author_bns : shortAddr(t.author))}</span>
                           <span>• ${fmtTime(t.timestamp)}</span>
-                          <span class="text-primary font-semibold">• ${Number(t.replies_count || 0)} tweet/yanıt</span>
+                          <span class="text-primary font-semibold">• ${Number(t.replies_count || 0)} replies</span>
                         </div>
                       </div>
                     </div>
@@ -28862,10 +28862,10 @@
         } else if (state.view === 'topic') {
           const t = state.activeTopic;
           if (!t) {
-            bodyHtml = `<div class="py-12 text-center text-xs text-on-surface-variant">Mevzu yükleniyor...</div>`;
+            bodyHtml = `<div class="py-12 text-center text-xs text-on-surface-variant">Loading topic...</div>`;
           } else {
             headerTitle = t.title;
-            headerSub = `${t.room_name || ''} (${t.room_id}) • Mevzu Akışı`;
+            headerSub = `${t.room_name || ''} (${t.room_id}) • Topic Thread`;
             const replies = Array.isArray(t.replies) ? t.replies : [];
             const replyMap = {};
             replies.forEach(rep => { replyMap[rep.reply_id] = rep; });
@@ -28881,11 +28881,11 @@
                   <div class="flex items-center gap-1.5 shrink-0">
                     <button type="button" data-lt-click="lt_click_ad45637fd8" data-lt-a0="${sanitizeJsAttr(t.topic_id)}"
                       class="px-2.5 py-1 rounded-full bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
-                      title="Mevzuyu Paylaş">
+                      title="Share Topic">
                       <span class="material-symbols-outlined notranslate text-[13px]" translate="no">share</span>
-                      <span>Paylaş</span>
+                      <span>Share</span>
                     </button>
-                    <span class="px-2 py-0.5 rounded-full bg-surface-container-low text-[10px] font-mono text-on-surface-variant shrink-0">${replies.length} yanıt</span>
+                    <span class="px-2 py-0.5 rounded-full bg-surface-container-low text-[10px] font-mono text-on-surface-variant shrink-0">${replies.length} replies</span>
                   </div>
                 </div>
 
@@ -29018,7 +29018,7 @@
               </div>
               <div class="flex justify-end gap-2 pt-1">
                 <button type="button" data-lt-click="lt_click_6e4614df3a" data-lt-a0="${sanitizeJsAttr(state.activeRoom.room_id)}"
-                  class="px-4 py-2 rounded-xl bg-surface-container text-xs font-semibold text-on-surface cursor-pointer">İptal</button>
+                  class="px-4 py-2 rounded-xl bg-surface-container text-xs font-semibold text-on-surface cursor-pointer">Cancel</button>
                 <button type="button" ${state.busy ? 'disabled' : ''} data-lt-click="lt_click_4fd8062b8b"
                   class="px-5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5">
                   <span class="material-symbols-outlined notranslate text-[16px]" translate="no">swap_horiz</span>
@@ -29169,7 +29169,7 @@
     // ── Permanent On-Chain Wallet Burn UI Controller ──────────────────────────
     function openWalletBurnModal() {
       if (!currentAccount || !currentAccount.address) {
-        showToast('Önce yakmak istediğiniz cüzdanı bağlayın.', 'warning', true);
+        showToast('Connect the wallet you want to burn first.', 'warning', true);
         return;
       }
       if (typeof closeWalletVaultModal === 'function') closeWalletVaultModal();
@@ -29194,13 +29194,13 @@
 
     async function confirmPermanentWalletBurn() {
       if (!currentAccount || !currentAccount.address) {
-        showToast('Aktif cüzdan bulunamadı.', 'error', true);
+        showToast('No active wallet found.', 'error', true);
         return;
       }
       const inp = document.getElementById('walletBurnConfirmInput');
       const typed = String(inp ? inp.value : '').trim().toUpperCase();
       if (typed !== 'YAK' && typed !== 'BURN') {
-        showToast('Onaylamak için YAK yazmalısınız.', 'warning', true);
+        showToast('Please type BURN to confirm.', 'warning', true);
         return;
       }
       const btn = document.getElementById('walletBurnSubmitBtn');
@@ -29215,14 +29215,14 @@
         });
         if (ok) {
           closeWalletBurnModal();
-          showToast('Cüzdan zincir üzerinde kalıcı olarak yakıldı ve kapatıldı!', 'local_fire_department');
+          showToast('Wallet permanently burned and closed on-chain!', 'local_fire_department');
           if (typeof disconnectCurrentWallet === 'function') disconnectCurrentWallet(true);
         } else {
-          showToast((body && body.message) || 'Cüzdan yakma işlemi başarısız.', 'error', true);
+          showToast((body && body.message) || 'Wallet burn failed.', 'error', true);
         }
       } catch (err) {
         console.error('Wallet burn error:', err);
-        showToast('Cüzdan yakma imzası sırasında hata oluştu.', 'error', true);
+        showToast('Error while signing wallet burn request.', 'error', true);
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -29544,7 +29544,7 @@
             ? 'px-2 py-1.5 rounded-xl border border-primary/40 bg-primary/15 text-primary text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all'
             : 'px-2 py-1.5 rounded-xl border border-outline-variant/20 bg-surface-container text-on-surface-variant text-[10px] font-semibold flex flex-col items-center gap-0.5 cursor-pointer transition-all opacity-70';
           const st = btn.querySelector('[data-pref-state]');
-          if (st) st.textContent = enabled ? 'Açık' : 'Kapalı';
+          if (st) st.textContent = enabled ? 'On' : 'Off';
         });
       });
     }
@@ -29560,7 +29560,7 @@
         window.BlocTagSimpleMode.refresh(true);
       }
       _syncNotifPrefsToPushServer(prefs);
-      showToast(`Bildirim tercihi güncellendi`, 'notifications_active');
+      showToast(`Notification preference updated`, 'notifications_active');
     }
 
     window.resolveNotifSubCategory = resolveNotifSubCategory;
@@ -29697,7 +29697,7 @@
       }
 
       const typeLabel = (t) => ({ bns: '.bct İsim', room: 'Protocol Oda', post_royalty: 'Paylaşım Telifi', post_royalty_all: 'Toplu Telif' }[t] || t);
-      const inspectLabel = (t) => ({ bns: 'Göndereni İncele', room: 'Odayı İncele', post_royalty: 'Paylaşımı İncele', post_royalty_all: 'Paylaşımları İncele' }[t] || 'İncele');
+      const inspectLabel = (t) => ({ bns: 'Inspect Sender', room: 'Inspect Room', post_royalty: 'Inspect Post', post_royalty_all: 'Inspect Posts' }[t] || 'Inspect');
       let html = '';
       incoming.forEach(p => {
         const pid = sanitizeJsAttr(p.proposal_id || '');
@@ -29710,7 +29710,7 @@
           <div class="p-3.5 rounded-2xl bg-amber-500/8 border border-amber-500/30 flex flex-col gap-2">
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <span class="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-mono font-bold">GELEN · ${escapeHtml(typeLabel(p.asset_type))}</span>
-              <span class="text-[10px] font-mono text-on-surface-variant">Gönderen: <strong class="text-on-surface">${escapeHtml(fromLbl)}</strong> · ${remDays} gün</span>
+              <span class="text-[10px] font-mono text-on-surface-variant">From: <strong class="text-on-surface">${escapeHtml(fromLbl)}</strong> · ${remDays} gün</span>
             </div>
             <div class="text-xs font-bold text-on-surface break-words">${escapeHtml(p.asset_label || p.asset_id || '')}</div>
             <div class="text-[10.5px] text-on-surface-variant leading-relaxed">Ücret (${formatBct(p.fee_bct || 0, 2)} BCT) gönderenden kesilir. Kabul etmeden önce içeriği inceleyebilirsiniz.</div>
@@ -29739,7 +29739,7 @@
         html += `
           <div class="p-3 rounded-2xl bg-surface-container-low border border-outline-variant/20 flex items-center justify-between gap-2">
             <div class="min-w-0">
-              <div class="text-[10px] font-mono text-sky-300 font-bold">GİDEN · ${escapeHtml(typeLabel(p.asset_type))} → ${escapeHtml(toLbl)}</div>
+              <div class="text-[10px] font-mono text-sky-300 font-bold">OUTGOING · ${escapeHtml(typeLabel(p.asset_type))} → ${escapeHtml(toLbl)}</div>
               <div class="text-xs font-semibold text-on-surface truncate mt-0.5">${escapeHtml(p.asset_label || p.asset_id || '')}</div>
             </div>
             <button type="button" data-lt-click="lt_click_7fd2a7c45e" data-lt-a0="${pid}"
@@ -29789,7 +29789,7 @@
           body: JSON.stringify(Object.assign(payloadObj, authFields)),
         });
         if (ok) {
-          showToast((body && body.message) || 'İşlem tamamlandı!', action === 'accept' ? 'verified' : 'info');
+          showToast((body && body.message) || 'Action completed!', action === 'accept' ? 'verified' : 'info');
           const accM = document.getElementById('account-control-center-modal');
           if (accM && !accM.classList.contains('hidden')) openAccountControlCenter();
           if (document.getElementById('proProfilePendingTransfersBox')) {
@@ -29802,11 +29802,11 @@
           if (typeof refreshCurrentAccountBalance === 'function') refreshCurrentAccountBalance();
           if (window.BlocTagSimpleMode && typeof window.BlocTagSimpleMode.refresh === 'function') window.BlocTagSimpleMode.refresh(true);
         } else {
-          showToast((body && body.message) || 'Devir işlemi başarısız oldu.', 'error', true);
+          showToast((body && body.message) || 'Transfer failed.', 'error', true);
         }
       } catch (err) {
         console.error('Transfer consent error:', err);
-        showToast('İmzalama sırasında hata oluştu.', 'error', true);
+        showToast('Error while signing.', 'error', true);
       } finally {
         if (btnEl) btnEl.disabled = false;
       }
@@ -29824,7 +29824,7 @@
     function copyAccountCenterAddress() {
       if (!currentAccount || !currentAccount.address) return;
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(currentAccount.address).then(() => showToast('Cüzdan adresi kopyalandı!', 'content_copy')).catch(() => {});
+        navigator.clipboard.writeText(currentAccount.address).then(() => showToast('Wallet address copied!', 'content_copy')).catch(() => {});
       }
     }
 
@@ -29837,7 +29837,7 @@
         window.BlocTagSimpleMode.selectLanguage(code);
       }
       _renderAccountCenterLangGrid();
-      showToast(`Dil güncellendi: ${String(code || '').toUpperCase()}`, 'translate');
+      showToast(`Language updated: ${String(code || '').toUpperCase()}`, 'translate');
     }
 
     function accountCenterToggleAppMode() {
@@ -29878,8 +29878,8 @@
         if (dest === 'send') { window.BlocTagSimpleMode.go('SCR-WLT-SEND'); return; }
         if (dest === 'rooms') { window.BlocTagSimpleMode.go('SCR-ROOMS'); return; }
         if (dest === 'bns' || dest === 'staking') {
-          const label = dest === 'bns' ? '.bct Alan Adları' : 'Kilitli Teminat & Staking';
-          if (!confirm(`"${label}" ileri düzey Web3 (Pro Mod) bölümüdür. Pro Mod'a geçmek istiyor musunuz?`)) {
+          const label = dest === 'bns' ? '.bct Domains' : 'Locked Collateral & Staking';
+          if (!confirm(`"${label}" is an advanced Web3 (Pro Mode) section. Switch to Pro Mode?`)) {
             return;
           }
           if (typeof toggleSimpleModeSetting === 'function') toggleSimpleModeSetting(false);
@@ -29922,7 +29922,7 @@
       const subEl = document.getElementById('postJourneySubtitle');
       const bodyEl = document.getElementById('postJourneyBody');
       if (subEl) subEl.textContent = pid;
-      if (bodyEl) bodyEl.innerHTML = '<div class="py-8 text-center text-xs text-on-surface-variant font-mono">Zincir üstü geçmiş yükleniyor...</div>';
+      if (bodyEl) bodyEl.innerHTML = '<div class="py-8 text-center text-xs text-on-surface-variant font-mono">Loading on-chain history...</div>';
       if (modal) {
         modal.classList.remove('hidden');
         modal.classList.add('flex');
@@ -29931,7 +29931,7 @@
         const { ok, body } = await apiFetch(`/space/post/${encodeURIComponent(pid)}?_nc=${Date.now()}`);
         const p = ok && body && body.data ? body.data : null;
         if (!p || !bodyEl) {
-          if (bodyEl) bodyEl.innerHTML = '<div class="py-6 text-center text-xs text-error">Paylaşım detayları alınamadı.</div>';
+          if (bodyEl) bodyEl.innerHTML = '<div class="py-6 text-center text-xs text-error">Failed to load post details.</div>';
           return;
         }
         const fmtUser = (addr, bns) => bns && bns !== 'anonymous' ? ('@' + String(bns).replace(/^@/, '')) : shortAddr(addr || '');
@@ -29951,7 +29951,7 @@
           <div class="relative pl-6 pb-4 border-l-2 border-primary/35">
             <span class="absolute -left-[7px] top-0.5 w-3 h-3 rounded-full bg-primary ring-4 ring-surface-container"></span>
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] font-bold text-primary uppercase tracking-wider font-mono">1. Oluşturuldu (İlk Yazar)</span>
+              <span class="text-[11px] font-bold text-primary uppercase tracking-wider font-mono">1. Created (Original Author)</span>
               <span class="text-[10px] font-mono text-on-surface-variant">Blok #${escapeHtml(p.block_index ?? '--')}</span>
             </div>
             <div class="text-xs font-bold text-on-surface mt-1 cursor-pointer hover:text-primary" data-lt-click="lt_click_ce690e538e" data-lt-a0="${sanitizeJsAttr(origAuthor)}">${escapeHtml(origLbl)}</div>
@@ -29963,8 +29963,8 @@
           timelineHtml += `
             <div class="relative pl-6">
               <span class="absolute -left-[7px] top-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-4 ring-surface-container"></span>
-              <div class="text-xs text-emerald-400 font-semibold">İlk yazarında — henüz devredilmedi.</div>
-              <div class="text-[10.5px] text-on-surface-variant mt-0.5">Bu paylaşım devredildiğinde tüm sahiplenme yolculuğu burada şeffaf şekilde listelenir.</div>
+              <div class="text-xs text-emerald-400 font-semibold">Held by original author — not yet transferred.</div>
+              <div class="text-[10.5px] text-on-surface-variant mt-0.5">When this post is transferred, its complete ownership history will be listed here transparently.</div>
             </div>`;
         } else {
           hist.forEach((tr, idx) => {
@@ -29977,7 +29977,7 @@
                 <span class="absolute -left-[7px] top-0.5 w-3 h-3 rounded-full ${isLast ? 'bg-emerald-400' : 'bg-sky-400'} ring-4 ring-surface-container"></span>
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-[11px] font-bold ${isLast ? 'text-emerald-400' : 'text-sky-300'} font-mono">${idx + 2}. Sahiplik &amp; Telif Devri</span>
-                  <span class="text-[10px] font-mono text-on-surface-variant">${tr.block_index ? ('Blok #' + escapeHtml(tr.block_index)) : 'Onaylandı'}</span>
+                  <span class="text-[10px] font-mono text-on-surface-variant">${tr.block_index ? ('Block #' + escapeHtml(tr.block_index)) : 'Confirmed'}</span>
                 </div>
                 <div class="text-xs text-on-surface mt-1 font-mono flex items-center gap-1.5 flex-wrap">
                   <span class="cursor-pointer hover:text-primary" data-lt-click="lt_click_ce690e538e" data-lt-a0="${sanitizeJsAttr(tr.from_address)}">${escapeHtml(fLbl)}</span>
@@ -29997,7 +29997,7 @@
               <div class="font-mono font-bold text-emerald-400 truncate mt-0.5 cursor-pointer hover:underline" data-lt-click="lt_click_ce690e538e" data-lt-a0="${sanitizeJsAttr(curOwner)}">${escapeHtml(curOwnerLbl)}</div>
             </div>
             <div>
-              <div class="text-[10px] text-on-surface-variant">İlk Yazar</div>
+              <div class="text-[10px] text-on-surface-variant">Original Author</div>
               <div class="font-mono font-bold text-on-surface truncate mt-0.5 cursor-pointer hover:text-primary" data-lt-click="lt_click_ce690e538e" data-lt-a0="${sanitizeJsAttr(origAuthor)}">${escapeHtml(origLbl)}</div>
             </div>
             <div>
@@ -30005,17 +30005,17 @@
               <div class="font-mono font-bold text-amber-300 mt-0.5">+${formatBct(Number(p.author_earnings || 0), 4)} BCT</div>
             </div>
             <div>
-              <div class="text-[10px] text-on-surface-variant">Yıllık Devir Hakkı</div>
+              <div class="text-[10px] text-on-surface-variant">Annual Transfer Quota</div>
               <div class="font-mono font-bold text-sky-300 mt-0.5">${remY} / ${maxY} kalan (${hist.length} devir)</div>
             </div>
           </div>
           <div class="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/15">
-            <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant mb-3">Zincir Üstü Yolculuk (Provenance)</div>
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant mb-3">On-Chain Provenance Journey</div>
             <div class="pl-1">${timelineHtml}</div>
           </div>`;
       } catch (err) {
         console.error('Post journey load error:', err);
-        if (bodyEl) bodyEl.innerHTML = '<div class="py-6 text-center text-xs text-error">Yolculuk geçmişi yüklenirken hata oluştu.</div>';
+        if (bodyEl) bodyEl.innerHTML = '<div class="py-6 text-center text-xs text-error">Error loading provenance history.</div>';
       }
     }
     window.openPostJourneyModal = openPostJourneyModal;
@@ -30038,7 +30038,7 @@
       const subEl = document.getElementById('roomJourneySubtitle');
       const bodyEl = document.getElementById('roomJourneyBody');
       if (subEl) subEl.textContent = rid;
-      if (bodyEl) bodyEl.innerHTML = '<div class="py-8 text-center text-xs text-on-surface-variant font-mono">Oda geçmişi yükleniyor...</div>';
+      if (bodyEl) bodyEl.innerHTML = '<div class="py-8 text-center text-xs text-on-surface-variant font-mono">Loading room history...</div>';
       if (modal) {
         modal.classList.remove('hidden');
         modal.classList.add('flex');
@@ -30047,7 +30047,7 @@
         const { ok, body } = await apiFetch(`/rooms/${encodeURIComponent(rid)}?limit=1&_nc=${Date.now()}`);
         const r = ok && body && body.data ? body.data : null;
         if (!r || !bodyEl) {
-          if (bodyEl) bodyEl.innerHTML = '<div class="py-6 text-center text-xs text-error">Oda detayları alınamadı.</div>';
+          if (bodyEl) bodyEl.innerHTML = '<div class="py-6 text-center text-xs text-error">Failed to load room details.</div>';
           return;
         }
         if (subEl) subEl.textContent = `${r.name || rid} · ${r.room_id || rid}${r.slug ? ' · r/' + r.slug : ''}`;
@@ -30067,7 +30067,7 @@
           <div class="relative pl-6 pb-4 border-l-2 border-primary/35">
             <span class="absolute -left-[7px] top-0.5 w-3 h-3 rounded-full bg-primary ring-4 ring-surface-container"></span>
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] font-bold text-primary uppercase tracking-wider font-mono">${stepNum}. Oda Oluşturuldu (İlk Kurucu)</span>
+              <span class="text-[11px] font-bold text-primary uppercase tracking-wider font-mono">${stepNum}. Room Created (Original Creator)</span>
               <span class="text-[10px] font-mono text-on-surface-variant">Blok #${escapeHtml(r.block_index ?? '--')}</span>
             </div>
             <div class="text-xs font-bold text-on-surface mt-1 cursor-pointer hover:text-primary" data-lt-click="lt_click_12f2be027c" data-lt-a0="${sanitizeJsAttr(origCreator)}">${escapeHtml(origLbl)}</div>
@@ -30081,8 +30081,8 @@
             <div class="relative pl-6 pb-4 border-l-2 border-amber-500/35">
               <span class="absolute -left-[7px] top-0.5 w-3 h-3 rounded-full bg-amber-400 ring-4 ring-surface-container"></span>
               <div class="flex items-center justify-between gap-2">
-                <span class="text-[11px] font-bold text-amber-400 font-mono">${stepNum}. Kalıcı Avatar Mühürlendi</span>
-                <span class="text-[10px] font-mono text-on-surface-variant">Değiştirilemez</span>
+                <span class="text-[11px] font-bold text-amber-400 font-mono">${stepNum}. Permanent Avatar Sealed</span>
+                <span class="text-[10px] font-mono text-on-surface-variant">Immutable</span>
               </div>
               <div class="text-[10.5px] text-on-surface-variant font-mono mt-0.5">${escapeHtml(fmtTs(r.avatar_sealed_at))}</div>
               ${r.avatar_tx_hash ? `<div class="text-[10px] text-outline font-mono truncate mt-0.5">TX: ${escapeHtml(String(r.avatar_tx_hash).slice(0, 22))}...</div>` : ''}
@@ -30095,7 +30095,7 @@
             <div class="relative pl-6 pb-4 border-l-2 border-emerald-500/35">
               <span class="absolute -left-[7px] top-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-4 ring-surface-container"></span>
               <div class="flex items-center justify-between gap-2">
-                <span class="text-[11px] font-bold text-emerald-400 font-mono">${stepNum}. ${r.is_verified ? 'Oda Doğrulandı' : 'Doğrulama Güncellendi'}</span>
+                <span class="text-[11px] font-bold text-emerald-400 font-mono">${stepNum}. ${r.is_verified ? 'Room Verified' : 'Verification Updated'}</span>
                 <span class="text-[10px] font-mono text-on-surface-variant">Authority</span>
               </div>
               <div class="text-[10.5px] text-on-surface-variant font-mono mt-0.5">${escapeHtml(fmtTs(r.verified_at))}</div>
@@ -30106,8 +30106,8 @@
           timelineHtml += `
             <div class="relative pl-6">
               <span class="absolute -left-[7px] top-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-4 ring-surface-container"></span>
-              <div class="text-xs text-emerald-400 font-semibold">İlk kurucusunda — henüz devredilmedi.</div>
-              <div class="text-[10.5px] text-on-surface-variant mt-0.5">Bu oda başka bir cüzdana devredildiğinde tüm sahiplik yolculuğu burada şeffaf şekilde listelenir.</div>
+              <div class="text-xs text-emerald-400 font-semibold">Held by original creator — not yet transferred.</div>
+              <div class="text-[10.5px] text-on-surface-variant mt-0.5">When this room is transferred to another wallet, its full ownership history will appear here transparently.</div>
             </div>`;
         } else {
           hist.forEach((tr, idx) => {
@@ -30121,8 +30121,8 @@
               <div class="relative pl-6 ${isLast ? '' : 'pb-4 border-l-2 border-emerald-500/35'}">
                 <span class="absolute -left-[7px] top-0.5 w-3 h-3 rounded-full ${isLast ? 'bg-emerald-400' : 'bg-sky-400'} ring-4 ring-surface-container"></span>
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-bold ${isLast ? 'text-emerald-400' : 'text-sky-300'} font-mono">${stepNum}. Oda Sahipliği Devri</span>
-                  <span class="text-[10px] font-mono text-on-surface-variant">${tr.block_index ? ('Blok #' + escapeHtml(tr.block_index)) : 'Onaylandı'}</span>
+                  <span class="text-[11px] font-bold ${isLast ? 'text-emerald-400' : 'text-sky-300'} font-mono">${stepNum}. Room Ownership Transfer</span>
+                  <span class="text-[10px] font-mono text-on-surface-variant">${tr.block_index ? ('Block #' + escapeHtml(tr.block_index)) : 'Confirmed'}</span>
                 </div>
                 <div class="text-xs text-on-surface mt-1 font-mono flex items-center gap-1.5 flex-wrap">
                   <span class="cursor-pointer hover:text-primary" data-lt-click="lt_click_12f2be027c" data-lt-a0="${sanitizeJsAttr(fAddr)}">${escapeHtml(fLbl)}</span>
@@ -30142,7 +30142,7 @@
               <div class="font-mono font-bold text-emerald-400 truncate mt-0.5 cursor-pointer hover:underline" data-lt-click="lt_click_12f2be027c" data-lt-a0="${sanitizeJsAttr(curOwner)}">${escapeHtml(curOwnerLbl)}</div>
             </div>
             <div>
-              <div class="text-[10px] text-on-surface-variant">İlk Kurucu</div>
+              <div class="text-[10px] text-on-surface-variant">Original Creator</div>
               <div class="font-mono font-bold text-on-surface truncate mt-0.5 cursor-pointer hover:text-primary" data-lt-click="lt_click_12f2be027c" data-lt-a0="${sanitizeJsAttr(origCreator)}">${escapeHtml(origLbl)}</div>
             </div>
             <div>
@@ -30155,12 +30155,12 @@
             </div>
           </div>
           <div class="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/15">
-            <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant mb-3">Zincir Üstü Yolculuk (Provenance)</div>
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant mb-3">On-Chain Provenance Journey</div>
             <div class="pl-1">${timelineHtml}</div>
           </div>`;
       } catch (err) {
         console.error('Room journey load error:', err);
-        if (bodyEl) bodyEl.innerHTML = '<div class="py-6 text-center text-xs text-error">Oda geçmişi yüklenirken hata oluştu.</div>';
+        if (bodyEl) bodyEl.innerHTML = '<div class="py-6 text-center text-xs text-error">Error loading room history.</div>';
       }
     }
     window.openRoomJourneyModal = openRoomJourneyModal;
@@ -30288,7 +30288,7 @@
       'lt_click_34dec42a68': function(event) { copyToClipboard('0x66eDD7782830b5f95d2c8EbDcdfF266646eA4ED3'); showToast('Relayer address copied!'); },
       'lt_click_35361bbf2d': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); const _a1 = (this.dataset.ltA1 ?? ''); navigator.clipboard && navigator.clipboard.writeText(_a0); showToast('Özel ID kopyalandı: ' + _a1 + ''); },
       'lt_click_35b562a21b': function(event) { copyNodeCommand('python node_runner.py --port 5050') },
-      'lt_click_36ab31a6fd': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); copyToClipboard(_a0); showToast('Tx hash kopyalandı'); },
+      'lt_click_36ab31a6fd': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); copyToClipboard(_a0); showToast('Tx hash copied'); },
       'lt_click_37833841eb': function(event) { acceptPushPromptAction() },
       'lt_click_3853d2454d': function(event) { setWalletMode('create') },
       'lt_click_3b2ac4c9ab': function(event) { copyNodeCommand('python server.py') },
@@ -30407,7 +30407,7 @@
       'lt_click_7889634de8': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); openPersonalTxByIndex(Number(_a0)) },
       'lt_click_794dc7b626': function(event) { closeTxModal(); switchTab('bns'); if (typeof switchBnsSubTab === 'function') switchBnsSubTab('market'); },
       'lt_click_798c48c0f7': function(event) { resetSpaceSettings() },
-      'lt_click_79c575766c': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); copyToClipboard(_a0); showToast('Adres kopyalandı'); },
+      'lt_click_79c575766c': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); copyToClipboard(_a0); showToast('Address copied'); },
       'lt_click_7a3d0458a3': function(event) { copyNodeRunnerWalletCommand() },
       'lt_click_7aaacb833f': function(event) { submitDetailSpaceComment() },
       'lt_click_7b5b5714d1': function(event) { closeBotWalletDetailsModal() },
@@ -30617,7 +30617,7 @@
       'lt_click_ec15bc119d': function(event) { refreshSystemWalletsData(); showToast('System wallets refreshed'); },
       'lt_click_ec2ab4e90c': function(event) { handleMobileNavMenuClick(event) },
       'lt_click_ed0366d1ad': function(event) { openUserProfile('BCT4ebea3d0f7132475e4e7c22573696eab6267a191') },
-      'lt_click_ed2d97da81': function(event) { copyToClipboard('0x66eDD7782830b5f95d2c8EbDcdfF266646eA4ED3'); showToast('Relayer adresi kopyalandı!'); },
+      'lt_click_ed2d97da81': function(event) { copyToClipboard('0x66eDD7782830b5f95d2c8EbDcdfF266646eA4ED3'); showToast('Relayer address copied!'); },
       'lt_click_ee5c877a80': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); openUserProfile(_a0, 'txs') },
       'lt_click_ee9f4671f4': function(event) { renderWalletBalanceNativeChart() },
       'lt_click_ef7cb02168': function(event) { confirmPinUnlock() },

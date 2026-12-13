@@ -3,7 +3,7 @@
 LockTrace (BCT) Official Whitepaper PDF Generator
 =================================================
 Converts docs/WHITEPAPER.md into a high-fidelity, publication-grade PDF whitepaper
-matching the latest protocol version (v2.9.7).
+matching the latest protocol version (loaded dynamically from config.py).
 """
 
 import os
@@ -19,6 +19,12 @@ from reportlab.lib.units import inch
 from reportlab.pdfgen import canvas
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT_DIR)
+try:
+    from config import Config
+    PROTOCOL_VERSION = getattr(Config, "PROTOCOL_VERSION", "2.36.0")
+except Exception:
+    PROTOCOL_VERSION = "2.36.0"
 WP_MD_PATH = os.path.join(ROOT_DIR, "docs", "WHITEPAPER.md")
 PDF_OUTPUT_PATH = os.path.join(ROOT_DIR, "docs", "LockTrace_Whitepaper.pdf")
 
@@ -48,7 +54,7 @@ class NumberedCanvas(canvas.Canvas):
         # Do not print header on page 1 (cover)
         if self._pageNumber > 1:
             # Running Header
-            self.drawString(54, 800, "BlocTag (BCT) Technical Whitepaper — Developed by LockTrace — Protocol v2.11.0")
+            self.drawString(54, 800, f"BlocTag (BCT) Technical Whitepaper — Developed by LockTrace — Protocol v{PROTOCOL_VERSION}")
             self.setStrokeColor(colors.HexColor("#E2E8F0"))
             self.setLineWidth(0.5)
             self.line(54, 792, 541, 792)
@@ -57,7 +63,7 @@ class NumberedCanvas(canvas.Canvas):
         self.setStrokeColor(colors.HexColor("#E2E8F0"))
         self.setLineWidth(0.5)
         self.line(54, 45, 541, 45)
-        self.drawString(54, 32, "LockTrace (BCT) Official Whitepaper — Protocol v2.11.0 | locktrace.space")
+        self.drawString(54, 32, f"LockTrace (BCT) Official Whitepaper — Protocol v{PROTOCOL_VERSION} | locktrace.space")
         self.drawRightString(541, 32, f"Page {self._pageNumber} of {page_count}")
         self.restoreState()
 
@@ -236,7 +242,7 @@ def generate_pdf():
         logo_img = Image(logo_path, width=44, height=44)
         title_flowables = [
             Paragraph("BlocTag (BCT) Technical Whitepaper", title_style),
-            Paragraph("<b>Developed by LockTrace</b> &bull; Production Release v2.9.7", subtitle_style),
+            Paragraph(f"<b>Developed by LockTrace</b> &bull; Production Release v{PROTOCOL_VERSION}", subtitle_style),
         ]
         header_table = Table([[logo_img, title_flowables]], colWidths=[52, 435])
         header_table.setStyle(TableStyle([
@@ -249,7 +255,7 @@ def generate_pdf():
         story.append(header_table)
     else:
         story.append(Paragraph("BlocTag (BCT) Technical Whitepaper", title_style))
-        story.append(Paragraph("<b>Developed by LockTrace</b> &bull; Production Release v2.9.4", subtitle_style))
+        story.append(Paragraph(f"<b>Developed by LockTrace</b> &bull; Production Release v{PROTOCOL_VERSION}", subtitle_style))
 
     story.append(Paragraph(
         "A High-Throughput Hybrid Proof-of-Work, 3-Phase Atomic CAS Sequencer & Quorum-Attested Layer-1 Blockchain "
@@ -259,7 +265,7 @@ def generate_pdf():
 
     meta_box = [
         [
-            Paragraph("<b>Blockchain Network:</b> BlocTag (BCT Mainnet v2.9.4)", meta_style),
+            Paragraph(f"<b>Blockchain Network:</b> BlocTag (BCT Mainnet v{PROTOCOL_VERSION})", meta_style),
             Paragraph("<b>Core R&amp;D Architecture:</b> Developed by LockTrace", meta_style)
         ],
         [

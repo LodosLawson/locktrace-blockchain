@@ -1,7 +1,7 @@
-# BlocTag (BCT) Technical Whitepaper — v2.35.0
+# BlocTag (BCT) Technical Whitepaper — v2.36.0
 **A High-Throughput Hybrid Proof-of-Work, 3-Phase Atomic CAS Sequencer & Quorum-Attested Layer-1 Blockchain for Censorship-Resistant SocialFi, Decentralized Naming (.bct), and Self-Sovereign Cross-Chain DeFi**
 
-*Version 2.35.0 — December 2026*  
+*Version 2.36.0 — December 2026*  
 *Developed by LockTrace — Core Architecture Team & Decentralized Validator Community*  
 *Official Mainnet Explorer:* [https://www.locktrace.space](https://www.locktrace.space)  
 *Official Socials:* X: [@bloctag](https://x.com/bloctag) | Telegram Channel: [@LOCKTRACESPACE](https://t.me/LOCKTRACESPACE) | Community: [t.me/+boFrw-gPj0g5ODEy](https://t.me/+boFrw-gPj0g5ODEy) | Instagram: [@bloctag](https://www.instagram.com/bloctag) | YouTube: [@bloctag](https://youtube.com/@bloctag) | TikTok: [@bloctag](https://www.tiktok.com/@bloctag)  
@@ -20,7 +20,7 @@ Modern digital communication, identity naming, and financial settlement remain h
 
 **BlocTag (Ticker: BCT)**, developed by LockTrace, introduces a mathematically provable, high-concurrency Layer-1 blockchain protocol engineered from the ground up to unify **censorship-resistant on-chain social networking (BlocTag Space)**, **sovereign decentralized identity (`.bct` Blockchain Naming System)**, and **non-custodial decentralized finance (DeFi)** within a single zero-trust state machine.
 
-In **Version 2.14.0**, LockTrace introduces transferable on-chain SocialFi royalty rights, burned-wallet Treasury royalty recovery, and autonomous network defense:
+In **Version 2.36.0**, LockTrace delivers full English UI/API standardization, canonical 40% Validator Quorum APR telemetry, 24-hour staking unbonding, multi-RPC Base bridge quorum, and continuous protocol evolution:
 0. **Burned-Wallet Royalty Redirection & Space Post Royalty Transfer (v2.14.0):** Enforced consensus-level redirection of all Space and Protocol Rooms royalties destined for permanently burned wallets directly into the Protocol Treasury (`TREASURY_ADDRESS`) with zero atomic-unit drift. Added ECDSA-signed Space Post Royalty Transfer (`space_royalty_transfer`, `0.50 BCT`, rolling 365-day cap of max **3 transfers per post**, previous-holder revocation, mempool double-transfer guard, and burned/system target rejection), plus Adaptive Abuse Shield auto-jailing and Tor exit write protection.
 0. **Protocol Rooms — On-Chain Reddit-Style Public Spaces, Immutable Avatars & Creator Royalties (v2.13.0):** Launched on-chain public rooms with deterministic Special IDs (`RM-XXXXXXXX`), homoglyph-resistant unique slugs, tiered anti-squatting creation pricing (`10 / 25 / 50 BCT`), consensus-enforced one-time immutable room avatars (`+2.00 BCT`), Reddit-style Topics (`0.25 BCT`, 30% Room Creator royalty), nested Replies (`0.05 BCT`, 20% Topic Author + 20% Room Creator royalty), and Topic Upvotes (`0.01 BCT`) with exact atomic-unit conservation.
 0. **Simple Mode Stitch Follower/Following Screens & Navigation, Multi-Language Internationalization & Protocol Parity (v2.12.3):** Connected dedicated Followers (`Space - Takipçiler`) and Following (`Space - Takip Edilenler`) mobile screens from Stitch project `Modern Crypto Wallet App` with real-time in-place tab switching, multi-filter carousels (All/Mutual/Verified), live username/address search, on-chain creator follow actions, profile routing, and full 8-language internationalization.
@@ -74,7 +74,7 @@ In **Version 2.14.0**, LockTrace introduces transferable on-chain SocialFi royal
 17. **Priority Replace-By-Fee (RBF) & Mempool Eviction (v2.5.0):** Dynamic mempool admission that automatically evicts the lowest-fee transaction in saturated mempools (5,000 txs) for higher-fee priority inclusion, rendering mempool flood DoS economically unviable.
 18. **Constant-Time SECP256k1 Cryptography Engine (v2.5.0):** Full migration to OpenSSL C-backed constant-time cryptography eliminating Minerva timing side-channels (CVE-2024-23342).
 19. **O(1) Reverse-Cursor Transaction Indexing & Query Scalability (v2.5.0):** Zero-overhead paginated transaction lookup and indexed SQLite access eliminating linear memory/CPU degradation.
-14. **Consensus Quorum Proof-of-Attestation & Fake Uptime Immunity (LT-01):** Eliminates Sybil stake spoofing and idle heartbeat emission exploitation by strictly requiring both collateral locked in `BCT_STAKE_VAULT_...` (minimum 1,000.0 BCT) and real-time cryptographic ECDSA block attestations within the last 3 blocks for 30% validator pool reward participation.
+14. **Consensus Quorum Proof-of-Attestation & Fake Uptime Immunity (LT-01):** Eliminates Sybil stake spoofing and idle heartbeat emission exploitation by strictly requiring both collateral locked in `BCT_STAKE_VAULT_...` (minimum 1,000.0 BCT) and real-time cryptographic ECDSA block attestations within the last 3 blocks for 40% Active Validator Quorum reward participation.
 15. **Cross-Chain Bridge Reorg & Concurrency Guard (LT-02):** Enforces 8-to-10 block L1 confirmation depth prior to Base EVM minting, strict *fail-closed* 12-block Base confirmation depth verification, SQLite unique index constraints on EVM burn hashes, and in-flight mutex locks preventing double-spend race conditions.
 16. **BIP-62/146 Low-S Signature Malleability Immunity & Deterministic Canonical Signatures (LT-04):** Strictly enforces canonical ECDSA Low-S ($s \le \lfloor N/2 \rfloor$) in SECP256k1 signature validation, rejecting all malleable signatures, and mandates deterministic canonical payload templates (`TX:mainnet:<sender>:<receiver>:<amount>:<nonce>`) with strictly sequential nonces.
 17. **Zero-Disk TOCTOU-Free Atomic In-Memory Serving (LT-07):** Serves `index.html`, `sw.js`, and `manifest.json` directly from cryptographically verified in-memory byte buffers, eliminating Time-of-Check to Time-of-Use tampering risks.
@@ -112,15 +112,15 @@ Contemporary digital networks fail users across four critical dimensions:
 - **L1 Execution Stalls & UI Freezing:** Traditional single-threaded blockchain nodes lock ledger state during block assembly and persistence, causing severe request queueing, HTTP timeouts, and UI freezes when thousands of users transact simultaneously.
 - **Unverified Client Supply-Chain Attacks:** Most Web3 decentralized applications (DApps) serve unverified JavaScript from centralized CDNs; a single DNS hijack or compromised CDN cache allows attackers to drain non-custodial wallets silently.
 
-### 1.2 The LockTrace v2.7.0 Solution
-LockTrace v2.7.0 resolves these challenges through an end-to-end verifiable stack:
+### 1.2 The LockTrace Protocol Solution
+LockTrace resolves these challenges through an end-to-end verifiable stack:
 - **Protocol-Level SocialFi & Naming:** Posts, quote-reposts, likes, comments, follows, and `.bct` domain operations are first-class Layer-1 transactions—eliminating smart-contract reentrancy bugs while executing instant on-chain royalty splits.
 - **Lock-Free Asynchronous PoW & O(1) Delta Storage:** High-frequency user actions never wait on PoW mining or full-chain disk writes, enabling thousands of concurrent users to interact with sub-5ms responsiveness.
 - **P2P Compact Block Relay & Warp Snapshot Sync:** Blocks propagate with 90-95% less bandwidth, while new nodes warp sync in seconds using deterministic state roots and a 1,000-block rolling verification window.
 - **Zero-Knowledge Browser Custody + On-Chain Code Verification:** Private keys never leave the client's WebCrypto sandbox, and the client verifies its own SHA-256 + ECDSA release signature against the blockchain before unlocking wallet operations.
 
-### 1.3 Zero-Custodial Security Policy (v2.7.0 Mandate)
-A core security breakthrough in Version 2.7.0 is the absolute elimination of custodial and hybrid key-handling vectors:
+### 1.3 Zero-Custodial Security Policy
+A core security pillar of the LockTrace protocol is the absolute elimination of custodial and hybrid key-handling vectors:
 * **Zero Transmission of Secret Material:** Direct transmission of mnemonic phrases or private keys over HTTP/REST is strictly forbidden and rejected with `HTTP 400 Zero-Custodial Security Violation`.
 * **Client-Side SECP256k1 ECDSA Execution:** All state-changing operations (transfers, staking, unstaking, Space posts, likes, comments, follows, BNS registrations) are signed exclusively inside the client's browser or local terminal memory using RFC 6979 deterministic SECP256k1 signatures.
 * **Decentralized Relay Isolation:** Bridge relayer and node authority credentials are held strictly within isolated daemon environments with encrypted keystores; no shared or static key files remain in public repositories.
@@ -237,13 +237,13 @@ This reward pool is split deterministically across three tiers:
 - **10% Passive Observer Stakers ($\ge 100$ BCT Stake):** $R_{\text{observer}} = \lfloor 0.10 \times R_{\text{total}}(B_k) \rfloor$
 
 ### 4.2 Proof-of-Attestation Participation Invariant (LT-01)
-To qualify for the 30% Quorum Pool, a node must satisfy two cryptographic conditions:
+To qualify for the 40% Active Validator Quorum Pool, a node must satisfy two cryptographic conditions:
 1. **Locked Staking Vault Collateral:** The node's address must have at least **1,000.0 BCT** locked in `BCT_STAKE_VAULT_...`.
 2. **Recent Cryptographic Attestation:** The node must have submitted an ECDSA-signed attestation (`/api/v1/nodes/attest`) for a block within a 3-block rolling window ($\text{last\_block\_height} \ge \text{tip} - 3$).
 Nodes failing either criterion are pruned from quorum payout calculation.
 
 ### 4.3 Staking Vault & Non-Custodial Slashing Mechanism
-Validators and passive observers lock collateral via a 100% non-custodial transaction to `BCT_STAKE_VAULT_...` (`100.00 – 100,000.00 BCT` cumulative cap per wallet; $\ge 1{,}000.00\text{ BCT}$ for Active Validator Quorum eligibility). Unstaking enforces a consensus-level **1-hour anti-flash-staking lockup (`STAKE_LOCKUP_SECONDS = 3600`)**, per-wallet stake/unstake cooldowns, and a `< 100 BCT` partial-unstake dust guard. The vault accounting endpoint (`/api/v1/staking/participants`) transparently exposes `vault_total_bct = total_staked_bct + forfeited_vault_bct` so active yield-bearing stake and slashed/forfeited collateral reconcile 1:1 with the System ledger.
+Validators and passive observers lock collateral via a 100% non-custodial transaction to `BCT_STAKE_VAULT_...` (`100.00 – 100,000.00 BCT` cumulative cap per wallet; $\ge 1{,}000.00\text{ BCT}$ for Active Validator Quorum eligibility). Unstaking enforces a consensus-level **1-hour anti-flash-staking lockup (`STAKE_LOCKUP_SECONDS = 3600`)**, a **24-hour unbonding delay (`UNSTAKE_UNBONDING_SECONDS = 86400`)**, per-wallet stake/unstake cooldowns, and a `< 100 BCT` partial-unstake dust guard. The vault accounting endpoint (`/api/v1/staking/participants`) transparently exposes `vault_total_bct = total_staked_bct + forfeited_vault_bct` so active yield-bearing stake and slashed/forfeited collateral reconcile 1:1 with the System ledger.
 - **Equivocation Slashing:** If a validator signs two conflicting block proposals or attestations at the identical block height, any node can submit cryptographic proof of double-signing, triggering an on-chain **100% stake slash** ($1,000.0\text{ BCT}$ permanently burned to `BCT0000000000000000000000000000000000000000`) and permanent protocol blacklisting.
 - **Anti-Dust Spam & Self-Loop Subsidy Siphoning Defense:**
   - Mandatory minimum Layer-1 transfer amount: **$3.00\text{ BCT}$** (`MIN_TRANSACTION = 3.0`, temporary anti-spam & welcome-bonus Sybil guard; will be adjusted in the future). Transfers below $3.00\text{ BCT}$ are unconditionally rejected at both API and consensus mempool layers.
@@ -287,7 +287,7 @@ BlocTag embeds social interactions directly into the Layer-1 state machine, guar
 
 4. **Follow Creator (`space_follow`):**
    - Cost: $1.00\text{ BCT}$
-   - Distribution: $+0.50\text{ BCT}$ ($50\%$) deposited directly to the target creator's wallet; $0.40\text{ BCT}$ ($40\%$) locks into Treasury; $0.10\text{ BCT}$ ($10\%$) rewards validators.
+   - Distribution: $+0.50\text{ BCT}$ ($50\%$) deposited directly to the target creator's wallet; $0.20\text{ BCT}$ ($20\%$) locks into Treasury; $0.30\text{ BCT}$ ($30\%$) rewards miners & validators.
    - Canonical Signature Template: `{follower_address}:{target_address}`
 
 ### 6.2 On-Chain Soulbound Profile Avatars (Bonding Curve)
@@ -408,13 +408,13 @@ To protect non-custodial users from CDN tampering, DNS poisoning, and malicious 
 
 ## 14. Multi-Layered Cyber Defense: Anti-DDoS, Replay & Sybil `/24` Hardening
 
-LockTrace v2.7.0 incorporates multiple interlocking cyber defense shields:
+LockTrace incorporates multiple interlocking cyber defense shields:
 1. **Per-Wallet Mempool Quota (`MAX_PENDING_TX_PER_WALLET = 25`):** Restricts single addresses from spamming the mempool.
 2. **Priority RBF Mempool Eviction:** Protects against mempool saturation by evicting lowest-fee transactions on the 5,000-tx ceiling.
 3. **Emergency LWMA Failsafe:** Halves difficulty after 120s stalls to prevent network deadlocks.
 4. **Bounded Sliding-Window Rate Limiter:** Bounds memory tables (25,000 IP buckets, 50,000 sig cache entries) to prevent RAM exhaustion.
 5. **Full-History Signature Replay Immunity:** $O(1)$ set lookup over all committed and pending signatures guarantees zero transaction replay.
-6. **IPv4 `/24` & IPv6 `/48` Subnet Deduplication:** Normalizes validator IPs to prevent cloud VM Sybil attacks from draining the 30% Quorum Pool.
+6. **IPv4 `/24` & IPv6 `/48` Subnet Deduplication:** Normalizes validator IPs to prevent cloud VM Sybil attacks from draining the 40% Active Validator Quorum Pool.
 7. **SSRF-Hardened P2P Gossip:** Rejects loopback, link-local, multicast, and RFC-1918 private IP endpoints.
 
 ---
@@ -431,7 +431,7 @@ LockTrace v2.7.0 incorporates multiple interlocking cyber defense shields:
 
 ## 16. Comprehensive Threat Model & Formal Verification Matrix
 
-| Attack / Failure Vector | Threat Mechanism | LockTrace v2.7.0 Defense Mechanism | Complexity / Bound |
+| Attack / Failure Vector | Threat Mechanism | LockTrace Defense Mechanism | Complexity / Bound |
 |:------------------------|:-----------------|:-----------------------------------|:-------------------|
 | **Mining Stall / Chain Deadlock** | Sudden drop-off in active mining hashrate | **Emergency LWMA Failsafe** dynamically halves target difficulty if interval > 120s | **$O(1)$ Recovery** |
 | **Mempool Saturation Spam** | Botnet flooding 10,000+ zero-fee transactions | **Priority Replace-By-Fee (RBF)** evicts lowest-fee txs on 5,000 ceiling + 25-tx per-wallet cap | **$O(\log N)$ Eviction** |
@@ -439,7 +439,7 @@ LockTrace v2.7.0 incorporates multiple interlocking cyber defense shields:
 | **Initial Node Sync Latency** | Downloading full historical chain from Genesis | **State Snapshot Warp Sync** restores state root, replaying only recent 1,000 blocks to tip | **Seconds vs Hours** |
 | **Concurrent PoW & P2P Race (Fork)** | Local sequencer mines while peer submits same height | **3-Phase Atomic CAS Fork Guard** verifies tip height and previous hash before commit | **0% Fork Probability** |
 | **Minerva Timing Attack** | Side-channel timing variance in ECDSA signature verification | **Constant-Time OpenSSL SECP256k1** C-backed verification (CVE-2024-23342 mitigation) | **Constant Time** |
-| **Datacenter Sybil Quorum Attack** | Spawning 100 cloud nodes in same subnet to drain 30% pool | `_extract_node_host_key` normalizes to IPv4 `/24` & IPv6 `/48` + wallet deduplication | **Max 1 Vote / Subnet** |
+| **Datacenter Sybil Quorum Attack** | Spawning 100 cloud nodes in same subnet to drain 40% quorum pool | `_extract_node_host_key` normalizes to IPv4 `/24` & IPv6 `/48` + wallet deduplication | **Max 1 Vote / Subnet** |
 | **Signature Malleability** | Relay inverting signature $(r, -s \pmod N)$ | **BIP-62/146 Low-S Enforcement** ($s \le \lfloor N/2 \rfloor$) strictly enforced on all transactions | **Deterministic $s$** |
 | **Frontend CDN Hijacking** | Compromised web server delivering malicious JS | **On-Chain Release Sealing** + Node SHA-256 lockout + Browser Persistent Security Alert | **HTTP 403 + UI Alert** |
 
@@ -466,7 +466,7 @@ LockTrace v2.7.0 incorporates multiple interlocking cyber defense shields:
 - **v2.9.0 (Completed):** P2P getblocktxn Rate-Limit & Index Amplification Defense (AUD17-01), State Snapshot Memoization & Rate-Limit Guard (AUD17-02), P2P Gossip HTTP Redirect SSRF Protection (AUD17-03), Compact Block Miner Signature Forwarding (AUD17-04), Nginx /p2p/ Reverse-Proxy Routing (AUD17-05), Validator Stake/Unstake Rate-Limiting (AUD17-06), Authenticated Web Push Unsubscribe (AUD17-07).
 - **v2.9.1 (Completed):** Bridge Gas Drain Prevention & Contract Deduplication Check (AUD17B-01), Rust PoW u64 Overflow-Free Ceiling Division (AUD17B-02), Wallet 64-Hex & SECP256k1 Curve Order Validation (AUD17B-03), Bridge Burn Queue Unrecoverable HTTP 400/422 Drain Protection (AUD17B-04), Bridge Relayer NoneType & FD Leak Guards (AUD17B-05), Prioritized Data DB Path & Decimal Loss Elimination (AUD17B-06), Netlify /p2p/* Forwarding Rule (AUD17B-07).
 - **v2.9.2 (Completed):** Web3 v6 Compatibility & POA Middleware Cleanup (AUD18-01), Bridge Confirmation Deferral against Premature FAILED Locks (AUD18-02), Rust PoW Inclusive Range & u64::MAX Boundary Support (AUD18-03), Bridge Relayer 0x Canonical Prefix & Gas Defense (AUD18-04), BIP-39 NFKD Unicode Normalization & Order Consolidation (AUD18-05), Nginx Permissions-Policy Child Location Inheritance (AUD18-06), Audit Packaging & SSOT Protocol Synchronization (AUD18-07).
-- **v2.9.4 (Current Production Release):** Bridge Queue Anti-Deadlock on Invalid/Unsealed Orders (AUD19-01), Bridge Burn Decimal Precision & 1 wBCT Minimum Anti-Dust Limit (AUD19-02), Nginx default_type Content-Type De-duplication (AUD19-03), Whitepaper PDF Generator Universal Header Filter (AUD19-04), Local Node Sync File List Expansion (AUD19-05), Double SHA-256 & Constructor Parameter Doc Parity (AUD19-06), Repomix Configuration & Base64 SVG Asset Filter (AUD19-07).
+- **v2.9.4 (Completed):** Bridge Queue Anti-Deadlock on Invalid/Unsealed Orders (AUD19-01), Bridge Burn Decimal Precision & 1 wBCT Minimum Anti-Dust Limit (AUD19-02), Nginx default_type Content-Type De-duplication (AUD19-03), Whitepaper PDF Generator Universal Header Filter (AUD19-04), Local Node Sync File List Expansion (AUD19-05), Double SHA-256 & Constructor Parameter Doc Parity (AUD19-06), Repomix Configuration & Base64 SVG Asset Filter (AUD19-07).
 - **v2.9.4 (Completed):** Device Vault Fail-Closed Encryption & Legacy Migration (F-01), Persistent Equivocation Slashing (F-03), Wallet-Deduplicated Attestation Quorum (F-04), Exact Bridge Amount Matching (F-05), Relayer/Contract Mint Caps & Timelock (F-06), Hash-Pinned Script CSP with Self-Hosted Libraries (F-07), Retry-Safe Pending Bridge States (F-08), Wallet-Signed Bridge Orders (F-10), Stalled Lock Auto-Resume (N-01).
 - **v2.9.5 (Completed):** Production-Default Frontend Integrity Guard (`BCT_DEV_MODE=false`), Bridge Relayer Gross Burn Amount & Case-Insensitive Deduplication, Mempool Spendable Balance & Validator Slashing Percentage Enforcement, BNS Accept-Offer & Validator Unstake Nonce/Replay Hardening, Cross-Node P2P Ledger/BNS Parity, Multi-Worker SQLite State Sync, Snapshot BNS Persistence, and BlocTag Whitepaper Rebranding.
 - **v2.9.6 (Completed):** Zero-Custodial Server Enforcement (disabling custodial Path B server-side key generation/import), Consensus Timestamp Monotonicity & Anti-Spoofing (eliminating artificial stall-drop difficulty reduction), and Client-Side Device Vault Hardening with per-encryption random IVs via CSPRNG.
@@ -495,7 +495,8 @@ LockTrace v2.7.0 incorporates multiple interlocking cyber defense shields:
 - **v2.30.0 (Completed):** Phase 3A Consensus & P2P Cryptographic Hardening (`V3_CONSENSUS_HEIGHT = 1500` Block v3 signature-committed `merkle_root`, strict P2P ECDSA verification, RFC 6979 deterministic signing, fail-closed autonomous mining, 128-block fork-choice reorg) + Comprehensive Audit Regression, Consensus/Bridge/V4 Market Maker, Push & Stitch Theme Hardening.
 - **v2.31.0 (Completed):** Phase 3B-1 Frontend Supply-Chain & Browser Vault Hardening — removed `https://cdn.tailwindcss.com` completely in favor of a self-hosted, SHA-256 SRI-pinned `frontend/vendor/tailwind.min.css` and stripped `cdn.tailwindcss.com` from all CSP headers; upgraded browser PIN vault PBKDF2 to `600,000` iterations with silent auto-upgrade; upgraded PIN-less device vault to a WebCrypto `non-extractable` 256-bit `AES-GCM` `CryptoKey` in `IndexedDB` (`v4`) with automatic migration and legacy `locktrace_device_entropy` removal.
 - **v2.32.0:** Phase 3B-2 & Phase 3C — eliminated all 868 inline HTML event attributes (`frontend/index.html` + `simple-mode.js`) via zero-`eval` centralized event delegation and enforced CSP `script-src-attr 'none'`; implemented BNS Offer Escrow (`BNS_ESCROW_VAULT_ADDRESS`), bounded offer expiration TTL + zero-fee `bns_expire_offer` reclaim, automatic superseded escrow refunds, and atomic BNS state/ledger pre-validation; activated `V4_CONSENSUS_HEIGHT = 1500` 100% deterministic on-chain validator/observer rewards (zero off-chain `self.nodes`/`observer_pending_units` dependency) and permissionless dual-signature on-chain slashing (`validator_slash`).
-- **v2.35.0 (Current Production Release):** Full-Stack 3-Wave Deep Security & Reliability Remediation — Wave 1: Block v3/v4 consensus & PoW 7-field canonical header parity, `validator_slash` dedup/vault protection & priority mempool preemption, `escrow_refunds` strict consensus verification, Rust `compact.rs` serde alignment, IndexedDB non-extractable DeviceKeyStore race/fallback/epoch hardening, PIN unlock mutex & exponential backoff, Service Worker Network-First SRI/vendor protection & open-redirect defense; Wave 2: Space domain-separated ECDSA signing (`SPACE_POST:`/`LIKE:`/`COMMENT:`), pre-auth replay-burn elimination, IPv6 `/64` rate-limit normalization, RFC 6979 deterministic `Wallet.sign()`, persisted SQLite equivocation proofs & `mempool_tombstones`, full state snapshot root parity, Base Mainnet `WrappedBlocTag.sol` ABI/bytes32 relayer alignment + RPC failover, fail-closed Uniswap V4 `getSlot0()` market maker, hardened Nginx & private-staging deploy scripts; Wave 3: BNS Escrow disclosure + TTL selector + zero-fee expired escrow reclaim UI, fail-closed local SHA-256 `verifyFrontendIntegrityState()`, BIP-39 4-bit checksum validation, active-escrow `burn_wallet` protection, and Simple Mode Day-Mode/UX polish.
+- **v2.35.0 (Completed):** Full-Stack 3-Wave Deep Security & Reliability Remediation — Wave 1: Block v3/v4 consensus & PoW 7-field canonical header parity, `validator_slash` dedup/vault protection & priority mempool preemption, `escrow_refunds` strict consensus verification, Rust `compact.rs` serde alignment, IndexedDB non-extractable DeviceKeyStore race/fallback/epoch hardening, PIN unlock mutex & exponential backoff, Service Worker Network-First SRI/vendor protection & open-redirect defense; Wave 2: Space domain-separated ECDSA signing (`SPACE_POST:`/`LIKE:`/`COMMENT:`), pre-auth replay-burn elimination, IPv6 `/64` rate-limit normalization, RFC 6979 deterministic `Wallet.sign()`, persisted SQLite equivocation proofs & `mempool_tombstones`, full state snapshot root parity, Base Mainnet `WrappedBlocTag.sol` ABI/bytes32 relayer alignment + RPC failover, fail-closed Uniswap V4 `getSlot0()` market maker, hardened Nginx & private-staging deploy scripts; Wave 3: BNS Escrow disclosure + TTL selector + zero-fee expired escrow reclaim UI, fail-closed local SHA-256 `verifyFrontendIntegrityState()`, BIP-39 4-bit checksum validation, active-escrow `burn_wallet` protection, and Simple Mode Day-Mode/UX polish.
+- **v2.36.0 (Current Production Release):** Full English UI/API/Notification standardization across backend (`server.py`, `core/blockchain.py`) and frontend (`index.html`, `simple-mode.js`), Validator Staking APR 40% Quorum Pool calculation fix (`86.4 BCT/day`, `31,536 BCT/year`), `UNSTAKE_UNBONDING_SECONDS = 86400` (24h unbonding) SSOT alignment, Multi-RPC Base burn quorum verification, Thirdweb removal, and complete documentation/version parity.
 - **v3.0+ (Future Research):** Optional zk-SNARK shielded transfers, decentralized encrypted direct messaging (E2EE ECDH over SECP256k1), and native cross-chain HTLC atomic swaps.
 
 ---

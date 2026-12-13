@@ -41,7 +41,7 @@ if os.path.exists(env_path):
 
 class Config:
     # ── Protokol & Versiyon ───────────────────────────
-    PROTOCOL_VERSION = "2.35.0"
+    PROTOCOL_VERSION = "2.36.0"
     NETWORK_NAME = os.environ.get("BCT_NETWORK", "mainnet")
 
     # ── Anti-Stall & Resilience Parameters (v2.5.0) ───
@@ -91,7 +91,7 @@ class Config:
     ROOM_REPLY_FEE = 0.05       # Mevzu altı tweet/yanıt: %20 Mevzu Yazarı, %20 Oda Kurucusu, %40 Hazine, %20 Miner
     ROOM_UPVOTE_FEE = 0.01      # Mevzu oylama: %20 Mevzu Yazarı, %70 Hazine, %10 Miner/Validator
 
-    # ── BNS Alan Adı Kayıt Ücretleri (100% Burn) ──────
+    # ── BNS Domain Registration Fees (80% Treasury / 20% Pool) ──
     BNS_FEES = {
         3: 100.0,   # 3 karakter (örn: abc.bct)
         4: 50.0,    # 4 karakter (örn: lock.bct)
@@ -117,7 +117,8 @@ class Config:
     MAX_OBSERVER_STAKE = 100_000.0  # Pasif gözlemci staking üst limiti (Max 100.000 BCT)
     OBSERVER_PAYOUT_THRESHOLD = 0.25 # Toz işlemleri önlemek için pasif gözlemci ödülü ödeme eşiği (0.25 BCT)
     MIN_VALIDATOR_STAKE = 1000.0    # Aktif Validator Düğümü olmak için gereken min bakiye/stake
-    STAKE_LOCKUP_SECONDS = 3600     # Anti-flash-staking minimum teminat kilit süresi (1 saat)
+    STAKE_LOCKUP_SECONDS = 3600     # Anti-flash-staking minimum collateral lockup (1 hour)
+    UNSTAKE_UNBONDING_SECONDS = int(os.environ.get("BCT_UNSTAKE_UNBONDING_SECONDS", "86400"))  # 24h post-unstake unbonding delay
     EQUIVOCATION_SLASH_PERCENT = 100 # Çift imza / çelişkili blok tasdikinde %100 slashing
 
     # ── Dinamik Zorluk (LWMA) & Hedef Blok Süresi ─────
