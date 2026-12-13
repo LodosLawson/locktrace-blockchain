@@ -124,6 +124,9 @@
     <header class="v2-mobile-header">
       <div class="v2-mobile-header-inner">
         <div class="v2-mobile-title">
+          <button type="button" class="v2-icon-btn" id="v2-mobile-back-btn" aria-label="Go Back" title="Go Back" style="width:32px;height:32px;" hidden>
+            <span class="material-symbols-outlined" style="font-size:18px;">arrow_back</span>
+          </button>
           <button type="button" class="v2-avatar" id="v2-mobile-avatar-btn" data-nav="profile" aria-label="My Profile" style="width:32px;height:32px;cursor:pointer;padding:0;">
             <svg width="16" height="16" viewBox="0 0 36 36" fill="none">
               <path d="M18 4L30 11V25L18 32L6 25V11L18 4Z" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"></path>
@@ -147,6 +150,12 @@
 
     <!-- Main Content -->
     <main class="v2-main" id="v2-main" tabindex="-1">
+      <div class="v2-desktop-back-wrap" id="v2-desktop-back-wrap" hidden>
+        <button type="button" class="v2-btn v2-btn-ghost xs" id="v2-desktop-back-btn" aria-label="Go Back">
+          <span class="material-symbols-outlined" style="font-size:16px;">arrow_back</span>
+          <span>Back</span>
+        </button>
+      </div>
       <div class="v2-container" id="v2-view">
         <div class="v2-empty">
           <span class="material-symbols-outlined">hourglass_top</span>

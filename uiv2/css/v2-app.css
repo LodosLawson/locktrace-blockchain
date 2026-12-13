@@ -738,6 +738,89 @@ button.v2-stat.clickable:active {
   transform: scale(0.97);
 }
 
+/* Global Desktop Back Bar & Compact Rooms/Topics Header */
+.v2-desktop-back-wrap {
+  max-width: 980px;
+  margin: 0 auto 10px;
+}
+
+@media (max-width: 960px) {
+  .v2-desktop-back-wrap {
+    display: none !important;
+  }
+}
+
+.v2-room-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--v2-radius-lg);
+  background: var(--v2-surface-low);
+  border: 1px solid var(--v2-border);
+  min-width: 0;
+}
+
+.v2-room-bar-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+
+.v2-room-bar-sub {
+  font-size: 11.5px;
+  color: var(--v2-text-muted);
+  margin-top: 1px;
+}
+
+.v2-icon-btn.active {
+  background: var(--v2-primary-container);
+  color: var(--v2-on-primary-container);
+  border-color: transparent;
+}
+
+.v2-like-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--v2-radius-full);
+  border: 1px solid var(--v2-border);
+  background: var(--v2-surface-high);
+  color: var(--v2-text-secondary);
+  font-family: var(--v2-font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--v2-ease-fast), color var(--v2-ease-fast), border-color var(--v2-ease-fast), transform var(--v2-ease-fast);
+}
+
+.v2-like-pill .material-symbols-outlined {
+  font-size: 15px;
+}
+
+.v2-like-pill:hover {
+  border-color: rgba(244, 63, 94, 0.45);
+  color: #f43f5e;
+}
+
+.v2-like-pill:active {
+  transform: scale(0.92);
+}
+
+.v2-like-pill.v2-liked {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.45);
+  color: #f43f5e;
+}
+
+.v2-like-pill.v2-liked .material-symbols-outlined {
+  font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 20;
+}
+
 .v2-stat-val {
   font-size: 20px;
   font-weight: 700;

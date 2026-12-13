@@ -520,10 +520,42 @@
     V2.navigate('profile', { address: address || '' });
   };
 
-  /* ── Router ── */
+  /* ── Router & Navigation History ── */
+  V2.state.navHistory = V2.state.navHistory || [];
+  let _currentOpts = {};
+
+  function _syncBackButtons() {
+    const hasBack = V2.state.navHistory.length > 0;
+    const mBack = document.getElementById('v2-mobile-back-btn');
+    const dWrap = document.getElementById('v2-desktop-back-wrap');
+    if (mBack) mBack.hidden = !hasBack;
+    if (dWrap) dWrap.hidden = !hasBack;
+  }
+
+  V2.goBack = function goBack() {
+    if (!V2.state.navHistory.length) return;
+    const prev = V2.state.navHistory.pop();
+    _syncBackButtons();
+    if (prev && prev.page) {
+      V2.navigate(prev.page, { ...(prev.opts || {}), _isBack: true });
+    }
+  };
+
   V2.navigate = async function navigate(pageId, opts = {}) {
     const target = V2.pages[pageId] ? pageId : 'wallet';
+    const prevPage = V2.state.page;
+    const prevAddr = (_currentOpts && _currentOpts.address) || '';
+    const nextAddr = (opts && opts.address) || '';
+
+    if (prevPage && !opts._isBack && (prevPage !== target || prevAddr !== nextAddr)) {
+      V2.state.navHistory.push({ page: prevPage, opts: { ..._currentOpts } });
+      if (V2.state.navHistory.length > 30) V2.state.navHistory.shift();
+    }
+
     V2.state.page = target;
+    _currentOpts = { ...opts };
+    delete _currentOpts._isBack;
+    _syncBackButtons();
 
     if (global.location.hash !== '#' + target) {
       try { global.history.replaceState(null, '', '#' + target); }
@@ -647,6 +679,11 @@
 
     const moreBtn = document.getElementById('v2-more-btn');
     if (moreBtn) moreBtn.addEventListener('click', V2.openAllPagesSheet);
+
+    const mBack = document.getElementById('v2-mobile-back-btn');
+    if (mBack) mBack.addEventListener('click', V2.goBack);
+    const dBack = document.getElementById('v2-desktop-back-btn');
+    if (dBack) dBack.addEventListener('click', V2.goBack);
 
     const modalClose = document.getElementById('v2-modal-close');
     if (modalClose) modalClose.addEventListener('click', V2.closeModal);

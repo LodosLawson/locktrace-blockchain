@@ -1297,23 +1297,13 @@
   /* ── 6. ROOMS ── */
   P.rooms = async function renderRooms(container) {
     container.className = 'v2-container';
-    container.innerHTML = `
-      <div class="v2-page-head">
-        <div>
-          <h1 class="v2-page-title">Rooms</h1>
-          <p class="v2-page-sub">Community rooms, on-chain topics, replies, and upvotes.</p>
-        </div>
-        <button type="button" class="v2-btn v2-btn-primary sm" id="v2-new-room-btn">
-          <span class="material-symbols-outlined">add</span>
-          <span>New Room</span>
-        </button>
-      </div>
-      <div id="v2-rooms-body" class="v2-stack">${V2.skeletonRows(4)}</div>
-    `;
+    container.innerHTML = `<div id="v2-rooms-body" class="v2-stack">${V2.skeletonRows(4)}</div>`;
 
     const body = container.querySelector('#v2-rooms-body');
+    const likedTopics = new Set();
 
-    container.querySelector('#v2-new-room-btn').addEventListener('click', () => {
+    const openCreateRoomModal = () => {
+      if (!V2.state.wallet) { V2.toast('Connect a wallet to create a room.', true); return; }
       V2.openModal('Create Room', `
         <form class="v2-stack" id="v2-create-room-form">
           <div class="v2-field">
@@ -1349,26 +1339,63 @@
           finally { btn.disabled = false; }
         });
       }
-    });
+    };
+
+    const upvoteTopic = async (tid, btnEl) => {
+      if (!V2.state.wallet) { V2.toast('Connect a wallet to like topics.', true); return; }
+      if (btnEl) btnEl.disabled = true;
+      try {
+        const w = V2.state.wallet;
+        const auth = await V2.signAction(`ROOM_UPVOTE:${w.address}:${tid}`, true);
+        const r = await V2.apiPost('/api/v1/rooms/topics/' + encodeURIComponent(tid) + '/upvote', { voter: w.address, ...auth });
+        if (r.success === false) throw new Error(r.message || 'Like failed');
+        likedTopics.add(String(tid));
+        if (btnEl) {
+          btnEl.classList.add('v2-liked');
+          const cntEl = btnEl.querySelector('[data-like-cnt]');
+          const srvCnt = r.data && (r.data.upvotes_count ?? r.data.upvotes);
+          if (cntEl) cntEl.textContent = srvCnt != null ? String(srvCnt) : String(Number(cntEl.textContent || 0) + 1);
+        }
+        V2.toast('Topic liked!');
+      } catch (err) {
+        V2.toast(err.message || 'Like failed', true);
+      } finally {
+        if (btnEl) btnEl.disabled = false;
+      }
+    };
 
     const loadRoomList = async () => {
-      body.innerHTML = V2.skeletonRows(4);
+      body.innerHTML = `
+        <div class="v2-room-bar">
+          <div style="min-width:0;">
+            <div class="v2-room-bar-title">Rooms</div>
+            <div class="v2-room-bar-sub">Community rooms, on-chain topics &amp; replies</div>
+          </div>
+          <button type="button" class="v2-btn v2-btn-primary sm" id="v2-new-room-btn">
+            <span class="material-symbols-outlined">add</span>
+            <span>New Room</span>
+          </button>
+        </div>
+        <div id="v2-rooms-list-wrap">${V2.skeletonRows(4)}</div>
+      `;
+      body.querySelector('#v2-new-room-btn').addEventListener('click', openCreateRoomModal);
+      const wrap = body.querySelector('#v2-rooms-list-wrap');
       try {
         const res = await V2.apiGet('/api/v1/rooms');
         const rooms = V2.unwrapList(res, 'rooms');
         if (!rooms.length) {
-          body.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No rooms yet</div></div>`;
+          wrap.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No rooms yet</div></div>`;
           return;
         }
-        body.innerHTML = `<div class="v2-grid-2">${rooms.map((r) => {
+        wrap.innerHTML = `<div class="v2-grid-2">${rooms.map((r) => {
           const avUrl = (r.avatar && r.avatar.image_url) || r.avatar_url || '';
           return `
             <button type="button" class="v2-card clickable" data-room-id="${V2.esc(r.id || r.room_id)}" style="text-align:left;cursor:pointer;">
               <div class="v2-row between">
-                <div class="v2-row">
+                <div class="v2-row" style="min-width:0;flex:1;">
                   <span class="v2-avatar">${avUrl ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">` : `<span class="material-symbols-outlined">tag</span>`}</span>
-                  <div>
-                    <div style="font-weight:600;font-size:14.5px;">${V2.esc(r.name || r.title || 'Room')}</div>
+                  <div style="min-width:0;flex:1;">
+                    <div class="v2-truncate" style="font-weight:600;font-size:14.5px;">${V2.esc(r.name || r.title || 'Room')}</div>
                     <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(r.topic_count ?? 0)} topics · ${V2.esc(V2.timeAgo(r.last_activity || r.created_at))}</div>
                   </div>
                 </div>
@@ -1379,7 +1406,7 @@
           `;
         }).join('')}</div>`;
       } catch (_e) {
-        body.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load rooms.</div></div>`;
+        wrap.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load rooms.</div></div>`;
       }
     };
 
@@ -1390,59 +1417,73 @@
         const t = res.data || res;
         const replies = Array.isArray(t.replies) ? t.replies : [];
         const tid = String(t.id || t.topic_id || topicId).trim();
+        const isLiked = likedTopics.has(tid) || Boolean(t.liked_by_me || t.upvoted_by_me);
         body.innerHTML = `
-          <div>
-            <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-topic-back">
-              <span class="material-symbols-outlined">arrow_back</span>
-              <span>Back to Room</span>
-            </button>
-          </div>
-          <section class="v2-card v2-stack">
-            <div class="v2-row between wrap">
-              <h2 class="v2-card-title" style="font-size:18px;">${V2.esc(t.title || 'Topic')}</h2>
-              <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-topic-upvote">
-                <span class="material-symbols-outlined" style="font-size:16px;">thumb_up</span>
-                <span>${V2.esc(t.upvotes_count ?? t.upvotes ?? 0)}</span>
+          <div class="v2-room-bar">
+            <div class="v2-row" style="min-width:0;flex:1;gap:8px;">
+              <button type="button" class="v2-icon-btn" id="v2-topic-back" aria-label="Back to Room" title="Back to Room" style="width:34px;height:34px;flex-shrink:0;">
+                <span class="material-symbols-outlined" style="font-size:18px;">arrow_back</span>
               </button>
+              <div style="min-width:0;flex:1;">
+                <div class="v2-room-bar-title v2-truncate">${V2.esc(t.title || 'Topic')}</div>
+                <div class="v2-room-bar-sub v2-truncate">${V2.esc(t.author_bns || V2.shortAddr(t.author))} · ${V2.esc(V2.timeAgo(t.timestamp || t.created_at))}</div>
+              </div>
             </div>
-            <div class="v2-post-body">${V2.esc(t.content || '')}</div>
+            <div class="v2-row" style="gap:6px;flex-shrink:0;">
+              <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" id="v2-topic-upvote" aria-label="Like Topic" title="Like Topic">
+                <span class="material-symbols-outlined">favorite</span>
+                <span data-like-cnt>${V2.esc(t.upvotes_count ?? t.upvotes ?? 0)}</span>
+              </button>
+              ${V2.state.wallet ? `
+                <button type="button" class="v2-icon-btn" id="v2-toggle-reply-btn" aria-label="Write Reply" title="Write Reply" style="width:34px;height:34px;">
+                  <span class="material-symbols-outlined" style="font-size:18px;">reply</span>
+                </button>
+              ` : ''}
+            </div>
+          </div>
+
+          <section class="v2-card v2-stack">
+            <div class="v2-post-body" style="margin:0;">${V2.esc(t.content || '')}</div>
           </section>
+
           ${V2.state.wallet ? `
-            <form class="v2-card v2-row" id="v2-topic-reply-form">
-              <input class="v2-input" id="v2-topic-reply-input" type="text" placeholder="Write a reply…" required style="flex:1;">
+            <form class="v2-card compact v2-row" id="v2-topic-reply-form" hidden>
+              <input class="v2-input" id="v2-topic-reply-input" type="text" placeholder="Write a reply…" required style="flex:1;min-width:0;">
               <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-topic-reply-btn">Reply</button>
             </form>
           ` : ''}
+
           <section class="v2-card v2-stack">
             <div class="v2-card-title">Replies (${replies.length})</div>
             ${!replies.length ? `<div class="v2-empty"><div class="v2-empty-desc">No replies yet.</div></div>` : replies.map((rp) => `
               <div class="v2-list-item" style="align-items:flex-start;">
-                <div>
+                <div style="min-width:0;flex:1;">
                   <button type="button" data-open-profile="${V2.esc(rp.author || '')}" style="background:none;border:none;color:var(--v2-primary);font-weight:600;font-size:13px;cursor:pointer;padding:0;">
                     ${V2.esc(rp.author_bns || V2.shortAddr(rp.author))}
                   </button>
-                  <div style="font-size:13px;color:var(--v2-text-secondary);margin-top:2px;">${V2.esc(rp.content || '')}</div>
+                  <div style="font-size:13px;color:var(--v2-text-secondary);margin-top:2px;word-break:break-word;">${V2.esc(rp.content || '')}</div>
                 </div>
-                <span style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(rp.timestamp || rp.created_at))}</span>
+                <span style="font-size:11px;color:var(--v2-text-muted);flex-shrink:0;">${V2.esc(V2.timeAgo(rp.timestamp || rp.created_at))}</span>
               </div>
             `).join('')}
           </section>
         `;
         body.querySelector('#v2-topic-back').addEventListener('click', () => loadRoomDetail(roomId));
-        body.querySelector('#v2-topic-upvote').addEventListener('click', async (ev) => {
-          const btn = ev.currentTarget;
-          btn.disabled = true;
-          try {
-            const w = V2.state.wallet;
-            const auth = await V2.signAction(`ROOM_UPVOTE:${w.address}:${tid}`, true);
-            const r = await V2.apiPost('/api/v1/rooms/topics/' + encodeURIComponent(tid) + '/upvote', { voter: w.address, ...auth });
-            if (r.success === false) throw new Error(r.message || 'Upvote failed');
-            V2.toast('Topic upvoted!');
-            loadTopicDetail(roomId, tid);
-          } catch (err) { V2.toast(err.message || 'Upvote failed', true); }
-          finally { btn.disabled = false; }
+        body.querySelector('#v2-topic-upvote').addEventListener('click', (ev) => {
+          upvoteTopic(tid, ev.currentTarget);
         });
+        const toggleReply = body.querySelector('#v2-toggle-reply-btn');
         const rf = body.querySelector('#v2-topic-reply-form');
+        if (toggleReply && rf) {
+          toggleReply.addEventListener('click', () => {
+            rf.hidden = !rf.hidden;
+            toggleReply.classList.toggle('active', !rf.hidden);
+            if (!rf.hidden) {
+              const inp = body.querySelector('#v2-topic-reply-input');
+              if (inp) inp.focus();
+            }
+          });
+        }
         if (rf) {
           rf.addEventListener('submit', async (ev) => {
             ev.preventDefault();
@@ -1474,39 +1515,82 @@
         const rid = String(d.room_id || d.id || roomId).trim().toUpperCase().slice(0, 32);
         const topics = d.topics || [];
         body.innerHTML = `
-          <div>
-            <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-room-back">
-              <span class="material-symbols-outlined">arrow_back</span>
-              <span>All Rooms</span>
-            </button>
+          <div class="v2-room-bar">
+            <div class="v2-row" style="min-width:0;flex:1;gap:8px;">
+              <button type="button" class="v2-icon-btn" id="v2-room-back" aria-label="All Rooms" title="All Rooms" style="width:34px;height:34px;flex-shrink:0;">
+                <span class="material-symbols-outlined" style="font-size:18px;">arrow_back</span>
+              </button>
+              <div style="min-width:0;flex:1;">
+                <div class="v2-room-bar-title v2-truncate">${V2.esc(d.name || d.title || 'Room')}</div>
+                ${d.description ? `<div class="v2-room-bar-sub v2-truncate">${V2.esc(d.description)}</div>` : ''}
+              </div>
+            </div>
+            ${V2.state.wallet ? `
+              <button type="button" class="v2-icon-btn" id="v2-toggle-topic-btn" aria-label="Start a New Topic" title="Start a New Topic" style="width:36px;height:36px;flex-shrink:0;">
+                <span class="material-symbols-outlined" style="font-size:19px;">edit_square</span>
+              </button>
+            ` : ''}
           </div>
-          <section class="v2-card">
-            <h2 class="v2-card-title" style="font-size:19px;">${V2.esc(d.name || d.title || 'Room')}</h2>
-            ${d.description ? `<p class="v2-page-sub">${V2.esc(d.description)}</p>` : ''}
-          </section>
+
           ${V2.state.wallet ? `
-            <form class="v2-card v2-stack" id="v2-new-topic-form">
-              <div class="v2-card-title">Start a New Topic</div>
+            <form class="v2-card v2-stack" id="v2-new-topic-form" hidden>
+              <div class="v2-row between">
+                <span class="v2-card-title">Start a New Topic</span>
+                <button type="button" class="v2-icon-btn" id="v2-close-topic-form" aria-label="Close" style="width:28px;height:28px;">
+                  <span class="material-symbols-outlined" style="font-size:16px;">close</span>
+                </button>
+              </div>
               <input class="v2-input" id="v2-tp-title" type="text" maxlength="100" placeholder="Topic title" required>
               <textarea class="v2-textarea" id="v2-tp-content" maxlength="600" placeholder="Write your message…" style="min-height:68px;" required></textarea>
-              <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-tp-submit">Publish Topic</button>
+              <div class="v2-row" style="justify-content:flex-end;">
+                <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-tp-submit">Publish Topic</button>
+              </div>
             </form>
           ` : ''}
+
           <section class="v2-card v2-stack">
             <div class="v2-card-title">Topics (${topics.length})</div>
-            ${!topics.length ? `<div class="v2-empty"><div class="v2-empty-title">No topics in this room yet</div></div>` : topics.map((t) => `
-              <button type="button" class="v2-list-item clickable" data-open-topic="${V2.esc(t.id || t.topic_id)}" data-topic-room="${V2.esc(rid)}" style="width:100%;text-align:left;">
-                <div>
-                  <div style="font-weight:600;font-size:14px;">${V2.esc(t.title || t.subject || 'Topic')}</div>
-                  <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(t.author))} · ${V2.esc(V2.timeAgo(t.timestamp || t.created_at))}</div>
+            ${!topics.length ? `<div class="v2-empty"><div class="v2-empty-title">No topics in this room yet</div></div>` : topics.map((t) => {
+              const tid = String(t.id || t.topic_id || '');
+              const isLiked = likedTopics.has(tid) || Boolean(t.liked_by_me || t.upvoted_by_me);
+              return `
+                <div class="v2-list-item clickable" data-open-topic="${V2.esc(tid)}" data-topic-room="${V2.esc(rid)}" style="cursor:pointer;">
+                  <div style="min-width:0;flex:1;">
+                    <div class="v2-truncate" style="font-weight:600;font-size:14px;">${V2.esc(t.title || t.subject || 'Topic')}</div>
+                    <div class="v2-truncate" style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(t.author_bns || V2.shortAddr(t.author))} · ${V2.esc(V2.timeAgo(t.timestamp || t.created_at))}</div>
+                  </div>
+                  <div class="v2-row" style="gap:6px;flex-shrink:0;">
+                    <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-upvote-topic="${V2.esc(tid)}" aria-label="Like Topic" title="Like Topic">
+                      <span class="material-symbols-outlined">favorite</span>
+                      <span data-like-cnt>${V2.esc(t.upvotes_count ?? t.upvotes ?? 0)}</span>
+                    </button>
+                    <span class="v2-chip">${V2.esc(t.reply_count ?? 0)}</span>
+                  </div>
                 </div>
-                <span class="v2-chip">${V2.esc(t.reply_count ?? 0)} replies</span>
-              </button>
-            `).join('')}
+              `;
+            }).join('')}
           </section>
         `;
         body.querySelector('#v2-room-back').addEventListener('click', loadRoomList);
+        const toggleBtn = body.querySelector('#v2-toggle-topic-btn');
+        const closeBtn = body.querySelector('#v2-close-topic-form');
         const tf = body.querySelector('#v2-new-topic-form');
+        if (toggleBtn && tf) {
+          toggleBtn.addEventListener('click', () => {
+            tf.hidden = !tf.hidden;
+            toggleBtn.classList.toggle('active', !tf.hidden);
+            if (!tf.hidden) {
+              const inp = body.querySelector('#v2-tp-title');
+              if (inp) inp.focus();
+            }
+          });
+        }
+        if (closeBtn && tf) {
+          closeBtn.addEventListener('click', () => {
+            tf.hidden = true;
+            if (toggleBtn) toggleBtn.classList.remove('active');
+          });
+        }
         if (tf) {
           tf.addEventListener('submit', async (ev) => {
             ev.preventDefault();
@@ -1531,6 +1615,12 @@
     };
 
     body.addEventListener('click', (ev) => {
+      const upBtn = ev.target.closest('[data-upvote-topic]');
+      if (upBtn) {
+        ev.stopPropagation();
+        upvoteTopic(upBtn.getAttribute('data-upvote-topic'), upBtn);
+        return;
+      }
       const topicBtn = ev.target.closest('[data-open-topic]');
       if (topicBtn) { loadTopicDetail(topicBtn.getAttribute('data-topic-room'), topicBtn.getAttribute('data-open-topic')); return; }
       const card = ev.target.closest('[data-room-id]');
