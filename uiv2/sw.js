@@ -1,5 +1,5 @@
 /* LockTrace UI v2 — Minimal PWA Service Worker (Network-First for API, Cache-First for Shell) */
-const CACHE_NAME = 'locktrace-uiv2-shell-v20';
+const CACHE_NAME = 'locktrace-uiv2-shell-v21';
 const SHELL_ASSETS = [
   '/uiv2/',
   '/uiv2/index.html',
@@ -40,7 +40,7 @@ self.addEventListener('fetch', (event) => {
 
   if (url.pathname.startsWith('/uiv2/')) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
           if (res && res.status === 200) {
             const copy = res.clone();
