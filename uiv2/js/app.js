@@ -49,6 +49,9 @@
   };
 
   V2.closeModal = function closeModal() {
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      try { document.activeElement.blur(); } catch (_e) {}
+    }
     backdrop().hidden = true;
     modalBody().innerHTML = '';
     _unlockBgScroll();
@@ -690,6 +693,50 @@
     if (mBack) mBack.addEventListener('click', V2.goBack);
     const dBack = document.getElementById('v2-desktop-back-btn');
     if (dBack) dBack.addEventListener('click', V2.goBack);
+
+    /* ── Zero-Zoom Lock (iOS Safari Pinch / Double-Tap Guard) ── */
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach((evtName) => {
+      document.addEventListener(evtName, (ev) => ev.preventDefault(), { passive: false });
+    });
+    document.addEventListener('touchmove', (ev) => {
+      if (ev.touches && ev.touches.length > 1) ev.preventDefault();
+    }, { passive: false });
+    let lastTouchEnd = 0;
+    document.addEventListener('touchend', (ev) => {
+      const tag = ev.target && ev.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const now = Date.now();
+      if (now - lastTouchEnd <= 300) ev.preventDefault();
+      lastTouchEnd = now;
+    }, { passive: false });
+
+    /* ── Bottom-Nav Keyboard Lock (Prevents Floating Above Soft Keyboard) ── */
+    let kbdTimer = null;
+    const isEditable = (el) => Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable));
+    const setKbdOpen = (open) => {
+      if (kbdTimer) { clearTimeout(kbdTimer); kbdTimer = null; }
+      if (open) {
+        document.body.classList.add('v2-kbd-open');
+      } else {
+        kbdTimer = setTimeout(() => {
+          if (!isEditable(document.activeElement)) {
+            document.body.classList.remove('v2-kbd-open');
+          }
+        }, 120);
+      }
+    };
+    document.addEventListener('focusin', (ev) => {
+      if (isEditable(ev.target)) setKbdOpen(true);
+    });
+    document.addEventListener('focusout', () => {
+      setKbdOpen(false);
+    });
+    if (global.visualViewport) {
+      global.visualViewport.addEventListener('resize', () => {
+        const shrunk = global.visualViewport.height < global.innerHeight * 0.78;
+        setKbdOpen(shrunk || isEditable(document.activeElement));
+      });
+    }
 
     const modalClose = document.getElementById('v2-modal-close');
     if (modalClose) modalClose.addEventListener('click', V2.closeModal);
