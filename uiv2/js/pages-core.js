@@ -1287,6 +1287,28 @@
         `;
 
         const vp = contentEl.querySelector('#v2-reels-vp');
+        const fitReelsHeight = () => {
+          if (!vp || !document.body.contains(vp)) return;
+          const rect = vp.getBoundingClientRect();
+          const bNav = document.querySelector('.v2-bottom-nav');
+          const bNavH = (bNav && getComputedStyle(bNav).display !== 'none') ? bNav.getBoundingClientRect().height : 0;
+          const avail = Math.floor(window.innerHeight - rect.top - bNavH - 14);
+          if (avail >= 280) {
+            vp.style.height = Math.min(avail, 760) + 'px';
+            vp.style.minHeight = '0px';
+          }
+        };
+        requestAnimationFrame(fitReelsHeight);
+        setTimeout(fitReelsHeight, 120);
+        const onResizeReels = () => {
+          if (!document.body.contains(vp)) {
+            window.removeEventListener('resize', onResizeReels);
+            return;
+          }
+          fitReelsHeight();
+        };
+        window.addEventListener('resize', onResizeReels);
+
         const stepReel = (dir) => {
           if (!vp) return;
           vp.scrollBy({ top: dir * vp.clientHeight, behavior: 'smooth' });

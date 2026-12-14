@@ -1210,8 +1210,8 @@ body.v2-guest-shared .v2-main {
 
 @media (max-width: 640px) {
   .v2-reels-viewport {
-    height: calc(100dvh - 188px);
-    min-height: 440px;
+    height: calc(100dvh - var(--v2-header-h) - var(--v2-bottom-nav-h) - var(--v2-safe-top) - var(--v2-safe-bottom) - 104px);
+    min-height: 320px;
     border-radius: 20px;
   }
 
