@@ -119,7 +119,7 @@
 
   <!-- Stitch Simplified Mobile UI Module (Modular Pro / Simple Mode) -->
   <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=2.36.1" integrity="sha256-zq7OKwNwVMnXbyGVw8iMjAHKKFs+0RkavS5wvqp6etE=" crossorigin="anonymous" />
-  <script src="/simple-mode/simple-mode.js?v=2.36.1" integrity="sha256-JZq6za8Vz6+hVssd3raCUD/gYka6JMg+AQG9MNqTqXw=" crossorigin="anonymous" defer></script>
+  <script src="/simple-mode/simple-mode.js?v=2.36.1" integrity="sha256-xqGBjuNbi+Z5nWWX6n5L43N/9gN0p20W7Qxs7Ujjr+M=" crossorigin="anonymous" defer></script>
 
   <!-- Self-hosted Precompiled Tailwind CSS (Exact Stitch Design Tokens, SRI Verified) -->
   <link rel="stylesheet" href="/vendor/tailwind.min.css?v=2.36.1" integrity="sha256-Psabu4JTsjvuxSQ4DwycNDY0diVgJmnW5V/WxipAdZc=" crossorigin="anonymous" />
@@ -1150,9 +1150,9 @@
           <a href="/uiv2/"
             class="nav-item flex items-center gap-2.5 px-2.5 py-1.5 mt-1 rounded-xl bg-primary/10 border border-primary/25 text-primary hover:bg-primary/20 transition-all font-label-md text-label-md no-underline">
             <span class="material-symbols-outlined notranslate text-[18px]" translate="no">auto_awesome</span>
-            <span class="font-semibold">UI v2 (Sade Mod)</span>
+            <span class="font-semibold">UI v2</span>
             <span
-              class="ml-auto px-1.5 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[9px] font-bold">v2</span>
+              class="ml-auto px-1.5 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[9px] font-bold">Recommended</span>
           </a>
         </div>
       </nav>
@@ -1435,6 +1435,26 @@
   <!-- ========================================================================= -->
   <div class="md:pl-64 flex-1 flex flex-col w-full">
     <main class="mobile-main-offset flex-1 w-full md:pt-20 md:pb-12 bg-surface flex flex-col min-h-screen">
+
+      <!-- Recommended UI v2 Entry Banner (BlocTag.space / LockTrace.space) -->
+      <div class="w-full max-w-[960px] mx-auto px-margin md:px-6 pt-2 mb-2">
+        <a href="/uiv2/"
+          class="p-3 rounded-2xl bg-primary/10 border border-primary/30 flex items-center justify-between gap-3 shadow-sm no-underline hover:bg-primary/15 transition-all">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-primary text-on-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined notranslate text-[20px]" translate="no">auto_awesome</span>
+            </div>
+            <div class="flex flex-col min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-bold text-on-surface truncate">LockTrace UI v2</span>
+                <span class="px-1.5 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[9px] font-bold uppercase">Recommended</span>
+              </div>
+              <span class="text-[11px] text-on-surface-variant truncate">Clean, fast Web &amp; PWA experience for Wallet, Space, Rooms, Bridge &amp; BNS</span>
+            </div>
+          </div>
+          <span class="px-3 py-1.5 rounded-full bg-primary text-on-primary text-[11px] font-bold shrink-0">Open v2 →</span>
+        </a>
+      </div>
 
       <!-- Optional PWA Install Banner -->
       <div id="pwaBannerContainer" class="hidden w-full max-w-[580px] mx-auto px-margin md:px-0 pt-2 mb-2">
@@ -9879,6 +9899,12 @@
               data-lt-click="lt_click_aeb72413bb" type="button">
               <span class="material-symbols-outlined notranslate text-[14px]" translate="no">person_add</span>
               <span id="btnProfileFollowText">Follow (1.00 BCT)</span>
+            </button>
+            <button id="btnProfileOfferHandle"
+              class="hidden px-3 py-1.5 rounded-full bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 border border-amber-500/35 font-semibold text-xs items-center justify-center gap-1 transition-all active:scale-95 shadow-sm cursor-pointer shrink-0"
+              data-lt-click="lt_click_26d547485a" data-lt-a0="" data-lt-a1="" type="button" title="Make Offer on Primary .bct Handle">
+              <span class="material-symbols-outlined notranslate text-[14px]" translate="no">gavel</span>
+              <span>Offer</span>
             </button>
             <button
               class="px-3 py-1.5 rounded-full bg-primary text-on-primary font-semibold text-xs flex items-center justify-center gap-1 active:scale-95 transition-all shadow-sm cursor-pointer shrink-0"
@@ -24965,6 +24991,18 @@
       if (btnAvatarStudio) {
         btnAvatarStudio.classList.toggle('hidden', !isSelfProProfile);
       }
+      const btnProfileOfferHandle = document.getElementById('btnProfileOfferHandle');
+      if (btnProfileOfferHandle) {
+        const primaryH = String(data.primary_handle || '').trim();
+        const showOfferBtn = Boolean(!isSelfProProfile && primaryH && !Boolean(data.is_lost_key_burn || data.tag_type === 'lost_key_burn'));
+        btnProfileOfferHandle.classList.toggle('hidden', !showOfferBtn);
+        btnProfileOfferHandle.classList.toggle('flex', showOfferBtn);
+        if (showOfferBtn) {
+          btnProfileOfferHandle.dataset.ltA0 = primaryH;
+          btnProfileOfferHandle.dataset.ltA1 = String(data.address || '');
+          btnProfileOfferHandle.title = `Make Offer on @${primaryH}`;
+        }
+      }
       if (avatarBoxEl) {
         const av = data.avatar;
         if (av && typeof av === 'object' && typeof av.image_url === 'string' && av.image_url.startsWith('/avatars/') && !av.image_url.includes('..')) {
@@ -25235,15 +25273,24 @@
       } else {
         viewHandles.innerHTML = handles.map(h => {
           const isForSale = Number(h.sale_price || 0) > 0;
+          const hNameAttr = sanitizeJsAttr(h.name || '');
+          const hOwnerAttr = sanitizeJsAttr(data.address || '');
           return `
-            <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant/10 flex items-center justify-between">
-              <div class="flex items-center gap-2">
-                <span class="text-emerald-400 font-mono font-bold text-sm">@${escapeHtml(h.name)}</span>
-                ${h.is_primary ? '<span class="px-1.5 py-0.5 rounded bg-primary/15 text-primary text-[10px] font-bold">Primary</span>' : ''}
-                <span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant text-[10px] uppercase font-mono">${escapeHtml(h.tier || 'std')}</span>
+            <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant/10 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-emerald-400 font-mono font-bold text-sm truncate">@${escapeHtml(h.name)}</span>
+                ${h.is_primary ? '<span class="px-1.5 py-0.5 rounded bg-primary/15 text-primary text-[10px] font-bold shrink-0">Primary</span>' : ''}
+                <span class="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant text-[10px] uppercase font-mono shrink-0">${escapeHtml(h.tier || 'std')}</span>
               </div>
-              <div>
-                ${isForSale ? `<span class="px-2 py-0.5 rounded bg-amber-400/15 text-amber-300 text-xs font-mono font-bold">${h.sale_price} BCT</span>` : '<span class="text-xs text-on-surface-variant">Active</span>'}
+              <div class="flex items-center gap-2 shrink-0">
+                ${isForSale ? `<span class="px-2 py-0.5 rounded bg-amber-400/15 text-amber-300 text-xs font-mono font-bold">${escapeHtml(h.sale_price)} BCT</span>` : '<span class="text-xs text-on-surface-variant">Active</span>'}
+                ${!isSelfProProfile ? `
+                  <button type="button" data-lt-click="lt_click_26d547485a" data-lt-a0="${hNameAttr}" data-lt-a1="${hOwnerAttr}"
+                    class="px-2.5 py-1 rounded-full bg-primary/15 hover:bg-primary hover:text-on-primary text-primary border border-primary/35 text-xs font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer">
+                    <span class="material-symbols-outlined notranslate text-[14px]" translate="no">gavel</span>
+                    <span>Make Offer</span>
+                  </button>
+                ` : ''}
               </div>
             </div>
           `;
