@@ -19,8 +19,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Material+Symbols+Outlined:wght,FILL@300..600,0..1&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="/uiv2/css/v2-tokens.css?v=28">
-  <link rel="stylesheet" href="/uiv2/css/v2-app.css?v=28">
+  <link rel="stylesheet" href="/uiv2/css/v2-tokens.css?v=29">
+  <link rel="stylesheet" href="/uiv2/css/v2-app.css?v=29">
 </head>
 <body>
   <div class="v2-shell">
@@ -37,7 +37,10 @@
             </span>
             <span class="v2-brand-name">LockTrace</span>
           </button>
-          <span class="v2-pill-badge">v2</span>
+          <button type="button" class="v2-header-ver-btn compact" id="v2-desktop-ver-btn" data-action="open-network-info" aria-label="Network Information" title="Tap for Network Info">
+            <span class="v2-header-ver-top">UI v2</span>
+            <span class="v2-header-ver-sub" id="v2-desktop-ver-text">v2.36.1</span>
+          </button>
         </div>
 
         <div class="v2-nav-group-label">Core</div>
@@ -102,8 +105,11 @@
       </div>
 
       <div class="v2-sidebar-footer">
-        <div class="v2-row between" style="padding:0 4px 2px;">
-          <span class="v2-net-pill" id="v2-net-pill">Connecting…</span>
+        <div class="v2-row between" style="padding:0 4px 2px;gap:6px;">
+          <button type="button" class="v2-net-pill" id="v2-net-pill" data-action="open-network-info" title="Network Information">Connecting…</button>
+          <button type="button" class="v2-sec-dot-btn" id="v2-desktop-sec-btn" data-nav="site-security" aria-label="Verify Site Security" title="Site Security Verification">
+            <span class="v2-wallet-dot offline" id="v2-desktop-net-dot"></span>
+          </button>
         </div>
         <button type="button" class="v2-wallet-chip" id="v2-sidebar-wallet-btn">
           <span class="v2-avatar" id="v2-sidebar-wallet-av" style="width:30px;height:30px;font-size:13px;"><span class="v2-wallet-dot offline" id="v2-sidebar-wallet-dot"></span></span>
@@ -133,11 +139,15 @@
               <circle cx="18" cy="18" r="3.4" fill="currentColor"></circle>
             </svg>
           </button>
-          <span id="v2-mobile-page-title">LockTrace</span>
-          <span class="v2-pill-badge">v2</span>
+          <button type="button" class="v2-header-ver-btn" id="v2-mobile-ver-btn" data-action="open-network-info" aria-label="Network Information" title="Tap for Network Info">
+            <span class="v2-header-ver-top">UI v2</span>
+            <span class="v2-header-ver-sub" id="v2-mobile-ver-text">v2.36.1</span>
+          </button>
         </div>
         <div class="v2-mobile-actions">
-          <span class="v2-wallet-dot offline" id="v2-mobile-net-dot" title="Network status"></span>
+          <button type="button" class="v2-sec-dot-btn" id="v2-mobile-sec-btn" data-nav="site-security" aria-label="Verify Site Security" title="Site Security Verification">
+            <span class="v2-wallet-dot offline" id="v2-mobile-net-dot"></span>
+          </button>
           <button type="button" class="v2-icon-btn" id="v2-mobile-notif-btn" aria-label="Notifications">
             <span class="material-symbols-outlined">notifications</span>
           </button>
@@ -208,10 +218,10 @@
   <div class="v2-toast-wrap" id="v2-toast-wrap" aria-live="polite"></div>
 
   <script src="/vendor/ethers.umd.min.js"></script>
-  <script src="/uiv2/js/api.js?v=28"></script>
-  <script src="/uiv2/js/pages-core.js?v=28"></script>
-  <script src="/uiv2/js/pages-profile.js?v=28"></script>
-  <script src="/uiv2/js/pages-pro.js?v=28"></script>
-  <script src="/uiv2/js/app.js?v=28"></script>
+  <script src="/uiv2/js/api.js?v=29"></script>
+  <script src="/uiv2/js/pages-core.js?v=29"></script>
+  <script src="/uiv2/js/pages-profile.js?v=29"></script>
+  <script src="/uiv2/js/pages-pro.js?v=29"></script>
+  <script src="/uiv2/js/app.js?v=29"></script>
 </body>
 </html>

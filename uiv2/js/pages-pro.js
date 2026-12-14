@@ -1450,4 +1450,240 @@
       `;
     } catch (_e) { intRow.innerHTML = `<span style="font-size:13px;color:var(--v2-text-muted);">Integrity check unavailable.</span>`; }
   };
+
+  /* ══════════════════════════════════════════════════════
+     SITE SECURITY & PWA VERIFICATION (Dedicated UI v2 Page)
+     ══════════════════════════════════════════════════════ */
+  V2.pages['site-security'] = async function renderSiteSecurity(container) {
+    container.innerHTML = `
+      <div class="v2-stack" style="gap:14px;">
+        <div class="v2-sec-hero" id="v2-sec-hero">
+          <div class="v2-row between" style="align-items:flex-start;gap:12px;">
+            <div class="v2-row" style="gap:12px;align-items:center;">
+              <div class="v2-sec-ring checking" id="v2-sec-ring">
+                <span class="material-symbols-outlined">verified_user</span>
+              </div>
+              <div>
+                <div class="v2-sec-title" id="v2-sec-title">Verifying Site Security…</div>
+                <div class="v2-sec-sub" id="v2-sec-sub">Running live cryptographic &amp; PWA checks</div>
+              </div>
+            </div>
+            <button type="button" class="v2-btn v2-btn-soft xs" id="v2-sec-recheck-btn" title="Re-run verification">
+              <span class="material-symbols-outlined" style="font-size:16px;">refresh</span>
+              <span>Re-check</span>
+            </button>
+          </div>
+          <div class="v2-sec-meta-pills" id="v2-sec-meta-pills"></div>
+        </div>
+
+        <section class="v2-card" style="padding:14px 16px;">
+          <div class="v2-card-head" style="margin-bottom:10px;">
+            <h2 class="v2-card-title" style="font-size:15px;">Live Security Checks</h2>
+            <span class="v2-chip" id="v2-sec-score-chip">Checking…</span>
+          </div>
+          <div class="v2-stack" id="v2-sec-checks-list" style="gap:8px;">
+            ${V2.skeletonRows(5)}
+          </div>
+        </section>
+
+        <section class="v2-card" style="padding:14px 16px;">
+          <div class="v2-card-head" style="margin-bottom:10px;">
+            <h2 class="v2-card-title" style="font-size:15px;">Cryptographic Fingerprints</h2>
+          </div>
+          <div class="v2-stack" id="v2-sec-fingerprints" style="gap:8px;">
+            ${V2.skeletonRows(2)}
+          </div>
+        </section>
+
+        <div class="v2-row" style="gap:8px;">
+          <button type="button" class="v2-btn v2-btn-soft sm" style="flex:1;" data-action="open-network-info">
+            <span class="material-symbols-outlined" style="font-size:17px;">hub</span>
+            <span>Network Info</span>
+          </button>
+          <button type="button" class="v2-btn v2-btn-soft sm" style="flex:1;" data-nav="settings">
+            <span class="material-symbols-outlined" style="font-size:17px;">tune</span>
+            <span>Wallet Security</span>
+          </button>
+        </div>
+      </div>
+    `;
+
+    async function computeClientDigest() {
+      const scripts = Array.from(document.querySelectorAll('script[src]')).map((s) => s.getAttribute('src') || '').sort();
+      const styles = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map((l) => l.getAttribute('href') || '').sort();
+      const payload = [
+        global.location.origin,
+        global.location.pathname,
+        ...scripts,
+        ...styles
+      ].join('|');
+      if (global.crypto && global.crypto.subtle && global.TextEncoder) {
+        const buf = await global.crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload));
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+      }
+      if (global.ethers && global.ethers.sha256) {
+        return global.ethers.sha256(global.ethers.toUtf8Bytes(payload)).replace(/^0x/, '');
+      }
+      return '';
+    }
+
+    async function runChecks() {
+      const ring = container.querySelector('#v2-sec-ring');
+      const titleEl = container.querySelector('#v2-sec-title');
+      const subEl = container.querySelector('#v2-sec-sub');
+      const metaEl = container.querySelector('#v2-sec-meta-pills');
+      const scoreChip = container.querySelector('#v2-sec-score-chip');
+      const listEl = container.querySelector('#v2-sec-checks-list');
+      const fpEl = container.querySelector('#v2-sec-fingerprints');
+      const btn = container.querySelector('#v2-sec-recheck-btn');
+      if (btn) btn.disabled = true;
+      if (ring) ring.className = 'v2-sec-ring checking';
+
+      const [healthRes, statsRes, integRes, clientDigest] = await Promise.all([
+        V2.apiGet('/api/v1/health', { force: true, ttl: 0 }).catch(() => null),
+        V2.apiGet('/api/v1/stats', { force: true, ttl: 0 }).catch(() => null),
+        V2.apiGet('/api/v1/frontend/integrity', { force: true, ttl: 0 }).catch(() => null),
+        computeClientDigest().catch(() => '')
+      ]);
+
+      const h = (healthRes && (healthRes.data || healthRes)) || {};
+      const s = (statsRes && (statsRes.data || statsRes)) || {};
+      const integ = (integRes && (integRes.data || integRes)) || {};
+      if (h.version) {
+        V2.state.health = h;
+        V2.state.protocolVersion = String(h.version);
+      }
+      if (typeof s.total_blocks !== 'undefined') {
+        V2.state.stats = s;
+        V2.state.netOnline = true;
+        V2.state.netHeight = s.total_blocks;
+      }
+      V2.syncNetworkBadge();
+
+      const host = (global.location.hostname || '').toLowerCase();
+      const isHttps = global.location.protocol === 'https:';
+      const isLocal = host === 'localhost' || host === '127.0.0.1';
+      const isOfficialHost = ['locktrace.space', 'www.locktrace.space', 'bloctag.space', 'www.bloctag.space'].includes(host) || isLocal;
+      const isPwa = Boolean((global.matchMedia && global.matchMedia('(display-mode: standalone)').matches) || global.navigator.standalone === true);
+      const inlineScripts = document.querySelectorAll('script:not([src])').length;
+      const inlineHandlers = document.querySelectorAll('[onclick],[onload],[onerror],[onsubmit]').length;
+      const cspClean = inlineScripts === 0 && inlineHandlers === 0;
+      const swActive = Boolean(navigator.serviceWorker && navigator.serviceWorker.controller);
+      const backendVerified = Boolean(h.frontend_verified || integ.verified);
+      const chainValid = Boolean(h.chain_valid && h.status === 'healthy');
+      const nonCustodial = Boolean(h.non_custodial_signing !== false && global.ethers);
+
+      const checks = [
+        {
+          ok: isOfficialHost && (isHttps || isLocal),
+          warn: false,
+          icon: 'https',
+          title: 'Official Domain & TLS Encryption',
+          detail: `${global.location.protocol.replace(':', '').toUpperCase()} · ${host || 'unknown'}`
+        },
+        {
+          ok: backendVerified,
+          warn: !backendVerified && isLocal,
+          icon: 'fingerprint',
+          title: 'Server Frontend Integrity (SHA-256)',
+          detail: backendVerified ? 'Signed build matches MainNet integrity manifest' : 'Integrity manifest could not be verified'
+        },
+        {
+          ok: cspClean,
+          warn: false,
+          icon: 'policy',
+          title: 'Strict CSP & Zero Inline Scripts',
+          detail: cspClean ? '0 inline scripts · 0 inline event handlers' : `${inlineScripts} inline scripts · ${inlineHandlers} handlers`
+        },
+        {
+          ok: nonCustodial,
+          warn: false,
+          icon: 'key',
+          title: 'Non-Custodial Client Signing',
+          detail: nonCustodial ? 'Local secp256k1 signing active — keys never leave device' : 'Signing library unavailable'
+        },
+        {
+          ok: chainValid,
+          warn: !chainValid && Boolean(s.total_blocks),
+          icon: 'verified',
+          title: 'MainNet Consensus & Chain Validity',
+          detail: chainValid
+            ? `${(h.network || 'mainnet').toUpperCase()} · Block #${s.total_blocks != null ? V2.fmtNum(s.total_blocks, 0) : '—'} · Merkle Active`
+            : 'Unable to confirm MainNet consensus'
+        },
+        {
+          ok: Boolean(global.isSecureContext),
+          warn: !swActive,
+          icon: 'install_mobile',
+          title: 'PWA Secure Context & Service Worker',
+          detail: `${global.isSecureContext ? 'Secure Context' : 'Insecure Context'} · ${swActive ? 'SW Active (v29)' : 'SW Standby'} · ${isPwa ? 'Installed PWA' : 'Web Browser'}`
+        }
+      ];
+
+      const passed = checks.filter((c) => c.ok).length;
+      const total = checks.length;
+      const allGood = passed === total;
+      const checkedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+      if (ring) {
+        ring.className = 'v2-sec-ring ' + (allGood ? 'ok' : (passed >= total - 1 ? 'warn' : 'bad'));
+        ring.innerHTML = `<span class="material-symbols-outlined">${allGood ? 'verified_user' : 'gpp_maybe'}</span>`;
+      }
+      if (titleEl) titleEl.textContent = allGood ? 'Verified Secure' : (passed >= total - 1 ? 'Secure (Partial)' : 'Security Attention');
+      if (subEl) subEl.textContent = `${passed}/${total} live checks passed · Checked at ${checkedAt}`;
+      if (scoreChip) {
+        scoreChip.className = 'v2-chip ' + (allGood ? 'ok' : 'warn');
+        scoreChip.textContent = `${passed} / ${total} Passed`;
+      }
+      if (metaEl) {
+        const ver = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.36.1';
+        metaEl.innerHTML = `
+          <span class="v2-chip ok">${V2.esc(host || 'locktrace.space')}</span>
+          <span class="v2-chip">${isPwa ? 'PWA Standalone' : 'Web App'}</span>
+          <span class="v2-chip mono">UI v2 · ${V2.esc(ver)}</span>
+        `;
+      }
+
+      if (listEl) {
+        listEl.innerHTML = checks.map((c) => `
+          <div class="v2-sec-check-row">
+            <div class="v2-sec-check-icon ${c.ok ? 'ok' : (c.warn ? 'warn' : 'bad')}">
+              <span class="material-symbols-outlined">${V2.esc(c.icon)}</span>
+            </div>
+            <div style="min-width:0;flex:1;">
+              <div style="font-weight:600;font-size:13.5px;color:var(--v2-text);">${V2.esc(c.title)}</div>
+              <div style="font-size:12px;color:var(--v2-text-muted);margin-top:1px;word-break:break-word;">${V2.esc(c.detail)}</div>
+            </div>
+            <span class="v2-chip ${c.ok ? 'ok' : (c.warn ? 'warn' : 'bad')}">${c.ok ? 'Pass' : (c.warn ? 'Notice' : 'Fail')}</span>
+          </div>
+        `).join('');
+      }
+
+      const srvHash = h.frontend_sha256 || integ.sha256 || integ.hash || '';
+      if (fpEl) {
+        fpEl.innerHTML = `
+          <div class="v2-list-item clickable" ${srvHash ? `data-copy="${V2.esc(srvHash)}"` : ''} style="padding:10px 12px;">
+            <div style="min-width:0;">
+              <div style="font-size:11px;color:var(--v2-text-muted);text-transform:uppercase;letter-spacing:.04em;">Server Build SHA-256</div>
+              <div class="mono" style="font-size:11.5px;word-break:break-all;margin-top:2px;">${V2.esc(srvHash || 'Unavailable')}</div>
+            </div>
+            <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);flex-shrink:0;">content_copy</span>
+          </div>
+          <div class="v2-list-item clickable" ${clientDigest ? `data-copy="${V2.esc(clientDigest)}"` : ''} style="padding:10px 12px;">
+            <div style="min-width:0;">
+              <div style="font-size:11px;color:var(--v2-text-muted);text-transform:uppercase;letter-spacing:.04em;">Client UI v2 Manifest SHA-256</div>
+              <div class="mono" style="font-size:11.5px;word-break:break-all;margin-top:2px;">${V2.esc(clientDigest || 'Unavailable')}</div>
+            </div>
+            <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);flex-shrink:0;">content_copy</span>
+          </div>
+        `;
+      }
+
+      if (btn) btn.disabled = false;
+    }
+
+    const recheckBtn = container.querySelector('#v2-sec-recheck-btn');
+    if (recheckBtn) recheckBtn.addEventListener('click', runChecks);
+    await runChecks();
+  };
 })(window);

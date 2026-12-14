@@ -2135,3 +2135,229 @@ body.v2-guest-shared .v2-main {
     font-size: 12px;
   }
 }
+
+/* ── Header UI v2 + Version Stack & Clickable Security Dot ── */
+.v2-header-ver-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px 8px;
+  margin-left: -2px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--v2-text);
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: background var(--v2-ease), border-color var(--v2-ease);
+}
+
+.v2-header-ver-btn:hover,
+.v2-header-ver-btn:active {
+  background: var(--v2-surface-container);
+  border-color: var(--v2-border);
+}
+
+.v2-header-ver-btn.compact {
+  align-items: flex-end;
+  text-align: right;
+  padding: 3px 8px;
+  background: var(--v2-surface-container);
+  border-color: var(--v2-border-subtle);
+}
+
+.v2-header-ver-top {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--v2-text);
+}
+
+.v2-header-ver-btn.compact .v2-header-ver-top {
+  font-size: 11.5px;
+  color: var(--v2-primary);
+}
+
+.v2-header-ver-sub {
+  font-family: var(--v2-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--v2-text-muted);
+  letter-spacing: 0.01em;
+}
+
+.v2-sec-dot-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background var(--v2-ease), border-color var(--v2-ease), transform var(--v2-ease);
+}
+
+.v2-sec-dot-btn:hover,
+.v2-sec-dot-btn:active {
+  background: var(--v2-surface-container);
+  border-color: var(--v2-border);
+}
+
+.v2-sec-dot-btn.verified {
+  background: var(--v2-primary-tint);
+  border-color: var(--v2-outline-variant);
+}
+
+.v2-net-pill {
+  cursor: pointer;
+  transition: opacity var(--v2-ease), background var(--v2-ease);
+}
+
+.v2-net-pill:hover {
+  opacity: 0.88;
+}
+
+/* ── Network Info Modal Grid ── */
+.v2-net-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.v2-net-stat {
+  padding: 10px 12px;
+  border-radius: var(--v2-radius-md);
+  background: var(--v2-surface-container);
+  border: 1px solid var(--v2-border-subtle);
+  min-width: 0;
+}
+
+.v2-net-stat-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--v2-text-muted);
+}
+
+.v2-net-stat-val {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--v2-text);
+  margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── Dedicated UI v2 Site Security Page ── */
+.v2-sec-hero {
+  padding: 16px;
+  border-radius: var(--v2-radius-xl);
+  background: var(--v2-surface);
+  border: 1px solid var(--v2-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.v2-sec-ring {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--v2-surface-container);
+  color: var(--v2-text-muted);
+}
+
+.v2-sec-ring .material-symbols-outlined {
+  font-size: 26px;
+}
+
+.v2-sec-ring.ok {
+  background: var(--v2-primary-tint);
+  color: var(--v2-primary);
+  box-shadow: 0 0 0 4px var(--v2-primary-tint);
+}
+
+.v2-sec-ring.warn {
+  background: rgba(245, 158, 11, 0.14);
+  color: #d97706;
+}
+
+.v2-sec-ring.bad {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
+.v2-sec-title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--v2-text);
+}
+
+.v2-sec-sub {
+  font-size: 12px;
+  color: var(--v2-text-muted);
+  margin-top: 2px;
+}
+
+.v2-sec-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.v2-sec-check-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  border-radius: var(--v2-radius-lg);
+  background: var(--v2-surface-container);
+  border: 1px solid var(--v2-border-subtle);
+}
+
+.v2-sec-check-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--v2-surface);
+  color: var(--v2-text-muted);
+}
+
+.v2-sec-check-icon .material-symbols-outlined {
+  font-size: 19px;
+}
+
+.v2-sec-check-icon.ok {
+  background: var(--v2-primary-tint);
+  color: var(--v2-primary);
+}
+
+.v2-sec-check-icon.warn {
+  background: rgba(245, 158, 11, 0.14);
+  color: #d97706;
+}
+
+.v2-sec-check-icon.bad {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}

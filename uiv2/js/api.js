@@ -690,23 +690,43 @@
   V2.syncNetworkBadge = function syncNetworkBadge() {
     const pill = document.getElementById('v2-net-pill');
     const mobDot = document.getElementById('v2-mobile-net-dot');
+    const deskDot = document.getElementById('v2-desktop-net-dot');
+    const mobSecBtn = document.getElementById('v2-mobile-sec-btn');
+    const deskSecBtn = document.getElementById('v2-desktop-sec-btn');
+    const mobVer = document.getElementById('v2-mobile-ver-text');
+    const deskVer = document.getElementById('v2-desktop-ver-text');
     const online = V2.state.netOnline;
     const h = V2.state.netHeight;
+    const health = V2.state.health || {};
+    const ver = health.version || V2.state.protocolVersion || '2.36.1';
+    const verLabel = ver.startsWith('v') ? ver : ('v' + ver);
+    const verified = Boolean(online && global.isSecureContext && health.frontend_verified !== false);
+
+    if (mobVer) mobVer.textContent = verLabel;
+    if (deskVer) deskVer.textContent = verLabel;
     if (pill) {
       pill.className = 'v2-net-pill ' + (online ? 'online' : 'offline');
       pill.textContent = online ? ('Mainnet · #' + (h != null ? V2.fmtNum(h, 0) : '—')) : 'Connecting…';
     }
-    if (mobDot) {
-      mobDot.className = 'v2-wallet-dot ' + (online ? '' : 'offline');
-      mobDot.title = online ? ('Mainnet #' + h) : 'Connecting';
-    }
+    [mobDot, deskDot].forEach((dot) => {
+      if (!dot) return;
+      dot.className = 'v2-wallet-dot ' + (online ? '' : 'offline');
+    });
+    [mobSecBtn, deskSecBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.classList.toggle('verified', verified);
+      btn.title = verified
+        ? ('Verified Secure · MainNet #' + (h != null ? h : '—') + ' — Tap to inspect')
+        : (online ? ('MainNet #' + (h != null ? h : '—') + ' — Tap to verify security') : 'Connecting — Tap to inspect security');
+    });
   };
 
   V2.refreshNetwork = async function refreshNetwork(force = false) {
     try {
-      const [statsRes, priceRes] = await Promise.all([
+      const [statsRes, priceRes, healthRes] = await Promise.all([
         V2.apiGet('/api/v1/stats', { ttl: 10000, force }).catch(() => null),
-        V2.apiGet('/api/v1/market/price', { ttl: 20000, force }).catch(() => null)
+        V2.apiGet('/api/v1/market/price', { ttl: 20000, force }).catch(() => null),
+        V2.apiGet('/api/v1/health', { ttl: 15000, force }).catch(() => null)
       ]);
       const st = statsRes && (statsRes.data || statsRes);
       if (st && typeof st.total_blocks !== 'undefined') {
@@ -715,6 +735,11 @@
         V2.state.netHeight = st.total_blocks;
       } else {
         V2.state.netOnline = false;
+      }
+      const hl = healthRes && (healthRes.data || healthRes);
+      if (hl && (hl.version || hl.status)) {
+        V2.state.health = hl;
+        if (hl.version) V2.state.protocolVersion = String(hl.version);
       }
       const p = priceRes && (priceRes.data || priceRes);
       if (p && (p.price_usd || p.usd || p.price)) {

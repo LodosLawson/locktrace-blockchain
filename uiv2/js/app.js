@@ -117,6 +117,7 @@
     bridge: 'Bridge',
     'system-wallets': 'System Wallets',
     'api-docs': 'API & Dev',
+    'site-security': 'Site Security',
     settings: 'Security & Settings'
   };
 
@@ -806,6 +807,120 @@
     await V2.pages[target](view, opts);
   };
 
+  /* ── Network Information Modal (Triggered by UI v2 / Version Badge) ── */
+  V2.openNetworkInfoModal = async function openNetworkInfoModal() {
+    V2.openModal('Network Information', V2.skeletonRows(4));
+    try {
+      const [hRes, sRes] = await Promise.all([
+        V2.apiGet('/api/v1/health', { force: true, ttl: 0 }).catch(() => null),
+        V2.apiGet('/api/v1/stats', { force: true, ttl: 0 }).catch(() => null)
+      ]);
+      const h = (hRes && (hRes.data || hRes)) || V2.state.health || {};
+      const s = (sRes && (sRes.data || sRes)) || V2.state.stats || {};
+      if (h.version) V2.state.health = h;
+      if (typeof s.total_blocks !== 'undefined') {
+        V2.state.stats = s;
+        V2.state.netOnline = true;
+        V2.state.netHeight = s.total_blocks;
+      }
+      V2.syncNetworkBadge();
+
+      const online = Boolean(V2.state.netOnline || h.status === 'healthy');
+      const netName = (h.network || 'mainnet').toUpperCase();
+      const protoVer = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.36.1';
+      const blkHash = s.latest_block_hash || '';
+      const merkleRoot = s.latest_merkle_root || '';
+      const shortHash = (val) => val ? (val.slice(0, 12) + '…' + val.slice(-10)) : '—';
+
+      modalBody().innerHTML = `
+        <div class="v2-stack" style="gap:12px;">
+          <div class="v2-row between" style="padding:12px 14px;border-radius:var(--v2-radius-lg);background:var(--v2-surface-container);border:1px solid var(--v2-border);">
+            <div class="v2-row" style="gap:10px;">
+              <span class="v2-wallet-dot ${online ? '' : 'offline'}"></span>
+              <div>
+                <div style="font-weight:700;font-size:14px;">LockTrace ${V2.esc(netName)}</div>
+                <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(h.consensus || 'pow-v2-merkle-quorum')}</div>
+              </div>
+            </div>
+            <span class="v2-chip ${online && h.chain_valid !== false ? 'ok' : 'warn'}">${online ? 'Online' : 'Offline'}</span>
+          </div>
+
+          <div class="v2-net-grid">
+            <div class="v2-net-stat">
+              <div class="v2-net-stat-label">Protocol</div>
+              <div class="v2-net-stat-val mono">${V2.esc(protoVer)}</div>
+            </div>
+            <div class="v2-net-stat">
+              <div class="v2-net-stat-label">Interface</div>
+              <div class="v2-net-stat-val mono">UI v2 (v29)</div>
+            </div>
+            <div class="v2-net-stat">
+              <div class="v2-net-stat-label">Block Height</div>
+              <div class="v2-net-stat-val mono">#${s.total_blocks != null ? V2.fmtNum(s.total_blocks, 0) : '—'}</div>
+            </div>
+            <div class="v2-net-stat">
+              <div class="v2-net-stat-label">Difficulty</div>
+              <div class="v2-net-stat-val mono">${s.difficulty != null ? V2.fmtNum(s.difficulty, 0) : '—'}</div>
+            </div>
+            <div class="v2-net-stat">
+              <div class="v2-net-stat-label">Transactions</div>
+              <div class="v2-net-stat-val mono">${s.total_transactions != null ? V2.fmtNum(s.total_transactions, 0) : '—'}</div>
+            </div>
+            <div class="v2-net-stat">
+              <div class="v2-net-stat-label">Active Wallets</div>
+              <div class="v2-net-stat-val mono">${s.total_wallets != null ? V2.fmtNum(s.total_wallets, 0) : '—'}</div>
+            </div>
+            <div class="v2-net-stat">
+              <div class="v2-net-stat-label">Mempool</div>
+              <div class="v2-net-stat-val mono">${s.pending_transactions != null ? V2.fmtNum(s.pending_transactions, 0) : '0'} pending</div>
+            </div>
+            <div class="v2-net-stat">
+              <div class="v2-net-stat-label">Storage</div>
+              <div class="v2-net-stat-val mono">${V2.esc(h.storage_engine || s.storage_engine || 'sqlite-wal')}</div>
+            </div>
+          </div>
+
+          <div class="v2-stack" style="gap:6px;">
+            <div class="v2-list-item clickable" ${blkHash ? `data-copy="${V2.esc(blkHash)}"` : ''} style="padding:10px 12px;">
+              <div style="min-width:0;">
+                <div style="font-size:11px;color:var(--v2-text-muted);text-transform:uppercase;letter-spacing:.04em;">Latest Block Hash</div>
+                <div class="mono" style="font-size:12px;font-weight:500;">${V2.esc(shortHash(blkHash))}</div>
+              </div>
+              <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);">content_copy</span>
+            </div>
+            <div class="v2-list-item clickable" ${merkleRoot ? `data-copy="${V2.esc(merkleRoot)}"` : ''} style="padding:10px 12px;">
+              <div style="min-width:0;">
+                <div style="font-size:11px;color:var(--v2-text-muted);text-transform:uppercase;letter-spacing:.04em;">Latest Merkle Root</div>
+                <div class="mono" style="font-size:12px;font-weight:500;">${V2.esc(shortHash(merkleRoot))}</div>
+              </div>
+              <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);">content_copy</span>
+            </div>
+            <div class="v2-list-item" style="padding:10px 12px;">
+              <div style="min-width:0;">
+                <div style="font-size:11px;color:var(--v2-text-muted);text-transform:uppercase;letter-spacing:.04em;">Node Endpoint</div>
+                <div class="mono" style="font-size:12px;font-weight:500;">${V2.esc(global.location.origin)}</div>
+              </div>
+              <span class="v2-chip ${h.chain_valid !== false ? 'ok' : 'warn'}">${h.chain_valid !== false ? 'Chain Valid' : 'Syncing'}</span>
+            </div>
+          </div>
+
+          <div class="v2-row" style="gap:8px;padding-top:2px;">
+            <button type="button" class="v2-btn v2-btn-primary sm" style="flex:1;" data-nav="site-security">
+              <span class="material-symbols-outlined" style="font-size:17px;">verified_user</span>
+              <span>Site Security</span>
+            </button>
+            <button type="button" class="v2-btn v2-btn-soft sm" style="flex:1;" data-nav="explorer">
+              <span class="material-symbols-outlined" style="font-size:17px;">explore</span>
+              <span>Explorer</span>
+            </button>
+          </div>
+        </div>
+      `;
+    } catch (_e) {
+      modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load live network information.</div></div>`;
+    }
+  };
+
   /* ── Global Event Delegation (Zero Inline Handlers) ── */
   document.addEventListener('click', (ev) => {
     const navEl = ev.target.closest('[data-nav]');
@@ -828,6 +943,7 @@
       const act = actionEl.getAttribute('data-action');
       if (act === 'open-receive') V2.openReceiveModal();
       else if (act === 'open-wallets') V2.openWalletsModal();
+      else if (act === 'open-network-info') V2.openNetworkInfoModal();
       return;
     }
 
