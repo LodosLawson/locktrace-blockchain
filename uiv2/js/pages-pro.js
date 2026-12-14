@@ -93,37 +93,7 @@
     let marketFilter = 'sale';
 
     const openOfferModal = (name) => {
-      const full = name.endsWith('.bct') ? name : name + '.bct';
-      V2.openModal('Make Offer — ' + full, `
-        <form class="v2-stack" id="v2-bns-offer-form">
-          <p class="v2-page-sub" style="margin:0;">Your bid is held in non-custodial escrow and can be cancelled anytime if not accepted.</p>
-          <div class="v2-field">
-            <label class="v2-label" for="v2-offer-amt">Offer Amount (BCT · Min 0.10)</label>
-            <input class="v2-input lg mono" id="v2-offer-amt" type="number" step="any" min="0.1" placeholder="10.0" required>
-          </div>
-          <button type="submit" class="v2-btn v2-btn-primary block" id="v2-offer-submit">Sign &amp; Submit Offer</button>
-        </form>
-      `);
-      const f = document.getElementById('v2-bns-offer-form');
-      if (f) {
-        f.addEventListener('submit', async (ev) => {
-          ev.preventDefault();
-          const amt = Number(document.getElementById('v2-offer-amt').value);
-          if (!Number.isFinite(amt) || amt < 0.1) { V2.toast('Minimum offer is 0.10 BCT.', true); return; }
-          const btn = document.getElementById('v2-offer-submit');
-          btn.disabled = true;
-          try {
-            const w = V2.state.wallet;
-            const rounded = Math.round(amt * 10000) / 10000;
-            const auth = await V2.signAction(`BNS_OFFER:${full}:${w.address}:${rounded}`, true);
-            const r = await V2.apiPost('/api/v1/bns/offer', { name: full, bidder: w.address, amount: rounded, ...auth });
-            if (r.success === false) throw new Error(r.message || 'Offer failed');
-            V2.toast('Offer submitted for ' + full + '!');
-            V2.closeModal();
-          } catch (err) { V2.toast(err.message || 'Offer failed', true); }
-          finally { btn.disabled = false; }
-        });
-      }
+      V2.openBnsOfferModal(name, { onSuccess: loadMine });
     };
 
     const openListModal = (name) => {
@@ -337,22 +307,31 @@
 
       offersBox.innerHTML = !combined.length
         ? `<div class="v2-empty"><span class="material-symbols-outlined">gavel</span><div class="v2-empty-title">No active offers</div></div>`
-        : combined.map((o) => `
-            <div class="v2-list-item">
-              <div>
-                <div class="mono" style="font-weight:600;">${V2.esc(o.name)} · <span style="color:var(--v2-primary);">${V2.esc(V2.fmtBct(o.amount || o.amount_bct || 0))}</span></div>
-                <div style="font-size:11.5px;color:var(--v2-text-muted);">${o._dir === 'in' ? 'Incoming Offer' : 'Your Bid'} · ${V2.esc(o.status || 'OPEN')}</div>
+        : combined.map((o) => {
+            const stUpper = String(o.status || 'active').toUpperCase();
+            const isActive = stUpper === 'ACTIVE' || stUpper === 'OPEN';
+            const oName = String(o.name || '');
+            const oId = String(o.offer_id || o.id || '');
+            const oAmt = Number(o.amount ?? o.amount_bct ?? 0);
+            const oBidder = String(o.bidder || '');
+            return `
+              <div class="v2-list-item wrap" style="gap:8px;">
+                <div style="min-width:0;flex:1;">
+                  <div class="mono v2-truncate" style="font-weight:600;">${V2.esc(oName)} · <span style="color:var(--v2-primary);">${V2.esc(V2.fmtBct(oAmt))}</span></div>
+                  <div style="font-size:11.5px;color:var(--v2-text-muted);">${o._dir === 'in' ? 'Incoming Offer' : 'Your Bid'} · ${V2.esc(stUpper)}</div>
+                </div>
+                <div class="v2-row" style="gap:6px;flex-shrink:0;">
+                  ${o._dir === 'in' && isActive ? `
+                    <button type="button" class="v2-btn v2-btn-primary xs" data-offer-accept="${V2.esc(oId)}" data-offer-name="${V2.esc(oName)}" data-offer-bidder="${V2.esc(oBidder)}" data-offer-amt="${oAmt}">Accept</button>
+                    <button type="button" class="v2-btn v2-btn-danger xs" data-offer-cancel="${V2.esc(oId)}" data-offer-name="${V2.esc(oName)}">Reject</button>
+                  ` : ''}
+                  ${o._dir === 'out' && isActive ? `
+                    <button type="button" class="v2-btn v2-btn-danger xs" data-offer-cancel="${V2.esc(oId)}" data-offer-name="${V2.esc(oName)}">Cancel</button>
+                  ` : ''}
+                </div>
               </div>
-              <div class="v2-row">
-                ${o._dir === 'in' && String(o.status || 'OPEN').toUpperCase() === 'OPEN'
-                  ? `<button type="button" class="v2-btn v2-btn-primary xs" data-offer-accept="${V2.esc(o.offer_id || o.id)}">Accept</button>`
-                  : ''}
-                ${o._dir === 'out' && String(o.status || 'OPEN').toUpperCase() === 'OPEN'
-                  ? `<button type="button" class="v2-btn v2-btn-danger xs" data-offer-cancel="${V2.esc(o.offer_id || o.id)}">Cancel</button>`
-                  : ''}
-              </div>
-            </div>
-          `).join('');
+            `;
+          }).join('');
     };
 
     container.querySelectorAll('[data-bns-tab]').forEach((btn) => {
@@ -419,13 +398,17 @@
       const accBtn = ev.target.closest('[data-offer-accept]');
       if (accBtn) {
         const oid = accBtn.getAttribute('data-offer-accept');
+        const oName = accBtn.getAttribute('data-offer-name') || '';
+        const oBidder = accBtn.getAttribute('data-offer-bidder') || '';
+        const oAmt = Number(accBtn.getAttribute('data-offer-amt') || 0);
         accBtn.disabled = true;
         try {
           const w = V2.state.wallet;
-          const auth = await V2.signAction(`BNS_OFFER_ACCEPT:${oid}:${w.address}`, true);
-          const r = await V2.apiPost('/api/v1/bns/offer/accept', { offer_id: oid, owner: w.address, ...auth });
+          const auth = await V2.signAction(`BNS_ACCEPT_OFFER:${oName}:${w.address}:${oid}:${oBidder}:${oAmt}`, true);
+          const r = await V2.apiPost('/api/v1/bns/offer/accept', { name: oName, owner: w.address, offer_id: oid, ...auth });
           if (r.success === false) throw new Error(r.message || 'Accept failed');
           V2.toast('Offer accepted!');
+          V2.refreshBalance(true);
           loadMine();
         } catch (err) { V2.toast(err.message || 'Accept failed', true); }
         finally { accBtn.disabled = false; }
@@ -435,13 +418,15 @@
       const canBtn = ev.target.closest('[data-offer-cancel]');
       if (canBtn) {
         const oid = canBtn.getAttribute('data-offer-cancel');
+        const oName = canBtn.getAttribute('data-offer-name') || '';
         canBtn.disabled = true;
         try {
           const w = V2.state.wallet;
-          const auth = await V2.signAction(`BNS_OFFER_CANCEL:${oid}:${w.address}`, true);
-          const r = await V2.apiPost('/api/v1/bns/offer/cancel', { offer_id: oid, bidder: w.address, ...auth });
+          const auth = await V2.signAction(`BNS_CANCEL_OFFER:${oName}:${w.address}:${oid}`, true);
+          const r = await V2.apiPost('/api/v1/bns/offer/cancel', { name: oName, actor: w.address, offer_id: oid, ...auth });
           if (r.success === false) throw new Error(r.message || 'Cancel failed');
-          V2.toast('Offer cancelled & BCT refunded.');
+          V2.toast('Offer cancelled & escrowed BCT refunded!');
+          V2.refreshBalance(true);
           loadMine();
         } catch (err) { V2.toast(err.message || 'Cancel failed', true); }
         finally { canBtn.disabled = false; }

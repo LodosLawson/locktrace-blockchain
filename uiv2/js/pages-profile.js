@@ -132,6 +132,12 @@
                     ${isFollowing ? 'Unfollow' : 'Follow (1 BCT)'}
                   </button>
                 ` : ''}
+                ${d.primary_bns ? `
+                  <button type="button" class="v2-btn v2-btn-secondary sm" data-bns-offer-global="${V2.esc(d.primary_bns)}" title="Make Offer on ${V2.esc(d.primary_bns)}">
+                    <span class="material-symbols-outlined" style="font-size:16px;">gavel</span>
+                    <span>Offer</span>
+                  </button>
+                ` : ''}
                 <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-prof-send-btn">Send BCT</button>
               `}
             </div>
@@ -375,12 +381,30 @@
       bodyEl.innerHTML = `
         <section class="v2-card v2-stack">
           <div class="v2-row between"><span class="v2-card-title">Owned .bct Handles (${ownedHandles.length})</span><button type="button" class="v2-btn v2-btn-ghost xs" data-nav="bns">Manage BNS</button></div>
-          ${!ownedHandles.length ? `<div class="v2-empty"><div class="v2-empty-desc">No .bct handles owned.</div></div>` : ownedHandles.map((n) => `
-            <div class="v2-list-item">
-              <span class="mono" style="font-weight:700;">${V2.esc((n.name || '').endsWith('.bct') ? n.name : n.name + '.bct')}</span>
-              <span class="v2-chip ${n.for_sale ? 'ok' : ''}">${n.for_sale ? ('For Sale · ' + V2.fmtBct(n.sale_price || 0)) : 'Owned'}</span>
-            </div>
-          `).join('')}
+          ${!ownedHandles.length ? `<div class="v2-empty"><div class="v2-empty-desc">No .bct handles owned.</div></div>` : ownedHandles.map((n) => {
+            const full = (n.name || '').endsWith('.bct') ? n.name : (n.name + '.bct');
+            const salePrice = Number(n.sale_price || n.price || 0);
+            const isForSale = Boolean(n.for_sale || salePrice > 0);
+            return `
+              <div class="v2-list-item wrap" style="gap:8px;">
+                <div style="min-width:0;flex:1;">
+                  <div class="mono v2-truncate" style="font-weight:700;">${V2.esc(full)}</div>
+                  <div style="font-size:11px;color:var(--v2-text-muted);">${isForSale ? ('For Sale · ' + V2.esc(V2.fmtBct(salePrice))) : 'Registered Handle'}</div>
+                </div>
+                <div class="v2-row" style="gap:6px;flex-shrink:0;">
+                  ${!isOwn ? `
+                    ${isForSale ? `<button type="button" class="v2-btn v2-btn-primary xs" data-prof-bns-buy="${V2.esc(full)}" data-prof-bns-price="${salePrice}">Buy · ${V2.esc(V2.fmtBct(salePrice))}</button>` : ''}
+                    <button type="button" class="v2-btn v2-btn-secondary xs" data-bns-offer-global="${V2.esc(full)}">
+                      <span class="material-symbols-outlined" style="font-size:14px;">gavel</span>
+                      <span>Make Offer</span>
+                    </button>
+                  ` : `
+                    <span class="v2-chip ${isForSale ? 'ok' : ''}">${isForSale ? ('Listed · ' + V2.fmtBct(salePrice)) : 'Owned'}</span>
+                  `}
+                </div>
+              </div>
+            `;
+          }).join('')}
         </section>
         ${isOwn ? `
           <section class="v2-card v2-stack">
@@ -443,6 +467,24 @@
           V2.toast('Post liked!');
         } catch (err) { V2.toast(err.message || 'Like failed', true); }
         finally { likeBtn.disabled = false; }
+        return;
+      }
+
+      const profBuyBtn = ev.target.closest('[data-prof-bns-buy]');
+      if (profBuyBtn) {
+        if (!myWallet) { V2.toast('Connect a wallet to buy handles.', true); return; }
+        const nm = profBuyBtn.getAttribute('data-prof-bns-buy');
+        const price = Number(profBuyBtn.getAttribute('data-prof-bns-price') || 0);
+        profBuyBtn.disabled = true;
+        try {
+          const auth = await V2.signAction(`BNS_BUY:${nm}:${myWallet.address}:${price}`, true);
+          const r = await V2.apiPost('/api/v1/bns/market/buy', { name: nm, buyer: myWallet.address, ...auth });
+          if (r.success === false) throw new Error(r.message || 'Purchase failed');
+          V2.toast(nm + ' purchased!');
+          V2.refreshBalance(true);
+          await renderHandlesTab();
+        } catch (err) { V2.toast(err.message || 'Purchase failed', true); }
+        finally { profBuyBtn.disabled = false; }
         return;
       }
 

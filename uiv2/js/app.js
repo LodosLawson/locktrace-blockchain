@@ -653,6 +653,67 @@
     }
   };
 
+  /* ── Shared BNS Offer Modal (Callable from Profile, BNS, or Anywhere) ── */
+  V2.openBnsOfferModal = function openBnsOfferModal(name, opts = {}) {
+    if (V2.isGuestSharedLocked && V2.isGuestSharedLocked()) {
+      V2.openPwaGateModal('Install the LockTrace App (PWA) to make offers on .bct handles.');
+      return;
+    }
+    const w = V2.state.wallet;
+    if (!w) { V2.toast('Connect a wallet to make an offer.', true); return; }
+    const clean = String(name || '').trim().toLowerCase().replace(/^@/, '');
+    if (!clean) return;
+    const full = clean.endsWith('.bct') ? clean : (clean + '.bct');
+    const bal = Number(V2.state.balance ?? 0);
+
+    V2.openModal('Make Offer — ' + full, `
+      <form class="v2-stack" id="v2-global-bns-offer-form">
+        <p class="v2-page-sub" style="margin:0;">Your bid is locked in non-custodial escrow (+0.05 BCT fee) and can be cancelled anytime if not accepted.</p>
+        <div class="v2-list-item">
+          <span style="font-size:12px;color:var(--v2-text-muted);">Available Balance</span>
+          <span class="mono" style="font-weight:700;color:var(--v2-primary);">${V2.esc(V2.fmtNum(bal, 4))} BCT</span>
+        </div>
+        <div class="v2-field">
+          <label class="v2-label" for="v2-global-offer-amt">Offer Amount (BCT · Min 0.10)</label>
+          <input class="v2-input lg mono" id="v2-global-offer-amt" type="number" step="any" min="0.1" placeholder="10.0" required>
+        </div>
+        <button type="submit" class="v2-btn v2-btn-primary block" id="v2-global-offer-submit">
+          <span class="material-symbols-outlined">gavel</span>
+          <span>Sign &amp; Submit Offer</span>
+        </button>
+      </form>
+    `);
+
+    const f = document.getElementById('v2-global-bns-offer-form');
+    if (f) {
+      f.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const amt = Number(document.getElementById('v2-global-offer-amt').value);
+        if (!Number.isFinite(amt) || amt < 0.1) { V2.toast('Minimum offer is 0.10 BCT.', true); return; }
+        const rounded = Math.round(amt * 10000) / 10000;
+        if (V2.state.balance != null && Number(V2.state.balance) < (rounded + 0.05)) {
+          V2.toast(`Insufficient balance. Need ${(rounded + 0.05).toFixed(2)} BCT (incl. 0.05 BCT fee).`, true);
+          return;
+        }
+        const btn = document.getElementById('v2-global-offer-submit');
+        btn.disabled = true;
+        try {
+          const auth = await V2.signAction(`BNS_OFFER:${full}:${w.address}:${rounded}`, true);
+          const r = await V2.apiPost('/api/v1/bns/offer', { name: full, bidder: w.address, amount: rounded, ...auth });
+          if (r.success === false) throw new Error(r.message || 'Offer failed');
+          V2.toast('Escrowed offer submitted for ' + full + '!');
+          V2.closeModal();
+          V2.refreshBalance(true);
+          if (opts && typeof opts.onSuccess === 'function') opts.onSuccess();
+        } catch (err) {
+          V2.toast(err.message || 'Offer failed', true);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+  };
+
   /* ── Open Dedicated Post View Page ── */
   V2.openPostModal = function openPostModal(postId) {
     if (!postId) return;
@@ -834,6 +895,14 @@
       const mode = classicBtn.getAttribute('data-switch-classic');
       try { localStorage.setItem('locktrace_ui_simple_mode_v1', mode === 'simple' ? 'true' : 'false'); } catch (_e) {}
       global.location.href = '/';
+      return;
+    }
+
+    const bnsOfferEl = ev.target.closest('[data-bns-offer-global]');
+    if (bnsOfferEl) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      V2.openBnsOfferModal(bnsOfferEl.getAttribute('data-bns-offer-global'));
       return;
     }
 
