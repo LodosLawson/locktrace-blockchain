@@ -911,7 +911,7 @@
         </div>
         <div class="v2-space-topbar">
           <div class="v2-pills v2-morph-tabs" role="tablist">
-            <button type="button" class="v2-icon-pill" data-sp-tab="for_you" aria-label="For You" title="For You">
+            <button type="button" class="v2-icon-pill active" data-sp-tab="for_you" aria-label="For You" title="For You">
               <span class="material-symbols-outlined">auto_awesome</span>
               <span class="v2-ip-lbl">For You</span>
             </button>
@@ -932,7 +932,7 @@
             <button type="button" class="v2-icon-btn xs" id="v2-space-search-btn" aria-label="Search Space" title="Search Space">
               <span class="material-symbols-outlined" style="font-size:18px;">search</span>
             </button>
-            <button type="button" class="v2-reels-tab-btn active" data-sp-tab="reels" aria-label="Reels" title="Reels">
+            <button type="button" class="v2-reels-tab-btn active" id="v2-space-reels-toggle" aria-label="Toggle Reels Mode" aria-pressed="true" title="Toggle Reels Mode">
               <span class="material-symbols-outlined" style="font-size:18px;">smart_display</span>
               <span>Reels</span>
             </button>
@@ -986,7 +986,9 @@
 
     const contentEl = container.querySelector('#v2-space-content');
     const filterBar = container.querySelector('#v2-space-filter-bar');
-    let activeTab = 'reels';
+    let reelsMode = true;
+    let activeTab = 'for_you';
+    let activeTagFilter = '';
     let searchQuery = '';
 
     const filterBySearch = (posts) => {
@@ -1236,13 +1238,34 @@
       }
     };
 
-    const loadReels = async () => {
+    const loadReels = async (tagFilter = '') => {
       contentEl.innerHTML = V2.skeletonRows(2);
+      if (tagFilter) {
+        filterBar.hidden = false;
+        filterBar.innerHTML = `<div class="v2-list-item"><span class="v2-chip ok">#${V2.esc(tagFilter.replace(/^#/, ''))}</span><button type="button" class="v2-btn v2-btn-ghost xs" id="v2-clear-tag">Clear Filter</button></div>`;
+        filterBar.querySelector('#v2-clear-tag').addEventListener('click', () => { activeTagFilter = ''; runActiveTab(); });
+      } else {
+        filterBar.hidden = true;
+        filterBar.innerHTML = '';
+      }
+      if (currentSort === 'mine' && !w) {
+        contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">person</span><div class="v2-empty-title">Connect a wallet</div><div class="v2-empty-desc">Connect your wallet to view your own posts in Reels mode.</div></div>`;
+        return;
+      }
       try {
-        const res = await V2.apiGet('/api/v1/space/feed?sort=for_you&limit=35', { force: true, ttl: 0 });
-        const posts = filterBySearch(V2.unwrapList(res, 'posts'));
+        const params = new URLSearchParams();
+        params.set('limit', '35');
+        if (currentSort === 'latest') params.set('feed_type', 'latest');
+        else if (currentSort === 'for_you') params.set('sort', 'for_you');
+        if (tagFilter) params.set('tag', tagFilter);
+        const res = await V2.apiGet('/api/v1/space/feed?' + params.toString(), { force: true, ttl: 0 });
+        let posts = V2.unwrapList(res, 'posts');
+        if (currentSort === 'mine' && w) {
+          posts = posts.filter((p) => String(p.author || p.address || '').toLowerCase() === w.address.toLowerCase());
+        }
+        posts = filterBySearch(posts);
         if (!posts.length) {
-          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">smart_display</span><div class="v2-empty-title">${searchQuery ? 'No matching reels' : 'No reels yet'}</div><div class="v2-empty-desc">${searchQuery ? 'Try another keyword or clear search.' : 'Publish a post on Space to start the vertical Reels stream.'}</div></div>`;
+          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">smart_display</span><div class="v2-empty-title">${searchQuery ? 'No matching reels' : (currentSort === 'mine' ? 'No posts from your wallet yet' : 'No reels yet')}</div><div class="v2-empty-desc">${searchQuery ? 'Try another keyword or clear search.' : 'Publish a post on Space to start the vertical Reels stream.'}</div></div>`;
           return;
         }
         const total = posts.length;
@@ -1417,16 +1440,23 @@
     };
 
     const composeBox = container.querySelector('#v2-space-compose');
+    const reelsToggleBtn = container.querySelector('#v2-space-reels-toggle');
     const searchBtn = container.querySelector('#v2-space-search-btn');
     const searchBar = container.querySelector('#v2-space-search-bar');
     const searchInput = container.querySelector('#v2-space-search-input');
     const searchClear = container.querySelector('#v2-space-search-clear');
 
     const runActiveTab = () => {
-      if (activeTab === 'reels') loadReels();
-      else if (activeTab === 'for_you' || activeTab === 'latest' || activeTab === 'mine') loadFeed();
-      else if (activeTab === 'tags') loadTags();
-      else loadNotifs();
+      if (composeBox) composeBox.hidden = reelsMode;
+      if (activeTab === 'tags') {
+        loadTags();
+      } else if (reelsMode) {
+        loadReels(activeTagFilter);
+      } else if (activeTab === 'for_you' || activeTab === 'latest' || activeTab === 'mine') {
+        loadFeed(activeTagFilter);
+      } else {
+        loadNotifs();
+      }
     };
 
     if (searchBtn && searchBar && searchInput) {
@@ -1467,11 +1497,24 @@
         container.querySelectorAll('[data-sp-tab]').forEach((b) => b.classList.toggle('active', b === btn));
         const t = btn.getAttribute('data-sp-tab');
         activeTab = t;
-        if (composeBox) composeBox.hidden = (t === 'reels');
+        activeTagFilter = '';
         if (t === 'for_you' || t === 'latest' || t === 'mine') currentSort = t;
         runActiveTab();
       });
     });
+
+    if (reelsToggleBtn) {
+      reelsToggleBtn.addEventListener('click', () => {
+        reelsMode = !reelsMode;
+        reelsToggleBtn.classList.toggle('active', reelsMode);
+        reelsToggleBtn.setAttribute('aria-pressed', reelsMode ? 'true' : 'false');
+        if (reelsMode && activeTab === 'tags') {
+          activeTab = currentSort || 'for_you';
+          container.querySelectorAll('[data-sp-tab]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-sp-tab') === activeTab));
+        }
+        runActiveTab();
+      });
+    }
 
     const spText = container.querySelector('#v2-space-text');
     const spChar = container.querySelector('#v2-space-char');
@@ -1540,8 +1583,10 @@
     contentEl.addEventListener('click', async (ev) => {
       const tagBtn = ev.target.closest('[data-filter-tag]');
       if (tagBtn) {
-        container.querySelectorAll('[data-sp-tab]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-sp-tab') === 'feed'));
-        loadFeed(tagBtn.getAttribute('data-filter-tag'));
+        activeTagFilter = tagBtn.getAttribute('data-filter-tag') || '';
+        activeTab = currentSort || 'for_you';
+        container.querySelectorAll('[data-sp-tab]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-sp-tab') === activeTab));
+        runActiveTab();
         return;
       }
       const postBtn = ev.target.closest('[data-open-post]');
@@ -1620,7 +1665,7 @@
           renderSelectedTags();
           if (spChar) spChar.textContent = '0 / 280';
           V2.toast('Published to Space!');
-          await loadFeed();
+          runActiveTab();
         } catch (err) {
           V2.toast(err.message || 'Publish failed', true);
         } finally {
