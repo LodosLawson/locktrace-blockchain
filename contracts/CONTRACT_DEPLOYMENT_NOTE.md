@@ -9,7 +9,7 @@
 - **Current Capabilities on Live Contract:**
   - Unstoppable ERC-20 transfers (`0%` tax, no blacklist, no transfer/burn pause).
   - Native M-of-N Multi-Relayer Quorum support via `setBridgeRelayer(address, bool)` and `setRequiredApprovals(uint256)`.
-  - **Recommended Operational Hardening (No Redeploy Required):** Call `setBridgeRelayer(relayer2, true)`, `setBridgeRelayer(relayer3, true)`, and `setRequiredApprovals(2)` from the contract owner wallet (`0x59699ae96c27164dd4f5c048c84d41662fce8620`) to move the live bridge from 1-of-1 to **2-of-3** multi-relayer signing.
+  - **Planned Operational Roadmap (No Redeploy Required):** Additional independent relayer wallets (`relayer2`, `relayer3`) will be added in the future via `setBridgeRelayer(relayer2, true)`, `setBridgeRelayer(relayer3, true)`, and `setRequiredApprovals(2)` from the contract owner wallet (`0x59699ae96c27164dd4f5c048c84d41662fce8620`) to upgrade the live bridge from 1-of-1 to **2-of-3** multi-relayer signing. This prevents any single compromised key from minting while preserving 100% unstoppable user transfers and burns.
 
 ---
 
