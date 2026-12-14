@@ -215,7 +215,10 @@ class Transaction:
 
     def to_dict(self) -> dict:
         if self._cached_dict is not None:
-            return self._cached_dict
+            out = dict(self._cached_dict)
+            if "extra_data" in out and isinstance(out["extra_data"], dict):
+                out["extra_data"] = dict(out["extra_data"])
+            return out
         net = round(self.amount - self.fee, 8) if self.tx_type == "transfer" else round(self.amount, 8)
         d = {
             "sender": self.sender,
@@ -229,9 +232,12 @@ class Transaction:
             "tx_hash": self.hash()
         }
         if self.extra_data:
-            d["extra_data"] = self.extra_data
+            d["extra_data"] = dict(self.extra_data)
         self._cached_dict = d
-        return d
+        out = dict(d)
+        if "extra_data" in out and isinstance(out["extra_data"], dict):
+            out["extra_data"] = dict(out["extra_data"])
+        return out
 
     def hash(self, include_signature: bool = False) -> str:
         if include_signature:
@@ -6646,11 +6652,156 @@ class Blockchain:
             }
 
     @staticmethod
-    def verify_slash_evidence(tx: Transaction) -> Tuple[bool, str]:
+    def _verify_signed_payload_binding(
+        tx_type: str,
+        sender: str,
+        receiver: str,
+        amount: float,
+        fee: float,
+        signed_pl: str,
+        extra: Optional[dict] = None,
+    ) -> bool:
+        """
+        Cryptographically binds a transaction's signed_payload to its tx_type,
+        participants, and exact atomic amount — preventing cross-type signature
+        replay (e.g. SPACE_LIKE -> space_post/transfer) and amount tampering.
+        """
+        spl = str(signed_pl or "").strip()
+        if not spl:
+            return False
+        spl_up = spl.upper()
+        tt = str(tx_type or "transfer").strip().lower()
+
+        # Domain-prefix -> allowed tx_types map
+        prefix_map = {
+            "SPACE_POST:": {"space_post"},
+            "SPACE_LIKE:": {"space_like"},
+            "SPACE_COMMENT:": {"space_comment"},
+            "SPACE_FOLLOW:": {"space_follow"},
+            "FOLLOW:": {"space_follow"},
+            "SPACE_ROYALTY_TRANSFER:": {"space_royalty_transfer"},
+            "POST_ROYALTY_TRANSFER:": {"space_royalty_transfer"},
+            "SPACE_ROYALTY_TRANSFER_ALL:": {"space_royalty_transfer_all"},
+            "POST_ROYALTY_TRANSFER_ALL:": {"space_royalty_transfer_all"},
+            "BNS_REGISTER:": {"bns_register"},
+            "BNS_TRANSFER:": {"bns_transfer"},
+            "BNS_SET_PRICE:": {"bns_set_price"},
+            "BNS_BUY:": {"bns_buy"},
+            "BNS_SET_PRIMARY:": {"bns_set_primary"},
+            "BNS_OFFER:": {"bns_offer"},
+            "BNS_CANCEL_OFFER:": {"bns_cancel_offer"},
+            "BNS_ACCEPT_OFFER:": {"bns_accept_offer"},
+            "BNS_EXPIRE_OFFER:": {"bns_expire_offer"},
+            "ROOM_CREATE:": {"room_create"},
+            "ROOM_SET_AVATAR:": {"room_set_avatar"},
+            "ROOM_TRANSFER:": {"room_transfer"},
+            "ROOM_TOPIC:": {"room_topic"},
+            "ROOM_REPLY:": {"room_reply"},
+            "ROOM_UPVOTE:": {"room_upvote"},
+            "ROOM_VERIFY:": {"room_verify"},
+            "AVATAR_MINT:": {"avatar_mint"},
+            "AVATAR_EQUIP:": {"avatar_equip"},
+            "VALIDATOR_STAKE:": {"validator_stake"},
+            "STAKE:": {"validator_stake"},
+            "VALIDATOR_UNSTAKE:": {"validator_unstake"},
+            "UNSTAKE:": {"validator_unstake"},
+            "WALLET_BURN:": {"wallet_burn"},
+            "BURN_WALLET:": {"wallet_burn"},
+            "TRANSFER:": {"transfer"},
+            "TX:": {"transfer"},
+            "ATTEST:": set(),
+        }
+        for pfx, allowed in prefix_map.items():
+            if spl_up.startswith(pfx):
+                if tt not in allowed:
+                    return False
+                break
+
+        # Require matching domain prefix for social/room/bns/avatar actions
+        strict_social_prefixes = {
+            "space_post": ("SPACE_POST:",),
+            "space_like": ("SPACE_LIKE:",),
+            "space_comment": ("SPACE_COMMENT:",),
+            "space_follow": ("SPACE_FOLLOW:", "FOLLOW:"),
+            "room_create": ("ROOM_CREATE:",),
+            "room_topic": ("ROOM_TOPIC:",),
+            "room_reply": ("ROOM_REPLY:",),
+            "room_upvote": ("ROOM_UPVOTE:",),
+            "bns_offer": ("BNS_OFFER:",),
+            "bns_cancel_offer": ("BNS_CANCEL_OFFER:",),
+            "bns_accept_offer": ("BNS_ACCEPT_OFFER:",),
+            "bns_expire_offer": ("BNS_EXPIRE_OFFER:",),
+        }
+        if tt in strict_social_prefixes:
+            if not any(spl_up.startswith(p) for p in strict_social_prefixes[tt]):
+                return False
+
+        # Exact atomic amount binding for value-moving transactions
+        tx_amt_u = _to_units(amount)
+        if tt == "transfer":
+            # Parse all canonical transfer preimages:
+            # 1) "TX:<network>:<sender>:<receiver>:<amount>[:...]"
+            # 2) "TRANSFER:<sender>:<receiver>:<amount>[:...]"
+            # 3) "<sender>:<receiver>:<amount>[:...]"
+            # 4) "<sender><receiver><amount>[:...]" (concatenated legacy format)
+            # 5) JSON payload containing {"amount": ...}
+            parsed_amt_u = None
+            if spl.startswith("{") and spl.endswith("}"):
+                try:
+                    jobj = json.loads(spl)
+                    if isinstance(jobj, dict) and "amount" in jobj:
+                        parsed_amt_u = _to_units(jobj["amount"])
+                except Exception:
+                    return False
+            else:
+                parts = spl.split(":")
+                if len(parts) >= 5 and parts[0].upper() == "TX":
+                    try:
+                        parsed_amt_u = _to_units(parts[4])
+                    except Exception:
+                        return False
+                elif len(parts) >= 4 and parts[0].upper() == "TRANSFER":
+                    try:
+                        parsed_amt_u = _to_units(parts[3])
+                    except Exception:
+                        return False
+                elif len(parts) >= 3 and parts[0].upper().startswith("BCT") and parts[1].upper().startswith("BCT"):
+                    try:
+                        parsed_amt_u = _to_units(parts[2])
+                    except Exception:
+                        return False
+                else:
+                    snd_rec = (normalize_bct_address(sender) + normalize_bct_address(receiver)).lower()
+                    if snd_rec and spl.lower().startswith(snd_rec):
+                        rest = spl[len(snd_rec):].split(":", 1)[0].strip()
+                        if re.fullmatch(r"\d+(\.\d+)?", rest):
+                            try:
+                                parsed_amt_u = _to_units(rest)
+                            except Exception:
+                                return False
+            if parsed_amt_u is None or parsed_amt_u != tx_amt_u:
+                return False
+        elif tt in ("bns_offer", "bns_set_price", "validator_stake"):
+            parts = spl.split(":")
+            if len(parts) >= 3:
+                try:
+                    # Last numeric token or 4th token holds amount (e.g. BNS_OFFER:name:bidder:amount)
+                    cand_tok = parts[3] if (tt == "bns_offer" and len(parts) >= 4) else parts[-1]
+                    if re.fullmatch(r"\d+(\.\d+)?", cand_tok.strip()):
+                        if _to_units(cand_tok.strip()) != tx_amt_u:
+                            return False
+                except Exception:
+                    return False
+        return True
+
+    @staticmethod
+    def verify_slash_evidence(tx: Transaction, canonical_block_hash: str = "") -> Tuple[bool, str]:
         """
         Deterministically verifies an on-chain `validator_slash` fraud-proof transaction.
         Requires two distinct block hashes at the same `block_index`, both cryptographically
         signed by the accused validator's SECP256k1 key (`ATTEST:{node_id}:{block_index}:{block_hash}:{timestamp}`).
+        When `canonical_block_hash` is provided, at least one attested hash MUST match this chain's
+        canonical block hash at `block_index` to prevent off-chain / cross-chain fake-hash slashing.
         """
         if tx.tx_type != "validator_slash":
             return False, "Not a validator_slash transaction."
@@ -6678,6 +6829,9 @@ class Blockchain:
         hb = str(ev_b.get("block_hash", "") or "").strip().lower()
         if not ha or not hb or ha == hb:
             return False, "Equivocation requires two distinct block hashes at the same height."
+        canon_h = str(canonical_block_hash or "").strip().lower()
+        if canon_h and ha != canon_h and hb != canon_h:
+            return False, "Equivocation proof must reference the canonical block hash at this height."
         for label, ev in (("evidence_a", ev_a), ("evidence_b", ev_b)):
             nid = str(ev.get("node_id", "") or "").strip()
             eh = str(ev.get("block_hash", "") or "").strip().lower()
@@ -6769,7 +6923,8 @@ class Blockchain:
                 tx_type="validator_slash",
                 extra_data=extra_data,
             )
-            ok_ev, err_ev = self.verify_slash_evidence(tx)
+            canon_blk_hash = self.chain[b_idx_int].hash if (0 <= b_idx_int < len(self.chain)) else ""
+            ok_ev, err_ev = self.verify_slash_evidence(tx, canonical_block_hash=canon_blk_hash)
             if not ok_ev:
                 return False, err_ev, None
 
@@ -7622,7 +7777,13 @@ class Blockchain:
                                 return False
                             seen_bridge_unlocks.add((evm_h, log_i))
                         elif tx.tx_type == "validator_slash":
-                            if not self.verify_slash_evidence(tx)[0]:
+                            sl_ex = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+                            try:
+                                sl_idx = int(sl_ex.get("block_index", -1))
+                            except (TypeError, ValueError):
+                                sl_idx = -1
+                            canon_h = self.chain[sl_idx].hash if (0 <= sl_idx < len(self.chain)) else ""
+                            if not canon_h or not self.verify_slash_evidence(tx, canonical_block_hash=canon_h)[0]:
                                 self._chain_valid_cache = (len(self.chain), tip_hash, False)
                                 return False
                         else:
@@ -7647,6 +7808,9 @@ class Blockchain:
                                         tx.tx_type == "transfer"
                                         and normalize_bct_address(tx.receiver)
                                         and normalize_bct_address(tx.receiver).lower() not in str(signed_pl).lower()
+                                    )
+                                    or not self._verify_signed_payload_binding(
+                                        tx.tx_type, tx.sender, tx.receiver, tx.amount, tx.fee, str(signed_pl), ex
                                     )
                                     or not verify_signature(pub_h, str(signed_pl), tx.signature)
                                 ):

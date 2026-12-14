@@ -1176,8 +1176,9 @@ def api_health():
             _health_solvency_cache["ts"] = now_h
             _health_solvency_cache["ok"] = sol_ok
             _health_solvency_cache["neg"] = _sol_neg
+    chain_ok = blockchain.is_chain_valid()
     return api_response(True, data={
-        "status": "healthy",
+        "status": "healthy" if (chain_ok and sol_ok) else "degraded",
         "version": Config.PROTOCOL_VERSION,
         "network": "mainnet",
         "storage_engine": "sqlite-wal",
@@ -1187,7 +1188,7 @@ def api_health():
         "multi_node_p2p": True,
         "frontend_verified": bool(check.get("verified")),
         "frontend_sha256": check.get("actual_index_sha256", ""),
-        "chain_valid": blockchain.is_chain_valid(),
+        "chain_valid": chain_ok,
         "solvency_ok": sol_ok,
     })
 
@@ -4553,9 +4554,12 @@ def api_submit_slash_evidence():
     data = get_json_object()
     slashed_val = str(data.get("slashed_validator", "") or "").strip()
     pub_key = str(data.get("public_key", "") or "").strip()
+    raw_b_idx = data.get("block_index", -1)
+    if isinstance(raw_b_idx, bool):
+        return api_response(False, message="Invalid block_index.", status=400)
     try:
-        b_idx = int(data.get("block_index", -1))
-    except (TypeError, ValueError):
+        b_idx = int(raw_b_idx)
+    except (TypeError, ValueError, OverflowError):
         return api_response(False, message="Invalid block_index.", status=400)
     ev_a = data.get("evidence_a")
     ev_b = data.get("evidence_b")
@@ -5292,9 +5296,11 @@ def api_bridge_claim_burn():
     raw_log_idx = payload.get("evm_log_index")
     req_log_idx = None
     if raw_log_idx is not None and str(raw_log_idx).strip() != "":
+        if isinstance(raw_log_idx, bool):
+            return api_response(False, message="Invalid evm_log_index (non-negative integer required).", status=400)
         try:
             req_log_idx = max(0, int(raw_log_idx))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return api_response(False, message="Invalid evm_log_index (non-negative integer required).", status=400)
 
     claim_key = (evm_tx_hash, req_log_idx if req_log_idx is not None else 0)

@@ -18,6 +18,7 @@ Security Invariants:
 """
 
 import os
+import re
 import math
 import time
 import json
@@ -57,16 +58,20 @@ def is_safe_push_endpoint(endpoint: str) -> bool:
     """
     if not endpoint or not isinstance(endpoint, str):
         return False
+    raw = endpoint.strip()
+    # Reject backslashes, whitespace, and control characters (prevents urlparse vs HTTP client host-confusion SSRF)
+    if "\\" in raw or any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in raw):
+        return False
     try:
-        parsed = urlparse(endpoint.strip())
+        parsed = urlparse(raw)
         if parsed.scheme.lower() != "https" or not parsed.netloc:
             return False
-        if parsed.username or parsed.password:
+        if parsed.username or parsed.password or "@" in parsed.netloc:
             return False
         if parsed.port not in (None, 443):
             return False
-        hostname = (parsed.hostname or "").lower()
-        if not hostname:
+        hostname = (parsed.hostname or "").lower().rstrip(".")
+        if not hostname or not re.fullmatch(r"[a-z0-9.-]+", hostname) or ".." in hostname:
             return False
         # Disallow raw IP addresses (prevents 127.0.0.1, 169.254.169.254, ::1, etc.)
         try:

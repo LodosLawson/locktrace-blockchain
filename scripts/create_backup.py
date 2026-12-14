@@ -56,13 +56,19 @@ def main():
     zip_name = f"locktrace_{VERSION}_full_source.zip"
     zip_path = os.path.join(BACKUP_ROOT, zip_name)
     print("[*] Creating source code ZIP snapshot...")
-    exclude_dirs = {".git", "__pycache__", "target", "node_modules", ".venv", "venv", ".idea", ".vscode"}
+    exclude_dirs = {".git", ".keys", "secrets", "__pycache__", "target", "node_modules", ".venv", "venv", ".idea", ".vscode"}
+    exclude_files = {".env", "pwa_bundle.tar.gz"}
 
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for root, dirs, files in os.walk(WORKSPACE):
             dirs[:] = [d for d in dirs if d not in exclude_dirs and not d.startswith(".git")]
             for f in files:
-                if f.endswith(".pyc") or f == "pwa_bundle.tar.gz":
+                fl = f.lower()
+                if (
+                    fl in exclude_files
+                    or fl.startswith(".env.")
+                    or fl.endswith((".pyc", ".key", ".pem", ".p12", ".pfx", ".secret"))
+                ):
                     continue
                 full_path = os.path.join(root, f)
                 arcname = os.path.relpath(full_path, WORKSPACE)

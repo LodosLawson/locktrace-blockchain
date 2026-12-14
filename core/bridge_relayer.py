@@ -384,6 +384,28 @@ class BridgeRelayer:
                     amt_wei = int((net_amt_dec * Decimal(10 ** 18)).to_integral_value(rounding=_RD))
 
                 l1_b_idx = tx_row["block_index"]
+                # Defense-in-depth (#4): if the sealed L1 lock tx embeds an evm_address in extra_data,
+                # verify it matches the SQLite bridge order destination so DB tampering cannot redirect mints.
+                try:
+                    blk_row = check_conn.execute("SELECT transactions_json FROM blocks WHERE block_index = ?", (l1_b_idx,)).fetchone()
+                    if blk_row and blk_row["transactions_json"]:
+                        tx_list = json.loads(blk_row["transactions_json"])
+                        for btx in (tx_list if isinstance(tx_list, list) else []):
+                            if str(btx.get("tx_hash", "") or "").strip().lower() == clean_l1:
+                                b_ex = btx.get("extra_data") or {}
+                                onchain_evm = str(b_ex.get("evm_address", "") or "").strip().lower()
+                                if onchain_evm and re.fullmatch(r"0x[0-9a-f]{40}", onchain_evm):
+                                    if onchain_evm != str(evm_dest or "").strip().lower():
+                                        logger.error(
+                                            f"Bridge {bridge_id}: EVM destination mismatch! DB={evm_dest} vs on-chain={onchain_evm}. Holding order."
+                                        )
+                                        self._set_status(bridge_id, "HELD", "EVM destination mismatch against sealed L1 transaction.")
+                                        l1_b_idx = None
+                                break
+                except Exception as _evm_chk_err:
+                    logger.warning(f"Bridge {bridge_id}: on-chain extra_data evm_address check skipped: {_evm_chk_err}")
+                if l1_b_idx is None:
+                    continue
                 att_c = check_conn.execute("SELECT COUNT(*) AS c FROM block_attestations WHERE block_index = ?", (l1_b_idx,)).fetchone()["c"]
                 max_row = check_conn.execute("SELECT MAX(block_index) AS tip FROM blocks").fetchone()
                 tip_b = max_row["tip"] if max_row and max_row["tip"] is not None else l1_b_idx

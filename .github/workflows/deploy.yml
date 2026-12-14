@@ -29,12 +29,13 @@ jobs:
           python-version: "3.11"
 
       - name: Install deploy verification dependencies
-        run: python -m pip install --quiet ecdsa cryptography
+        run: python -m pip install --quiet "ecdsa==0.19.1" "cryptography==44.0.1" "pytest==8.3.5"
 
-      - name: Run SSOT & CSP parity checks
+      - name: Run SSOT, CSP & Security Gate Tests
         run: |
           python scripts/sync_docs.py
           python scripts/sync_csp.py --check
+          python -m pytest -q tests/test_v231_1_csp_no_inline_events.py
 
       - name: Configure SSH key
         env:

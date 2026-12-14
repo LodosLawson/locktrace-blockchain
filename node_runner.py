@@ -28,6 +28,7 @@ Usage:
 import argparse
 import hashlib
 import hmac
+import http.client
 import ctypes
 import ipaddress
 import json
@@ -38,6 +39,7 @@ import os
 import re
 import secrets
 import socket
+import ssl
 import sys
 import threading
 import time
@@ -1059,36 +1061,109 @@ class LockTraceNode:
         return f"http://{bind_ip}:{self.port}"
 
     @staticmethod
-    def _is_safe_peer_endpoint(url: str) -> bool:
-        """SSRF guard: allows public HTTP/HTTPS peer endpoints (blocks loopback, link-local, private IPs)."""
+    def _resolve_safe_peer_endpoint(url: str):
+        """
+        Validates a peer endpoint URL and resolves DNS ONCE, returning
+        (scheme, host, port, pinned_ip) with any path/query/fragment stripped.
+        Prevents DNS-rebinding TOCTOU SSRF and path-injection attacks.
+        """
         if not url or not isinstance(url, str):
-            return False
+            return None
+        raw = url.strip()
+        if "\\" in raw or any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in raw):
+            return None
         try:
-            parsed = urllib.parse.urlparse(url.strip())
-            if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
-                return False
+            parsed = urllib.parse.urlparse(raw)
+            scheme = parsed.scheme.lower()
+            if scheme not in ("http", "https") or not parsed.hostname:
+                return None
+            if parsed.username or parsed.password or "@" in (parsed.netloc or ""):
+                return None
             allow_local = os.environ.get("ALLOW_LOCAL_PEERS", "0") == "1"
-            host = parsed.hostname
+            host = parsed.hostname.lower().rstrip(".")
+            port = parsed.port or (443 if scheme == "https" else 80)
+            if port < 1 or port > 65535:
+                return None
             if host in ("localhost", "127.0.0.1", "::1"):
-                return allow_local
-            infos = socket.getaddrinfo(host, parsed.port or 80, proto=socket.IPPROTO_TCP)
+                if not allow_local:
+                    return None
+                pinned = "127.0.0.1" if host in ("localhost", "127.0.0.1") else "::1"
+                return (scheme, host, port, pinned)
+            infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+            if not infos:
+                return None
+            chosen_ip = None
             for info in infos:
-                ip_obj = ipaddress.ip_address(info[4][0])
+                ip_str = info[4][0]
+                ip_obj = ipaddress.ip_address(ip_str)
                 if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped:
                     ip_obj = ip_obj.ipv4_mapped
                 if ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_unspecified:
                     if not (allow_local and ip_obj.is_loopback):
-                        return False
+                        return None
                 if (ip_obj.is_private or not ip_obj.is_global) and not (allow_local and ip_obj.is_loopback):
-                    return False
-            return True
+                    return None
+                if chosen_ip is None:
+                    chosen_ip = str(ip_obj)
+            return (scheme, host, port, chosen_ip) if chosen_ip else None
         except Exception:
-            return False
+            return None
+
+    @staticmethod
+    def _is_safe_peer_endpoint(url: str) -> bool:
+        return LockTraceNode._resolve_safe_peer_endpoint(url) is not None
 
     def request(self, endpoint: str, data: dict = None, method: str = "GET", base_url: str = "", timeout: float = 8.0) -> dict:
-        if base_url and not self._is_safe_peer_endpoint(base_url):
-            return {"success": False, "message": "Peer endpoint blocked by SSRF defense", "_blocked": True}
-        target_base = (base_url or self.seed_url).rstrip("/")
+        pinned = None
+        if base_url:
+            pinned = self._resolve_safe_peer_endpoint(base_url)
+            if not pinned:
+                return {"success": False, "message": "Peer endpoint blocked by SSRF defense", "_blocked": True}
+            scheme, host, port, pinned_ip = pinned
+            default_port = 443 if scheme == "https" else 80
+            host_hdr = host if port == default_port else f"{host}:{port}"
+            req_path = endpoint if endpoint.startswith("/") else ("/" + endpoint)
+            body = json.dumps(data).encode("utf-8") if data is not None else None
+            headers = {
+                "Host": host_hdr,
+                "User-Agent": f"LockTrace-Node/{VERSION}",
+                "Content-Type": "application/json",
+                "Connection": "close",
+            }
+            _MAX_P2P_RESP_BYTES = 10 * 1024 * 1024
+            conn = None
+            try:
+                if scheme == "https":
+                    ctx = ssl.create_default_context()
+                    raw_sock = socket.create_connection((pinned_ip, port), timeout=timeout)
+                    tls_sock = ctx.wrap_socket(raw_sock, server_hostname=host)
+                    conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=ctx)
+                    conn.sock = tls_sock
+                else:
+                    conn = http.client.HTTPConnection(pinned_ip, port, timeout=timeout)
+                conn.request(method, req_path, body=body, headers=headers)
+                resp = conn.getresponse()
+                if resp.status in (301, 302, 303, 307, 308):
+                    return {"success": False, "message": "Redirect blocked by SSRF defense", "_blocked": True}
+                raw_bytes = resp.read(_MAX_P2P_RESP_BYTES + 1)
+                if len(raw_bytes) > _MAX_P2P_RESP_BYTES:
+                    return {"success": False, "message": "Response size limit exceeded", "_blocked": True}
+                if resp.status >= 400:
+                    try:
+                        return json.loads(raw_bytes.decode("utf-8"))
+                    except Exception:
+                        return {"success": False, "message": f"HTTP {resp.status}", "_http_status": resp.status}
+                return json.loads(raw_bytes.decode("utf-8"))
+            except Exception as e:
+                return {"success": False, "message": str(e)}
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+
+        target_base = self.seed_url.rstrip("/")
         url = f"{target_base}{endpoint}"
         body = json.dumps(data).encode("utf-8") if data is not None else None
         headers = {"User-Agent": f"LockTrace-Node/{VERSION}", "Content-Type": "application/json"}
@@ -2108,6 +2183,8 @@ class LockTraceNode:
         _node_strikes: dict = {}
         _node_jail_until: dict = {}
         _node_conn_sem = threading.BoundedSemaphore(64)
+        _node_ip_conns: dict = {}
+        _NODE_MAX_CONNS_PER_IP = 6
 
         def _safe_qs_int(qs_map: dict, key: str, default: int, min_val: int = 0, max_val: int = 1000000, alt_key: str = "") -> int:
             raw_vals = qs_map.get(key) or (qs_map.get(alt_key) if alt_key else None)
@@ -2181,7 +2258,26 @@ class LockTraceNode:
                     pass
 
             def handle(self):
+                ip = self._client_ip()
+                is_loopback = ip in ("127.0.0.1", "::1", "localhost")
+                if not is_loopback:
+                    with _node_rl_lock:
+                        cur_ip_c = _node_ip_conns.get(ip, 0)
+                        if cur_ip_c >= _NODE_MAX_CONNS_PER_IP:
+                            try:
+                                self.request.sendall(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 23\r\nConnection: close\r\n\r\nPer-IP connection limit")
+                            except Exception:
+                                pass
+                            return
+                        _node_ip_conns[ip] = cur_ip_c + 1
                 if not _node_conn_sem.acquire(blocking=False):
+                    if not is_loopback:
+                        with _node_rl_lock:
+                            rem = _node_ip_conns.get(ip, 1) - 1
+                            if rem <= 0:
+                                _node_ip_conns.pop(ip, None)
+                            else:
+                                _node_ip_conns[ip] = rem
                     try:
                         self.request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 19\r\nConnection: close\r\n\r\nServer busy (limit)")
                     except Exception:
@@ -2193,6 +2289,13 @@ class LockTraceNode:
                     return
                 finally:
                     _node_conn_sem.release()
+                    if not is_loopback:
+                        with _node_rl_lock:
+                            rem = _node_ip_conns.get(ip, 1) - 1
+                            if rem <= 0:
+                                _node_ip_conns.pop(ip, None)
+                            else:
+                                _node_ip_conns[ip] = rem
 
             def _client_ip(self) -> str:
                 try:
@@ -2327,7 +2430,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-2moU4foYCOkcrSH7czH4vRZfGDnuAWsUY9u50FvsN2s=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-XNZhRTw4TfjUV7nRdmbvevv+IGwvOQJTRKrIU2kb96o=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -3256,15 +3359,94 @@ class LockTraceNode:
                         derived = PureSecp256k1.public_key_to_address(pub_hex)
                         if not derived or derived != expected_signer:
                             return False
-                        # Y3 Hardening: bind signed_payload to expected signer and transfer receiver
-                        spl_low = str(signed_pl).lower()
+                        # Y3/V5 Hardening: bind signed_payload to expected signer, tx_type, receiver, and exact amount
+                        spl_str = str(signed_pl).strip()
+                        spl_low = spl_str.lower()
+                        spl_up = spl_str.upper()
                         if expected_signer.lower() not in spl_low:
                             return False
+                        _pfx_map = {
+                            "SPACE_POST:": {"space_post"},
+                            "SPACE_LIKE:": {"space_like"},
+                            "SPACE_COMMENT:": {"space_comment"},
+                            "SPACE_FOLLOW:": {"space_follow"},
+                            "FOLLOW:": {"space_follow"},
+                            "SPACE_ROYALTY_TRANSFER:": {"space_royalty_transfer"},
+                            "POST_ROYALTY_TRANSFER:": {"space_royalty_transfer"},
+                            "SPACE_ROYALTY_TRANSFER_ALL:": {"space_royalty_transfer_all"},
+                            "POST_ROYALTY_TRANSFER_ALL:": {"space_royalty_transfer_all"},
+                            "BNS_REGISTER:": {"bns_register"},
+                            "BNS_TRANSFER:": {"bns_transfer"},
+                            "BNS_SET_PRICE:": {"bns_set_price"},
+                            "BNS_BUY:": {"bns_buy"},
+                            "BNS_SET_PRIMARY:": {"bns_set_primary"},
+                            "BNS_OFFER:": {"bns_offer"},
+                            "BNS_CANCEL_OFFER:": {"bns_cancel_offer"},
+                            "BNS_ACCEPT_OFFER:": {"bns_accept_offer"},
+                            "BNS_EXPIRE_OFFER:": {"bns_expire_offer"},
+                            "ROOM_CREATE:": {"room_create"},
+                            "ROOM_SET_AVATAR:": {"room_set_avatar"},
+                            "ROOM_TRANSFER:": {"room_transfer"},
+                            "ROOM_TOPIC:": {"room_topic"},
+                            "ROOM_REPLY:": {"room_reply"},
+                            "ROOM_UPVOTE:": {"room_upvote"},
+                            "ROOM_VERIFY:": {"room_verify"},
+                            "AVATAR_MINT:": {"avatar_mint"},
+                            "AVATAR_EQUIP:": {"avatar_equip"},
+                            "VALIDATOR_STAKE:": {"validator_stake"},
+                            "STAKE:": {"validator_stake"},
+                            "VALIDATOR_UNSTAKE:": {"validator_unstake"},
+                            "UNSTAKE:": {"validator_unstake"},
+                            "WALLET_BURN:": {"wallet_burn"},
+                            "BURN_WALLET:": {"wallet_burn"},
+                            "TRANSFER:": {"transfer"},
+                            "TX:": {"transfer"},
+                            "ATTEST:": set(),
+                        }
+                        for _pfx, _allowed in _pfx_map.items():
+                            if spl_up.startswith(_pfx) and ttype not in _allowed:
+                                return False
                         if ttype == "transfer":
                             rec_norm = _normalize_bct_address(str(t.get("receiver", ""))).lower()
                             if rec_norm and rec_norm not in spl_low:
                                 return False
-                        if not PureSecp256k1.verify_sha256(pub_hex, str(signed_pl), sig_hex):
+                            _parsed_amt_u = None
+                            if spl_str.startswith("{") and spl_str.endswith("}"):
+                                try:
+                                    _jobj = json.loads(spl_str)
+                                    if isinstance(_jobj, dict) and "amount" in _jobj:
+                                        _parsed_amt_u = _to_units(_jobj["amount"])
+                                except Exception:
+                                    return False
+                            else:
+                                _parts = spl_str.split(":")
+                                if len(_parts) >= 5 and _parts[0].upper() == "TX":
+                                    try:
+                                        _parsed_amt_u = _to_units(_parts[4])
+                                    except Exception:
+                                        return False
+                                elif len(_parts) >= 4 and _parts[0].upper() == "TRANSFER":
+                                    try:
+                                        _parsed_amt_u = _to_units(_parts[3])
+                                    except Exception:
+                                        return False
+                                elif len(_parts) >= 3 and _parts[0].upper().startswith("BCT") and _parts[1].upper().startswith("BCT"):
+                                    try:
+                                        _parsed_amt_u = _to_units(_parts[2])
+                                    except Exception:
+                                        return False
+                                else:
+                                    _sr = (_normalize_bct_address(str(t.get("sender", ""))) + _normalize_bct_address(str(t.get("receiver", "")))).lower()
+                                    if _sr and spl_low.startswith(_sr):
+                                        _rest = spl_str[len(_sr):].split(":", 1)[0].strip()
+                                        if re.fullmatch(r"\d+(\.\d+)?", _rest):
+                                            try:
+                                                _parsed_amt_u = _to_units(_rest)
+                                            except Exception:
+                                                return False
+                            if _parsed_amt_u is None or _parsed_amt_u != _to_units(t.get("amount", 0.0)):
+                                return False
+                        if not PureSecp256k1.verify_sha256(pub_hex, spl_str, sig_hex):
                             return False
                     elif pub_hex:
                         derived = PureSecp256k1.public_key_to_address(pub_hex)
@@ -3292,39 +3474,64 @@ class LockTraceNode:
             if calc_m != raw_mr:
                 return False
 
-        # Y3 Hardening: State-transition validation (sender balance, nonce monotonicity & bounded royalty deductions)
-        # Executed for gossip blocks and whenever the contiguous parent state is locally available.
+        # Y3/V5 Hardening: State-transition validation matching core/blockchain.py _apply_tx_to_ledger_maps
+        # Tracks both intra-block spends AND intra-block credits (A->B, B->C) and exact fee-inclusive deduction rules.
         has_parent_state = (b_idx > 0 and ((b_idx - 1) in self.chain_by_index or (self.snapshot_height > 0 and b_idx > self.snapshot_height)))
         if (from_gossip or has_parent_state) and b_idx > 0:
             block_spent_u: dict = {}
+            block_received_u: dict = {}
             block_nonce_inc: dict = {}
             vault_senders = {TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, "SYSTEM", "COINBASE", "GENESIS"}
+            net_credit_types = {
+                "transfer", "space_post", "space_royalty_transfer", "space_royalty_transfer_all",
+                "bns_register", "bns_buy", "bns_set_price", "bns_set_primary", "bns_offer", "bns_cancel_offer",
+                "validator_stake", "validator_unstake", "avatar_mint", "avatar_equip",
+                "room_create", "room_set_avatar", "room_transfer", "room_verify",
+            }
             for t in (blk.get("transactions") or []):
                 if not isinstance(t, dict):
                     return False
                 ttype = str(t.get("tx_type", "transfer"))
-                if ttype in system_tx_types or ttype in ("validator_unstake", "bns_expire_offer", "validator_slash", "genesis"):
-                    continue
-                snd = _normalize_bct_address(str(t.get("sender", "")))
-                if not snd or snd in vault_senders:
-                    continue
                 amt_u = _to_units(t.get("amount", 0.0))
                 fee_u = _to_units(t.get("fee", 0.0))
                 extra = t.get("extra_data") or {}
+                rec = _normalize_bct_address(str(t.get("receiver", "")))
+                snd = _normalize_bct_address(str(t.get("sender", "")))
+
+                if ttype in system_tx_types or ttype in ("validator_unstake", "bns_expire_offer", "validator_slash", "genesis"):
+                    if rec and rec not in vault_senders and amt_u > 0:
+                        block_received_u[rec] = block_received_u.get(rec, 0) + amt_u
+                    continue
+
+                # bns_accept_offer: seller (sender) receives amt_u - fee_u; escrow/bidder funds it
+                if ttype == "bns_accept_offer":
+                    if snd and snd not in vault_senders and amt_u > fee_u:
+                        block_received_u[snd] = block_received_u.get(snd, 0) + (amt_u - fee_u)
+                    continue
+
+                if not snd or snd in vault_senders:
+                    if rec and rec not in vault_senders and amt_u > 0:
+                        block_received_u[rec] = block_received_u.get(rec, 0) + amt_u
+                    continue
+
                 # Reject unbounded/forged royalty deductions exceeding the transaction amount
                 for r_key in ("royalty_amount", "creator_royalty", "room_owner_royalty"):
                     if r_key in extra and extra[r_key] is not None:
                         r_val_u = _to_units(extra[r_key])
                         if r_val_u < 0 or r_val_u > amt_u:
                             return False
+
+                is_sender_pays_transfer = (ttype == "transfer" and isinstance(extra, dict) and extra.get("fee_mode") == "sender_pays")
                 if ttype == "bns_offer" and extra.get("escrowed"):
                     need_u = amt_u + _to_units(extra.get("offer_fee", 0.05))
-                elif ttype == "transfer":
+                elif is_sender_pays_transfer:
                     need_u = amt_u + fee_u
                 else:
-                    need_u = amt_u + fee_u
+                    # Matches blockchain.py _apply_tx_to_ledger_maps: fee is deducted from amount, not added on top
+                    need_u = amt_u
+
                 cur_bal, cur_nonce, _ = self.local_calc_balance_and_nonce(snd)
-                avail_u = _to_units(cur_bal) - block_spent_u.get(snd, 0)
+                avail_u = _to_units(cur_bal) + block_received_u.get(snd, 0) - block_spent_u.get(snd, 0)
                 if avail_u < need_u:
                     logger.warning(f"[STATE_VERIFY] Rejected block #{b_idx}: insufficient balance for {snd[:10]} (avail={avail_u}, need={need_u})")
                     return False
@@ -3340,6 +3547,13 @@ class LockTraceNode:
                         return False
                 block_spent_u[snd] = block_spent_u.get(snd, 0) + need_u
                 block_nonce_inc[snd] = block_nonce_inc.get(snd, 0) + 1
+                if rec and rec not in vault_senders and amt_u > 0:
+                    if is_sender_pays_transfer:
+                        block_received_u[rec] = block_received_u.get(rec, 0) + amt_u
+                    elif ttype in net_credit_types:
+                        block_received_u[rec] = block_received_u.get(rec, 0) + max(0, amt_u - fee_u)
+                    else:
+                        block_received_u[rec] = block_received_u.get(rec, 0) + amt_u
 
         return True
 
