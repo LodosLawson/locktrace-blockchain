@@ -988,6 +988,47 @@ body.v2-guest-shared .v2-main {
   border: 1px solid var(--v2-border);
 }
 
+/* ── Space Split Topbar (Left Feed Tabs + Right Search & Reels) ── */
+.v2-space-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.v2-space-right-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.v2-reels-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--v2-radius-full);
+  border: 1px solid var(--v2-border);
+  background: var(--v2-surface-low);
+  color: var(--v2-text-secondary);
+  font-family: var(--v2-font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--v2-ease-fast), color var(--v2-ease-fast), border-color var(--v2-ease-fast);
+}
+
+.v2-reels-tab-btn.active {
+  background: var(--v2-primary-container);
+  color: var(--v2-on-primary-container);
+  border-color: transparent;
+}
+
 /* ── TikTok / Instagram Reels Vertical Snap Stream ── */
 .v2-reels-shell {
   position: relative;

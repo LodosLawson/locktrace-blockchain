@@ -909,29 +909,44 @@
           <h1 class="v2-page-title">Space</h1>
           <p class="v2-page-sub">On-chain social stream · 20% creator royalties</p>
         </div>
-        <div class="v2-pills v2-morph-tabs" role="tablist">
-          <button type="button" class="v2-icon-pill" data-sp-tab="for_you" aria-label="For You" title="For You">
-            <span class="material-symbols-outlined">auto_awesome</span>
-            <span class="v2-ip-lbl">For You</span>
-          </button>
-          <button type="button" class="v2-icon-pill" data-sp-tab="latest" aria-label="Latest" title="Latest">
-            <span class="material-symbols-outlined">schedule</span>
-            <span class="v2-ip-lbl">Latest</span>
-          </button>
-          <button type="button" class="v2-icon-pill" data-sp-tab="mine" aria-label="My Posts" title="My Posts">
-            <span class="material-symbols-outlined">person</span>
-            <span class="v2-ip-lbl">My Posts</span>
-          </button>
-          <button type="button" class="v2-icon-pill" data-sp-tab="tags" aria-label="Trending" title="Trending">
-            <span class="material-symbols-outlined">local_fire_department</span>
-            <span class="v2-ip-lbl">Trending</span>
-          </button>
-          <button type="button" class="v2-icon-pill active" data-sp-tab="reels" aria-label="Reels" title="Reels">
-            <span class="material-symbols-outlined">smart_display</span>
-            <span class="v2-ip-lbl">Reels</span>
-          </button>
+        <div class="v2-space-topbar">
+          <div class="v2-pills v2-morph-tabs" role="tablist">
+            <button type="button" class="v2-icon-pill" data-sp-tab="for_you" aria-label="For You" title="For You">
+              <span class="material-symbols-outlined">auto_awesome</span>
+              <span class="v2-ip-lbl">For You</span>
+            </button>
+            <button type="button" class="v2-icon-pill" data-sp-tab="latest" aria-label="Latest" title="Latest">
+              <span class="material-symbols-outlined">schedule</span>
+              <span class="v2-ip-lbl">Latest</span>
+            </button>
+            <button type="button" class="v2-icon-pill" data-sp-tab="mine" aria-label="My Posts" title="My Posts">
+              <span class="material-symbols-outlined">person</span>
+              <span class="v2-ip-lbl">My Posts</span>
+            </button>
+            <button type="button" class="v2-icon-pill" data-sp-tab="tags" aria-label="Trending" title="Trending">
+              <span class="material-symbols-outlined">local_fire_department</span>
+              <span class="v2-ip-lbl">Trending</span>
+            </button>
+          </div>
+          <div class="v2-space-right-tools">
+            <button type="button" class="v2-icon-btn xs" id="v2-space-search-btn" aria-label="Search Space" title="Search Space">
+              <span class="material-symbols-outlined" style="font-size:18px;">search</span>
+            </button>
+            <button type="button" class="v2-reels-tab-btn active" data-sp-tab="reels" aria-label="Reels" title="Reels">
+              <span class="material-symbols-outlined" style="font-size:18px;">smart_display</span>
+              <span>Reels</span>
+            </button>
+          </div>
         </div>
       </div>
+
+      <form class="v2-card compact v2-row" id="v2-space-search-bar" hidden style="gap:8px;">
+        <span class="material-symbols-outlined" style="font-size:18px;color:var(--v2-text-muted);">search</span>
+        <input class="v2-input" id="v2-space-search-input" type="search" placeholder="Search posts, #tags, or @handles…" autocomplete="off" style="flex:1;min-width:0;padding:7px 10px;">
+        <button type="button" class="v2-icon-btn xs" id="v2-space-search-clear" aria-label="Clear Search" title="Clear">
+          <span class="material-symbols-outlined" style="font-size:16px;">close</span>
+        </button>
+      </form>
 
       ${w ? `
         <form class="v2-composer" id="v2-space-compose" hidden>
@@ -971,6 +986,47 @@
 
     const contentEl = container.querySelector('#v2-space-content');
     const filterBar = container.querySelector('#v2-space-filter-bar');
+    let activeTab = 'reels';
+    let searchQuery = '';
+
+    const filterBySearch = (posts) => {
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return posts;
+      return posts.filter((p) => {
+        const hay = [
+          p.content || p.text || '',
+          p.author_bns || '',
+          p.author_name || '',
+          p.author || p.address || ''
+        ].join(' ').toLowerCase();
+        return hay.includes(q);
+      });
+    };
+
+    const reelUniqueBg = (postId, authorAddr) => {
+      const seed = String(postId || '') + '::' + String(authorAddr || '').toLowerCase();
+      let h1 = 2166136261 >>> 0;
+      let h2 = 3735928559 >>> 0;
+      for (let i = 0; i < seed.length; i++) {
+        const c = seed.charCodeAt(i);
+        h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+        h2 = Math.imul(h2 ^ (c + i * 31), 2246822519) >>> 0;
+      }
+      h1 = (h1 ^ (h1 >>> 16)) >>> 0;
+      h2 = (h2 ^ (h2 >>> 15)) >>> 0;
+      const hue1 = h1 % 360;
+      const sat1 = 58 + ((h1 >>> 9) % 24);
+      const lit1 = 44 + ((h1 >>> 15) % 12);
+      const x1 = 12 + ((h1 >>> 20) % 76);
+      const y1 = 8 + ((h1 >>> 26) % 34);
+      const hue2 = (hue1 + 52 + (h2 % 210)) % 360;
+      const sat2 = 52 + ((h2 >>> 8) % 24);
+      const lit2 = 38 + ((h2 >>> 14) % 12);
+      const x2 = 12 + ((h2 >>> 19) % 76);
+      const y2 = 58 + ((h2 >>> 25) % 34);
+      const angle = 140 + ((h1 ^ h2) % 70);
+      return `radial-gradient(125% 92% at ${x1}% ${y1}%, hsla(${hue1}, ${sat1}%, ${lit1}%, 0.30), transparent 58%), radial-gradient(110% 85% at ${x2}% ${y2}%, hsla(${hue2}, ${sat2}%, ${lit2}%, 0.22), transparent 62%), linear-gradient(${angle}deg, hsl(${hue1}, 24%, 9%) 0%, hsl(${hue2}, 20%, 5%) 100%)`;
+    };
 
     const loadFeed = async (tagFilter = '') => {
       contentEl.innerHTML = V2.skeletonRows(4);
@@ -992,6 +1048,7 @@
         if (currentSort === 'mine' && w) {
           posts = posts.filter((p) => String(p.author || p.address || '').toLowerCase() === w.address.toLowerCase());
         }
+        posts = filterBySearch(posts);
         if (!posts.length) {
           contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts found</div></div>`;
           return;
@@ -1182,10 +1239,10 @@
     const loadReels = async () => {
       contentEl.innerHTML = V2.skeletonRows(2);
       try {
-        const res = await V2.apiGet('/api/v1/space/feed?sort=for_you&limit=30', { force: true, ttl: 0 });
-        const posts = V2.unwrapList(res, 'posts');
+        const res = await V2.apiGet('/api/v1/space/feed?sort=for_you&limit=35', { force: true, ttl: 0 });
+        const posts = filterBySearch(V2.unwrapList(res, 'posts'));
         if (!posts.length) {
-          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">smart_display</span><div class="v2-empty-title">No reels yet</div><div class="v2-empty-desc">Publish a post on Space to start the vertical Reels stream.</div></div>`;
+          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">smart_display</span><div class="v2-empty-title">${searchQuery ? 'No matching reels' : 'No reels yet'}</div><div class="v2-empty-desc">${searchQuery ? 'Try another keyword or clear search.' : 'Publish a post on Space to start the vertical Reels stream.'}</div></div>`;
           return;
         }
         const total = posts.length;
@@ -1213,9 +1270,9 @@
                   (V2.state.likedIds && V2.state.likedIds.has('post:' + pid))
                   || (w && V2.hasAddress && V2.hasAddress(p.likes, w.address))
                 );
-                const tone = idx % 6;
+                const uniqueBg = reelUniqueBg(pid, authorAddr);
                 return `
-                  <article class="v2-reel-slide v2-reel-tone-${tone}" data-reel-idx="${idx}" data-reel-post="${V2.esc(pid)}">
+                  <article class="v2-reel-slide" data-reel-idx="${idx}" data-reel-post="${V2.esc(pid)}" style="background:${uniqueBg};">
                     <div class="v2-reel-top">
                       <span class="v2-reel-pill mono">${idx + 1} / ${total}</span>
                       <div class="v2-row" style="gap:6px;">
@@ -1360,15 +1417,59 @@
     };
 
     const composeBox = container.querySelector('#v2-space-compose');
+    const searchBtn = container.querySelector('#v2-space-search-btn');
+    const searchBar = container.querySelector('#v2-space-search-bar');
+    const searchInput = container.querySelector('#v2-space-search-input');
+    const searchClear = container.querySelector('#v2-space-search-clear');
+
+    const runActiveTab = () => {
+      if (activeTab === 'reels') loadReels();
+      else if (activeTab === 'for_you' || activeTab === 'latest' || activeTab === 'mine') loadFeed();
+      else if (activeTab === 'tags') loadTags();
+      else loadNotifs();
+    };
+
+    if (searchBtn && searchBar && searchInput) {
+      searchBtn.addEventListener('click', () => {
+        searchBar.hidden = !searchBar.hidden;
+        searchBtn.classList.toggle('active', !searchBar.hidden);
+        if (!searchBar.hidden) searchInput.focus();
+        else if (searchQuery) {
+          searchQuery = '';
+          searchInput.value = '';
+          runActiveTab();
+        }
+      });
+      let searchTimer = null;
+      searchInput.addEventListener('input', () => {
+        searchQuery = searchInput.value;
+        if (searchTimer) clearTimeout(searchTimer);
+        searchTimer = setTimeout(runActiveTab, 220);
+      });
+      searchBar.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        searchQuery = searchInput.value;
+        runActiveTab();
+      });
+      if (searchClear) {
+        searchClear.addEventListener('click', () => {
+          searchQuery = '';
+          searchInput.value = '';
+          searchBar.hidden = true;
+          searchBtn.classList.remove('active');
+          runActiveTab();
+        });
+      }
+    }
+
     container.querySelectorAll('[data-sp-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         container.querySelectorAll('[data-sp-tab]').forEach((b) => b.classList.toggle('active', b === btn));
         const t = btn.getAttribute('data-sp-tab');
+        activeTab = t;
         if (composeBox) composeBox.hidden = (t === 'reels');
-        if (t === 'reels') loadReels();
-        else if (t === 'for_you' || t === 'latest' || t === 'mine') { currentSort = t; loadFeed(); }
-        else if (t === 'tags') loadTags();
-        else loadNotifs();
+        if (t === 'for_you' || t === 'latest' || t === 'mine') currentSort = t;
+        runActiveTab();
       });
     });
 
