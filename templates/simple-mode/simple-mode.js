@@ -2669,6 +2669,23 @@
           </div>
         </div>
 
+        <!-- Recommended UI v2 Banner -->
+        <a href="/uiv2/" class="mb-3 p-3 rounded-2xl bg-primary/10 border border-primary/30 flex items-center justify-between gap-2.5 no-underline">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-8 h-8 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined notranslate text-[18px]" translate="no">auto_awesome</span>
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-bold text-on-surface">LockTrace UI v2</span>
+                <span class="px-1.5 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[9px] font-bold">RECOMMENDED</span>
+              </div>
+              <div class="text-[11px] text-on-surface-variant truncate">New clean Web &amp; PWA interface</div>
+            </div>
+          </div>
+          <span class="material-symbols-outlined notranslate text-primary text-[18px] shrink-0" translate="no">arrow_forward</span>
+        </a>
+
         <!-- Interactive Tag Preview Badge -->
         <div class="flex items-center justify-center mb-4">
           <div class="inline-flex items-center gap-2 py-1.5 px-3.5 rounded-full bg-surface-container-low text-on-surface-variant text-xs border border-outline-variant/15 shadow-sm">
@@ -7343,15 +7360,31 @@
 
           <!-- Experience Choice Cards -->
           <div class="flex flex-col gap-3">
-            <button type="button" data-lt-click="sm_click_acfa113f30"
-              class="w-full text-left p-4 rounded-3xl bg-primary/12 hover:bg-primary/18 border border-primary/40 shadow-lg active:scale-[0.98] transition-all cursor-pointer flex items-start gap-3.5">
+            <a href="/uiv2/"
+              class="w-full text-left p-4 rounded-3xl bg-primary/18 hover:bg-primary/24 border-2 border-primary/60 shadow-xl active:scale-[0.98] transition-all cursor-pointer flex items-start gap-3.5 no-underline">
               <div class="w-12 h-12 rounded-2xl bg-primary text-on-primary flex items-center justify-center shrink-0 shadow-md">
+                <span class="material-symbols-outlined notranslate text-[24px]" translate="no">rocket_launch</span>
+              </div>
+              <div class="flex flex-col flex-1 min-w-0">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-sm font-bold text-on-surface">New Design: UI v2</span>
+                  <span class="px-2 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[10px] font-bold shrink-0">Recommended</span>
+                </div>
+                <p class="text-xs text-on-surface-variant mt-1 leading-relaxed">
+                  Clean, ultra-fast Web &amp; PWA experience with Wallet, Space, Rooms, Bridge, BNS &amp; Explorer.
+                </p>
+              </div>
+            </a>
+
+            <button type="button" data-lt-click="sm_click_acfa113f30"
+              class="w-full text-left p-4 rounded-3xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/25 shadow-md active:scale-[0.98] transition-all cursor-pointer flex items-start gap-3.5">
+              <div class="w-12 h-12 rounded-2xl bg-surface-container-highest text-primary flex items-center justify-center shrink-0 border border-outline-variant/20">
                 <span class="material-symbols-outlined notranslate text-[24px]" translate="no">auto_awesome</span>
               </div>
               <div class="flex flex-col flex-1 min-w-0">
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-sm font-bold text-on-surface">${t.simpleTitle}</span>
-                  <span class="px-2 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[10px] font-bold shrink-0">${t.simpleBadge}</span>
+                  <span class="px-2 py-0.5 rounded-full bg-surface-container-highest text-on-surface-variant font-mono text-[10px] font-bold shrink-0">${t.simpleBadge}</span>
                 </div>
                 <p class="text-xs text-on-surface-variant mt-1 leading-relaxed">
                   ${t.simpleDesc}

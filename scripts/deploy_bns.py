@@ -3,14 +3,33 @@ import subprocess
 import sys
 import json
 
+WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WORKSPACE_KEY = os.path.join(WORKSPACE_DIR, ".keys", "vps.key")
+WORKSPACE_KNOWN_HOSTS = os.path.join(WORKSPACE_DIR, ".keys", "known_hosts")
 DEFAULT_KEY = os.path.join(os.path.expanduser("~"), "Downloads", "ssh-key-2026-11-02.key")
-SSH_KEY = os.environ.get("LOCKTRACE_SSH_KEY", DEFAULT_KEY if os.path.exists(DEFAULT_KEY) else "deploy/id_rsa")
+if os.path.exists(WORKSPACE_KEY):
+    SSH_KEY = os.environ.get("LOCKTRACE_SSH_KEY", WORKSPACE_KEY)
+elif os.path.exists(DEFAULT_KEY):
+    SSH_KEY = os.environ.get("LOCKTRACE_SSH_KEY", DEFAULT_KEY)
+else:
+    SSH_KEY = os.environ.get("LOCKTRACE_SSH_KEY", "deploy/id_rsa")
 VPS_HOST = os.environ.get("LOCKTRACE_SSH_HOST", "ubuntu@129.151.205.219")
+
+
+def _ssh_host_opts():
+    opts = ["-o", "StrictHostKeyChecking=yes"]
+    kh_file = os.environ.get("LOCKTRACE_KNOWN_HOSTS", "").strip()
+    if kh_file and os.path.exists(kh_file):
+        opts.extend(["-o", f"UserKnownHostsFile={kh_file}"])
+    elif os.path.exists(WORKSPACE_KNOWN_HOSTS):
+        opts.extend(["-o", f"UserKnownHostsFile={WORKSPACE_KNOWN_HOSTS}"])
+    return opts
+
 
 def run_ssh(cmd):
     full_cmd = [
         "ssh", "-i", SSH_KEY,
-        "-o", "StrictHostKeyChecking=accept-new",
+        *_ssh_host_opts(),
         "-o", "BatchMode=yes",
         "-o", "ConnectTimeout=15",
         VPS_HOST, cmd
@@ -25,7 +44,7 @@ def run_ssh(cmd):
 def run_scp(local_path, remote_path):
     full_cmd = [
         "scp", "-i", SSH_KEY,
-        "-o", "StrictHostKeyChecking=accept-new",
+        *_ssh_host_opts(),
         "-o", "BatchMode=yes",
         "-o", "ConnectTimeout=15",
         local_path, f"{VPS_HOST}:{remote_path}"
@@ -40,7 +59,7 @@ def run_scp(local_path, remote_path):
 def run_download(remote_path, local_path):
     full_cmd = [
         "scp", "-i", SSH_KEY,
-        "-o", "StrictHostKeyChecking=accept-new",
+        *_ssh_host_opts(),
         "-o", "BatchMode=yes",
         "-o", "ConnectTimeout=15",
         f"{VPS_HOST}:{remote_path}", local_path

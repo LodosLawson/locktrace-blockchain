@@ -246,20 +246,27 @@ class TestV232BnsEscrowAndDeterministicConsensus(unittest.TestCase):
         self.bc.mine_pending_block(TREASURY_ADDRESS)
         self.assertAlmostEqual(self.bc.get_validator_stake(self.val1.address), 1000.0, places=6)
 
-        # Build two conflicting signed attestations at height 1
+        # Build signed attestations at height 1 (canonical block hash vs forged fork hashes)
         b_idx = 1
+        canon_hash = self.bc.chain[b_idx].hash
         ts_str = str(round(time.time(), 3))
-        ha = "a" * 64
-        hb = "b" * 64
-        ev_a = {"node_id": "val1-node", "block_hash": ha, "timestamp": ts_str, "signature": self.val1.sign(f"ATTEST:val1-node:{b_idx}:{ha}:{ts_str}")}
-        ev_b = {"node_id": "val1-node", "block_hash": hb, "timestamp": ts_str, "signature": self.val1.sign(f"ATTEST:val1-node:{b_idx}:{hb}:{ts_str}")}
+        fake_a = "a" * 64
+        fake_b = "b" * 64
+        ev_canon = {"node_id": "val1-node", "block_hash": canon_hash, "timestamp": ts_str, "signature": self.val1.sign(f"ATTEST:val1-node:{b_idx}:{canon_hash}:{ts_str}")}
+        ev_fake_a = {"node_id": "val1-node", "block_hash": fake_a, "timestamp": ts_str, "signature": self.val1.sign(f"ATTEST:val1-node:{b_idx}:{fake_a}:{ts_str}")}
+        ev_fake_b = {"node_id": "val1-node", "block_hash": fake_b, "timestamp": ts_str, "signature": self.val1.sign(f"ATTEST:val1-node:{b_idx}:{fake_b}:{ts_str}")}
 
         # Forged evidence (same hash) MUST be rejected
-        ok_bad, _, _ = self.bc.submit_slash_evidence(self.val1.address, self.val1.get_public_key_hex(), b_idx, ev_a, ev_a)
+        ok_bad, _, _ = self.bc.submit_slash_evidence(self.val1.address, self.val1.get_public_key_hex(), b_idx, ev_canon, ev_canon)
         self.assertFalse(ok_bad)
 
-        # Valid dual-signature proof MUST succeed, confiscate 1000 BCT to Treasury, and record val1 in _confirmed_slashed_validators
-        ok_sl, msg_sl, res_sl = self.bc.submit_slash_evidence(self.val1.address, self.val1.get_public_key_hex(), b_idx, ev_a, ev_b)
+        # Two off-chain fake hashes (neither equal to canonical block hash) MUST be rejected
+        ok_fake, msg_fake, _ = self.bc.submit_slash_evidence(self.val1.address, self.val1.get_public_key_hex(), b_idx, ev_fake_a, ev_fake_b)
+        self.assertFalse(ok_fake)
+        self.assertIn("canonical block hash", msg_fake.lower())
+
+        # Valid dual-signature proof (canonical_hash, fake_fork_hash) MUST succeed, confiscate 1000 BCT to Treasury, and record val1 in _confirmed_slashed_validators
+        ok_sl, msg_sl, res_sl = self.bc.submit_slash_evidence(self.val1.address, self.val1.get_public_key_hex(), b_idx, ev_canon, ev_fake_b)
         self.assertTrue(ok_sl, msg_sl)
         self.assertAlmostEqual(res_sl["slashed_amount"], 1000.0, places=6)
         self.bc.mine_pending_block(TREASURY_ADDRESS)

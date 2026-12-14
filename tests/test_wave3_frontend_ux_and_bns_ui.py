@@ -52,7 +52,7 @@ class TestWave3FrontendUxAndBnsUi(unittest.TestCase):
     def test_v236_full_version_parity(self):
         from config import Config
         ver = Config.PROTOCOL_VERSION
-        self.assertEqual(ver, "2.36.0")
+        self.assertEqual(ver, "2.36.1")
 
         pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
         self.assertEqual(pkg["version"], ver)
@@ -67,7 +67,8 @@ class TestWave3FrontendUxAndBnsUi(unittest.TestCase):
         self.assertIn(f'm.add("__version__", "{ver}")?;', librs)
 
         sw = (ROOT / "frontend" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("locktrace-pwa-v134", sw)
+        self.assertIn("locktrace-pwa-v137", sw)
+        self.assertIn("url.pathname.startsWith('/uiv2/')", sw)
 
         for doc in ("README.md", "docs/WHITEPAPER.md", "frontend/docs/WHITEPAPER.md", "docs/LOCKTRACE_NOTION_WORKSPACE.md"):
             txt = (ROOT / doc).read_text(encoding="utf-8")

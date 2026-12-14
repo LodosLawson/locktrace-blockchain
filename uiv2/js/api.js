@@ -434,15 +434,117 @@
     throw new Error('Human verification timed out.');
   };
 
+  function _isV4Envelope(env) {
+    return typeof env === 'string' && env.startsWith('v4:');
+  }
+
+  function _extractMnemonicFromSecrets(sec) {
+    if (!sec) return '';
+    return String(sec.mnemonic || sec.m || '').trim();
+  }
+
   function _extractPrivFromSecrets(sec) {
     if (!sec) return '';
-    const p = String(sec.private_key || '').trim().replace(/^0x/i, '').toLowerCase();
+    const p = String(sec.private_key || sec.k || '').trim().replace(/^0x/i, '').toLowerCase();
     if (/^[0-9a-f]{64}$/.test(p)) return p;
-    if (sec.mnemonic) {
-      try { return V2.deriveWalletFromMnemonic(sec.mnemonic).private_key; } catch (_e) {}
+    const mn = _extractMnemonicFromSecrets(sec);
+    if (mn) {
+      try { return V2.deriveWalletFromMnemonic(mn).private_key; } catch (_e) {}
     }
     return '';
   }
+
+  const _pendingLegacyEnvelopes = new Map();
+
+  function _sanitizeWalletForStorage(w) {
+    const rawEnv = w && w.deviceEncryptedEnvelope;
+    return {
+      address: w.address,
+      public_key: w.public_key || '',
+      deviceEncryptedEnvelope: _isV4Envelope(rawEnv) ? rawEnv : '',
+      vaultBundle: w.vaultBundle || null,
+      vaultEncrypted: Boolean(w.vaultEncrypted),
+      label: w.label || '',
+      primary_bns: w.primary_bns || ''
+    };
+  }
+
+  function _cleanupLegacyDeviceEntropyIfMigrated() {
+    try {
+      const legacyKeys = [PRO_ACTIVE_KEY, 'locktrace_wallet_v1', 'bct_wallet'];
+      for (const k of legacyKeys) {
+        const raw = localStorage.getItem(k);
+        if (!raw) continue;
+        const p = JSON.parse(raw);
+        if (p && !p.vaultEncrypted && p.deviceEncryptedEnvelope && !_isV4Envelope(p.deviceEncryptedEnvelope)) {
+          return;
+        }
+      }
+      const listKeys = [PRO_VAULT_KEY, 'locktrace_wallets_vault_v1', V2_WALLETS_KEY];
+      for (const k of listKeys) {
+        const raw = localStorage.getItem(k);
+        if (!raw) continue;
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) {
+          for (const w of arr) {
+            if (w && !w.vaultEncrypted && w.deviceEncryptedEnvelope && !_isV4Envelope(w.deviceEncryptedEnvelope)) {
+              return;
+            }
+          }
+        }
+      }
+      localStorage.removeItem('locktrace_device_entropy');
+    } catch (_e) { /* ignore */ }
+  }
+
+  V2.upgradeLegacyWalletsToV4 = async function upgradeLegacyWalletsToV4() {
+    if (!_pendingLegacyEnvelopes.size) {
+      _cleanupLegacyDeviceEntropyIfMigrated();
+      return;
+    }
+    const devKey = await V2.getOrCreateDeviceKey();
+    if (!devKey) {
+      // Refuse legacy XOR fallback when WebCrypto AES-GCM / IndexedDB is unavailable
+      _pendingLegacyEnvelopes.clear();
+      return;
+    }
+    let upgradedAny = false;
+    for (const [addr, legacyEnv] of Array.from(_pendingLegacyEnvelopes.entries())) {
+      try {
+        const sec = await V2.unlockLegacyDeviceEnvelope(legacyEnv);
+        const priv = _extractPrivFromSecrets(sec);
+        const mn = _extractMnemonicFromSecrets(sec);
+        if (!priv && !mn) {
+          _pendingLegacyEnvelopes.delete(addr);
+          continue;
+        }
+        if (priv && global.ethers && global.ethers.SigningKey) {
+          const derived = V2.deriveWalletFromPrivateKey(priv);
+          if (derived.address.toLowerCase() !== addr.toLowerCase()) {
+            _pendingLegacyEnvelopes.delete(addr);
+            continue;
+          }
+        }
+        const envV4 = await V2.encryptDeviceEnvelopeV4({ private_key: priv, mnemonic: mn });
+        if (envV4 && _isV4Envelope(envV4)) {
+          const target = V2.state.wallets.find((x) => x.address === addr);
+          if (target && !target.vaultEncrypted) {
+            target.deviceEncryptedEnvelope = envV4;
+            upgradedAny = true;
+          }
+          _pendingLegacyEnvelopes.delete(addr);
+        }
+      } catch (_e) {
+        _pendingLegacyEnvelopes.delete(addr);
+      }
+    }
+    if (upgradedAny) {
+      try {
+        localStorage.setItem(V2_WALLETS_KEY, JSON.stringify(V2.state.wallets.map(_sanitizeWalletForStorage)));
+      } catch (_e) { /* ignore */ }
+    }
+    _cleanupLegacyDeviceEntropyIfMigrated();
+  };
 
   V2.resolvePrivateKey = async function resolvePrivateKey(w) {
     if (!w || !w.address) return '';
@@ -454,36 +556,50 @@
       return cached.private_key.toLowerCase();
     }
 
-    // 2. Direct in-memory key
+    // 2. Direct in-memory key (never persisted in plaintext; upgrade to AES-GCM v4)
     let priv = _extractPrivFromSecrets(w);
     if (priv) {
-      _sessionSecrets.set(normAddr, { private_key: priv, mnemonic: w.mnemonic || '', unlockedAt: Date.now() });
+      const mn = _extractMnemonicFromSecrets(w);
+      _sessionSecrets.set(normAddr, { private_key: priv, mnemonic: mn, unlockedAt: Date.now() });
+      w.private_key = '';
+      w.mnemonic = '';
       return priv;
     }
 
-    // 3. Device AES-GCM v4 envelope
-    if (w.deviceEncryptedEnvelope && w.deviceEncryptedEnvelope.startsWith('v4:') && !w.vaultEncrypted) {
+    // 3. Device AES-GCM v4 envelope (WebCrypto non-extractable key in IndexedDB)
+    if (_isV4Envelope(w.deviceEncryptedEnvelope) && !w.vaultEncrypted) {
       try {
         const sec = await V2.unlockDeviceEnvelopeV4(w.deviceEncryptedEnvelope);
         priv = _extractPrivFromSecrets(sec);
         if (priv) {
-          _sessionSecrets.set(normAddr, { private_key: priv, mnemonic: (sec && sec.mnemonic) || '', unlockedAt: Date.now() });
+          _sessionSecrets.set(normAddr, { private_key: priv, mnemonic: _extractMnemonicFromSecrets(sec), unlockedAt: Date.now() });
           return priv;
         }
       } catch (_e) { /* fallthrough */ }
     }
 
-    // 4. Legacy v3 / v2 device envelope (auto-migrates to v4)
-    if (w.deviceEncryptedEnvelope && !w.deviceEncryptedEnvelope.startsWith('v4:') && !w.vaultEncrypted) {
+    // 4. Legacy v3 / v2 XOR device envelope: require immediate upgrade to AES-GCM v4 (never write XOR back)
+    const legacyEnv = _pendingLegacyEnvelopes.get(normAddr)
+      || (w.deviceEncryptedEnvelope && !_isV4Envelope(w.deviceEncryptedEnvelope) ? w.deviceEncryptedEnvelope : '');
+    if (legacyEnv && !w.vaultEncrypted) {
       try {
-        const sec = await V2.unlockLegacyDeviceEnvelope(w.deviceEncryptedEnvelope);
+        const sec = await V2.unlockLegacyDeviceEnvelope(legacyEnv);
         priv = _extractPrivFromSecrets(sec);
+        const mn = _extractMnemonicFromSecrets(sec);
+        _pendingLegacyEnvelopes.delete(normAddr);
         if (priv) {
-          _sessionSecrets.set(normAddr, { private_key: priv, mnemonic: (sec && sec.mnemonic) || '', unlockedAt: Date.now() });
-          V2.saveWallet({ ...w, private_key: priv, mnemonic: (sec && sec.mnemonic) || '' }, true);
+          const envV4 = await V2.encryptDeviceEnvelopeV4({ private_key: priv, mnemonic: mn });
+          if (!_isV4Envelope(envV4)) {
+            throw new Error('WebCrypto AES-GCM vault encryption is required (HTTPS context).');
+          }
+          _sessionSecrets.set(normAddr, { private_key: priv, mnemonic: mn, unlockedAt: Date.now() });
+          V2.saveWallet({ ...w, deviceEncryptedEnvelope: envV4, private_key: priv, mnemonic: mn }, true);
+          _cleanupLegacyDeviceEntropyIfMigrated();
           return priv;
         }
-      } catch (_e) { /* fallthrough */ }
+      } catch (_e) {
+        _pendingLegacyEnvelopes.delete(normAddr);
+      }
     }
 
     // 5. PIN-Protected Vault (Pro Mode PBKDF2-600k + AES-256-GCM)
@@ -491,12 +607,12 @@
       const sec = await V2.promptVaultPinUnlock(w);
       priv = _extractPrivFromSecrets(sec);
       if (priv) {
-        _sessionSecrets.set(normAddr, { private_key: priv, mnemonic: (sec && sec.mnemonic) || '', unlockedAt: Date.now() });
+        _sessionSecrets.set(normAddr, { private_key: priv, mnemonic: _extractMnemonicFromSecrets(sec), unlockedAt: Date.now() });
         return priv;
       }
     }
 
-    // 6. Interactive One-Time Key Unlock Modal (watch-only / unsynced device)
+    // 6. Interactive One-Time Key Unlock Modal (watch-only / unsynced device; requires AES-GCM)
     if (typeof V2.promptKeyUnlock === 'function') {
       const derived = await V2.promptKeyUnlock(w);
       if (derived && derived.private_key) {
@@ -566,12 +682,20 @@
       const addr = V2.normalizeAddr(w.address);
       if (!addr) return;
       const existing = map.get(addr) || {};
+      const rawEnv = w.deviceEncryptedEnvelope || '';
+      const validV4 = _isV4Envelope(rawEnv) ? rawEnv : (_isV4Envelope(existing.deviceEncryptedEnvelope) ? existing.deviceEncryptedEnvelope : '');
+      if (rawEnv && !_isV4Envelope(rawEnv) && !w.vaultEncrypted) {
+        _pendingLegacyEnvelopes.set(addr, rawEnv);
+      }
+      const rawPriv = String(w.private_key || '').trim().replace(/^0x/i, '').toLowerCase();
+      const rawMn = String(w.mnemonic || '').trim();
+      if (/^[0-9a-f]{64}$/.test(rawPriv)) {
+        _sessionSecrets.set(addr, { private_key: rawPriv, mnemonic: rawMn, unlockedAt: Date.now() });
+      }
       map.set(addr, {
         address: addr,
         public_key: w.public_key || existing.public_key || '',
-        private_key: w.private_key || existing.private_key || '',
-        mnemonic: w.mnemonic || existing.mnemonic || '',
-        deviceEncryptedEnvelope: w.deviceEncryptedEnvelope || existing.deviceEncryptedEnvelope || '',
+        deviceEncryptedEnvelope: validV4,
         vaultBundle: w.vaultBundle || existing.vaultBundle || null,
         label: w.label || w.name || existing.label || '',
         primary_bns: w.primary_bns || existing.primary_bns || '',
@@ -606,6 +730,27 @@
       V2.state.wallets.find((w) => w.address === proActiveAddr) ||
       V2.state.wallets[0] ||
       null;
+
+    // Immediately upgrade any legacy v3/v2 XOR or plaintext session keys to AES-GCM v4
+    if (_pendingLegacyEnvelopes.size > 0 || _sessionSecrets.size > 0) {
+      Promise.resolve().then(async () => {
+        await V2.upgradeLegacyWalletsToV4();
+        for (const w of V2.state.wallets) {
+          if (!w.vaultEncrypted && !_isV4Envelope(w.deviceEncryptedEnvelope)) {
+            const sec = _sessionSecrets.get(w.address);
+            if (sec && (sec.private_key || sec.mnemonic)) {
+              const envV4 = await V2.encryptDeviceEnvelopeV4({ private_key: sec.private_key, mnemonic: sec.mnemonic });
+              if (_isV4Envelope(envV4)) {
+                w.deviceEncryptedEnvelope = envV4;
+                try {
+                  localStorage.setItem(V2_WALLETS_KEY, JSON.stringify(V2.state.wallets.map(_sanitizeWalletForStorage)));
+                } catch (_e) { /* ignore */ }
+              }
+            }
+          }
+        }
+      }).catch(() => {});
+    }
   };
 
   V2.saveWallet = function saveWallet(walletObj, makeActive = true) {
@@ -616,9 +761,10 @@
     if (/^[0-9a-f]{64}$/.test(priv)) {
       _sessionSecrets.set(addr, { private_key: priv, mnemonic: mn, unlockedAt: Date.now() });
     }
+    _pendingLegacyEnvelopes.delete(addr);
 
     const list = V2.state.wallets.filter((w) => w.address !== addr);
-    const entry = {
+    const entry = _sanitizeWalletForStorage({
       address: addr,
       public_key: walletObj.public_key || '',
       deviceEncryptedEnvelope: walletObj.deviceEncryptedEnvelope || '',
@@ -626,21 +772,13 @@
       vaultEncrypted: Boolean(walletObj.vaultEncrypted),
       label: walletObj.label || '',
       primary_bns: walletObj.primary_bns || ''
-    };
+    });
     list.unshift(entry);
     V2.state.wallets = list;
 
     const persistSafe = () => {
       try {
-        const sanitized = V2.state.wallets.map((w) => ({
-          address: w.address,
-          public_key: w.public_key || '',
-          deviceEncryptedEnvelope: w.deviceEncryptedEnvelope || '',
-          vaultBundle: w.vaultBundle || null,
-          vaultEncrypted: Boolean(w.vaultEncrypted),
-          label: w.label || '',
-          primary_bns: w.primary_bns || ''
-        }));
+        const sanitized = V2.state.wallets.map(_sanitizeWalletForStorage);
         localStorage.setItem(V2_WALLETS_KEY, JSON.stringify(sanitized));
         if (makeActive) {
           V2.state.wallet = entry;
@@ -652,7 +790,7 @@
     persistSafe();
     if (!entry.vaultEncrypted && (/^[0-9a-f]{64}$/.test(priv) || mn)) {
       V2.encryptDeviceEnvelopeV4({ private_key: priv, mnemonic: mn }).then((env) => {
-        if (env) {
+        if (_isV4Envelope(env)) {
           entry.deviceEncryptedEnvelope = env;
           persistSafe();
         }
@@ -674,12 +812,13 @@
   V2.removeWallet = function removeWallet(address) {
     const norm = V2.normalizeAddr(address);
     _sessionSecrets.delete(norm);
+    _pendingLegacyEnvelopes.delete(norm);
     V2.state.wallets = V2.state.wallets.filter((w) => w.address !== norm);
     if (V2.state.wallet && V2.state.wallet.address === norm) {
       V2.state.wallet = V2.state.wallets[0] || null;
     }
     try {
-      localStorage.setItem(V2_WALLETS_KEY, JSON.stringify(V2.state.wallets));
+      localStorage.setItem(V2_WALLETS_KEY, JSON.stringify(V2.state.wallets.map(_sanitizeWalletForStorage)));
       if (V2.state.wallet) localStorage.setItem(V2_ACTIVE_KEY, V2.state.wallet.address);
       else localStorage.removeItem(V2_ACTIVE_KEY);
     } catch (_e) { /* ignore */ }

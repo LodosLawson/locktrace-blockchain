@@ -587,6 +587,7 @@ class Blockchain:
         self._confirmed_stake_timestamps: Dict[str, float] = {}
         self._confirmed_slashed_validators: set = set()
         self._attestation_proofs: Dict[Tuple[str, int], dict] = {}
+        self._last_attestation_timestamps: Dict[str, float] = {}
         self._confirmed_blocks_mined_map: Dict[str, int] = {}
         self._confirmed_rewards_earned_map: Dict[str, int] = {}
         self._confirmed_bridge_unlock_keys: set = set()
@@ -724,12 +725,26 @@ class Blockchain:
             "room_topic", "room_reply", "room_upvote"
         }
 
-        amt_u = _to_units(tx.amount)
-        fee_u = _to_units(tx.fee)
+        try:
+            raw_amt_f = float(tx.amount)
+            raw_fee_f = float(tx.fee)
+        except (TypeError, ValueError):
+            raw_amt_f, raw_fee_f = 0.0, 0.0
+        amt_u = max(0, _to_units(raw_amt_f)) if math.isfinite(raw_amt_f) and raw_amt_f > 0 else 0
+        fee_u = max(0, _to_units(raw_fee_f)) if math.isfinite(raw_fee_f) and raw_fee_f > 0 else 0
         rec = normalize_bct_address(tx.receiver)
         snd = normalize_bct_address(tx.sender)
         ttype = tx.tx_type
         extra = tx.extra_data
+
+        def _safe_nonneg_units(val) -> int:
+            try:
+                fv = float(val)
+            except (TypeError, ValueError):
+                return 0
+            if not math.isfinite(fv) or fv <= 0:
+                return 0
+            return max(0, _to_units(fv))
 
         def _apply_escrow_refunds(refunds_list):
             if not isinstance(refunds_list, list):
@@ -737,7 +752,7 @@ class Blockchain:
             for r_item in refunds_list:
                 if not isinstance(r_item, dict):
                     continue
-                r_u = _to_units(r_item.get("amount", 0.0))
+                r_u = _safe_nonneg_units(r_item.get("amount", 0.0))
                 if r_u <= 0:
                     continue
                 r_bidder = normalize_bct_address(r_item.get("bidder", ""))
@@ -750,7 +765,7 @@ class Blockchain:
                 units_map[eff_r] = units_map.get(eff_r, 0) + r_u
 
         if ttype == "bns_offer" and isinstance(extra, dict) and extra.get("escrowed"):
-            offer_cost_u = _to_units(extra.get("offer_fee", getattr(Config, "BNS_OFFER_FEE", 0.05)))
+            offer_cost_u = _safe_nonneg_units(extra.get("offer_fee", getattr(Config, "BNS_OFFER_FEE", 0.05)))
             if snd:
                 sender_nonces[snd] = sender_nonces.get(snd, 0) + 1
                 tx_counts[snd] = tx_counts.get(snd, 0) + 1
@@ -808,6 +823,21 @@ class Blockchain:
             ttype == "transfer" and isinstance(extra, dict) and extra.get("fee_mode") == "sender_pays"
         )
 
+        # Enforce atomic-unit conservation across fees, treasury cuts, and royalty cuts
+        social_rem_u = amt_u
+        if ttype in social_treasury_types:
+            eff_fee_u = min(fee_u, social_rem_u)
+            social_rem_u -= eff_fee_u
+            raw_t_cut = _safe_nonneg_units(extra.get("treasury_cut", 0.0)) if isinstance(extra, dict) else 0
+            eff_t_cut = min(raw_t_cut, social_rem_u)
+            social_rem_u -= eff_t_cut
+        elif is_sender_pays_transfer or ttype not in (net_credit_types | {"bns_transfer", "bns_accept_offer"}):
+            eff_fee_u = fee_u
+            eff_t_cut = 0
+        else:
+            eff_fee_u = min(fee_u, amt_u)
+            eff_t_cut = 0
+
         if rec:
             tx_counts[rec] = tx_counts.get(rec, 0) + 1
             if ttype == "reward":
@@ -815,18 +845,17 @@ class Blockchain:
             if is_sender_pays_transfer:
                 units_map[rec] = units_map.get(rec, 0) + amt_u
             elif ttype in net_credit_types:
-                units_map[rec] = units_map.get(rec, 0) + (amt_u - fee_u)
+                units_map[rec] = units_map.get(rec, 0) + (amt_u - eff_fee_u)
             elif ttype == "bns_transfer":
                 if rec == TREASURY_ADDRESS:
-                    units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + (amt_u - fee_u)
+                    units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + (amt_u - eff_fee_u)
             elif ttype in social_treasury_types:
-                t_cut = _to_units(extra.get("treasury_cut", 0.0) if extra else 0.0)
-                units_map[rec] = units_map.get(rec, 0) + t_cut
+                units_map[rec] = units_map.get(rec, 0) + eff_t_cut
             else:
                 units_map[rec] = units_map.get(rec, 0) + amt_u
 
         if ttype == "bns_transfer" and rec != TREASURY_ADDRESS:
-            units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + (amt_u - fee_u)
+            units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + (amt_u - eff_fee_u)
 
         if snd:
             if ttype == "validator_unstake" and rec and tx.signature and not tx.signature.startswith("UNSTAKE_RELEASE_"):
@@ -835,13 +864,17 @@ class Blockchain:
                 sender_nonces[snd] = sender_nonces.get(snd, 0) + 1
             tx_counts[snd] = tx_counts.get(snd, 0) + 1
             if is_sender_pays_transfer:
-                units_map[snd] = units_map.get(snd, 0) - (amt_u + fee_u)
+                units_map[snd] = units_map.get(snd, 0) - (amt_u + eff_fee_u)
             else:
                 units_map[snd] = units_map.get(snd, 0) - amt_u
 
         if extra:
             def _credit_royalty(target_addr: str, cut_val):
-                cut_u = _to_units(cut_val)
+                nonlocal social_rem_u
+                cut_u = _safe_nonneg_units(cut_val)
+                if ttype in social_treasury_types:
+                    cut_u = min(cut_u, social_rem_u)
+                    social_rem_u -= cut_u
                 if cut_u <= 0:
                     return
                 # Protocol Rule (v2.14.0): Any royalty destined for a permanently burned/closed
@@ -871,12 +904,15 @@ class Blockchain:
                 t_author = normalize_bct_address(extra.get("royalty_recipient") or extra.get("author"))
                 _credit_royalty(t_author, extra.get("author_cut", 0.0))
 
-        if ttype in fee_bearing_types and fee_u > 0:
-            units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + fee_u
+        if ttype in fee_bearing_types and eff_fee_u > 0:
+            units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + eff_fee_u
+
+        if ttype in social_treasury_types and social_rem_u > 0:
+            units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + social_rem_u
 
         if isinstance(extra, dict):
             if ttype == "bns_cancel_offer" and extra.get("escrowed"):
-                r_u = _to_units(extra.get("refund_amount", 0.0))
+                r_u = _safe_nonneg_units(extra.get("refund_amount", 0.0))
                 if r_u > 0:
                     r_bid = normalize_bct_address(extra.get("refund_bidder", ""))
                     eff_bid = (
@@ -971,7 +1007,22 @@ class Blockchain:
                             self._confirmed_stake_timestamps.pop(norm_rec, None)
                     elif tx.tx_type == "validator_slash" and isinstance(tx.extra_data, dict):
                         slashed_addr = normalize_bct_address(tx.extra_data.get("slashed_validator", ""))
-                        if slashed_addr and self.verify_slash_evidence(tx)[0]:
+                        try:
+                            sl_idx = int(tx.extra_data.get("block_index", -1))
+                        except (TypeError, ValueError):
+                            sl_idx = -1
+                        canon_h = (
+                            self.chain[sl_idx].hash
+                            if (0 <= sl_idx < len(self.chain) and self.chain[sl_idx].index == sl_idx)
+                            else ""
+                        )
+                        net_name, gen16 = self._chain_attest_context()
+                        if slashed_addr and self.verify_slash_evidence(
+                            tx,
+                            canonical_block_hash=canon_h,
+                            expected_network=net_name,
+                            expected_genesis_prefix=gen16,
+                        )[0]:
                             self._confirmed_slashed_validators.add(slashed_addr)
                             self._confirmed_stakes_map[slashed_addr] = 0
                             if hasattr(self, "_confirmed_stake_timestamps"):
@@ -1481,7 +1532,8 @@ class Blockchain:
 
     def create_transaction(self, sender: str, receiver: str,
                            amount: float, signature: str,
-                           public_key: str = "", signed_payload: str = "") -> Tuple[bool, str, Optional[dict]]:
+                           public_key: str = "", signed_payload: str = "",
+                           extra_data: Optional[dict] = None) -> Tuple[bool, str, Optional[dict]]:
         with self.lock:
             self._load_state()
 
@@ -1574,6 +1626,12 @@ class Blockchain:
 
             net_amount = amount
 
+            tx_extra = {"fee_mode": "sender_pays"}
+            if isinstance(extra_data, dict):
+                raw_evm = str(extra_data.get("evm_address", "") or "").strip()
+                if raw_evm and re.fullmatch(r"0x[0-9a-fA-F]{40}", raw_evm) and raw_evm.lower() != ("0x" + "0" * 40):
+                    tx_extra["evm_address"] = raw_evm.lower()
+
             tx = Transaction(
                 sender=clean_sender,
                 receiver=clean_receiver,
@@ -1581,7 +1639,7 @@ class Blockchain:
                 fee=fee,
                 signature=signature,
                 tx_type="transfer",
-                extra_data={"fee_mode": "sender_pays"}
+                extra_data=tx_extra
             )
 
             admitted, adm_msg = self._admit_or_evict_mempool(tx)
@@ -1610,6 +1668,8 @@ class Blockchain:
                 "status": "confirmed" if block else "mempool",
                 "block_index": block.index if block else None,
             }
+            if "evm_address" in tx_extra:
+                tx_info["evm_address"] = tx_extra["evm_address"]
 
             if block:
                 return True, f"Transfer confirmed! Sent: {net_amount} BCT, Fee ({fee} BCT) returned to treasury vault.", tx_info
@@ -2974,47 +3034,103 @@ class Blockchain:
         p["royalty_transfers_max_year"] = POST_ROYALTY_MAX_PER_YEAR
         p["royalty_transfer_fee"] = POST_ROYALTY_TRANSFER_FEE
 
+    def _serialize_space_post_public(
+        self,
+        raw_p: dict,
+        now_enrich: Optional[float] = None,
+        include_likers: bool = False,
+    ) -> dict:
+        """
+        Builds a non-mutating copy of a Space post for API responses, enriching live
+        metadata and redacting author/commenter addresses on anonymous entries.
+        """
+        p = dict(raw_p)
+        if "entities" not in p:
+            p["entities"] = self.extract_space_entities(p.get("content", ""))
+        is_anon = bool(p.get("is_anonymous") or p.get("author_bns") == "anonymous")
+        author_addr = normalize_bct_address(str(p.get("author", "")))
+        p["author_is_validator"] = False if is_anon else self.is_active_validator(author_addr)
+        p["author_avatar"] = None if is_anon else self.avatar_equipped.get(author_addr)
+        self._enrich_post_royalty_meta(p, now_sec=now_enrich)
+        if is_anon:
+            p["author"] = "anonymous"
+            p["author_bns"] = "anonymous"
+            p["original_author"] = "anonymous"
+            p["original_author_bns"] = "anonymous"
+            if not p.get("royalty_transfers"):
+                p["royalty_owner"] = "anonymous"
+                p["royalty_owner_bns"] = "anonymous"
+
+        sanitized_comments = []
+        for raw_cmt in (p.get("comments") or []):
+            cmt = dict(raw_cmt)
+            c_anon = bool(cmt.get("is_anonymous") or cmt.get("commenter_bns") == "anonymous")
+            cmt_addr = normalize_bct_address(str(cmt.get("commenter", "")))
+            cmt["commenter_is_validator"] = False if c_anon else self.is_active_validator(cmt_addr)
+            cmt["commenter_avatar"] = None if c_anon else self.avatar_equipped.get(cmt_addr)
+            if c_anon:
+                cmt["commenter"] = "anonymous"
+                cmt["commenter_bns"] = "anonymous"
+            sanitized_comments.append(cmt)
+        p["comments"] = sanitized_comments
+
+        if include_likers:
+            likers_details = []
+            for l_raw in (p.get("likes") or []):
+                l_addr = normalize_bct_address(str(l_raw or ""))
+                if not l_addr:
+                    continue
+                l_bns = self.bns_reverse.get(l_addr, "")
+                l_val = self.is_active_validator(l_addr)
+                likers_details.append({
+                    "address": l_addr,
+                    "bns_name": l_bns,
+                    "avatar": self.avatar_equipped.get(l_addr),
+                    "is_validator": l_val,
+                    "is_verified": bool(l_bns or l_val),
+                })
+            p["likers_details"] = likers_details
+        return p
+
     def get_space_feed_page(self, limit: int = 50, offset: int = 0, feed_type: str = "for_you", tag: str = "", author: str = "") -> dict:
         with self.lock:
             self._load_state()
             feed = list(self.space_posts.values())
             now_enrich = time.time()
 
-            # Enrich posts with entity tags, live validator status, equipped profile avatars, and royalty metadata
-            for p in feed:
-                if "entities" not in p:
-                    p["entities"] = self.extract_space_entities(p.get("content", ""))
-                is_anon = bool(p.get("is_anonymous") or p.get("author_bns") == "anonymous")
-                author_addr = normalize_bct_address(str(p.get("author", "")))
-                p["author_is_validator"] = False if is_anon else self.is_active_validator(author_addr)
-                p["author_avatar"] = None if is_anon else self.avatar_equipped.get(author_addr)
-                self._enrich_post_royalty_meta(p, now_sec=now_enrich)
-                for cmt in p.get("comments", []):
-                    c_anon = bool(cmt.get("is_anonymous") or cmt.get("commenter_bns") == "anonymous")
-                    cmt_addr = normalize_bct_address(str(cmt.get("commenter", "")))
-                    cmt["commenter_is_validator"] = False if c_anon else self.is_active_validator(cmt_addr)
-                    cmt["commenter_avatar"] = None if c_anon else self.avatar_equipped.get(cmt_addr)
-
-            # Filter by tag (#topic, $symbol, or @user)
+            # Filter by tag (#topic, $symbol, or @user) without mutating stored posts
             if tag:
                 clean_tag = tag.strip().lower()
                 clean_raw = clean_tag.lstrip("#$@")
-                feed = [
-                    p for p in feed
-                    if clean_tag in str(p.get("content", "")).lower()
-                    or any(clean_raw == h.lower().lstrip("#") for h in p.get("entities", {}).get("hashtags", []))
-                    or any(clean_raw == c.lower().lstrip("$") for c in p.get("entities", {}).get("cashtags", []))
-                    or any(clean_raw == m.lower().lstrip("@") for m in p.get("entities", {}).get("mentions", []))
-                ]
+                filtered_tag = []
+                for p in feed:
+                    ents = p.get("entities") if "entities" in p else self.extract_space_entities(p.get("content", ""))
+                    if (
+                        clean_tag in str(p.get("content", "")).lower()
+                        or any(clean_raw == h.lower().lstrip("#") for h in ents.get("hashtags", []))
+                        or any(clean_raw == c.lower().lstrip("$") for c in ents.get("cashtags", []))
+                        or any(clean_raw == m.lower().lstrip("@") for m in ents.get("mentions", []))
+                    ):
+                        filtered_tag.append(p)
+                feed = filtered_tag
 
-            # Filter by author address or handle
+            # Filter by author address or handle (never leak anonymous posts via real author filter)
             if author:
                 clean_author = author.strip().lower()
-                feed = [
-                    p for p in feed
-                    if clean_author == str(p.get("author", "")).lower()
-                    or clean_author == str(p.get("author_bns", "")).lower()
-                ]
+                if clean_author in ("anonymous", "anon"):
+                    feed = [
+                        p for p in feed
+                        if bool(p.get("is_anonymous") or p.get("author_bns") == "anonymous")
+                    ]
+                else:
+                    feed = [
+                        p for p in feed
+                        if not (p.get("is_anonymous") or p.get("author_bns") == "anonymous")
+                        and (
+                            clean_author == str(p.get("author", "")).lower()
+                            or clean_author == str(p.get("author_bns", "")).lower()
+                        )
+                    ]
 
             now_sec = time.time()
             if feed_type == "for_you":
@@ -3042,7 +3158,11 @@ class Blockchain:
             total = len(feed)
             safe_offset = max(0, int(offset or 0))
             safe_limit = max(1, int(limit or 50))
-            page_posts = feed[safe_offset:safe_offset + safe_limit]
+            raw_page = feed[safe_offset:safe_offset + safe_limit]
+            page_posts = [
+                self._serialize_space_post_public(p, now_enrich=now_enrich, include_likers=False)
+                for p in raw_page
+            ]
             return {
                 "posts": page_posts,
                 "total": total,
@@ -3097,33 +3217,7 @@ class Blockchain:
             raw_p = self.space_posts.get(post_id.strip())
             if not raw_p:
                 return None
-            p = dict(raw_p)
-            is_anon = bool(p.get("is_anonymous") or p.get("author_bns") == "anonymous")
-            author_addr = normalize_bct_address(str(p.get("author", "")))
-            p["author_is_validator"] = False if is_anon else self.is_active_validator(author_addr)
-            p["author_avatar"] = None if is_anon else self.avatar_equipped.get(author_addr)
-            self._enrich_post_royalty_meta(p)
-            for cmt in p.get("comments", []):
-                c_anon = bool(cmt.get("is_anonymous") or cmt.get("commenter_bns") == "anonymous")
-                cmt_addr = normalize_bct_address(str(cmt.get("commenter", "")))
-                cmt["commenter_is_validator"] = False if c_anon else self.is_active_validator(cmt_addr)
-                cmt["commenter_avatar"] = None if c_anon else self.avatar_equipped.get(cmt_addr)
-            likers_details = []
-            for l_raw in (p.get("likes") or []):
-                l_addr = normalize_bct_address(str(l_raw or ""))
-                if not l_addr:
-                    continue
-                l_bns = self.bns_reverse.get(l_addr, "")
-                l_val = self.is_active_validator(l_addr)
-                likers_details.append({
-                    "address": l_addr,
-                    "bns_name": l_bns,
-                    "avatar": self.avatar_equipped.get(l_addr),
-                    "is_validator": l_val,
-                    "is_verified": bool(l_bns or l_val),
-                })
-            p["likers_details"] = likers_details
-            return p
+            return self._serialize_space_post_public(raw_p, include_likers=True)
 
     def get_suggested_voices(self, viewer_address: str = "", limit: int = 5) -> List[dict]:
         """
@@ -3153,6 +3247,8 @@ class Blockchain:
 
             candidates: Dict[str, dict] = {}
             for p in self.space_posts.values():
+                if p.get("is_anonymous") or p.get("author_bns") == "anonymous":
+                    continue
                 auth = p.get("author")
                 if auth and auth not in excluded_addrs and is_valid_bct_address(auth):
                     if auth not in candidates:
@@ -3209,10 +3305,15 @@ class Blockchain:
     # ── BNS (LockTrace Name Service — .bct Handles & Marketplace) ─────────────────
     @staticmethod
     def _normalize_bns_name(raw_name: str) -> str:
-        s = (raw_name or "").lower().strip()
+        raw_s = str(raw_name or "").strip()
+        if not raw_s or not raw_s.isascii():
+            return ""
+        s = raw_s.lower()
         if s.endswith(".bct"):
             s = s[:-4]
-        s = re.sub(r"[^a-z0-9\-]", "", s).strip("-")
+        if not s or not re.fullmatch(r"[a-z0-9\-]+", s):
+            return ""
+        s = s.strip("-")
         return f"{s}.bct" if s else ""
 
     @staticmethod
@@ -3226,10 +3327,8 @@ class Blockchain:
         - 20% returns to circulating supply via validator/miner reward pool.
         - 80% returns directly to the Protocol Treasury Vault pool (Hazine havuzuna geri aktarım).
         """
-        clean = (name_or_label or "").lower().strip()
-        if clean.endswith(".bct"):
-            clean = clean[:-4]
-        clean = re.sub(r"[^a-z0-9\-]", "", clean).strip("-")
+        norm = Blockchain._normalize_bns_name(name_or_label)
+        clean = norm[:-4] if norm.endswith(".bct") else ""
         length = len(clean)
         try:
             from config import Config
@@ -4423,10 +4522,10 @@ class Blockchain:
             holding_pct = round((balance / TOTAL_SUPPLY * 100), 4) if TOTAL_SUPPLY > 0 else 0.0
             circ_pct = round((balance / circulating * 100), 4) if (circulating > 0 and target_address not in (TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS)) else 0.0
 
-            # 5. Space Creator & Social Metrics
+            # 5. Space Creator & Social Metrics (exclude anonymous posts/comments to prevent deanonymization)
             user_posts = []
             for p in self.space_posts.values():
-                if p.get("author") == target_address:
+                if p.get("author") == target_address and not (p.get("is_anonymous") or p.get("author_bns") == "anonymous"):
                     user_posts.append(p)
             user_posts.sort(key=lambda p: p.get("timestamp", 0), reverse=True)
 
@@ -4435,7 +4534,11 @@ class Blockchain:
             total_royalties = round(sum(float(p.get("author_earnings", 0.0) or 0.0) for p in user_posts), 6)
 
             total_likes_given = sum(1 for p in self.space_posts.values() if target_address in p.get("likes", []))
-            total_cmts_given = sum(1 for p in self.space_posts.values() for c in p.get("comments", []) if c.get("commenter") == target_address)
+            total_cmts_given = sum(
+                1 for p in self.space_posts.values()
+                for c in p.get("comments", [])
+                if c.get("commenter") == target_address and not (c.get("is_anonymous") or c.get("commenter_bns") == "anonymous")
+            )
 
             # 6. Transactions
             recent_txs = []
@@ -5328,10 +5431,8 @@ class Blockchain:
             eff_diff = base_diff
         else:
             recent = chain_slice[-LWMA_WINDOW:]
-            # Observed effective difficulty via median leading zeros in window (immune to single lucky hash)
-            lz_counts = sorted(self._leading_zero_count(b.hash) for b in recent)
-            median_lz = lz_counts[len(lz_counts) // 2]
-            eff_diff = max(min_diff, min(max_diff, max(base_diff, median_lz)))
+            # Pure timestamp-based LWMA difficulty (immune to miner-chosen extra leading zeros ratcheting target)
+            eff_diff = max(min_diff, min(max_diff, base_diff))
 
             time_diffs = []
             for i in range(1, len(recent)):
@@ -5934,9 +6035,21 @@ class Blockchain:
         evict_hashes = set()
         slashed_in_block = set(self._confirmed_slashed_validators)
         is_v3_filter = len(self.chain) >= int(getattr(Config, "V3_CONSENSUS_HEIGHT", V3_CONSENSUS_HEIGHT))
+        net_name_f, gen16_f = self._chain_attest_context()
+        non_user_filter_types = {
+            "genesis", "reward", "mining_reward", "validator_reward",
+            "observer_reward", "attestation_reward", "bridge_unlock",
+            "frontend_release", "validator_slash",
+        }
         welcome_cnt_f = 0
         welcome_recs_f = set()
         for tx in self.pending_transactions:
+            if tx.tx_type not in non_user_filter_types and not self._validate_social_cuts(
+                tx.tx_type, tx.amount, tx.fee, tx.extra_data, tx.receiver
+            ):
+                logger.warning(f"[CONSENSUS GUARD] Evicting malformed/forged-cut {tx.tx_type} tx {tx.hash()[:10]}")
+                evict_hashes.add(tx.hash())
+                continue
             if tx.tx_type == "reward" and is_v3_filter:
                 w_rec = normalize_bct_address(tx.receiver)
                 w_amt_u = _to_units(tx.amount)
@@ -5956,10 +6069,25 @@ class Blockchain:
                 ex_s = tx.extra_data if isinstance(tx.extra_data, dict) else {}
                 s_addr = normalize_bct_address(ex_s.get("slashed_validator", ""))
                 amt_u = _to_units(tx.amount)
+                try:
+                    sl_idx_f = int(ex_s.get("block_index", -1))
+                except (TypeError, ValueError):
+                    sl_idx_f = -1
+                canon_h_f = (
+                    self.chain[sl_idx_f].hash
+                    if (0 <= sl_idx_f < len(self.chain) and self.chain[sl_idx_f].index == sl_idx_f)
+                    else ""
+                )
                 if (
                     not s_addr
+                    or not canon_h_f
                     or s_addr in slashed_in_block
-                    or not self.verify_slash_evidence(tx)[0]
+                    or not self.verify_slash_evidence(
+                        tx,
+                        canonical_block_hash=canon_h_f,
+                        expected_network=net_name_f,
+                        expected_genesis_prefix=gen16_f,
+                    )[0]
                     or amt_u <= 0
                     or amt_u > available_stakes.get(s_addr, 0)
                     or amt_u > vault_u
@@ -6377,6 +6505,26 @@ class Blockchain:
             if len(raw_txs) > max_block_txs:
                 return False, f"Block exceeds maximum transaction limit ({max_block_txs}).", None
 
+            # Early Proof-of-Work Header Check BEFORE expensive mempool matching / state simulation (CPU DoS protection)
+            if expected_idx >= V3_CONSENSUS_HEIGHT and submitted_ver < 3:
+                return False, f"Block #{expected_idx} requires Block v3 (signature-committed Merkle root).", None
+            submitted_merkle = str(block_data.get("merkle_root", "") or "").strip().lower()
+            if not HEX_64_PATTERN.match(submitted_merkle):
+                return False, "Merkle Root verification failed (invalid format)!", None
+            early_diff = self.compute_lwma_difficulty(self.chain, now_ts=submitted_ts)
+            early_header_payload = {
+                "version": submitted_ver,
+                "index": expected_idx,
+                "merkle_root": submitted_merkle,
+                "previous_hash": self.chain[-1].hash if self.chain else "0" * 64,
+                "timestamp": submitted_ts,
+                "miner": clean_miner,
+                "nonce": submitted_nonce,
+            }
+            early_header_hash = hashlib.sha256(json.dumps(early_header_payload, sort_keys=True).encode()).hexdigest()
+            if early_header_hash != submitted_hash or not early_header_hash.startswith("0" * early_diff):
+                return False, f"Invalid Proof-of-Work hash! ({early_diff} leading zeroes required)", None
+
             mempool_by_hash = {tx.hash(): tx for tx in self.pending_transactions}
             matched_user_txs: List[Transaction] = []
             submitted_reward_hashes: List[str] = []
@@ -6441,9 +6589,26 @@ class Blockchain:
                                 _li = _ctx.extra_data.get("evm_log_index")
                                 seen_bridge_sub.add((_eh, int(_li) if _li is not None else None))
             is_v3_sub = expected_idx >= int(getattr(Config, "V3_CONSENSUS_HEIGHT", V3_CONSENSUS_HEIGHT))
+            net_name_sub, gen16_sub = self._chain_attest_context()
+            sub_sys_types = {
+                "genesis", "reward", "mining_reward", "validator_reward",
+                "observer_reward", "attestation_reward", "bridge_unlock",
+                "frontend_release", "validator_slash",
+            }
             welcome_cnt_sub = 0
             welcome_recs_sub = set()
             for m_tx in matched_user_txs:
+                if m_tx.tx_type not in sub_sys_types and not self._validate_social_cuts(
+                    m_tx.tx_type, m_tx.amount, m_tx.fee, m_tx.extra_data, m_tx.receiver
+                ):
+                    return False, f"Block contains malformed cuts/fees on {m_tx.tx_type} transaction!", None
+                if is_v3_sub and (m_tx.tx_type in ("validator_unstake", "bns_expire_offer") or m_tx.tx_type not in sub_sys_types):
+                    ex_v3 = m_tx.extra_data if isinstance(m_tx.extra_data, dict) else {}
+                    spl_v3 = ex_v3.get("signed_payload")
+                    if not spl_v3 or not self._verify_signed_payload_binding(
+                        m_tx.tx_type, m_tx.sender, m_tx.receiver, m_tx.amount, m_tx.fee, str(spl_v3), ex_v3
+                    ):
+                        return False, f"Block contains invalid V3 payload binding for {m_tx.tx_type}!", None
                 if m_tx.tx_type == "reward" and is_v3_sub:
                     w_rec = normalize_bct_address(m_tx.receiver)
                     w_amt_u = _to_units(m_tx.amount)
@@ -6479,10 +6644,25 @@ class Blockchain:
                     ex_s = m_tx.extra_data if isinstance(m_tx.extra_data, dict) else {}
                     s_addr = normalize_bct_address(ex_s.get("slashed_validator", ""))
                     amt_u = _to_units(m_tx.amount)
+                    try:
+                        sl_idx_sub = int(ex_s.get("block_index", -1))
+                    except (TypeError, ValueError):
+                        sl_idx_sub = -1
+                    canon_h_sub = (
+                        self.chain[sl_idx_sub].hash
+                        if (0 <= sl_idx_sub < len(self.chain) and self.chain[sl_idx_sub].index == sl_idx_sub)
+                        else ""
+                    )
                     if (
                         not s_addr
+                        or not canon_h_sub
                         or s_addr in slashed_in_sub
-                        or not self.verify_slash_evidence(m_tx)[0]
+                        or not self.verify_slash_evidence(
+                            m_tx,
+                            canonical_block_hash=canon_h_sub,
+                            expected_network=net_name_sub,
+                            expected_genesis_prefix=gen16_sub,
+                        )[0]
                         or amt_u <= 0
                         or amt_u > stakes_check.get(s_addr, 0)
                         or amt_u > vault_u_check
@@ -6581,7 +6761,6 @@ class Blockchain:
                 )
             except ValueError:
                 return False, "Merkle Root verification failed (duplicate or malformed transaction hash)!", None
-            submitted_merkle = str(block_data.get("merkle_root", "") or "").strip().lower()
             if submitted_merkle != expected_merkle:
                 return False, "Merkle Root verification failed!", None
 
@@ -6651,6 +6830,147 @@ class Blockchain:
                 "timestamp": candidate_block.timestamp,
             }
 
+    def _chain_attest_context(self) -> Tuple[str, str]:
+        """Returns (network_name, genesis_hash_prefix_16) used to bind validator attestations to this chain."""
+        net_name = str(getattr(Config, "NETWORK_NAME", "mainnet") or "mainnet").strip().lower() or "mainnet"
+        gen_h = str(self.chain[0].hash if self.chain else "").strip().lower()
+        return net_name, gen_h[:16]
+
+    def _rehydrate_last_attestation_timestamps(self, storage: SQLiteStorage) -> None:
+        """Restores validator last attestation timestamps from persistent SQLite tables & node records across restarts."""
+        ts_map: Dict[str, float] = dict(getattr(self, "_last_attestation_timestamps", {}) or {})
+        try:
+            conn = storage._connect()
+            try:
+                for row in conn.execute(
+                    "SELECT miner_address, MAX(timestamp) AS max_ts FROM block_attestations GROUP BY miner_address;"
+                ).fetchall():
+                    addr = normalize_bct_address(row["miner_address"] or "")
+                    ts_val = float(row["max_ts"] or 0.0)
+                    if addr and math.isfinite(ts_val) and ts_val > ts_map.get(addr, 0.0):
+                        ts_map[addr] = ts_val
+                for row in conn.execute(
+                    "SELECT miner_address, MAX(CAST(timestamp_str AS REAL)) AS max_ts FROM attestation_ledger WHERE timestamp_str != '' GROUP BY miner_address;"
+                ).fetchall():
+                    addr = normalize_bct_address(row["miner_address"] or "")
+                    ts_val = float(row["max_ts"] or 0.0)
+                    if addr and math.isfinite(ts_val) and ts_val > ts_map.get(addr, 0.0):
+                        ts_map[addr] = ts_val
+            finally:
+                conn.close()
+        except Exception as exc:
+            logger.debug(f"Could not rehydrate attestation timestamps from SQLite: {exc}")
+        for node_entry in (self.nodes or {}).values():
+            if not isinstance(node_entry, dict):
+                continue
+            addr = normalize_bct_address(str(node_entry.get("miner_address", "") or ""))
+            try:
+                ts_val = float(node_entry.get("last_attestation_ts", 0.0) or 0.0)
+            except (TypeError, ValueError):
+                ts_val = 0.0
+            if addr and math.isfinite(ts_val) and ts_val > ts_map.get(addr, 0.0):
+                ts_map[addr] = ts_val
+        self._last_attestation_timestamps = ts_map
+
+    @staticmethod
+    def _validate_social_cuts(
+        tx_type: str,
+        amount: float,
+        fee: float,
+        extra: Optional[dict] = None,
+        receiver: str = "",
+    ) -> bool:
+        """
+        Enforces strict non-negative finite bounds, fixed protocol amounts on social/room actions,
+        and atomic conservation of all fee/cut fields in extra_data.
+        """
+        if isinstance(amount, bool) or isinstance(fee, bool):
+            return False
+        try:
+            amt_f = float(amount)
+            fee_f = float(fee)
+        except (TypeError, ValueError):
+            return False
+        if not (math.isfinite(amt_f) and math.isfinite(fee_f)) or amt_f < 0 or fee_f < 0:
+            return False
+        amt_u = _to_units(amt_f)
+        fee_u = _to_units(fee_f)
+        tt = str(tx_type or "transfer").strip().lower()
+        ex = extra if isinstance(extra, dict) else {}
+        is_sender_pays = (tt == "transfer" and ex.get("fee_mode") == "sender_pays")
+        if not is_sender_pays and fee_u > amt_u:
+            return False
+
+        def _parse_cut(key: str) -> Optional[int]:
+            if key not in ex or ex[key] is None:
+                return 0
+            raw = ex[key]
+            if isinstance(raw, bool):
+                return None
+            try:
+                fv = float(raw)
+            except (TypeError, ValueError):
+                return None
+            if not math.isfinite(fv) or fv < 0:
+                return None
+            return _to_units(fv)
+
+        t_cut = _parse_cut("treasury_cut")
+        a_cut = _parse_cut("author_cut")
+        c_cut = _parse_cut("creator_cut")
+        rc_cut = _parse_cut("room_creator_cut")
+        ta_cut = _parse_cut("topic_author_cut")
+        if None in (t_cut, a_cut, c_cut, rc_cut, ta_cut):
+            return False
+
+        norm_rec = normalize_bct_address(receiver) if receiver else ""
+
+        if tt == "space_post":
+            if amt_u != _to_units(SPACE_POST_FEE):
+                return False
+            if receiver and norm_rec != TREASURY_ADDRESS:
+                return False
+            return (fee_u + t_cut) <= amt_u
+        if tt == "space_like":
+            if amt_u != _to_units(SPACE_LIKE_FEE):
+                return False
+            if receiver and norm_rec != TREASURY_ADDRESS:
+                return False
+            return a_cut <= (amt_u - fee_u) and (fee_u + a_cut + t_cut) <= amt_u
+        if tt == "space_comment":
+            if amt_u != _to_units(SPACE_COMMENT_FEE):
+                return False
+            if receiver and norm_rec != TREASURY_ADDRESS:
+                return False
+            return a_cut <= (amt_u - fee_u) and (fee_u + a_cut + t_cut) <= amt_u
+        if tt == "space_follow":
+            if amt_u != _to_units(SPACE_FOLLOW_FEE):
+                return False
+            if receiver and norm_rec != TREASURY_ADDRESS:
+                return False
+            return c_cut <= (amt_u - fee_u) and (fee_u + c_cut + t_cut) <= amt_u
+        if tt == "room_topic":
+            if amt_u != _to_units(float(getattr(Config, "ROOM_TOPIC_FEE", 0.25))):
+                return False
+            if receiver and norm_rec != TREASURY_ADDRESS:
+                return False
+            return (fee_u + rc_cut + t_cut) <= amt_u
+        if tt == "room_reply":
+            if amt_u != _to_units(float(getattr(Config, "ROOM_REPLY_FEE", 0.05))):
+                return False
+            if receiver and norm_rec != TREASURY_ADDRESS:
+                return False
+            return (fee_u + ta_cut + rc_cut + t_cut) <= amt_u
+        if tt == "room_upvote":
+            if amt_u != _to_units(float(getattr(Config, "ROOM_UPVOTE_FEE", 0.01))):
+                return False
+            if receiver and norm_rec != TREASURY_ADDRESS:
+                return False
+            return a_cut <= (amt_u - fee_u) and (fee_u + a_cut + t_cut) <= amt_u
+        if tt in ("space_royalty_transfer", "space_royalty_transfer_all", "room_create", "room_set_avatar", "room_transfer", "bns_register", "bns_transfer", "avatar_mint", "avatar_equip"):
+            return (fee_u + t_cut) <= amt_u
+        return True
+
     @staticmethod
     def _verify_signed_payload_binding(
         tx_type: str,
@@ -6663,14 +6983,26 @@ class Blockchain:
     ) -> bool:
         """
         Cryptographically binds a transaction's signed_payload to its tx_type,
-        participants, and exact atomic amount — preventing cross-type signature
-        replay (e.g. SPACE_LIKE -> space_post/transfer) and amount tampering.
+        participants, canonical fees/cuts, and exact atomic amount — preventing cross-type
+        signature replay, amount/fee/cut tampering, and fee_mode injection.
         """
         spl = str(signed_pl or "").strip()
         if not spl:
             return False
         spl_up = spl.upper()
+        spl_low = spl.lower()
         tt = str(tx_type or "transfer").strip().lower()
+        ex = extra if isinstance(extra, dict) else {}
+
+        if isinstance(amount, bool) or isinstance(fee, bool):
+            return False
+        try:
+            amt_f = float(amount)
+            fee_f = float(fee)
+        except (TypeError, ValueError):
+            return False
+        if not (math.isfinite(amt_f) and math.isfinite(fee_f)) or amt_f < 0 or fee_f < 0:
+            return False
 
         # Domain-prefix -> allowed tx_types map
         prefix_map = {
@@ -6684,8 +7016,10 @@ class Blockchain:
             "SPACE_ROYALTY_TRANSFER_ALL:": {"space_royalty_transfer_all"},
             "POST_ROYALTY_TRANSFER_ALL:": {"space_royalty_transfer_all"},
             "BNS_REGISTER:": {"bns_register"},
+            "BNS_REG:": {"bns_register"},
             "BNS_TRANSFER:": {"bns_transfer"},
             "BNS_SET_PRICE:": {"bns_set_price"},
+            "BNS_PRICE:": {"bns_set_price"},
             "BNS_BUY:": {"bns_buy"},
             "BNS_SET_PRIMARY:": {"bns_set_primary"},
             "BNS_OFFER:": {"bns_offer"},
@@ -6694,6 +7028,7 @@ class Blockchain:
             "BNS_EXPIRE_OFFER:": {"bns_expire_offer"},
             "ROOM_CREATE:": {"room_create"},
             "ROOM_SET_AVATAR:": {"room_set_avatar"},
+            "ROOM_AVATAR:": {"room_set_avatar"},
             "ROOM_TRANSFER:": {"room_transfer"},
             "ROOM_TOPIC:": {"room_topic"},
             "ROOM_REPLY:": {"room_reply"},
@@ -6717,62 +7052,133 @@ class Blockchain:
                     return False
                 break
 
-        # Require matching domain prefix for social/room/bns/avatar actions
-        strict_social_prefixes = {
+        # Enforce mandatory domain prefixes on ALL non-transfer action types
+        strict_action_prefixes = {
             "space_post": ("SPACE_POST:",),
             "space_like": ("SPACE_LIKE:",),
             "space_comment": ("SPACE_COMMENT:",),
             "space_follow": ("SPACE_FOLLOW:", "FOLLOW:"),
-            "room_create": ("ROOM_CREATE:",),
-            "room_topic": ("ROOM_TOPIC:",),
-            "room_reply": ("ROOM_REPLY:",),
-            "room_upvote": ("ROOM_UPVOTE:",),
+            "space_royalty_transfer": ("SPACE_ROYALTY_TRANSFER:", "POST_ROYALTY_TRANSFER:"),
+            "space_royalty_transfer_all": ("SPACE_ROYALTY_TRANSFER_ALL:", "POST_ROYALTY_TRANSFER_ALL:"),
+            "bns_register": ("BNS_REGISTER:", "BNS_REG:"),
+            "bns_transfer": ("BNS_TRANSFER:",),
+            "bns_set_price": ("BNS_SET_PRICE:", "BNS_PRICE:"),
+            "bns_buy": ("BNS_BUY:",),
+            "bns_set_primary": ("BNS_SET_PRIMARY:",),
             "bns_offer": ("BNS_OFFER:",),
             "bns_cancel_offer": ("BNS_CANCEL_OFFER:",),
             "bns_accept_offer": ("BNS_ACCEPT_OFFER:",),
             "bns_expire_offer": ("BNS_EXPIRE_OFFER:",),
+            "room_create": ("ROOM_CREATE:",),
+            "room_set_avatar": ("ROOM_SET_AVATAR:", "ROOM_AVATAR:"),
+            "room_transfer": ("ROOM_TRANSFER:",),
+            "room_topic": ("ROOM_TOPIC:",),
+            "room_reply": ("ROOM_REPLY:",),
+            "room_upvote": ("ROOM_UPVOTE:",),
+            "room_verify": ("ROOM_VERIFY:",),
+            "avatar_mint": ("AVATAR_MINT:",),
+            "avatar_equip": ("AVATAR_EQUIP:",),
+            "validator_stake": ("VALIDATOR_STAKE:", "STAKE:"),
+            "validator_unstake": ("VALIDATOR_UNSTAKE:", "UNSTAKE:"),
+            "wallet_burn": ("WALLET_BURN:", "BURN_WALLET:"),
         }
-        if tt in strict_social_prefixes:
-            if not any(spl_up.startswith(p) for p in strict_social_prefixes[tt]):
+        if tt in strict_action_prefixes:
+            if not any(spl_up.startswith(p) for p in strict_action_prefixes[tt]):
+                return False
+        elif tt != "transfer":
+            return False
+
+        norm_snd = normalize_bct_address(sender)
+        norm_rec = normalize_bct_address(receiver)
+        if not Blockchain._validate_social_cuts(tt, amt_f, fee_f, ex, norm_rec):
+            return False
+
+        if tt == "validator_unstake":
+            expected_signer = norm_rec
+        elif tt == "bns_expire_offer":
+            expected_signer = normalize_bct_address(ex.get("actor", ""))
+        else:
+            expected_signer = norm_snd
+        if not expected_signer or expected_signer.lower() not in spl_low:
+            return False
+
+        tx_amt_u = _to_units(amt_f)
+        tx_fee_u = _to_units(fee_f)
+
+        if tt == "transfer":
+            if tx_amt_u <= 0 or not norm_rec or norm_rec == norm_snd or norm_rec.lower() not in spl_low:
+                return False
+            fee_mode = ex.get("fee_mode")
+            if fee_mode not in (None, "", "sender_pays"):
+                return False
+            try:
+                min_transfer_fee = float(getattr(Config, "MIN_TRANSFER_FEE", 0.001))
+            except Exception:
+                min_transfer_fee = 0.001
+            expected_fee_u = (
+                0
+                if norm_rec == BRIDGE_VAULT_ADDRESS
+                else _to_units(max(min_transfer_fee, round(amt_f * FEE_PERCENT, 8)))
+            )
+            if tx_fee_u != expected_fee_u:
+                return False
+            if fee_mode != "sender_pays" and tx_fee_u > tx_amt_u:
                 return False
 
-        # Exact atomic amount binding for value-moving transactions
-        tx_amt_u = _to_units(amount)
-        if tt == "transfer":
-            # Parse all canonical transfer preimages:
-            # 1) "TX:<network>:<sender>:<receiver>:<amount>[:...]"
-            # 2) "TRANSFER:<sender>:<receiver>:<amount>[:...]"
-            # 3) "<sender>:<receiver>:<amount>[:...]"
-            # 4) "<sender><receiver><amount>[:...]" (concatenated legacy format)
-            # 5) JSON payload containing {"amount": ...}
             parsed_amt_u = None
             if spl.startswith("{") and spl.endswith("}"):
                 try:
                     jobj = json.loads(spl)
-                    if isinstance(jobj, dict) and "amount" in jobj:
-                        parsed_amt_u = _to_units(jobj["amount"])
+                    if isinstance(jobj, dict) and "amount" in jobj and not isinstance(jobj["amount"], bool):
+                        j_amt_f = float(jobj["amount"])
+                        if math.isfinite(j_amt_f) and j_amt_f >= 0:
+                            parsed_amt_u = _to_units(j_amt_f)
+                        if "sender" in jobj and normalize_bct_address(jobj.get("sender", "")) != norm_snd:
+                            return False
+                        if "receiver" in jobj and normalize_bct_address(jobj.get("receiver", "")) != norm_rec:
+                            return False
+                        if fee_mode == "sender_pays" and jobj.get("fee_mode") != "sender_pays":
+                            return False
+                        if "fee" in jobj:
+                            if isinstance(jobj["fee"], bool):
+                                return False
+                            j_fee_f = float(jobj["fee"])
+                            if not math.isfinite(j_fee_f) or _to_units(j_fee_f) != tx_fee_u:
+                                return False
                 except Exception:
                     return False
             else:
                 parts = spl.split(":")
                 if len(parts) >= 5 and parts[0].upper() == "TX":
-                    try:
-                        parsed_amt_u = _to_units(parts[4])
-                    except Exception:
+                    if normalize_bct_address(parts[2]) != norm_snd or normalize_bct_address(parts[3]) != norm_rec:
                         return False
+                    amt_tok = parts[4].strip()
+                    if re.fullmatch(r"\d+(\.\d+)?", amt_tok):
+                        try:
+                            parsed_amt_u = _to_units(amt_tok)
+                        except Exception:
+                            return False
                 elif len(parts) >= 4 and parts[0].upper() == "TRANSFER":
-                    try:
-                        parsed_amt_u = _to_units(parts[3])
-                    except Exception:
+                    if normalize_bct_address(parts[1]) != norm_snd or normalize_bct_address(parts[2]) != norm_rec:
                         return False
+                    amt_tok = parts[3].strip()
+                    if re.fullmatch(r"\d+(\.\d+)?", amt_tok):
+                        try:
+                            parsed_amt_u = _to_units(amt_tok)
+                        except Exception:
+                            return False
                 elif len(parts) >= 3 and parts[0].upper().startswith("BCT") and parts[1].upper().startswith("BCT"):
-                    try:
-                        parsed_amt_u = _to_units(parts[2])
-                    except Exception:
+                    if normalize_bct_address(parts[0]) != norm_snd or normalize_bct_address(parts[1]) != norm_rec:
                         return False
+                    amt_tok = parts[2].strip()
+                    if re.fullmatch(r"\d+(\.\d+)?", amt_tok):
+                        try:
+                            parsed_amt_u = _to_units(amt_tok)
+                        except Exception:
+                            return False
                 else:
-                    snd_rec = (normalize_bct_address(sender) + normalize_bct_address(receiver)).lower()
-                    if snd_rec and spl.lower().startswith(snd_rec):
+                    snd_rec = (norm_snd + norm_rec).lower()
+                    if snd_rec and spl_low.startswith(snd_rec):
                         rest = spl[len(snd_rec):].split(":", 1)[0].strip()
                         if re.fullmatch(r"\d+(\.\d+)?", rest):
                             try:
@@ -6781,25 +7187,189 @@ class Blockchain:
                                 return False
             if parsed_amt_u is None or parsed_amt_u != tx_amt_u:
                 return False
-        elif tt in ("bns_offer", "bns_set_price", "validator_stake"):
-            parts = spl.split(":")
-            if len(parts) >= 3:
-                try:
-                    # Last numeric token or 4th token holds amount (e.g. BNS_OFFER:name:bidder:amount)
-                    cand_tok = parts[3] if (tt == "bns_offer" and len(parts) >= 4) else parts[-1]
-                    if re.fullmatch(r"\d+(\.\d+)?", cand_tok.strip()):
-                        if _to_units(cand_tok.strip()) != tx_amt_u:
-                            return False
-                except Exception:
+            return True
+
+        # Non-transfer user actions
+        if tx_fee_u > tx_amt_u:
+            return False
+
+        treasury_receiver_types = {
+            "space_post", "space_like", "space_comment", "space_follow",
+            "space_royalty_transfer", "space_royalty_transfer_all",
+            "bns_register", "bns_transfer", "bns_set_price", "bns_set_primary", "bns_cancel_offer",
+            "room_create", "room_set_avatar", "room_transfer", "room_topic", "room_reply", "room_upvote", "room_verify",
+            "avatar_mint", "avatar_equip", "wallet_burn",
+        }
+        if tt in treasury_receiver_types and norm_rec != TREASURY_ADDRESS:
+            return False
+
+        parts = spl.split(":")
+        if tt == "space_post":
+            if len(parts) >= 2 and parts[1].strip().lower().startswith("bct") and normalize_bct_address(parts[1]) != norm_snd:
+                return False
+        elif tt == "space_like":
+            if len(parts) < 3 or normalize_bct_address(parts[1]) != norm_snd:
+                return False
+            if ex.get("post_id") and parts[2].strip() != str(ex.get("post_id")).strip():
+                return False
+        elif tt == "space_comment":
+            if len(parts) < 3 or normalize_bct_address(parts[1]) != norm_snd:
+                return False
+            if ex.get("post_id") and parts[2].strip() != str(ex.get("post_id")).strip():
+                return False
+        elif tt == "space_follow":
+            target_addr = normalize_bct_address(ex.get("target", ""))
+            if not is_valid_bct_address(target_addr) or target_addr.lower() not in spl_low:
+                return False
+            if len(parts) >= 3 and parts[2].strip().lower().startswith("bct") and normalize_bct_address(parts[2]) != target_addr:
+                return False
+            royalty_rec = normalize_bct_address(ex.get("royalty_recipient") or target_addr)
+            if royalty_rec not in (target_addr, TREASURY_ADDRESS):
+                return False
+        elif tt == "space_royalty_transfer":
+            if tx_amt_u != _to_units(POST_ROYALTY_TRANSFER_FEE):
+                return False
+        elif tt == "space_royalty_transfer_all":
+            if tx_amt_u != _to_units(POST_ROYALTY_BULK_FEE):
+                return False
+        elif tt == "room_create":
+            room_fees = getattr(Config, "ROOM_CREATE_FEES", {"short": 50.0, "medium": 25.0, "standard": 10.0})
+            av_fee = float(getattr(Config, "ROOM_AVATAR_SEAL_FEE", 2.00))
+            valid_totals = {_to_units(float(v)) for v in room_fees.values()} | {
+                _to_units(float(v) + av_fee) for v in room_fees.values()
+            }
+            if tx_amt_u not in valid_totals:
+                return False
+        elif tt == "room_set_avatar":
+            if tx_amt_u != _to_units(float(getattr(Config, "ROOM_AVATAR_SEAL_FEE", 2.00))):
+                return False
+        elif tt == "room_transfer":
+            if tx_amt_u != _to_units(float(getattr(Config, "ROOM_TRANSFER_FEE", 0.50))):
+                return False
+        elif tt == "room_topic":
+            if len(parts) >= 3 and ex.get("room_id") and parts[2].strip().upper() != str(ex.get("room_id")).strip().upper():
+                return False
+        elif tt == "room_reply":
+            if len(parts) >= 3 and ex.get("topic_id") and parts[2].strip() != str(ex.get("topic_id")).strip():
+                return False
+        elif tt == "room_upvote":
+            if len(parts) >= 3 and ex.get("topic_id") and parts[2].strip() != str(ex.get("topic_id")).strip():
+                return False
+        elif tt == "room_verify":
+            if tx_amt_u != 0 or tx_fee_u != 0:
+                return False
+        elif tt == "bns_register":
+            bns_tiers = {_to_units(float(v)) for v in getattr(Config, "BNS_FEES", {3: 100.0, 4: 50.0, 5: 10.0}).values()}
+            if tx_amt_u not in bns_tiers:
+                return False
+            if len(parts) >= 4:
+                tok = parts[3].strip()
+                if not re.fullmatch(r"\d+(\.\d+)?", tok) or _to_units(tok) != tx_amt_u:
                     return False
+        elif tt == "bns_transfer":
+            if tx_amt_u != _to_units(0.50):
+                return False
+        elif tt == "bns_set_price":
+            if tx_amt_u != _to_units(float(getattr(Config, "BNS_SET_PRICE_FEE", 0.05))):
+                return False
+        elif tt == "bns_set_primary":
+            if tx_amt_u != _to_units(float(getattr(Config, "BNS_SET_PRIMARY_FEE", 0.05))):
+                return False
+        elif tt == "bns_cancel_offer":
+            if tx_amt_u != _to_units(float(getattr(Config, "BNS_CANCEL_OFFER_FEE", 0.01))):
+                return False
+        elif tt == "bns_buy":
+            if len(parts) < 5:
+                return False
+            if normalize_bct_address(parts[2]) != norm_snd or normalize_bct_address(parts[3]) != norm_rec:
+                return False
+            tok = parts[4].strip()
+            if not re.fullmatch(r"\d+(\.\d+)?", tok) or _to_units(tok) != tx_amt_u or tx_amt_u <= 0:
+                return False
+            exp_bns_fee = min(tx_amt_u, _to_units(max(0.001, round(amt_f * FEE_PERCENT, 8))))
+            if tx_fee_u != exp_bns_fee:
+                return False
+        elif tt == "bns_offer":
+            if ex.get("escrowed"):
+                if norm_rec != BNS_ESCROW_VAULT_ADDRESS:
+                    return False
+                exp_offer_fee = _to_units(float(getattr(Config, "BNS_OFFER_FEE", 0.05)))
+                if _to_units(float(ex.get("offer_fee", getattr(Config, "BNS_OFFER_FEE", 0.05)))) != exp_offer_fee:
+                    return False
+            elif norm_rec not in (BNS_ESCROW_VAULT_ADDRESS, TREASURY_ADDRESS):
+                return False
+            if len(parts) < 4 or normalize_bct_address(parts[2]) != norm_snd:
+                return False
+            tok = parts[3].strip()
+            if not re.fullmatch(r"\d+(\.\d+)?", tok) or _to_units(tok) != tx_amt_u or tx_amt_u < _to_units(0.1):
+                return False
+        elif tt == "bns_accept_offer":
+            if len(parts) < 3 or normalize_bct_address(parts[2]) != norm_snd or tx_amt_u <= 0:
+                return False
+            if len(parts) >= 6:
+                if normalize_bct_address(parts[4]) != norm_rec:
+                    return False
+                tok = parts[5].strip()
+                if not re.fullmatch(r"\d+(\.\d+)?", tok) or _to_units(tok) != tx_amt_u:
+                    return False
+            exp_acc_fee = min(tx_amt_u, _to_units(max(0.001, round(amt_f * FEE_PERCENT, 8))))
+            if tx_fee_u != exp_acc_fee:
+                return False
+        elif tt == "bns_expire_offer":
+            if norm_snd != BNS_ESCROW_VAULT_ADDRESS or tx_fee_u != 0 or tx_amt_u <= 0:
+                return False
+            if len(parts) < 3 or normalize_bct_address(parts[2]) != expected_signer:
+                return False
+        elif tt == "avatar_mint":
+            if tx_amt_u <= 0:
+                return False
+        elif tt == "avatar_equip":
+            if tx_amt_u not in {_to_units(float(AVATAR_EQUIP_FEE)), _to_units(float(AVATAR_SWAP_FEE))}:
+                return False
+        elif tt == "validator_stake":
+            if norm_rec != VALIDATOR_STAKE_VAULT_ADDRESS or tx_fee_u != 0 or tx_amt_u <= 0:
+                return False
+            if spl_up.startswith("VALIDATOR_STAKE:"):
+                if len(parts) < 3 or normalize_bct_address(parts[1]) != norm_snd:
+                    return False
+                tok = parts[2].strip()
+                if not re.fullmatch(r"\d+(\.\d+)?", tok) or _to_units(tok) != tx_amt_u:
+                    return False
+            elif len(parts) >= 2:
+                tok = parts[-1].strip()
+                if re.fullmatch(r"\d+(\.\d+)?", tok) and _to_units(tok) != tx_amt_u:
+                    return False
+        elif tt == "validator_unstake":
+            if norm_snd != VALIDATOR_STAKE_VAULT_ADDRESS or tx_fee_u != 0 or tx_amt_u <= 0:
+                return False
+            if spl_up.startswith("VALIDATOR_UNSTAKE:"):
+                if len(parts) < 3 or normalize_bct_address(parts[1]) != norm_rec:
+                    return False
+                tok = parts[2].strip()
+                if not re.fullmatch(r"\d+(\.\d+)?", tok) or _to_units(tok) != tx_amt_u:
+                    return False
+            elif len(parts) >= 2:
+                tok = parts[-1].strip()
+                if re.fullmatch(r"\d+(\.\d+)?", tok) and _to_units(tok) != tx_amt_u:
+                    return False
+        elif tt == "wallet_burn":
+            if tx_fee_u != 0:
+                return False
         return True
 
     @staticmethod
-    def verify_slash_evidence(tx: Transaction, canonical_block_hash: str = "") -> Tuple[bool, str]:
+    def verify_slash_evidence(
+        tx: Transaction,
+        canonical_block_hash: str = "",
+        expected_network: str = "",
+        expected_genesis_prefix: str = "",
+    ) -> Tuple[bool, str]:
         """
         Deterministically verifies an on-chain `validator_slash` fraud-proof transaction.
         Requires two distinct block hashes at the same `block_index`, both cryptographically
-        signed by the accused validator's SECP256k1 key (`ATTEST:{node_id}:{block_index}:{block_hash}:{timestamp}`).
+        signed by the accused validator's SECP256k1 key (either chain-bound
+        `ATTEST:{network}:{genesis16}:{node_id}:{block_index}:{block_hash}:{timestamp}`
+        or legacy `ATTEST:{node_id}:{block_index}:{block_hash}:{timestamp}`).
         When `canonical_block_hash` is provided, at least one attested hash MUST match this chain's
         canonical block hash at `block_index` to prevent off-chain / cross-chain fake-hash slashing.
         """
@@ -6832,6 +7402,8 @@ class Blockchain:
         canon_h = str(canonical_block_hash or "").strip().lower()
         if canon_h and ha != canon_h and hb != canon_h:
             return False, "Equivocation proof must reference the canonical block hash at this height."
+        exp_net = str(expected_network or "").strip().lower()
+        exp_gen16 = str(expected_genesis_prefix or "").strip().lower()[:16]
         for label, ev in (("evidence_a", ev_a), ("evidence_b", ev_b)):
             nid = str(ev.get("node_id", "") or "").strip()
             eh = str(ev.get("block_hash", "") or "").strip().lower()
@@ -6839,8 +7411,21 @@ class Blockchain:
             esig = str(ev.get("signature", "") or "").strip()
             if not nid or not eh or not ets or not esig:
                 return False, f"Missing fields in {label}."
-            msg = f"ATTEST:{nid}:{b_idx}:{eh}:{ets}"
-            if not verify_signature(pub, msg, esig):
+            ev_net = str(ev.get("network", "") or "").strip().lower()
+            ev_gen = str(ev.get("genesis_prefix", "") or "").strip().lower()[:16]
+            if ev_net and exp_net and ev_net != exp_net:
+                return False, f"Attestation network mismatch in {label}."
+            if ev_gen and exp_gen16 and ev_gen != exp_gen16:
+                return False, f"Attestation genesis mismatch in {label}."
+            has_chain_claim = bool(ev_net or ev_gen)
+            sig_matched = False
+            if exp_net and exp_gen16:
+                msg_bound = f"ATTEST:{exp_net}:{exp_gen16}:{nid}:{b_idx}:{eh}:{ets}"
+                sig_matched = bool(verify_signature(pub, msg_bound, esig))
+            if not sig_matched and not has_chain_claim:
+                msg_legacy = f"ATTEST:{nid}:{b_idx}:{eh}:{ets}"
+                sig_matched = bool(verify_signature(pub, msg_legacy, esig))
+            if not sig_matched:
                 return False, f"Invalid ECDSA signature in {label}."
         return True, "Valid equivocation proof."
 
@@ -6892,12 +7477,19 @@ class Blockchain:
             def _clean_ev(ev: dict) -> dict:
                 if not isinstance(ev, dict):
                     return {}
-                return {
+                out = {
                     "node_id": str(ev.get("node_id", "") or "").strip()[:64],
                     "block_hash": str(ev.get("block_hash", "") or "").strip().lower()[:64],
                     "timestamp": str(ev.get("timestamp", "") or "").strip()[:32],
                     "signature": str(ev.get("signature", "") or "").strip()[:132],
                 }
+                ev_net = str(ev.get("network", "") or "").strip().lower()[:32]
+                ev_gen = str(ev.get("genesis_prefix", "") or "").strip().lower()[:16]
+                if ev_net:
+                    out["network"] = ev_net
+                if ev_gen:
+                    out["genesis_prefix"] = ev_gen
+                return out
 
             clean_ev_a = _clean_ev(evidence_a)
             clean_ev_b = _clean_ev(evidence_b)
@@ -6924,7 +7516,13 @@ class Blockchain:
                 extra_data=extra_data,
             )
             canon_blk_hash = self.chain[b_idx_int].hash if (0 <= b_idx_int < len(self.chain)) else ""
-            ok_ev, err_ev = self.verify_slash_evidence(tx, canonical_block_hash=canon_blk_hash)
+            net_name_s, gen16_s = self._chain_attest_context()
+            ok_ev, err_ev = self.verify_slash_evidence(
+                tx,
+                canonical_block_hash=canon_blk_hash,
+                expected_network=net_name_s,
+                expected_genesis_prefix=gen16_s,
+            )
             if not ok_ev:
                 return False, err_ev, None
 
@@ -7002,8 +7600,15 @@ class Blockchain:
             if block_index < 0 or block_index >= len(self.chain):
                 return False, f"Block #{block_index} is not yet available.", None
 
-            msg = f"ATTEST:{clean_id}:{block_index}:{clean_hash}:{ts_str}"
-            if not verify_signature(clean_pub, msg, signature):
+            net_name_a, gen16_a = self._chain_attest_context()
+            msg_chain = (
+                f"ATTEST:{net_name_a}:{gen16_a}:{clean_id}:{block_index}:{clean_hash}:{ts_str}"
+                if gen16_a
+                else ""
+            )
+            msg_legacy = f"ATTEST:{clean_id}:{block_index}:{clean_hash}:{ts_str}"
+            is_chain_bound = bool(msg_chain and verify_signature(clean_pub, msg_chain, signature))
+            if not is_chain_bound and not verify_signature(clean_pub, msg_legacy, signature):
                 return False, "Invalid validator ECDSA signature!", None
 
             # LT-01 Hardening: Strictly require minimum CONFIRMED locked validator stake in vault
@@ -7048,6 +7653,9 @@ class Blockchain:
                     except Exception:
                         pass
                 cur_ev = {"node_id": clean_id, "block_hash": clean_hash, "timestamp": ts_str, "signature": signature}
+                if is_chain_bound:
+                    cur_ev["network"] = net_name_a
+                    cur_ev["genesis_prefix"] = gen16_a
                 already_pending_slash = any(
                     t.tx_type == "validator_slash"
                     and isinstance(t.extra_data, dict)
@@ -7078,7 +7686,12 @@ class Blockchain:
                                 "action": "validator_slash",
                             },
                         )
-                        if self.verify_slash_evidence(slash_tx)[0]:
+                        if self.verify_slash_evidence(
+                            slash_tx,
+                            canonical_block_hash=canonical_hash,
+                            expected_network=net_name_a,
+                            expected_genesis_prefix=gen16_a,
+                        )[0]:
                             self._admit_or_evict_mempool(slash_tx)
                 self._save_state()
 
@@ -7123,12 +7736,16 @@ class Blockchain:
                 signature=signature,
                 timestamp=float(timestamp),
             )
-            self._attestation_proofs[(clean_miner, block_index)] = {
+            att_proof = {
                 "node_id": clean_id,
                 "block_hash": clean_hash,
                 "timestamp": ts_str,
                 "signature": signature,
             }
+            if is_chain_bound:
+                att_proof["network"] = net_name_a
+                att_proof["genesis_prefix"] = gen16_a
+            self._attestation_proofs[(clean_miner, block_index)] = att_proof
             if not hasattr(self, "_last_attestation_timestamps"):
                 self._last_attestation_timestamps = {}
             self._last_attestation_timestamps[clean_miner] = time.time()
@@ -7721,7 +8338,20 @@ class Blockchain:
                     welcome_cnt = 0
                     welcome_recs = set()
                     fee_u_tot = 0
+                    net_name_v, gen16_v = self._chain_attest_context()
                     for tx in current.transactions:
+                        if isinstance(tx.amount, bool) or isinstance(tx.fee, bool):
+                            self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                            return False
+                        try:
+                            _amt_v = float(tx.amount)
+                            _fee_v = float(tx.fee)
+                        except (TypeError, ValueError):
+                            self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                            return False
+                        if not (math.isfinite(_amt_v) and math.isfinite(_fee_v)) or _amt_v < 0 or _fee_v < 0:
+                            self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                            return False
                         if tx.tx_type == "genesis":
                             self._chain_valid_cache = (len(self.chain), tip_hash, False)
                             return False
@@ -7783,11 +8413,19 @@ class Blockchain:
                             except (TypeError, ValueError):
                                 sl_idx = -1
                             canon_h = self.chain[sl_idx].hash if (0 <= sl_idx < len(self.chain)) else ""
-                            if not canon_h or not self.verify_slash_evidence(tx, canonical_block_hash=canon_h)[0]:
+                            if not canon_h or not self.verify_slash_evidence(
+                                tx,
+                                canonical_block_hash=canon_h,
+                                expected_network=net_name_v,
+                                expected_genesis_prefix=gen16_v,
+                            )[0]:
                                 self._chain_valid_cache = (len(self.chain), tip_hash, False)
                                 return False
                         else:
                             fee_u_tot += _to_units(tx.fee)
+                            if not self._validate_social_cuts(tx.tx_type, tx.amount, tx.fee, tx.extra_data, tx.receiver):
+                                self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                                return False
                             if tx.tx_type in ("validator_unstake", "bns_expire_offer") or tx.tx_type not in v3_sys_types:
                                 ex = tx.extra_data if isinstance(tx.extra_data, dict) else {}
                                 pub_h = str(ex.get("public_key", "") or "").strip()
@@ -8795,9 +9433,13 @@ class Blockchain:
             if pid in space_posts and liker not in space_posts[pid]["likes"]:
                 space_posts[pid]["likes"].append(liker)
                 space_posts[pid]["likes_count"] += 1
-                space_posts[pid]["author_earnings"] = round(
-                    space_posts[pid]["author_earnings"] + tx.extra_data.get("author_cut", 0.002), 8
-                )
+                try:
+                    _max_earn = max(0.0, float(tx.amount) - max(0.0, float(tx.fee)))
+                    _raw_cut = float(tx.extra_data.get("author_cut", 0.002) or 0.0)
+                    _cut = min(_max_earn, max(0.0, _raw_cut)) if math.isfinite(_raw_cut) and math.isfinite(_max_earn) else 0.0
+                except (TypeError, ValueError):
+                    _cut = 0.0
+                space_posts[pid]["author_earnings"] = round(space_posts[pid]["author_earnings"] + _cut, 8)
         elif tx.tx_type == "space_comment" and tx.extra_data:
             pid = tx.extra_data.get("post_id")
             if pid in space_posts:
@@ -8823,9 +9465,13 @@ class Blockchain:
                 }
                 space_posts[pid]["comments"].append(cmt)
                 space_posts[pid]["comments_count"] += 1
-                space_posts[pid]["author_earnings"] = round(
-                    space_posts[pid]["author_earnings"] + tx.extra_data.get("author_cut", 0.004), 8
-                )
+                try:
+                    _max_earn = max(0.0, float(tx.amount) - max(0.0, float(tx.fee)))
+                    _raw_cut = float(tx.extra_data.get("author_cut", 0.004) or 0.0)
+                    _cut = min(_max_earn, max(0.0, _raw_cut)) if math.isfinite(_raw_cut) and math.isfinite(_max_earn) else 0.0
+                except (TypeError, ValueError):
+                    _cut = 0.0
+                space_posts[pid]["author_earnings"] = round(space_posts[pid]["author_earnings"] + _cut, 8)
         elif tx.tx_type == "space_follow" and tx.extra_data:
             target = normalize_bct_address(tx.extra_data.get("target"))
             follower = snd
@@ -9083,9 +9729,13 @@ class Blockchain:
             room["topic_ids"].append(topic_id)
             room["topics_count"] += 1
             room["last_activity"] = max(float(room.get("last_activity") or 0), float(tx.timestamp or 0))
-            room["creator_earnings"] = round(
-                room["creator_earnings"] + float(extra.get("room_creator_cut", 0.075) or 0.0), 8
-            )
+            try:
+                _max_earn = max(0.0, float(tx.amount) - max(0.0, float(tx.fee)))
+                _raw_cut = float(extra.get("room_creator_cut", 0.075) or 0.0)
+                _rc_cut = min(_max_earn, max(0.0, _raw_cut)) if math.isfinite(_raw_cut) and math.isfinite(_max_earn) else 0.0
+            except (TypeError, ValueError):
+                _rc_cut = 0.0
+            room["creator_earnings"] = round(room["creator_earnings"] + _rc_cut, 8)
 
         elif ttype == "room_reply":
             topic_id = str(extra.get("topic_id", "") or "").strip()
@@ -9128,14 +9778,18 @@ class Blockchain:
             topic["replies"].append(rep)
             topic["replies_count"] += 1
             topic["last_activity"] = max(float(topic.get("last_activity") or 0), float(tx.timestamp or 0))
-            topic["author_earnings"] = round(
-                topic["author_earnings"] + float(extra.get("topic_author_cut", 0.01) or 0.0), 8
-            )
+            try:
+                _max_earn = max(0.0, float(tx.amount) - max(0.0, float(tx.fee)))
+                _raw_ta = float(extra.get("topic_author_cut", 0.01) or 0.0)
+                _ta_cut = min(_max_earn, max(0.0, _raw_ta)) if math.isfinite(_raw_ta) and math.isfinite(_max_earn) else 0.0
+                _raw_rc = float(extra.get("room_creator_cut", 0.01) or 0.0)
+                _rc_cut = min(max(0.0, _max_earn - _ta_cut), max(0.0, _raw_rc)) if math.isfinite(_raw_rc) and math.isfinite(_max_earn) else 0.0
+            except (TypeError, ValueError):
+                _ta_cut, _rc_cut = 0.0, 0.0
+            topic["author_earnings"] = round(topic["author_earnings"] + _ta_cut, 8)
             room["replies_count"] += 1
             room["last_activity"] = max(float(room.get("last_activity") or 0), float(tx.timestamp or 0))
-            room["creator_earnings"] = round(
-                room["creator_earnings"] + float(extra.get("room_creator_cut", 0.01) or 0.0), 8
-            )
+            room["creator_earnings"] = round(room["creator_earnings"] + _rc_cut, 8)
 
         elif ttype == "room_upvote":
             topic_id = str(extra.get("topic_id", "") or "").strip()
@@ -9146,9 +9800,13 @@ class Blockchain:
                 return
             topic["upvotes"].append(snd)
             topic["upvotes_count"] += 1
-            topic["author_earnings"] = round(
-                topic["author_earnings"] + float(extra.get("author_cut", 0.002) or 0.0), 8
-            )
+            try:
+                _max_earn = max(0.0, float(tx.amount) - max(0.0, float(tx.fee)))
+                _raw_au = float(extra.get("author_cut", 0.002) or 0.0)
+                _au_cut = min(_max_earn, max(0.0, _raw_au)) if math.isfinite(_raw_au) and math.isfinite(_max_earn) else 0.0
+            except (TypeError, ValueError):
+                _au_cut = 0.0
+            topic["author_earnings"] = round(topic["author_earnings"] + _au_cut, 8)
             room = rooms.get(topic["room_id"])
             if room:
                 room["upvotes_count"] += 1
@@ -9980,7 +10638,13 @@ class Blockchain:
                     if q not in hay:
                         continue
                 item = {k: v for k, v in r.items() if k != "topic_ids"}
-                item["creator_avatar"] = None if r.get("is_anonymous") else self.avatar_equipped.get(r["creator"])
+                r_anon = bool(r.get("is_anonymous"))
+                item["creator_avatar"] = None if r_anon else self.avatar_equipped.get(r["creator"])
+                if r_anon:
+                    item["creator"] = "anonymous"
+                    item["creator_bns"] = "anonymous"
+                    item["original_creator"] = "anonymous"
+                    item["original_creator_bns"] = "anonymous"
                 items.append(item)
 
             if sort_by == "newest":
@@ -10024,7 +10688,11 @@ class Blockchain:
                 if not t:
                     continue
                 t_copy = {k: v for k, v in t.items() if k != "replies"}
-                t_copy["author_avatar"] = None if t.get("is_anonymous") else self.avatar_equipped.get(t["author"])
+                t_anon = bool(t.get("is_anonymous"))
+                t_copy["author_avatar"] = None if t_anon else self.avatar_equipped.get(t["author"])
+                if t_anon:
+                    t_copy["author"] = "anonymous"
+                    t_copy["author_bns"] = "anonymous"
                 room_topics.append(t_copy)
 
             if sort_by == "new":
@@ -10057,7 +10725,14 @@ class Blockchain:
                     hc["to_bns"] = self.bns_reverse.get(to, "")
                 enriched_hist.append(hc)
             room_out["transfer_history"] = enriched_hist
-            room_out["creator_avatar"] = None if room.get("is_anonymous") else self.avatar_equipped.get(room["creator"])
+            room_anon = bool(room.get("is_anonymous"))
+            room_out["creator_avatar"] = None if room_anon else self.avatar_equipped.get(room["creator"])
+            if room_anon:
+                room_out["creator"] = "anonymous"
+                room_out["creator_bns"] = "anonymous"
+                if not room_out.get("transfer_history"):
+                    room_out["original_creator"] = "anonymous"
+                    room_out["original_creator_bns"] = "anonymous"
             room_out["topics"] = room_topics[:limit]
             room_out["tokenomics"] = get_rooms_tokenomics_summary()
             return room_out
@@ -10097,7 +10772,7 @@ class Blockchain:
                 "avatar": room.get("avatar"),
                 "avatar_locked": bool(room.get("avatar_locked")),
                 "is_verified": bool(room.get("is_verified", False)),
-                "creator": room["creator"],
+                "creator": "anonymous" if room.get("is_anonymous") else room["creator"],
             } if room else None
             out["tokenomics"] = get_rooms_tokenomics_summary()
             return out
@@ -10943,6 +11618,7 @@ class Blockchain:
                     self._load_in_memory_space_index()
                     self._load_in_memory_avatar_index()
                     self._load_in_memory_rooms_index()
+                    self._rehydrate_last_attestation_timestamps(storage)
                     if sweep_overdue:
                         self._sweep_overdue_mempool()
                     return True
@@ -11006,6 +11682,7 @@ class Blockchain:
             self._load_in_memory_space_index()
             self._load_in_memory_avatar_index()
             self._load_in_memory_rooms_index()
+            self._rehydrate_last_attestation_timestamps(storage)
 
             if sweep_overdue:
                 self._sweep_overdue_mempool()

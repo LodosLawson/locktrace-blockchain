@@ -9,6 +9,46 @@
   const V2 = global.LTv2;
   const P = (V2.pages = V2.pages || {});
 
+  /* Immutable canonical protocol endpoints/contracts (never trust mutated API bridge targets) */
+  const CANONICAL_BRIDGE_VAULT = 'BCT_BRIDGE_VAULT_000000000000000000000000000000000';
+  const CANONICAL_WBCT_CONTRACT = '0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28';
+  const CANONICAL_BRIDGE_FREEZE = Object.freeze({
+    BRIDGE_VAULT: CANONICAL_BRIDGE_VAULT,
+    WBCT_CONTRACT: CANONICAL_WBCT_CONTRACT
+  });
+  if (!Object.prototype.hasOwnProperty.call(V2, 'CANONICAL_BRIDGE')) {
+    Object.defineProperty(V2, 'CANONICAL_BRIDGE', {
+      value: CANONICAL_BRIDGE_FREEZE,
+      writable: false,
+      configurable: false,
+      enumerable: true
+    });
+  }
+
+  function verifyBridgePayloadAddresses(payload) {
+    if (!payload || typeof payload !== 'object') {
+      return { ok: true, mismatches: [] };
+    }
+    const mismatches = [];
+    const checkVal = (label, raw, canonical) => {
+      const s = String(raw || '').trim();
+      if (s && s.toLowerCase() !== canonical.toLowerCase()) {
+        mismatches.push(`${label} mismatch (reported: ${s}, expected: ${canonical})`);
+      }
+    };
+    checkVal('Bridge Vault', payload.bridge_vault_address, CANONICAL_BRIDGE_VAULT);
+    checkVal('Bridge Vault', payload.vault_address, CANONICAL_BRIDGE_VAULT);
+    checkVal('wBCT Contract', payload.wbct_contract_address, CANONICAL_WBCT_CONTRACT);
+    checkVal('wBCT Contract', payload.contract_address, CANONICAL_WBCT_CONTRACT);
+    if (payload.supported_chains && payload.supported_chains.base) {
+      checkVal('Base wBCT Contract', payload.supported_chains.base.contract_address, CANONICAL_WBCT_CONTRACT);
+    }
+    if (payload.supported_chains && payload.supported_chains['base-sepolia']) {
+      checkVal('Base Sepolia wBCT Contract', payload.supported_chains['base-sepolia'].contract_address, CANONICAL_WBCT_CONTRACT);
+    }
+    return { ok: mismatches.length === 0, mismatches };
+  }
+
   /* ── 7. BNS (.bct DOMAINS) ── */
   P.bns = async function renderBns(container) {
     container.className = 'v2-container';
@@ -635,10 +675,15 @@
               const fromChain = isToL1 ? 'Base' : 'L1';
               const toChain = isToL1 ? 'L1' : 'Base';
               const evmHash = t.tx_hash_evm || t.hash || t.tx_hash || '';
-              const href = t.basescan_tx_url || (evmHash ? ('https://basescan.org/tx/' + evmHash) : 'https://basescan.org/token/0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28');
+              const reportedContract = String(t.contract_address || res.contract_address || res.data?.contract_address || '').trim();
+              const contractVerified = !reportedContract || reportedContract.toLowerCase() === CANONICAL_WBCT_CONTRACT.toLowerCase();
+              const safeTxUrl = (t.basescan_tx_url && String(t.basescan_tx_url).startsWith('https://basescan.org/'))
+                ? t.basescan_tx_url
+                : '';
+              const href = safeTxUrl || (evmHash ? ('https://basescan.org/tx/' + evmHash) : ('https://basescan.org/token/' + CANONICAL_WBCT_CONTRACT));
               const ts = t.created_at || t.updated_at || t.timestamp || t.timeStamp;
               const displayAmt = t.net_amount ?? t.amount ?? t.value ?? 0;
-              const statusTxt = String(t.status || 'COMPLETED').toUpperCase();
+              const statusTxt = contractVerified ? String(t.status || 'COMPLETED').toUpperCase() : 'CONTRACT MISMATCH';
               const evLabel = t.event_type || (isToL1 ? 'Base Burn → L1 Unlock' : 'L1 Lock → Base Mint');
               return `
                 <a href="${V2.esc(href)}" target="_blank" rel="noopener" class="v2-list-item clickable" style="text-decoration:none;color:inherit;">
@@ -854,6 +899,8 @@
         <div style="font-size:12.5px;color:var(--v2-text);"><strong>Temporary Bridge Limit (Both Directions):</strong> Min 15 BCT — Max 50 BCT per transfer (L1 ↔ Base wBCT). This safety cap will be lifted in future upgrades.</div>
       </div>
 
+      <div class="v2-card compact" id="v2-br-sec-warning" style="border-color:rgba(239,68,68,0.55);background:rgba(239,68,68,0.12);" hidden></div>
+
       <form class="v2-card hero v2-stack" id="v2-br-form-l1">
         <div class="v2-row between wrap">
           <span class="v2-chip ok" id="v2-br-peg">1 BCT = 1 wBCT (Base)</span>
@@ -907,15 +954,15 @@
         <div class="v2-list-item">
           <div style="min-width:0;">
             <div style="font-size:11px;color:var(--v2-text-muted);">wBCT Token Contract (Sourcify Exact Match)</div>
-            <div class="mono" style="font-size:11.5px;word-break:break-all;">0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28</div>
+            <div class="mono" style="font-size:11.5px;word-break:break-all;">${V2.esc(CANONICAL_WBCT_CONTRACT)}</div>
           </div>
-          <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28">Copy</button>
+          <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(CANONICAL_WBCT_CONTRACT)}">Copy</button>
         </div>
         <div class="v2-row wrap">
-          <a href="https://app.uniswap.org/#/swap?chain=base&outputCurrency=0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28" target="_blank" rel="noopener" class="v2-btn v2-btn-primary xs">Trade on Uniswap</a>
-          <a href="https://dexscreener.com/base/0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28" target="_blank" rel="noopener" class="v2-btn v2-btn-secondary xs">DexScreener</a>
-          <a href="https://basescan.org/token/0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">BaseScan</a>
-          <a href="https://repo.sourcify.dev/8453/0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">Sourcify</a>
+          <a href="https://app.uniswap.org/#/swap?chain=base&outputCurrency=${V2.esc(CANONICAL_WBCT_CONTRACT)}" target="_blank" rel="noopener" class="v2-btn v2-btn-primary xs">Trade on Uniswap</a>
+          <a href="https://dexscreener.com/base/${V2.esc(CANONICAL_WBCT_CONTRACT)}" target="_blank" rel="noopener" class="v2-btn v2-btn-secondary xs">DexScreener</a>
+          <a href="https://basescan.org/token/${V2.esc(CANONICAL_WBCT_CONTRACT)}" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">BaseScan</a>
+          <a href="https://repo.sourcify.dev/8453/${V2.esc(CANONICAL_WBCT_CONTRACT)}" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">Sourcify</a>
         </div>
       </section>
 
@@ -930,7 +977,32 @@
       </section>
     `;
 
-    let bridgeCfg = { min_amount: 15, max_amount: 50, fee_rate: 0.002, bridge_vault_address: '' };
+    let bridgeCfg = {
+      min_amount: 15,
+      max_amount: 50,
+      fee_rate: 0.002,
+      bridge_vault_address: CANONICAL_BRIDGE_VAULT,
+      wbct_contract_address: CANONICAL_WBCT_CONTRACT
+    };
+    let bridgeSecurityBlocked = false;
+    let bridgeSecurityReason = '';
+
+    const secWarnEl = container.querySelector('#v2-br-sec-warning');
+    const submitBtn = container.querySelector('#v2-br-submit');
+    const stChip = container.querySelector('#v2-br-status');
+    const flagSecurityMismatch = (mismatches) => {
+      bridgeSecurityBlocked = true;
+      bridgeSecurityReason = 'SECURITY WARNING: Bridge API returned an untrusted address (' + mismatches.join('; ') + '). Bridge lock submission is blocked.';
+      if (secWarnEl) {
+        secWarnEl.hidden = false;
+        secWarnEl.innerHTML = `<div style="font-size:12.5px;color:var(--v2-error);"><strong>Security Alert — Bridge Verification Failed:</strong> ${V2.esc(mismatches.join(' · '))}. Refusing bridge lock submission to protect your BCT.</div>`;
+      }
+      if (submitBtn) submitBtn.disabled = true;
+      if (stChip) {
+        stChip.textContent = 'Blocked (Address Mismatch)';
+        stChip.className = 'v2-chip err';
+      }
+    };
 
     container.querySelector('#v2-br-amt').addEventListener('input', () => {
       const amt = Number(container.querySelector('#v2-br-amt').value || 0);
@@ -953,34 +1025,43 @@
     try {
       const res = await V2.apiGet('/api/v1/bridge/config');
       const d = res.data || res;
-      bridgeCfg = d;
-      const isOp = d.operational !== false && d.enabled !== false;
+      const chk = verifyBridgePayloadAddresses(d);
+      if (!chk.ok) {
+        flagSecurityMismatch(chk.mismatches);
+      }
+      bridgeCfg = Object.assign({}, d, {
+        bridge_vault_address: CANONICAL_BRIDGE_VAULT,
+        wbct_contract_address: CANONICAL_WBCT_CONTRACT
+      });
+      const isOp = d.operational !== false && d.enabled !== false && !bridgeSecurityBlocked;
       const feePct = d.fee_rate != null ? ((Number(d.fee_rate) * 100).toFixed(2).replace(/\.00$/, '') + '%') : '0.2%';
       container.querySelector('#v2-br-peg').textContent = d.conversion_ratio || '1 BCT = 1 wBCT';
-      const stChip = container.querySelector('#v2-br-status');
-      stChip.textContent = isOp ? 'Operational' : 'Maintenance';
-      stChip.className = 'v2-chip ' + (isOp ? 'ok' : 'warn');
+      if (!bridgeSecurityBlocked) {
+        stChip.textContent = isOp ? 'Operational' : 'Maintenance';
+        stChip.className = 'v2-chip ' + (isOp ? 'ok' : 'warn');
+      }
       container.querySelector('#v2-br-limits').textContent = `Min ${d.min_amount ?? 15} · Max ${d.max_amount ?? 50} BCT`;
-      const vaultAddr = d.bridge_vault_address || d.vault_address || '';
       cfgEl.innerHTML = `
         <div class="v2-grid-2">
           <div class="v2-stat"><span class="v2-stat-lbl">Bridge Fee</span><span class="v2-stat-val mono">${V2.esc(feePct)}</span></div>
           <div class="v2-stat"><span class="v2-stat-lbl">Base Relayer Gas</span><span class="v2-stat-val mono">${V2.esc(d.relayer?.balance_formatted || '—')}</span></div>
         </div>
-        ${vaultAddr ? `
-          <div class="v2-list-item">
-            <div style="min-width:0;">
-              <div style="font-size:11.5px;color:var(--v2-text-muted);">Bridge Vault Address</div>
-              <div class="mono" style="font-size:11.5px;word-break:break-all;">${V2.esc(vaultAddr)}</div>
-            </div>
-            <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(vaultAddr)}">Copy</button>
+        <div class="v2-list-item">
+          <div style="min-width:0;">
+            <div style="font-size:11.5px;color:var(--v2-text-muted);">Canonical Bridge Vault Address</div>
+            <div class="mono" style="font-size:11.5px;word-break:break-all;">${V2.esc(CANONICAL_BRIDGE_VAULT)}</div>
           </div>
-        ` : ''}
+          <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(CANONICAL_BRIDGE_VAULT)}">Copy</button>
+        </div>
       `;
     } catch (_e) { cfgEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load bridge config.</div></div>`; }
 
     container.querySelector('#v2-br-form-l1').addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      if (bridgeSecurityBlocked) {
+        V2.toast(bridgeSecurityReason || 'Bridge security check failed — lock submission refused.', true);
+        return;
+      }
       const amt = Number(container.querySelector('#v2-br-amt').value);
       const evm = container.querySelector('#v2-br-evm').value.trim();
       if (!/^0x[a-fA-F0-9]{40}$/.test(evm)) { V2.toast('Enter a valid Base (0x...) address.', true); return; }
@@ -988,6 +1069,9 @@
       btn.disabled = true;
       try {
         const activeW = V2.state.wallet;
+        if (!activeW || !activeW.address) {
+          throw new Error('Connect a wallet first.');
+        }
         const canonical = `BRIDGE_ORDER:L1_TO_EVM:${activeW.address}:${evm.toLowerCase()}:${amt.toFixed(8)}:base`;
         const auth = await V2.signAction(canonical, true);
         const r = await V2.apiPost('/api/v1/bridge/order', {
@@ -995,21 +1079,34 @@
         });
         if (r.success === false) throw new Error(r.message || 'Order failed');
         const ord = r.data || r;
+        const ordChk = verifyBridgePayloadAddresses(ord);
+        if (!ordChk.ok) {
+          flagSecurityMismatch(ordChk.mismatches);
+          throw new Error(bridgeSecurityReason);
+        }
         const bid = ord.bridge_id || ord.id || '';
-        const vault = bridgeCfg.bridge_vault_address || ord.vault_address || '';
-        V2.toast('Bridge order created! Lock BCT and confirm below.');
+        const vault = CANONICAL_BRIDGE_VAULT;
+        V2.toast('Bridge order created! Lock BCT to canonical vault and confirm below.');
         const actBox = container.querySelector('#v2-br-active-order');
         actBox.hidden = false;
         actBox.innerHTML = `
           <form class="v2-card v2-stack" id="v2-br-confirm-form">
             <div class="v2-row between"><span class="v2-card-title">Step 2: Confirm L1 Lock</span><span class="v2-chip ok mono">${V2.esc(bid)}</span></div>
-            <p class="v2-page-sub" style="margin:0;">Send <strong>${V2.esc(V2.fmtBct(amt))}</strong> to the Bridge Vault (<span class="mono">${V2.esc(V2.shortAddr(vault, 12, 8))}</span>) and submit your L1 Tx hash.</p>
+            <p class="v2-page-sub" style="margin:0;">Send <strong>${V2.esc(V2.fmtBct(amt))}</strong> to the Canonical Bridge Vault (<span class="mono">${V2.esc(V2.shortAddr(vault, 17, 8))}</span>) and submit your L1 Tx hash.</p>
+            <div class="v2-list-item">
+              <div class="mono" style="font-size:11px;word-break:break-all;">${V2.esc(vault)}</div>
+              <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(vault)}">Copy Vault</button>
+            </div>
             <input class="v2-input mono" id="v2-br-l1-tx" type="text" placeholder="64-char L1 Tx Hash" required>
             <button type="submit" class="v2-btn v2-btn-primary sm">Verify Lock &amp; Mint wBCT</button>
           </form>
         `;
         actBox.querySelector('#v2-br-confirm-form').addEventListener('submit', async (cev) => {
           cev.preventDefault();
+          if (bridgeSecurityBlocked) {
+            V2.toast(bridgeSecurityReason || 'Bridge security check failed — confirmation refused.', true);
+            return;
+          }
           const txHash = actBox.querySelector('#v2-br-l1-tx').value.trim().toLowerCase();
           try {
             const cAuth = await V2.signAction(`BRIDGE_CONFIRM:${bid}:${txHash}`, false);
@@ -1020,7 +1117,9 @@
           } catch (cerr) { V2.toast(cerr.message || 'Verification failed', true); }
         });
       } catch (err) { V2.toast(err.message || 'Order failed', true); }
-      finally { btn.disabled = false; }
+      finally {
+        if (!bridgeSecurityBlocked) btn.disabled = false;
+      }
     });
 
     container.querySelector('#v2-br-form-evm').addEventListener('submit', async (ev) => {
@@ -1096,11 +1195,11 @@
     const s = st || {};
     const vaults = [
       { name: 'Protocol Treasury', val: (s.treasury_formatted || V2.fmtNum(s.treasury_balance || 0)) + ' BCT', addr: 'BCT_HAZINE_00000000000000000000000000000000', tag: 'L1 Treasury' },
-      { name: 'Bridge Vault', val: (s.bridge_vault_formatted || V2.fmtNum(s.bridge_vault_locked || 0)) + ' BCT', addr: 'BCT_BRIDGE_VAULT_000000000000000000000000000000000', tag: '1:1 Peg Lock' },
+      { name: 'Bridge Vault', val: (s.bridge_vault_formatted || V2.fmtNum(s.bridge_vault_locked || 0)) + ' BCT', addr: CANONICAL_BRIDGE_VAULT, tag: '1:1 Peg Lock' },
       { name: 'Validator Stake Vault', val: (s.validator_stake_vault_formatted || V2.fmtNum(s.validator_stake_vault_locked || 0)) + ' BCT', addr: s.validator_stake_vault_address || 'BCT_STAKE_VAULT_00000000000000000000000000000000', tag: 'Staking' },
       { name: 'Burn Address', val: (s.burn_address_formatted || V2.fmtNum(s.burn_address_balance || 0)) + ' BCT', addr: 'BCT0000000000000000000000000000000000000000', tag: 'Burned' },
       { name: 'Frontend Release Authority', val: 'SECP256k1 Seal', addr: 'BCT885bc383a03ebed0aa11cedfbfac0d52be3d4080', tag: 'Integrity' },
-      { name: 'Official Base wBCT Contract', val: 'ERC-20 (Base 8453)', addr: '0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28', tag: 'Base L2' }
+      { name: 'Official Base wBCT Contract', val: 'ERC-20 (Base 8453)', addr: CANONICAL_WBCT_CONTRACT, tag: 'Base L2' }
     ];
     container.querySelector('#v2-l1-vaults').innerHTML = vaults.map((v) => `
       <div class="v2-list-item" style="flex-direction:column;align-items:stretch;gap:6px;">

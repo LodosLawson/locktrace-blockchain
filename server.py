@@ -14,6 +14,7 @@ import math
 import time
 import hashlib
 import hmac
+import inspect
 import logging
 import secrets
 import threading
@@ -52,7 +53,7 @@ from core.wallet import (
     normalize_bct_address,
 )
 from core.mnemonic import generate_mnemonic, validate_mnemonic
-from core.bridge import BridgeManager, BRIDGE_VAULT_ADDRESS, verify_evm_burn_receipt, is_transient_bridge_error
+from core.bridge import BridgeManager, BRIDGE_VAULT_ADDRESS, WBCT_OFFICIAL_CONTRACT, verify_evm_burn_receipt, is_transient_bridge_error
 
 bridge_manager = BridgeManager(getattr(Config, "DB_PATH", "blockchain.db"))
 
@@ -88,6 +89,9 @@ logger.info(f"LockTrace Initialized: {len(blockchain.chain)} blocks, {len(blockc
 EVM_ADDRESS_RE = re.compile(r"^0x[a-fA-F0-9]{40}$")
 SAFE_CHAIN_RE = re.compile(r"^[a-zA-Z0-9_-]{1,32}$")
 SAFE_TX_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{4,128}$")
+_FORBIDDEN_TITLE_CHARS_RE = re.compile(
+    r"[\x00-\x1f\x7f<>\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]"
+)
 
 
 # ── Thread-Safe Sliding Window Rate Limiter & Replay Cache ───
@@ -273,6 +277,24 @@ def safe_int(val, default: int = 0, min_val: Optional[int] = None, max_val: Opti
     if max_val is not None:
         num = min(max_val, num)
     return num
+
+
+def parse_bool(val, default: bool = False) -> bool:
+    """Safely parses boolean values from JSON/string inputs (prevents bool('false') == True)."""
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return val != 0
+    if isinstance(val, str):
+        s = val.strip().lower()
+        if s in ("false", "0", "no", "off", ""):
+            return False
+        if s in ("true", "1", "yes", "on"):
+            return True
+        return False
+    return bool(val)
 
 
 def resolve_authenticated_action(data: dict, expected_address: str, canonical_payload: str, require_nonce: bool = True):
@@ -1863,7 +1885,26 @@ def api_transaction():
 
     amount = round(amount, 8)
     amt_str_trim = f"{amount:.8f}".rstrip("0").rstrip(".") or "0"
-    canonical_variants = list(dict.fromkeys([
+    norm_receiver = normalize_bct_address(receiver)
+    is_bridge_vault_tx = (norm_receiver == BRIDGE_VAULT_ADDRESS)
+
+    raw_evm = str(data.get("evm_address", "") or "").strip()
+    clean_evm = ""
+    if raw_evm:
+        if not EVM_ADDRESS_RE.match(raw_evm):
+            return api_response(False, message="Invalid EVM destination address (0x + 40 hex chars required).", status=400)
+        clean_evm = raw_evm.lower()
+        if is_bridge_vault_tx and clean_evm in (
+            "0x0000000000000000000000000000000000000000",
+            str(WBCT_OFFICIAL_CONTRACT or "").strip().lower(),
+        ):
+            return api_response(
+                False,
+                message="Invalid EVM destination address (zero address or wBCT token contract not allowed).",
+                status=400,
+            )
+
+    base_variants = [
         f"TX:{Config.NETWORK_NAME}:{sender}:{receiver}:{amt_str_trim}",
         f"TX:{Config.NETWORK_NAME}:{sender}:{receiver}:{amount}",
         f"TX:{Config.NETWORK_NAME}:{sender}:{receiver}:{amount:.8f}",
@@ -1871,7 +1912,15 @@ def api_transaction():
         f"{sender}{receiver}{amt_str_trim}",
         f"{sender}{receiver}{amount:.8f}",
         f"{sender}{receiver}{amount_raw}",
-    ]))
+    ]
+    if clean_evm:
+        evm_variants = []
+        for evm_tag in dict.fromkeys([clean_evm, raw_evm]):
+            for v in base_variants:
+                evm_variants.append(f"{v}:{evm_tag}")
+        canonical_variants = list(dict.fromkeys(evm_variants + base_variants))
+    else:
+        canonical_variants = list(dict.fromkeys(base_variants))
     auth_ok, auth_status, auth_err, signature, pub_key, signed_payload = resolve_authenticated_action(
         data, sender, canonical_variants, require_nonce=True
     )
@@ -1882,16 +1931,37 @@ def api_transaction():
     if cd_err:
         return api_response(cd_err[0], message=cd_err[1], status=cd_err[2])
 
-    success, message, tx_info = blockchain.create_transaction(
-        sender=sender,
-        receiver=receiver,
-        amount=amount,
-        signature=signature,
-        public_key=pub_key,
-        signed_payload=signed_payload,
-    )
+    tx_kwargs = {
+        "sender": sender,
+        "receiver": receiver,
+        "amount": amount,
+        "signature": signature,
+        "public_key": pub_key,
+        "signed_payload": signed_payload,
+    }
+    if clean_evm and is_bridge_vault_tx:
+        try:
+            sig_params = inspect.signature(blockchain.create_transaction).parameters
+            if "extra_data" in sig_params or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
+            ):
+                tx_kwargs["extra_data"] = {"evm_address": clean_evm}
+        except (ValueError, TypeError):
+            pass
+
+    try:
+        success, message, tx_info = blockchain.create_transaction(**tx_kwargs)
+    except TypeError:
+        tx_kwargs.pop("extra_data", None)
+        success, message, tx_info = blockchain.create_transaction(**tx_kwargs)
 
     if success:
+        if clean_evm and is_bridge_vault_tx and isinstance(tx_info, dict) and tx_info.get("tx_hash"):
+            ok_bind, _bind_err, eff_hash = _ensure_mempool_tx_evm_address(
+                tx_info["tx_hash"], clean_evm, expected_sender=sender
+            )
+            if ok_bind and eff_hash:
+                tx_info["tx_hash"] = eff_hash
         is_mempool_tx = (tx_info or {}).get("status") == "mempool"
         logger.info(f"Transaction {'Broadcast (Mempool)' if is_mempool_tx else 'Confirmed'}: {tx_info['tx_hash'][:16]} {sender[:8]}->{receiver[:8]} {amount} BCT")
         if push_service and receiver:
@@ -3416,8 +3486,15 @@ def api_avatars_mint():
     bg_color = str(data.get("bg_color", "#FFFFFF") or "#FFFFFF").strip().upper()
     if bg_color and not bg_color.startswith("#"):
         bg_color = "#" + bg_color
-    max_price = data.get("max_price", None)
-    auto_equip = bool(data.get("auto_equip", True))
+    raw_max_price = data.get("max_price", None)
+    max_price = None
+    if raw_max_price is not None and str(raw_max_price).strip() != "":
+        if isinstance(raw_max_price, bool):
+            return api_response(False, message="Field 'max_price' must be a positive finite number.", status=400)
+        max_price = safe_float(raw_max_price)
+        if max_price is None or max_price <= 0:
+            return api_response(False, message="Field 'max_price' must be a positive finite number.", status=400)
+    auto_equip = parse_bool(data.get("auto_equip"), default=True)
 
     if not buyer or not base_id:
         return api_response(False, message="Fields 'buyer' and 'base_id' are required.", status=400)
@@ -3511,7 +3588,10 @@ def api_rooms_list():
 @app.route("/api/v1/rooms/quote", methods=["GET"])
 def api_rooms_quote():
     """Returns live availability, canonical Special ID (RM-XXXXXXXX), and tiered BCT fee quote."""
-    name = str(request.args.get("name", "") or "").strip()
+    raw_name = str(request.args.get("name", "") or "")
+    if _FORBIDDEN_TITLE_CHARS_RE.search(raw_name):
+        return api_response(False, message="Room name cannot contain control characters or HTML angle brackets (<, >).", status=400)
+    name = raw_name.strip()
     has_avatar = str(request.args.get("has_avatar", "false") or "").lower() in ("1", "true", "yes")
     if not name:
         return api_response(False, message="Room name is required.", status=400)
@@ -3532,7 +3612,10 @@ def api_rooms_create():
 
     data = get_json_object()
     creator = str(data.get("creator", "") or "").strip()
-    name = str(data.get("name", "") or "").strip()
+    raw_name = str(data.get("name", "") or "")
+    if _FORBIDDEN_TITLE_CHARS_RE.search(raw_name):
+        return api_response(False, message="Room name cannot contain control characters or HTML angle brackets (<, >).", status=400)
+    name = raw_name.strip()
     description = str(data.get("description", "") or "").strip()
     avatar_base_id = str(data.get("avatar_base_id", "") or "").strip().upper()
     avatar_bg_color = str(data.get("avatar_bg_color", "#FFFFFF") or "#FFFFFF").strip().upper()
@@ -3607,7 +3690,7 @@ def api_rooms_verify(room_id):
         return api_response(False, message="Too many room verification requests.", status=429)
     data = get_json_object()
     authority = str(data.get("authority", "") or "").strip()
-    verified = bool(data.get("verified", True))
+    verified = parse_bool(data.get("verified"), default=True)
 
     from core.blockchain import RELEASE_AUTHORITY_ADDRESS
     if authority != RELEASE_AUTHORITY_ADDRESS:
@@ -4016,7 +4099,10 @@ def api_rooms_create_topic(room_id):
 
     data = get_json_object()
     author = str(data.get("author", "") or "").strip()
-    title = str(data.get("title", "") or "").strip()
+    raw_title = str(data.get("title", "") or "")
+    if _FORBIDDEN_TITLE_CHARS_RE.search(raw_title):
+        return api_response(False, message="Topic title cannot contain control characters or HTML angle brackets (<, >).", status=400)
+    title = raw_title.strip()
     content = str(data.get("content", "") or "").strip()
     bns_name = str(data.get("bns_name", "") or "").strip()
 
@@ -4601,6 +4687,8 @@ def api_bns_offer():
             ttl_seconds = int(ttl_raw)
         except (ValueError, TypeError, OverflowError):
             return api_response(False, message="Field 'ttl_seconds' must be an integer.", status=400)
+        max_offer_ttl = int(getattr(Config, "BNS_OFFER_MAX_TTL_SECONDS", 30 * 86400))
+        ttl_seconds = max(300, min(ttl_seconds, max_offer_ttl))
 
     norm = blockchain._normalize_bns_name(name)
     amt_forms = [f"{amount}", f"{amount:.1f}", f"{amount:.2f}"]
@@ -4884,15 +4972,83 @@ def api_trade_sell():
     return api_response(False, message="Fiat trade endpoints are permanently disabled.", status=410)
 
 
+_trade_orders_presence_lock = threading.Lock()
+_trade_orders_presence_cache: Dict[str, Any] = {"key": None, "has_orders": None, "checked_at": 0.0}
+
+
 @app.route("/api/v1/trade/orders/<address>", methods=["GET"])
 def api_trade_orders(address: str):
     """Returns buy & sell order history for a specific wallet address."""
     clean_addr = normalize_bct_address(address)
     if not is_valid_bct_address(clean_addr):
         return api_response(False, message="Invalid address syntax", status=400)
+
+    storage = blockchain._get_storage() if hasattr(blockchain, "_get_storage") else None
+    if storage is not None:
+        cache_key = (id(blockchain), str(getattr(storage, "db_path", "")))
+        now_ts = time.time()
+        with _trade_orders_presence_lock:
+            if (
+                _trade_orders_presence_cache.get("key") == cache_key
+                and _trade_orders_presence_cache.get("has_orders") is False
+                and (now_ts - float(_trade_orders_presence_cache.get("checked_at", 0.0))) < 300.0
+            ):
+                return api_response(True, data={"address": clean_addr, "orders": []})
+        try:
+            conn = storage._connect()
+            try:
+                any_row = conn.execute(
+                    "SELECT 1 FROM tx_lookup WHERE tx_type IN ('fiat_buy', 'token_sell') LIMIT 1;"
+                ).fetchone()
+                if any_row is None:
+                    with _trade_orders_presence_lock:
+                        _trade_orders_presence_cache.update({
+                            "key": cache_key,
+                            "has_orders": False,
+                            "checked_at": now_ts,
+                        })
+                    return api_response(True, data={"address": clean_addr, "orders": []})
+                addr_blocks = [
+                    int(r["block_index"])
+                    for r in conn.execute(
+                        "SELECT DISTINCT block_index FROM tx_lookup "
+                        "WHERE (sender = ? OR recipient = ?) AND tx_type IN ('fiat_buy', 'token_sell') "
+                        "ORDER BY block_index DESC LIMIT 200;",
+                        (clean_addr, clean_addr),
+                    ).fetchall()
+                ]
+            finally:
+                conn.close()
+            if not addr_blocks:
+                return api_response(True, data={"address": clean_addr, "orders": []})
+            orders = []
+            with blockchain.lock:
+                blockchain._load_state(sweep_overdue=False)
+                for b_idx in addr_blocks:
+                    if 0 <= b_idx < len(blockchain.chain):
+                        b = blockchain.chain[b_idx]
+                        for tx in b.transactions:
+                            if (tx.sender == clean_addr or tx.receiver == clean_addr) and tx.tx_type in ("fiat_buy", "token_sell"):
+                                orders.append({
+                                    "tx_hash": tx.hash(),
+                                    "block_index": b.index,
+                                    "type": tx.tx_type,
+                                    "amount": tx.amount,
+                                    "fee": tx.fee,
+                                    "timestamp": tx.timestamp,
+                                    "signature": tx.signature,
+                                })
+                                if len(orders) >= 200:
+                                    break
+                    if len(orders) >= 200:
+                        break
+            return api_response(True, data={"address": clean_addr, "orders": orders})
+        except Exception:
+            pass
+
     orders = []
     with blockchain.lock:
-        blockchain._load_state()
+        blockchain._load_state(sweep_overdue=False)
         for b in reversed(blockchain.chain):
             for tx in b.transactions:
                 if (tx.sender == clean_addr or tx.receiver == clean_addr) and tx.tx_type in ("fiat_buy", "token_sell"):
@@ -5031,7 +5187,53 @@ def api_bridge_relayer():
     return api_response(True, data=get_relayer_public_status(force_refresh=force))
 
 
-def _verify_l1_bridge_lock_tx(tx_hash_l1: str, expected_sender: str, expected_amount: float, allow_mempool: bool = False) -> Tuple[bool, str]:
+def _ensure_mempool_tx_evm_address(tx_hash: str, evm_address: str, expected_sender: str = "") -> Tuple[bool, str, str]:
+    """
+    If `tx_hash` is still in `blockchain.pending_transactions` for `BRIDGE_VAULT_ADDRESS`,
+    records `extra_data['evm_address']` once (or verifies an already-recorded value matches).
+    """
+    clean_hash = (tx_hash or "").strip().lower()
+    clean_evm = (evm_address or "").strip().lower()
+    if not clean_hash or not EVM_ADDRESS_RE.match(clean_evm):
+        return True, "", clean_hash
+    clean_sender = normalize_bct_address(expected_sender) if expected_sender else ""
+
+    with blockchain.lock:
+        blockchain._load_state(sweep_overdue=False)
+        for tx in getattr(blockchain, "pending_transactions", []):
+            if tx.hash().lower() != clean_hash:
+                continue
+            if normalize_bct_address(tx.receiver) != BRIDGE_VAULT_ADDRESS:
+                return False, f"Transaction recipient must be the official Bridge Vault ({BRIDGE_VAULT_ADDRESS}).", clean_hash
+            if clean_sender and normalize_bct_address(tx.sender) != clean_sender:
+                return False, "Transaction sender does not match the bridge order BCT wallet address.", clean_hash
+            if not isinstance(tx.extra_data, dict):
+                tx.extra_data = {}
+            existing_evm = str(tx.extra_data.get("evm_address") or "").strip().lower()
+            if existing_evm:
+                if existing_evm != clean_evm:
+                    return False, f"Layer-1 lock transaction is already bound to a different EVM destination ({existing_evm}).", clean_hash
+                return True, "", tx.hash()
+            old_h = tx.hash()
+            tx.extra_data["evm_address"] = clean_evm
+            tx._cached_hash = ""
+            tx._cached_v3_hash = ""
+            tx._cached_dict = None
+            new_h = tx.hash()
+            if new_h != old_h and hasattr(blockchain, "_removed_mempool_hashes"):
+                blockchain._removed_mempool_hashes.append(old_h)
+            blockchain._save_state()
+            return True, "", new_h
+    return True, "", clean_hash
+
+
+def _verify_l1_bridge_lock_tx(
+    tx_hash_l1: str,
+    expected_sender: str,
+    expected_amount: float,
+    allow_mempool: bool = False,
+    expected_evm_address: str = "",
+) -> Tuple[bool, str]:
     """
     Cryptographically verifies that a LockTrace Layer-1 transaction genuinely transferred
     `expected_amount` BCT from `expected_sender` to `BRIDGE_VAULT_ADDRESS`.
@@ -5069,6 +5271,13 @@ def _verify_l1_bridge_lock_tx(tx_hash_l1: str, expected_sender: str, expected_am
     if _D(str(actual_amount)).quantize(_q) != _D(str(float(expected_amount))).quantize(_q):
         return False, f"Locked amount mismatch: expected {expected_amount:.8f} BCT, found {actual_amount:.8f} BCT."
 
+    clean_exp_evm = (expected_evm_address or "").strip().lower()
+    if clean_exp_evm:
+        tx_extra = tx_obj.get("extra_data") if isinstance(tx_obj.get("extra_data"), dict) else {}
+        onchain_evm = str(tx_extra.get("evm_address") or "").strip().lower()
+        if onchain_evm and EVM_ADDRESS_RE.match(onchain_evm) and onchain_evm != clean_exp_evm:
+            return False, f"Layer-1 lock transaction is already bound to a different EVM destination ({onchain_evm})."
+
     return True, "Verified"
 
 
@@ -5099,11 +5308,29 @@ def api_bridge_create_order():
 
     l1_confirmed = False
     if direction == "L1_TO_EVM" and tx_hash_l1:
-        ok_lock, lock_err = _verify_l1_bridge_lock_tx(tx_hash_l1, bct_address, amount_bct, allow_mempool=True)
+        ok_lock, lock_err = _verify_l1_bridge_lock_tx(
+            tx_hash_l1, bct_address, amount_bct, allow_mempool=True, expected_evm_address=evm_address
+        )
         if not ok_lock:
             return api_response(False, message=lock_err, status=400)
         tx_obj_chk = blockchain.get_tx_by_hash(tx_hash_l1)
         l1_confirmed = bool(tx_obj_chk and str(tx_obj_chk.get("status", "")).lower() == "confirmed")
+        clean_evm_order = evm_address.lower()
+        if (
+            not l1_confirmed
+            and EVM_ADDRESS_RE.match(clean_evm_order)
+            and clean_evm_order not in (
+                "0x0000000000000000000000000000000000000000",
+                str(WBCT_OFFICIAL_CONTRACT or "").strip().lower(),
+            )
+        ):
+            ok_bind, bind_err, eff_hash = _ensure_mempool_tx_evm_address(
+                tx_hash_l1, clean_evm_order, expected_sender=bct_address
+            )
+            if not ok_bind:
+                return api_response(False, message=bind_err, status=400)
+            if eff_hash:
+                tx_hash_l1 = eff_hash
     elif direction == "EVM_TO_L1" and tx_hash_evm:
         return api_response(False, message="EVM burn claims must be submitted via /api/v1/bridge/claim_burn for on-chain Base verification.", status=400)
 
@@ -5120,6 +5347,9 @@ def api_bridge_create_order():
 
     if not result.get("success"):
         return api_response(False, message=result.get("error", "Bridge order creation failed"), status=400)
+
+    if tx_hash_l1 and isinstance(result.get("data"), dict):
+        result["data"].setdefault("tx_hash_l1", tx_hash_l1)
 
     logger.info(f"Cross-Chain Bridge Order Created: {result['data']['bridge_id']} [{direction}] {amount_bct} BCT -> {evm_address}")
     return api_response(True, data=result["data"], status=201)
@@ -5240,10 +5470,12 @@ def api_bridge_confirm():
     if not auth_ok:
         return api_response(False, message=auth_err or "Wallet signature required to confirm bridge order.", status=auth_status)
 
+    order_evm = str(order.get("evm_address", "") or "").strip().lower()
     ok_lock, lock_err = _verify_l1_bridge_lock_tx(
         tx_hash_l1=tx_hash,
         expected_sender=order_bct_addr,
         expected_amount=float(order.get("amount_bct", 0.0)),
+        expected_evm_address=order_evm,
     )
     if not ok_lock:
         return api_response(False, message=lock_err, status=400)

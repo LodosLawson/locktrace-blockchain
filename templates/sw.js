@@ -1,4 +1,4 @@
-const CACHE_NAME = 'locktrace-pwa-v136';
+const CACHE_NAME = 'locktrace-pwa-v137';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -44,10 +44,12 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
 
-  // 1. Never intercept or cache API/P2P RPC, integrity metadata, node_runner.py, sw.js itself, or cache-busted ?_nc= probes
+  // 1. Never intercept or cache API/P2P RPC, UI v2 (/uiv2, handled by /uiv2/sw.js), integrity metadata, node_runner.py, sw.js itself, or cache-busted ?_nc= probes
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/p2p/') ||
+    url.pathname === '/uiv2' ||
+    url.pathname.startsWith('/uiv2/') ||
     url.pathname === '/node_runner.py' ||
     url.pathname === '/sw.js' ||
     url.pathname.includes('integrity.json') ||

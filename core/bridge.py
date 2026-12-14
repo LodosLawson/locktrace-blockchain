@@ -33,7 +33,11 @@ BASE_RPC_FALLBACKS = [
 ]
 
 
-def _extract_rpc_consensus_key(method: str, res: dict) -> Optional[str]:
+def _extract_rpc_consensus_key(
+    method: str,
+    res: dict,
+    params: Optional[list] = None,
+) -> Optional[str]:
     """Produces a deterministic fingerprint of an RPC result for multi-provider quorum verification."""
     val = res.get("result")
     if method == "eth_getTransactionReceipt":
@@ -58,6 +62,10 @@ def _extract_rpc_consensus_key(method: str, res: dict) -> Optional[str]:
     if method == "eth_getBlockByNumber":
         if not isinstance(val, dict):
             return "NULL"
+        tag = str(params[0]).strip().lower() if isinstance(params, list) and params else ""
+        if tag in ("safe", "finalized", "latest", "pending"):
+            blk_num = val.get("number")
+            return "TAG_BLK" if isinstance(blk_num, str) and blk_num.startswith("0x") else None
         return str(val.get("hash", "")).strip().lower()
     if method == "eth_blockNumber":
         return "BLK" if isinstance(val, str) and val.startswith("0x") else None
@@ -79,6 +87,7 @@ def _call_base_rpc(
     req_bytes = json.dumps(payload).encode("utf-8")
     headers = {"Content-Type": "application/json", "User-Agent": "LockTraceBridge/2.0"}
     method = str(payload.get("method", ""))
+    params = payload.get("params") if isinstance(payload.get("params"), list) else None
 
     # Private/authenticated RPCs (non-public URL) can satisfy single-source trust when configured via BASE_RPC_URL
     is_private_primary = bool(primary_rpc) and primary_rpc not in BASE_RPC_FALLBACKS
@@ -106,7 +115,7 @@ def _call_base_rpc(
                 res = json.loads(response.read().decode("utf-8"))
                 if not (res and "result" in res):
                     continue
-                fp = _extract_rpc_consensus_key(method, res)
+                fp = _extract_rpc_consensus_key(method, res, params=params)
                 if fp is None:
                     continue
                 votes.setdefault(fp, []).append((ep, res))
@@ -120,6 +129,8 @@ def _call_base_rpc(
                         # Use the conservative minimum block height across agreeing providers
                         heights = [int(r["result"], 16) for _, r in votes[fp]]
                         return {"jsonrpc": "2.0", "id": payload.get("id", 1), "result": hex(min(heights))}
+                    if method == "eth_getBlockByNumber" and fp == "TAG_BLK":
+                        return min(votes[fp], key=lambda item: int(item[1]["result"]["number"], 16))[1]
                     return votes[fp][0][1]
         except Exception as e:
             logger.debug(f"RPC {ep} quorum attempt failed: {e}")
@@ -324,6 +335,38 @@ def verify_evm_burn_receipt(
             pre_ev = _decode_burn_log()
             meta = pre_ev if pre_ev else {"confirmations": confs, "required": min_confs}
             return False, f"EVM transaction has {confs} confirmation(s); at least {min_confs} required for reorg security.", meta
+
+        # 2b-ii. Verify Base L2 "safe" finality head (blockNumber <= safe_block_number) with clean fallback
+        safe_block_num: Optional[int] = None
+        try:
+            safe_blk_res = _call_base_rpc(
+                {"jsonrpc": "2.0", "method": "eth_getBlockByNumber", "params": ["safe", False], "id": 4},
+                primary_rpc=rpc_url or "https://mainnet.base.org",
+                timeout=8,
+                require_quorum=True,
+            )
+            safe_blk = (safe_blk_res or {}).get("result") if isinstance(safe_blk_res, dict) else None
+            raw_safe_num = safe_blk.get("number") if isinstance(safe_blk, dict) else None
+            if isinstance(raw_safe_num, str) and raw_safe_num.startswith("0x"):
+                parsed_safe = int(raw_safe_num, 16)
+                if parsed_safe > 0:
+                    safe_block_num = parsed_safe
+            elif isinstance(raw_safe_num, int) and not isinstance(raw_safe_num, bool) and raw_safe_num > 0:
+                safe_block_num = raw_safe_num
+        except Exception as safe_err:
+            logger.debug(f"Could not query Base 'safe' finality block; falling back to latest depth check: {safe_err}")
+            safe_block_num = None
+
+        if safe_block_num is not None and rb_int > safe_block_num:
+            pre_ev = _decode_burn_log()
+            meta = pre_ev if pre_ev else {"confirmations": confs, "required": min_confs}
+            meta["safe_block"] = safe_block_num
+            return (
+                False,
+                f"EVM transaction block #{rb_int} has not yet reached Base safe finality "
+                f"(safe block: #{safe_block_num}; {confs} confirmations).",
+                meta,
+            )
 
         # 2c. Verify receipt.blockHash matches the canonical Base block at receipt_block height (multi-RPC quorum)
         canon_blk_res = _call_base_rpc(
