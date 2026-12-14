@@ -910,13 +910,9 @@
           <p class="v2-page-sub">On-chain social stream · 20% creator royalties</p>
         </div>
         <div class="v2-pills v2-morph-tabs" role="tablist">
-          <button type="button" class="v2-icon-pill active" data-sp-tab="for_you" aria-label="For You" title="For You">
+          <button type="button" class="v2-icon-pill" data-sp-tab="for_you" aria-label="For You" title="For You">
             <span class="material-symbols-outlined">auto_awesome</span>
             <span class="v2-ip-lbl">For You</span>
-          </button>
-          <button type="button" class="v2-icon-pill" data-sp-tab="reels" aria-label="Reels" title="Reels">
-            <span class="material-symbols-outlined">smart_display</span>
-            <span class="v2-ip-lbl">Reels</span>
           </button>
           <button type="button" class="v2-icon-pill" data-sp-tab="latest" aria-label="Latest" title="Latest">
             <span class="material-symbols-outlined">schedule</span>
@@ -930,11 +926,15 @@
             <span class="material-symbols-outlined">local_fire_department</span>
             <span class="v2-ip-lbl">Trending</span>
           </button>
+          <button type="button" class="v2-icon-pill active" data-sp-tab="reels" aria-label="Reels" title="Reels">
+            <span class="material-symbols-outlined">smart_display</span>
+            <span class="v2-ip-lbl">Reels</span>
+          </button>
         </div>
       </div>
 
       ${w ? `
-        <form class="v2-composer" id="v2-space-compose">
+        <form class="v2-composer" id="v2-space-compose" hidden>
           <div class="v2-row between">
             <button type="button" class="v2-row" data-nav="profile" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;min-width:0;">
               <span class="v2-avatar" style="width:36px;height:36px;background:${V2.esc(myAvBg)};">${myAvHtml}</span>
@@ -1528,7 +1528,7 @@
       });
     }
 
-    await loadFeed();
+    await loadReels();
   };
 
   /* ── 5b. DEDICATED POST VIEW (#post/<id>) ── */
