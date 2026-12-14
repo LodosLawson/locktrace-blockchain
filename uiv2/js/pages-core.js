@@ -1030,101 +1030,158 @@
       return `radial-gradient(125% 92% at ${x1}% ${y1}%, hsla(${hue1}, ${sat1}%, ${lit1}%, 0.30), transparent 58%), radial-gradient(110% 85% at ${x2}% ${y2}%, hsla(${hue2}, ${sat2}%, ${lit2}%, 0.22), transparent 62%), linear-gradient(${angle}deg, hsl(${hue1}, 24%, 9%) 0%, hsl(${hue2}, 20%, 5%) 100%)`;
     };
 
+    const PAGE_SIZE = 30;
+
+    const fetchFeedPage = async (offset, tagFilter, limitOverride) => {
+      const params = new URLSearchParams();
+      params.set('limit', String(limitOverride || (searchQuery.trim() ? 100 : PAGE_SIZE)));
+      params.set('offset', String(offset || 0));
+      params.set('feed_type', currentSort === 'latest' ? 'latest' : 'for_you');
+      if (tagFilter) params.set('tag', tagFilter);
+      if (currentSort === 'mine' && w && w.address) params.set('author', w.address);
+      const res = await V2.apiGet('/api/v1/space/feed?' + params.toString(), { force: true, ttl: 0 });
+      const data = (res && res.data) || res || {};
+      const rawPosts = Array.isArray(data.posts) ? data.posts : V2.unwrapList(res, 'posts');
+      const total = typeof data.total === 'number' ? data.total : rawPosts.length;
+      const hasMore = typeof data.has_more === 'boolean' ? data.has_more : ((offset + rawPosts.length) < total);
+      return { posts: rawPosts, total, hasMore };
+    };
+
+    const renderFeedCardHtml = (p) => {
+      const author = p.author_bns || p.author_name || V2.shortAddr(p.author || p.address);
+      const pid = p.id || p.post_id || '';
+      const authorAddr = p.author || p.address || '';
+      const avUrl = p.avatar_url || (p.author_avatar && p.author_avatar.image_url) || '';
+      const avBg = (p.author_avatar && p.author_avatar.bg_color) || 'var(--v2-surface-high)';
+      const avatarHtml = avUrl
+        ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">`
+        : `<span>${V2.esc(String(author).slice(0, 2).toUpperCase())}</span>`;
+      const likeCnt = p.likes_count ?? (Array.isArray(p.likes) ? p.likes.length : (p.likes || 0));
+      const commentCnt = p.comments_count ?? p.comment_count ?? (Array.isArray(p.comments) ? p.comments.length : 0);
+      const earned = Number(p.author_earnings || 0);
+      const royaltyOwner = p.royalty_owner || authorAddr;
+      const isRoyaltyOwner = Boolean(w && royaltyOwner && royaltyOwner.toLowerCase() === w.address.toLowerCase());
+      const remTransfers = p.royalty_transfers_remaining_year ?? 3;
+      const isLiked = Boolean(
+        (V2.state.likedIds && V2.state.likedIds.has('post:' + pid))
+        || (w && V2.hasAddress && V2.hasAddress(p.likes, w.address))
+      );
+      return `
+        <article class="v2-post">
+          <div class="v2-row between">
+            <button type="button" class="v2-row" data-open-profile="${V2.esc(authorAddr)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;min-width:0;">
+              <span class="v2-avatar" style="background:${V2.esc(avBg)};">${avatarHtml}</span>
+              <div style="min-width:0;">
+                <div class="v2-row" style="gap:5px;">
+                  <span class="v2-truncate" style="font-weight:600;font-size:14px;">${V2.esc(author)}</span>
+                  ${p.author_is_validator ? `<span class="v2-chip ok" style="font-size:10px;padding:1px 6px;">Validator</span>` : ''}
+                </div>
+                <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
+              </div>
+            </button>
+            ${earned > 0 ? `
+              <span class="v2-earn-chip mono" title="Creator Earnings">
+                <span class="material-symbols-outlined">toll</span>
+                <span>+${V2.esc(V2.fmtNum(earned, 4))} BCT</span>
+              </span>
+            ` : ''}
+          </div>
+          <div class="v2-post-body clickable" data-open-post="${V2.esc(pid)}" style="cursor:pointer;">${V2.esc(p.content || p.text || '')}</div>
+          <div class="v2-post-actions between">
+            <div class="v2-row" style="gap:6px;">
+              <button type="button" class="v2-btn v2-btn-ghost xs" data-open-post="${V2.esc(pid)}" title="View Post & Comments">
+                <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
+                <span>${V2.esc(commentCnt)}</span>
+              </button>
+              <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-label="Like Post" title="Like Post">
+                <span class="material-symbols-outlined">favorite</span>
+                <span data-like-cnt>${V2.esc(likeCnt)}</span>
+              </button>
+            </div>
+            <div class="v2-row" style="gap:4px;">
+              ${(!w || royaltyOwner.toLowerCase() !== w.address.toLowerCase()) ? `
+                <button type="button" class="v2-icon-btn xs" data-tip-addr="${V2.esc(royaltyOwner)}" data-tip-label="${V2.esc(author)}" aria-label="Tip Creator" title="Tip Creator">
+                  <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-primary);">payments</span>
+                </button>
+              ` : ''}
+              ${isRoyaltyOwner ? `
+                <button type="button" class="v2-icon-btn xs" data-transfer-asset="${V2.esc(pid)}" data-transfer-type="post_royalty" data-transfer-title="Post ${V2.esc(pid)}" data-transfer-meta="Earned: ${V2.esc(V2.fmtNum(earned, 4))} BCT · ${V2.esc(remTransfers)}/3 transfers left this year" aria-label="Transfer Content Rights" title="Transfer Royalty Rights">
+                  <span class="material-symbols-outlined" style="font-size:16px;">swap_horiz</span>
+                </button>
+              ` : ''}
+              <button type="button" class="v2-icon-btn xs" data-share-hash="post/${V2.esc(pid)}" data-share-title="LockTrace Space Post" data-share-text="${V2.esc((p.content || '').slice(0, 100))}" aria-label="Share Post" title="Share Post">
+                <span class="material-symbols-outlined" style="font-size:16px;">share</span>
+              </button>
+            </div>
+          </div>
+        </article>
+      `;
+    };
+
     const loadFeed = async (tagFilter = '') => {
       contentEl.innerHTML = V2.skeletonRows(4);
       if (tagFilter) {
         filterBar.hidden = false;
         filterBar.innerHTML = `<div class="v2-list-item"><span class="v2-chip ok">#${V2.esc(tagFilter.replace(/^#/, ''))}</span><button type="button" class="v2-btn v2-btn-ghost xs" id="v2-clear-tag">Clear Filter</button></div>`;
-        filterBar.querySelector('#v2-clear-tag').addEventListener('click', () => loadFeed(''));
+        filterBar.querySelector('#v2-clear-tag').addEventListener('click', () => { activeTagFilter = ''; runActiveTab(); });
       } else {
         filterBar.hidden = true;
         filterBar.innerHTML = '';
       }
+      if (currentSort === 'mine' && !w) {
+        contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">person</span><div class="v2-empty-title">Connect a wallet</div><div class="v2-empty-desc">Connect your wallet to view your own posts.</div></div>`;
+        return;
+      }
       try {
-        const params = new URLSearchParams();
-        if (currentSort === 'latest') params.set('feed_type', 'latest');
-        if (tagFilter) params.set('tag', tagFilter);
-        const qs = params.toString() ? ('?' + params.toString()) : '';
-        const res = await V2.apiGet('/api/v1/space/feed' + qs);
-        let posts = V2.unwrapList(res, 'posts');
-        if (currentSort === 'mine' && w) {
-          posts = posts.filter((p) => String(p.author || p.address || '').toLowerCase() === w.address.toLowerCase());
-        }
-        posts = filterBySearch(posts);
-        if (!posts.length) {
+        let offset = 0;
+        let hasMore = false;
+        let loadingMore = false;
+        const first = await fetchFeedPage(0, tagFilter);
+        offset = first.posts.length;
+        hasMore = first.hasMore;
+        const initialPosts = filterBySearch(first.posts);
+        if (!initialPosts.length) {
           contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts found</div></div>`;
           return;
         }
-        contentEl.innerHTML = posts.slice(0, 30).map((p) => {
-          const author = p.author_bns || p.author_name || V2.shortAddr(p.author || p.address);
-          const pid = p.id || p.post_id || '';
-          const authorAddr = p.author || p.address || '';
-          const avUrl = p.avatar_url || (p.author_avatar && p.author_avatar.image_url) || '';
-          const avBg = (p.author_avatar && p.author_avatar.bg_color) || 'var(--v2-surface-high)';
-          const avatarHtml = avUrl
-            ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">`
-            : `<span>${V2.esc(String(author).slice(0, 2).toUpperCase())}</span>`;
-          const likeCnt = p.likes_count ?? (Array.isArray(p.likes) ? p.likes.length : (p.likes || 0));
-          const commentCnt = p.comments_count ?? p.comment_count ?? (Array.isArray(p.comments) ? p.comments.length : 0);
-          const earned = Number(p.author_earnings || 0);
-          const royaltyOwner = p.royalty_owner || authorAddr;
-          const isRoyaltyOwner = Boolean(w && royaltyOwner && royaltyOwner.toLowerCase() === w.address.toLowerCase());
-          const remTransfers = p.royalty_transfers_remaining_year ?? 3;
-          const isLiked = Boolean(
-            (V2.state.likedIds && V2.state.likedIds.has('post:' + pid))
-            || (w && V2.hasAddress && V2.hasAddress(p.likes, w.address))
-          );
-          return `
-            <article class="v2-post">
-              <div class="v2-row between">
-                <button type="button" class="v2-row" data-open-profile="${V2.esc(authorAddr)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;min-width:0;">
-                  <span class="v2-avatar" style="background:${V2.esc(avBg)};">${avatarHtml}</span>
-                  <div style="min-width:0;">
-                    <div class="v2-row" style="gap:5px;">
-                      <span class="v2-truncate" style="font-weight:600;font-size:14px;">${V2.esc(author)}</span>
-                      ${p.author_is_validator ? `<span class="v2-chip ok" style="font-size:10px;padding:1px 6px;">Validator</span>` : ''}
-                    </div>
-                    <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
-                  </div>
-                </button>
-                ${earned > 0 ? `
-                  <span class="v2-earn-chip mono" title="Creator Earnings">
-                    <span class="material-symbols-outlined">toll</span>
-                    <span>+${V2.esc(V2.fmtNum(earned, 4))} BCT</span>
-                  </span>
-                ` : ''}
-              </div>
-              <div class="v2-post-body clickable" data-open-post="${V2.esc(pid)}" style="cursor:pointer;">${V2.esc(p.content || p.text || '')}</div>
-              <div class="v2-post-actions between">
-                <div class="v2-row" style="gap:6px;">
-                  <button type="button" class="v2-btn v2-btn-ghost xs" data-open-post="${V2.esc(pid)}" title="View Post & Comments">
-                    <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
-                    <span>${V2.esc(commentCnt)}</span>
-                  </button>
-                  <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-label="Like Post" title="Like Post">
-                    <span class="material-symbols-outlined">favorite</span>
-                    <span data-like-cnt>${V2.esc(likeCnt)}</span>
-                  </button>
-                </div>
-                <div class="v2-row" style="gap:4px;">
-                  ${(!w || royaltyOwner.toLowerCase() !== w.address.toLowerCase()) ? `
-                    <button type="button" class="v2-icon-btn xs" data-tip-addr="${V2.esc(royaltyOwner)}" data-tip-label="${V2.esc(author)}" aria-label="Tip Creator" title="Tip Creator">
-                      <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-primary);">payments</span>
-                    </button>
-                  ` : ''}
-                  ${isRoyaltyOwner ? `
-                    <button type="button" class="v2-icon-btn xs" data-transfer-asset="${V2.esc(pid)}" data-transfer-type="post_royalty" data-transfer-title="Post ${V2.esc(pid)}" data-transfer-meta="Earned: ${V2.esc(V2.fmtNum(earned, 4))} BCT · ${V2.esc(remTransfers)}/3 transfers left this year" aria-label="Transfer Content Rights" title="Transfer Royalty Rights">
-                      <span class="material-symbols-outlined" style="font-size:16px;">swap_horiz</span>
-                    </button>
-                  ` : ''}
-                  <button type="button" class="v2-icon-btn xs" data-share-hash="post/${V2.esc(pid)}" data-share-title="LockTrace Space Post" data-share-text="${V2.esc((p.content || '').slice(0, 100))}" aria-label="Share Post" title="Share Post">
-                    <span class="material-symbols-outlined" style="font-size:16px;">share</span>
-                  </button>
-                </div>
-              </div>
-            </article>
-          `;
-        }).join('');
+        contentEl.innerHTML = `
+          <div class="v2-stack" id="v2-feed-list">${initialPosts.map(renderFeedCardHtml).join('')}</div>
+          <div id="v2-feed-sentinel" style="padding:8px 0;text-align:center;" ${hasMore ? '' : 'hidden'}>
+            <button type="button" class="v2-btn v2-btn-soft sm" id="v2-feed-load-more">Load More Posts</button>
+          </div>
+        `;
+        const listEl = contentEl.querySelector('#v2-feed-list');
+        const sentinelEl = contentEl.querySelector('#v2-feed-sentinel');
+        const moreBtn = contentEl.querySelector('#v2-feed-load-more');
+
+        const loadMoreFeed = async () => {
+          if (!hasMore || loadingMore || !document.body.contains(listEl)) return;
+          loadingMore = true;
+          if (moreBtn) { moreBtn.disabled = true; moreBtn.textContent = 'Loading…'; }
+          try {
+            const next = await fetchFeedPage(offset, tagFilter);
+            offset += next.posts.length;
+            hasMore = next.hasMore && next.posts.length > 0;
+            const filtered = filterBySearch(next.posts);
+            if (filtered.length) {
+              listEl.insertAdjacentHTML('beforeend', filtered.map(renderFeedCardHtml).join(''));
+            }
+            if (sentinelEl) sentinelEl.hidden = !hasMore;
+          } catch (_e) { /* keep retryable */ }
+          finally {
+            loadingMore = false;
+            if (moreBtn) { moreBtn.disabled = false; moreBtn.textContent = 'Load More Posts'; }
+          }
+        };
+
+        if (moreBtn) moreBtn.addEventListener('click', loadMoreFeed);
+        if (sentinelEl && 'IntersectionObserver' in global) {
+          const io = new IntersectionObserver((entries) => {
+            if (!document.body.contains(sentinelEl)) { io.disconnect(); return; }
+            if (entries.some((e) => e.isIntersecting)) loadMoreFeed();
+          }, { rootMargin: '260px 0px' });
+          io.observe(sentinelEl);
+        }
       } catch (_e) {
         contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load Space feed.</div></div>`;
       }
@@ -1253,107 +1310,106 @@
         return;
       }
       try {
-        const params = new URLSearchParams();
-        params.set('limit', '35');
-        if (currentSort === 'latest') params.set('feed_type', 'latest');
-        else if (currentSort === 'for_you') params.set('sort', 'for_you');
-        if (tagFilter) params.set('tag', tagFilter);
-        const res = await V2.apiGet('/api/v1/space/feed?' + params.toString(), { force: true, ttl: 0 });
-        let posts = V2.unwrapList(res, 'posts');
-        if (currentSort === 'mine' && w) {
-          posts = posts.filter((p) => String(p.author || p.address || '').toLowerCase() === w.address.toLowerCase());
-        }
-        posts = filterBySearch(posts);
+        let offset = 0;
+        let hasMore = false;
+        let loadingMore = false;
+        const first = await fetchFeedPage(0, tagFilter);
+        offset = first.posts.length;
+        hasMore = first.hasMore;
+        const posts = filterBySearch(first.posts);
+        const displayTotal = searchQuery.trim() ? posts.length : Math.max(first.total || 0, posts.length);
         if (!posts.length) {
           contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">smart_display</span><div class="v2-empty-title">${searchQuery ? 'No matching reels' : (currentSort === 'mine' ? 'No posts from your wallet yet' : 'No reels yet')}</div><div class="v2-empty-desc">${searchQuery ? 'Try another keyword or clear search.' : 'Publish a post on Space to start the vertical Reels stream.'}</div></div>`;
           return;
         }
-        const total = posts.length;
         const formatReelText = (raw) => {
           return V2.esc(raw || '').replace(/(#[a-zA-Z0-9_]+|\$[A-Za-z0-9_]+)/g, '<span class="v2-reel-tag">$1</span>');
         };
+        const renderReelSlideHtml = (p, idx, totalCnt) => {
+          const authorAddr = p.author || p.address || '';
+          const author = p.author_bns || p.author_name || V2.shortAddr(authorAddr);
+          const avUrl = (p.author_avatar && p.author_avatar.image_url) || p.avatar_url || '';
+          const avBg = (p.author_avatar && p.author_avatar.bg_color) || 'var(--v2-surface-high)';
+          const avHtml = avUrl
+            ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">`
+            : `<span style="font-weight:700;font-size:13px;">${V2.esc(author.slice(0, 2).toUpperCase())}</span>`;
+          const pid = String(p.id || p.post_id || '');
+          const likeCnt = p.likes_count ?? (Array.isArray(p.likes) ? p.likes.length : (p.likes || 0));
+          const commentCnt = p.comments_count ?? p.comment_count ?? (Array.isArray(p.comments) ? p.comments.length : 0);
+          const earned = Number(p.author_earnings || 0);
+          const royaltyOwner = p.royalty_owner || authorAddr;
+          const isRoyaltyOwner = Boolean(w && royaltyOwner && royaltyOwner.toLowerCase() === w.address.toLowerCase());
+          const isLiked = Boolean(
+            (V2.state.likedIds && V2.state.likedIds.has('post:' + pid))
+            || (w && V2.hasAddress && V2.hasAddress(p.likes, w.address))
+          );
+          const uniqueBg = reelUniqueBg(pid, authorAddr);
+          return `
+            <article class="v2-reel-slide" data-reel-idx="${idx}" data-reel-post="${V2.esc(pid)}" style="background:${uniqueBg};">
+              <div class="v2-reel-top">
+                <span class="v2-reel-pill mono">${idx + 1} / ${totalCnt}</span>
+                <div class="v2-row" style="gap:6px;">
+                  ${earned > 0 ? `<span class="v2-earn-chip mono"><span class="material-symbols-outlined">toll</span><span>+${V2.esc(V2.fmtNum(earned, 4))} BCT</span></span>` : ''}
+                  <span class="v2-reel-pill">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</span>
+                </div>
+              </div>
+
+              <div class="v2-reel-stage" data-reel-dbl="${V2.esc(pid)}">
+                <div class="v2-reel-body">${formatReelText(p.content || p.text || '')}</div>
+                <span class="v2-reel-heart-burst" aria-hidden="true"><span class="material-symbols-outlined">favorite</span></span>
+              </div>
+
+              <div class="v2-reel-rail">
+                <button type="button" class="v2-reel-act ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-label="Like">
+                  <span class="v2-reel-act-ico"><span class="material-symbols-outlined">favorite</span></span>
+                  <span class="v2-reel-act-cnt" data-like-cnt>${V2.esc(likeCnt)}</span>
+                </button>
+                <button type="button" class="v2-reel-act" data-open-post="${V2.esc(pid)}" aria-label="Comments">
+                  <span class="v2-reel-act-ico"><span class="material-symbols-outlined">chat_bubble</span></span>
+                  <span class="v2-reel-act-cnt">${V2.esc(commentCnt)}</span>
+                </button>
+                ${(!w || royaltyOwner.toLowerCase() !== w.address.toLowerCase()) ? `
+                  <button type="button" class="v2-reel-act" data-tip-addr="${V2.esc(royaltyOwner)}" data-tip-label="${V2.esc(author)}" aria-label="Tip Creator">
+                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined" style="color:var(--v2-primary);">payments</span></span>
+                    <span class="v2-reel-act-cnt">Tip</span>
+                  </button>
+                ` : ''}
+                ${isRoyaltyOwner ? `
+                  <button type="button" class="v2-reel-act" data-transfer-asset="${V2.esc(pid)}" data-transfer-type="post_royalty" data-transfer-title="Post ${V2.esc(pid)}" data-transfer-meta="Earned: ${V2.esc(V2.fmtNum(earned, 4))} BCT" aria-label="Transfer Rights">
+                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined">swap_horiz</span></span>
+                    <span class="v2-reel-act-cnt">Send</span>
+                  </button>
+                ` : ''}
+                <button type="button" class="v2-reel-act" data-share-hash="post/${V2.esc(pid)}" data-share-title="LockTrace Reel" data-share-text="${V2.esc((p.content || '').slice(0, 100))}" aria-label="Share">
+                  <span class="v2-reel-act-ico"><span class="material-symbols-outlined">share</span></span>
+                  <span class="v2-reel-act-cnt">Share</span>
+                </button>
+              </div>
+
+              <div class="v2-reel-bottom">
+                <button type="button" class="v2-row" data-open-profile="${V2.esc(authorAddr)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;min-width:0;max-width:78%;">
+                  <span class="v2-avatar" style="width:40px;height:40px;background:${V2.esc(avBg)};border:2px solid rgba(255,255,255,0.22);">${avHtml}</span>
+                  <div style="min-width:0;">
+                    <div class="v2-row" style="gap:5px;">
+                      <span class="v2-truncate" style="font-weight:700;font-size:14.5px;color:#fff;">${V2.esc(author)}</span>
+                      ${p.author_is_validator ? `<span class="v2-chip ok" style="font-size:9.5px;padding:1px 6px;">Validator</span>` : ''}
+                    </div>
+                    <div class="mono v2-truncate" style="font-size:11px;color:rgba(255,255,255,0.7);">${V2.esc(V2.shortAddr(authorAddr, 8, 6))}</div>
+                  </div>
+                </button>
+                ${idx === 0 && totalCnt > 1 ? `<div class="v2-reel-swipe-hint"><span class="material-symbols-outlined" style="font-size:15px;">keyboard_arrow_down</span><span>Swipe up</span></div>` : ''}
+              </div>
+            </article>
+          `;
+        };
+
+        let renderedCount = posts.length;
         contentEl.innerHTML = `
           <div class="v2-reels-shell">
             <div class="v2-reels-viewport" id="v2-reels-vp" tabindex="0" aria-label="Space Reels Stream">
-              ${posts.map((p, idx) => {
-                const authorAddr = p.author || p.address || '';
-                const author = p.author_bns || p.author_name || V2.shortAddr(authorAddr);
-                const avUrl = (p.author_avatar && p.author_avatar.image_url) || p.avatar_url || '';
-                const avBg = (p.author_avatar && p.author_avatar.bg_color) || 'var(--v2-surface-high)';
-                const avHtml = avUrl
-                  ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">`
-                  : `<span style="font-weight:700;font-size:13px;">${V2.esc(author.slice(0, 2).toUpperCase())}</span>`;
-                const pid = String(p.id || p.post_id || '');
-                const likeCnt = p.likes_count ?? (Array.isArray(p.likes) ? p.likes.length : (p.likes || 0));
-                const commentCnt = p.comments_count ?? p.comment_count ?? (Array.isArray(p.comments) ? p.comments.length : 0);
-                const earned = Number(p.author_earnings || 0);
-                const royaltyOwner = p.royalty_owner || authorAddr;
-                const isRoyaltyOwner = Boolean(w && royaltyOwner && royaltyOwner.toLowerCase() === w.address.toLowerCase());
-                const isLiked = Boolean(
-                  (V2.state.likedIds && V2.state.likedIds.has('post:' + pid))
-                  || (w && V2.hasAddress && V2.hasAddress(p.likes, w.address))
-                );
-                const uniqueBg = reelUniqueBg(pid, authorAddr);
-                return `
-                  <article class="v2-reel-slide" data-reel-idx="${idx}" data-reel-post="${V2.esc(pid)}" style="background:${uniqueBg};">
-                    <div class="v2-reel-top">
-                      <span class="v2-reel-pill mono">${idx + 1} / ${total}</span>
-                      <div class="v2-row" style="gap:6px;">
-                        ${earned > 0 ? `<span class="v2-earn-chip mono"><span class="material-symbols-outlined">toll</span><span>+${V2.esc(V2.fmtNum(earned, 4))} BCT</span></span>` : ''}
-                        <span class="v2-reel-pill">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</span>
-                      </div>
-                    </div>
-
-                    <div class="v2-reel-stage" data-reel-dbl="${V2.esc(pid)}">
-                      <div class="v2-reel-body">${formatReelText(p.content || p.text || '')}</div>
-                      <span class="v2-reel-heart-burst" aria-hidden="true"><span class="material-symbols-outlined">favorite</span></span>
-                    </div>
-
-                    <div class="v2-reel-rail">
-                      <button type="button" class="v2-reel-act ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-label="Like">
-                        <span class="v2-reel-act-ico"><span class="material-symbols-outlined">favorite</span></span>
-                        <span class="v2-reel-act-cnt" data-like-cnt>${V2.esc(likeCnt)}</span>
-                      </button>
-                      <button type="button" class="v2-reel-act" data-open-post="${V2.esc(pid)}" aria-label="Comments">
-                        <span class="v2-reel-act-ico"><span class="material-symbols-outlined">chat_bubble</span></span>
-                        <span class="v2-reel-act-cnt">${V2.esc(commentCnt)}</span>
-                      </button>
-                      ${(!w || royaltyOwner.toLowerCase() !== w.address.toLowerCase()) ? `
-                        <button type="button" class="v2-reel-act" data-tip-addr="${V2.esc(royaltyOwner)}" data-tip-label="${V2.esc(author)}" aria-label="Tip Creator">
-                          <span class="v2-reel-act-ico"><span class="material-symbols-outlined" style="color:var(--v2-primary);">payments</span></span>
-                          <span class="v2-reel-act-cnt">Tip</span>
-                        </button>
-                      ` : ''}
-                      ${isRoyaltyOwner ? `
-                        <button type="button" class="v2-reel-act" data-transfer-asset="${V2.esc(pid)}" data-transfer-type="post_royalty" data-transfer-title="Post ${V2.esc(pid)}" data-transfer-meta="Earned: ${V2.esc(V2.fmtNum(earned, 4))} BCT" aria-label="Transfer Rights">
-                          <span class="v2-reel-act-ico"><span class="material-symbols-outlined">swap_horiz</span></span>
-                          <span class="v2-reel-act-cnt">Send</span>
-                        </button>
-                      ` : ''}
-                      <button type="button" class="v2-reel-act" data-share-hash="post/${V2.esc(pid)}" data-share-title="LockTrace Reel" data-share-text="${V2.esc((p.content || '').slice(0, 100))}" aria-label="Share">
-                        <span class="v2-reel-act-ico"><span class="material-symbols-outlined">share</span></span>
-                        <span class="v2-reel-act-cnt">Share</span>
-                      </button>
-                    </div>
-
-                    <div class="v2-reel-bottom">
-                      <button type="button" class="v2-row" data-open-profile="${V2.esc(authorAddr)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;min-width:0;max-width:78%;">
-                        <span class="v2-avatar" style="width:40px;height:40px;background:${V2.esc(avBg)};border:2px solid rgba(255,255,255,0.22);">${avHtml}</span>
-                        <div style="min-width:0;">
-                          <div class="v2-row" style="gap:5px;">
-                            <span class="v2-truncate" style="font-weight:700;font-size:14.5px;color:#fff;">${V2.esc(author)}</span>
-                            ${p.author_is_validator ? `<span class="v2-chip ok" style="font-size:9.5px;padding:1px 6px;">Validator</span>` : ''}
-                          </div>
-                          <div class="mono v2-truncate" style="font-size:11px;color:rgba(255,255,255,0.7);">${V2.esc(V2.shortAddr(authorAddr, 8, 6))}</div>
-                        </div>
-                      </button>
-                      ${idx === 0 && total > 1 ? `<div class="v2-reel-swipe-hint"><span class="material-symbols-outlined" style="font-size:15px;">keyboard_arrow_down</span><span>Swipe up</span></div>` : ''}
-                    </div>
-                  </article>
-                `;
-              }).join('')}
+              ${posts.map((p, idx) => renderReelSlideHtml(p, idx, displayTotal)).join('')}
             </div>
-            ${total > 1 ? `
+            ${displayTotal > 1 ? `
               <div class="v2-reel-nav-arrows" aria-label="Reel Controls">
                 <button type="button" class="v2-icon-btn xs" id="v2-reel-prev" aria-label="Previous Reel" title="Previous">
                   <span class="material-symbols-outlined" style="font-size:18px;">keyboard_arrow_up</span>
@@ -1398,12 +1454,15 @@
         if (prevBtn) prevBtn.addEventListener('click', () => stepReel(-1));
         if (nextBtn) nextBtn.addEventListener('click', () => stepReel(1));
 
-        /* Double-tap to Like with heart burst animation */
+        /* Double-tap to Like (delegated so newly appended infinite-scroll slides work automatically) */
         let lastStageTap = 0;
-        contentEl.querySelectorAll('[data-reel-dbl]').forEach((stage) => {
-          stage.addEventListener('click', () => {
+        let lastStageEl = null;
+        if (vp) {
+          vp.addEventListener('click', (ev) => {
+            const stage = ev.target.closest('[data-reel-dbl]');
+            if (!stage) return;
             const now = Date.now();
-            if (now - lastStageTap < 320) {
+            if (stage === lastStageEl && now - lastStageTap < 320) {
               const burst = stage.querySelector('.v2-reel-heart-burst');
               if (burst) {
                 burst.classList.remove('pop');
@@ -1416,11 +1475,42 @@
                 likeBtn.click();
               }
               lastStageTap = 0;
+              lastStageEl = null;
             } else {
               lastStageTap = now;
+              lastStageEl = stage;
             }
           });
-        });
+
+          /* Infinite scroll for Reels: fetch next page when within 4 slides of end */
+          const loadMoreReels = async () => {
+            if (!hasMore || loadingMore || !document.body.contains(vp)) return;
+            loadingMore = true;
+            try {
+              const next = await fetchFeedPage(offset, tagFilter);
+              offset += next.posts.length;
+              hasMore = next.hasMore && next.posts.length > 0;
+              const morePosts = filterBySearch(next.posts);
+              if (morePosts.length) {
+                const tot = searchQuery.trim() ? (renderedCount + morePosts.length) : Math.max(next.total || displayTotal, renderedCount + morePosts.length);
+                const html = morePosts.map((p) => {
+                  const idx = renderedCount++;
+                  return renderReelSlideHtml(p, idx, tot);
+                }).join('');
+                vp.insertAdjacentHTML('beforeend', html);
+              }
+            } catch (_e) { /* retry on next scroll */ }
+            finally { loadingMore = false; }
+          };
+
+          vp.addEventListener('scroll', () => {
+            if (!hasMore || loadingMore) return;
+            const remaining = vp.scrollHeight - vp.scrollTop - vp.clientHeight;
+            if (remaining < vp.clientHeight * 4) {
+              loadMoreReels();
+            }
+          }, { passive: true });
+        }
 
         /* Desktop ArrowUp / ArrowDown navigation */
         const onKey = (ev) => {

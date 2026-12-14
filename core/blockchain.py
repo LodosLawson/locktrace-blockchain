@@ -2968,7 +2968,7 @@ class Blockchain:
         p["royalty_transfers_max_year"] = POST_ROYALTY_MAX_PER_YEAR
         p["royalty_transfer_fee"] = POST_ROYALTY_TRANSFER_FEE
 
-    def get_space_feed(self, limit: int = 50, feed_type: str = "for_you", tag: str = "", author: str = "") -> list:
+    def get_space_feed_page(self, limit: int = 50, offset: int = 0, feed_type: str = "for_you", tag: str = "", author: str = "") -> dict:
         with self.lock:
             self._load_state()
             feed = list(self.space_posts.values())
@@ -3033,7 +3033,20 @@ class Blockchain:
                 # Chronological latest
                 feed.sort(key=lambda p: float(p.get("timestamp", 0)), reverse=True)
 
-            return feed[:limit]
+            total = len(feed)
+            safe_offset = max(0, int(offset or 0))
+            safe_limit = max(1, int(limit or 50))
+            page_posts = feed[safe_offset:safe_offset + safe_limit]
+            return {
+                "posts": page_posts,
+                "total": total,
+                "offset": safe_offset,
+                "limit": safe_limit,
+                "has_more": (safe_offset + len(page_posts)) < total,
+            }
+
+    def get_space_feed(self, limit: int = 50, feed_type: str = "for_you", tag: str = "", author: str = "", offset: int = 0) -> list:
+        return self.get_space_feed_page(limit=limit, offset=offset, feed_type=feed_type, tag=tag, author=author)["posts"]
 
     def get_space_trending_tags(self, top_n: int = 15) -> dict:
         """Calculates top trending hashtags (#) and cashtags ($) across space posts (case-merged, excluding raw BCT addresses)."""

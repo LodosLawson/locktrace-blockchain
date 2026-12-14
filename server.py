@@ -3037,15 +3037,25 @@ def api_mine_block():
 
 @app.route("/api/v1/space/feed", methods=["GET"])
 def api_space_feed():
-    """Returns on-chain space thoughts feed with likes, comments, and algorithmic sorting."""
+    """Returns on-chain space thoughts feed with likes, comments, offset pagination, and algorithmic sorting."""
     limit = safe_int(request.args.get("limit", 50), default=50, min_val=1, max_val=100)
+    offset = safe_int(request.args.get("offset", 0), default=0, min_val=0, max_val=100000)
     feed_type = str(request.args.get("feed_type", "for_you") or "for_you").lower().strip()
     if feed_type not in ("for_you", "latest", "trending"):
         feed_type = "for_you"
     tag = str(request.args.get("tag", "") or "").strip()
     author = str(request.args.get("author", "") or "").strip()
-    feed = blockchain.get_space_feed(limit=limit, feed_type=feed_type, tag=tag, author=author)
-    return api_response(True, data={"posts": feed, "count": len(feed), "feed_type": feed_type, "filter_tag": tag})
+    page = blockchain.get_space_feed_page(limit=limit, offset=offset, feed_type=feed_type, tag=tag, author=author)
+    return api_response(True, data={
+        "posts": page["posts"],
+        "count": len(page["posts"]),
+        "total": page["total"],
+        "offset": page["offset"],
+        "limit": page["limit"],
+        "has_more": page["has_more"],
+        "feed_type": feed_type,
+        "filter_tag": tag,
+    })
 
 
 @app.route("/api/v1/space/trending_tags", methods=["GET"])
