@@ -5462,6 +5462,69 @@ def api_bridge_confirm():
     return api_response(True, data=res)
 
 
+@app.route("/api/v1/bridge/resume-held", methods=["POST"])
+def api_bridge_resume_held():
+    """
+    Allows the authenticated L1 wallet owner to cryptographically sign and resume
+    a HELD legacy L1_TO_EVM bridge order (e.g. created before owner-signature storage),
+    binding (bct_address, evm_address, amount_bct, chain) so the relayer can mint safely.
+    """
+    if not check_rate_limit("bridge_resume_held", limit=10, window_seconds=60):
+        return api_response(False, message="Too many bridge resume requests. Please wait.", status=429)
+
+    payload = get_json_object()
+    bridge_id = str(payload.get("bridge_id", "") or "").strip()
+    if not bridge_id:
+        return api_response(False, message="bridge_id is required.", status=400)
+
+    order = bridge_manager.get_bridge_status(bridge_id)
+    if not order:
+        return api_response(False, message="Bridge transaction not found.", status=404)
+    if str(order.get("direction", "")).upper() != "L1_TO_EVM":
+        return api_response(False, message="Only L1_TO_EVM orders can be resumed.", status=400)
+    if str(order.get("status", "")).upper() != "HELD":
+        return api_response(False, message=f"Bridge order is not HELD (status: {order.get('status')}).", status=400)
+
+    order_bct_addr = normalize_bct_address(str(order.get("bct_address", "") or ""))
+    order_evm = str(order.get("evm_address", "") or "").strip().lower()
+    order_chain = str(order.get("chain", "base") or "base").strip()
+    order_amt = float(order.get("amount_bct", 0.0) or 0.0)
+    tx_hash_l1 = str(order.get("tx_hash_l1", "") or "").strip().lower()
+    if not order_bct_addr or not re.fullmatch(r"0x[0-9a-f]{40}", order_evm) or order_amt <= 0 or not tx_hash_l1:
+        return api_response(False, message="Held order metadata is incomplete.", status=400)
+
+    order_canonical = f"BRIDGE_ORDER:L1_TO_EVM:{order_bct_addr}:{order_evm}:{order_amt:.8f}:{order_chain}"
+    ok_auth, auth_status, auth_err, order_sig, order_pub, order_signed = resolve_authenticated_action(
+        payload, order_bct_addr, order_canonical
+    )
+    if not ok_auth:
+        return api_response(False, message=auth_err or "Owner wallet signature required to resume held order.", status=auth_status)
+
+    ok_lock, lock_err = _verify_l1_bridge_lock_tx(
+        tx_hash_l1=tx_hash_l1,
+        expected_sender=order_bct_addr,
+        expected_amount=order_amt,
+        allow_mempool=True,
+        expected_evm_address=order_evm,
+    )
+    if not ok_lock:
+        return api_response(False, message=lock_err, status=400)
+
+    tx_obj_chk = blockchain.get_tx_by_hash(tx_hash_l1)
+    l1_confirmed = bool(tx_obj_chk and str(tx_obj_chk.get("status", "")).lower() == "confirmed")
+
+    res = bridge_manager.resume_held_order(
+        bridge_id=bridge_id,
+        order_payload=order_signed,
+        order_signature=order_sig,
+        order_pubkey=order_pub,
+        l1_confirmed=l1_confirmed,
+    )
+    if not res.get("success"):
+        return api_response(False, message=res.get("error", "Unable to resume held order."), status=400)
+    return api_response(True, message="Bridge order signed and queued for automatic minting.", data=res)
+
+
 _BRIDGE_CLAIM_LOCK = threading.Lock()
 _BRIDGE_CLAIMS_IN_FLIGHT = set()
 _BRIDGE_CLAIM_SEMAPHORE = threading.BoundedSemaphore(3)  # O5: prevent RPC verification from starving all gunicorn threads

@@ -289,6 +289,65 @@ class TestSafeBlockFailClosed(unittest.TestCase):
         self.assertFalse(ok)
         self.assertTrue(meta.get("network_error"))
 
+    def test_resume_held_legacy_order_with_owner_signature(self):
+        alice = Wallet()
+        evm = "0x" + "11" * 20
+        l1_hash = "aa" * 32
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp_dir:
+            bm = BridgeManager(db_path=os.path.join(tmp_dir, "bridge.db"))
+            created = bm.create_bridge_order(
+                direction="L1_TO_EVM",
+                bct_address=alice.address,
+                evm_address=evm,
+                amount_bct=25.0,
+                chain="base",
+                tx_hash_l1=l1_hash,
+                l1_confirmed=True,
+            )
+            bid = created["data"]["bridge_id"]
+            with bm._get_connection() as conn:
+                conn.execute(
+                    "UPDATE bridge_transactions SET status = 'HELD', error_message = ? WHERE bridge_id = ?",
+                    ("Order has no stored owner signature (legacy or tampered order); manual review required.", bid),
+                )
+
+            payload, sig, pub = _signed_order(alice, evm=evm, amount=25.0, chain="base")
+            res = bm.resume_held_order(bid, payload, sig, pub, l1_confirmed=True)
+            self.assertTrue(res["success"], res)
+            self.assertEqual(res["status"], "LOCKED")
+
+            with bm._get_connection() as conn:
+                row = dict(conn.execute("SELECT * FROM bridge_transactions WHERE bridge_id = ?", (bid,)).fetchone())
+            ok_v, err_v = BridgeRelayer._verify_order_authorization(
+                row, {"sender": alice.address, "extra_json": "{}"}
+            )
+            self.assertTrue(ok_v, err_v)
+
+    def test_resume_held_blocks_cap_and_mismatch_orders(self):
+        alice = Wallet()
+        evm = "0x" + "22" * 20
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp_dir:
+            bm = BridgeManager(db_path=os.path.join(tmp_dir, "bridge.db"))
+            c1 = bm.create_bridge_order(direction="L1_TO_EVM", bct_address=alice.address, evm_address=evm, amount_bct=20.0, chain="base", tx_hash_l1="bb" * 32, l1_confirmed=True)
+            c2 = bm.create_bridge_order(direction="L1_TO_EVM", bct_address=alice.address, evm_address=evm, amount_bct=20.0, chain="base", tx_hash_l1="cc" * 32, l1_confirmed=True)
+            bid1 = c1["data"]["bridge_id"]
+            bid2 = c2["data"]["bridge_id"]
+            with bm._get_connection() as conn:
+                conn.execute(
+                    "UPDATE bridge_transactions SET status = 'HELD', error_message = 'EVM destination mismatch against sealed L1 transaction.' WHERE bridge_id = ?",
+                    (bid1,),
+                )
+                conn.execute(
+                    "UPDATE bridge_transactions SET status = 'HELD', amount_bct = 6000.0, net_amount = 6000.0, error_message = 'Amount exceeds per-transaction mint cap (5000 BCT); manual approval required.' WHERE bridge_id = ?",
+                    (bid2,),
+                )
+            p1, s1, pk1 = _signed_order(alice, evm=evm, amount=100.0, chain="base")
+            r1 = bm.resume_held_order(bid1, p1, s1, pk1, True)
+            self.assertFalse(r1["success"])
+            p2, s2, pk2 = _signed_order(alice, evm=evm, amount=6000.0, chain="base")
+            r2 = bm.resume_held_order(bid2, p2, s2, pk2, True)
+            self.assertFalse(r2["success"])
+
 
 if __name__ == "__main__":
     unittest.main()

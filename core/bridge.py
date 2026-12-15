@@ -777,6 +777,75 @@ class BridgeManager:
 
         return {"success": True, "bridge_id": bridge_id, "status": "LOCKED"}
 
+    def resume_held_order(
+        self,
+        bridge_id: str,
+        order_payload: str,
+        order_signature: str,
+        order_pubkey: str,
+        l1_confirmed: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Attaches a fresh owner-signed BRIDGE_ORDER payload to a HELD L1_TO_EVM order
+        and transitions it back to LOCKED/PENDING_CONFIRMATION so the relayer can
+        cryptographically verify and mint it. Refuses cap-held or mismatch-held orders.
+        """
+        if not order_payload or not order_signature or not order_pubkey:
+            return {"success": False, "error": "Signed order payload, signature, and public key are required."}
+
+        max_per_tx = float(os.environ.get("BCT_MAX_MINT_PER_TX", "5000"))
+        with self._get_connection() as conn:
+            row = conn.execute("SELECT * FROM bridge_transactions WHERE bridge_id = ?", (bridge_id,)).fetchone()
+            if not row:
+                return {"success": False, "error": "Bridge transaction not found"}
+            if str(row["direction"] or "").upper() != "L1_TO_EVM":
+                return {"success": False, "error": "Only L1_TO_EVM orders can be resumed"}
+            if str(row["status"] or "").upper() != "HELD":
+                return {"success": False, "error": f"Bridge order is not HELD (current status: {row['status']})"}
+            if not str(row["tx_hash_l1"] or "").strip():
+                return {"success": False, "error": "Order has no Layer-1 lock transaction hash"}
+            if str(row["tx_hash_evm"] or "").strip():
+                return {"success": False, "error": "Order already has an EVM transaction hash"}
+            err_msg_low = str(row["error_message"] or "").lower()
+            if "mismatch" in err_msg_low or "mint cap" in err_msg_low:
+                return {"success": False, "error": "This HELD order requires operator review and cannot be self-resumed."}
+            if float(row["net_amount"] or 0.0) > max_per_tx:
+                return {"success": False, "error": f"Order amount exceeds self-resume cap ({max_per_tx:g} BCT); manual review required."}
+
+            new_status = "LOCKED" if l1_confirmed else "PENDING_CONFIRMATION"
+            cols = {c[1] for c in conn.execute("PRAGMA table_info(bridge_transactions)").fetchall()}
+            if "next_retry_at" in cols:
+                conn.execute(
+                    """
+                    UPDATE bridge_transactions
+                    SET status = ?,
+                        order_payload = ?,
+                        order_signature = ?,
+                        order_pubkey = ?,
+                        error_message = '',
+                        next_retry_at = 0.0,
+                        updated_at = ?
+                    WHERE bridge_id = ? AND status = 'HELD' AND direction = 'L1_TO_EVM'
+                    """,
+                    (new_status, order_payload, order_signature, order_pubkey, time.time(), bridge_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE bridge_transactions
+                    SET status = ?,
+                        order_payload = ?,
+                        order_signature = ?,
+                        order_pubkey = ?,
+                        error_message = '',
+                        updated_at = ?
+                    WHERE bridge_id = ? AND status = 'HELD' AND direction = 'L1_TO_EVM'
+                    """,
+                    (new_status, order_payload, order_signature, order_pubkey, time.time(), bridge_id),
+                )
+
+        return {"success": True, "bridge_id": bridge_id, "status": new_status}
+
     def complete_bridge(self, bridge_id: str, tx_hash_evm: str = "", tx_hash_l1: str = "") -> Dict[str, Any]:
         """Finalizes bridge order after wBCT mint or unlock with strict state transition guard."""
         allowed_source_states = {

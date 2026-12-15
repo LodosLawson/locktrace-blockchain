@@ -1144,24 +1144,76 @@
       histEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">sync_alt</span><div class="v2-empty-title">Connect a wallet to view history</div></div>`;
       return;
     }
-    try {
-      const res = await V2.apiGet('/api/v1/bridge/history/' + encodeURIComponent(w.address));
-      const items = V2.unwrapList(res, 'orders').length ? V2.unwrapList(res, 'orders') : V2.unwrapList(res, 'history');
-      histEl.innerHTML = !items.length
-        ? `<div class="v2-empty"><span class="material-symbols-outlined">history</span><div class="v2-empty-title">No bridge orders yet</div></div>`
-        : items.slice(0, 15).map((o) => `
-            <div class="v2-list-item">
-              <div>
-                <div style="font-weight:600;font-size:13.5px;">${V2.esc(o.direction || 'BCT ↔ wBCT')}</div>
-                <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(o.created_at || o.timestamp))}</div>
-              </div>
-              <div style="text-align:right;">
-                <div class="mono" style="font-weight:600;color:var(--v2-primary);">${V2.esc(V2.fmtBct(o.amount_bct ?? o.amount ?? 0))}</div>
-                <span class="v2-chip">${V2.esc(o.status || 'PENDING')}</span>
-              </div>
-            </div>
-          `).join('');
-    } catch (_e) { histEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load history.</div></div>`; }
+    const loadBridgeHistory = async () => {
+      try {
+        const res = await V2.apiGet('/api/v1/bridge/history/' + encodeURIComponent(w.address), { force: true, ttl: 0 });
+        const items = V2.unwrapList(res, 'orders').length ? V2.unwrapList(res, 'orders') : V2.unwrapList(res, 'history');
+        histEl.innerHTML = !items.length
+          ? `<div class="v2-empty"><span class="material-symbols-outlined">history</span><div class="v2-empty-title">No bridge orders yet</div></div>`
+          : items.slice(0, 15).map((o) => {
+              const st = String(o.status || 'PENDING').toUpperCase();
+              const dir = String(o.direction || 'BCT ↔ wBCT').toUpperCase();
+              const amt = Number(o.amount_bct ?? o.amount ?? 0);
+              const evm = String(o.evm_address || '').trim();
+              const chain = String(o.chain || 'base').trim();
+              const errMsg = String(o.error_message || '').trim();
+              const canResume = st === 'HELD' && dir === 'L1_TO_EVM' && Boolean(o.tx_hash_l1) && Boolean(evm) && !/mismatch|mint cap/i.test(errMsg);
+              const chipCls = st === 'COMPLETED' ? 'ok' : (st === 'HELD' || st === 'FAILED' ? 'warn' : '');
+              return `
+                <div class="v2-list-item" style="flex-direction:column;align-items:stretch;gap:8px;">
+                  <div class="v2-row between" style="gap:8px;">
+                    <div style="min-width:0;">
+                      <div style="font-weight:600;font-size:13.5px;">${V2.esc(o.direction || 'BCT ↔ wBCT')}</div>
+                      <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(o.created_at || o.timestamp))}${evm ? (' · ' + V2.esc(V2.shortAddr(evm, 6, 4))) : ''}</div>
+                    </div>
+                    <div style="text-align:right;flex-shrink:0;">
+                      <div class="mono" style="font-weight:600;color:var(--v2-primary);">${V2.esc(V2.fmtBct(amt))}</div>
+                      <span class="v2-chip ${chipCls}">${V2.esc(st)}</span>
+                    </div>
+                  </div>
+                  ${st === 'HELD' ? `
+                    <div style="font-size:11.5px;color:var(--v2-text-muted);line-height:1.4;">
+                      ${V2.esc(errMsg || 'Held pending owner signature verification.')}
+                    </div>
+                    ${canResume ? `
+                      <button type="button" class="v2-btn v2-btn-primary xs" data-bridge-resume="${V2.esc(o.bridge_id || '')}" data-br-evm="${V2.esc(evm)}" data-br-amt="${V2.esc(amt.toFixed(8))}" data-br-chain="${V2.esc(chain)}">
+                        <span class="material-symbols-outlined" style="font-size:15px;">verified_user</span>
+                        <span>Sign &amp; Resume</span>
+                      </button>
+                    ` : ''}
+                  ` : ''}
+                </div>
+              `;
+            }).join('');
+      } catch (_e) { histEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load history.</div></div>`; }
+    };
+
+    histEl.addEventListener('click', async (ev) => {
+      const btn = ev.target.closest('[data-bridge-resume]');
+      if (!btn) return;
+      const activeW = V2.state.wallet;
+      if (!activeW) { V2.toast('Connect your wallet first.', true); return; }
+      const bid = btn.getAttribute('data-bridge-resume') || '';
+      const evm = (btn.getAttribute('data-br-evm') || '').toLowerCase();
+      const amtStr = btn.getAttribute('data-br-amt') || '0.00000000';
+      const chain = btn.getAttribute('data-br-chain') || 'base';
+      if (!bid || !evm) return;
+      btn.disabled = true;
+      try {
+        const canonical = `BRIDGE_ORDER:L1_TO_EVM:${activeW.address}:${evm}:${amtStr}:${chain}`;
+        const auth = await V2.signAction(canonical, false);
+        const r = await V2.apiPost('/api/v1/bridge/resume-held', { bridge_id: bid, ...auth });
+        if (r.success === false) throw new Error(r.message || 'Resume failed');
+        V2.toast(r.message || 'Order signed and resumed!');
+        await loadBridgeHistory();
+      } catch (err) {
+        V2.toast(err.message || 'Resume failed', true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    await loadBridgeHistory();
   };
 
   /* ── 11. SYSTEM WALLETS ── */
