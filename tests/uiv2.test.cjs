@@ -12,9 +12,8 @@ function deferred() {
   return {promise, resolve};
 }
 
-function client() {
+function client(store = new Map()) {
   const display = {};
-  const store = new Map();
   const sandbox = vm.createContext({
     window: {}, AbortController, setTimeout, clearTimeout, URL, URLSearchParams,
     document: {
@@ -31,6 +30,133 @@ function client() {
   }
   return { v: sandbox.window.LTv2, display, sandbox, store };
 }
+
+function reelFixture(v) {
+  const events = {};
+  const viewport = {addEventListener: (name, fn) => {events[name] = fn;}};
+  const classes = new Set();
+  const button = {
+    classList: classes, disabled: false, isConnected: true,
+    setAttribute() {}, querySelector: () => null
+  };
+  classes.contains = classes.has;
+  const stage = {
+    dataset: {reelDbl: 'post-id'}, isConnected: true,
+    closest: () => ({querySelector: () => button}), querySelector: () => null
+  };
+  v.bindReelLikes(viewport);
+  const point = (time, x, targetStage = stage) => ({
+    pointerId: 1, pointerType: 'touch', button: 0, isPrimary: true,
+    timeStamp: time, clientX: x, clientY: 40,
+    target: {closest: s => s === '[data-reel-dbl]' ? targetStage : null}
+  });
+  const tap = (time, x = 20, target = stage) => {
+    events.pointerdown(point(time,x,target));
+    return events.pointerup(point(time+40,x,target));
+  };
+  return {events, tap, point, button, stage};
+}
+
+test('double tap defaults on, persists off and does not disable the heart', async () => {
+  const {v, store} = client();
+  assert.equal(v.doubleTapLike, true);
+  assert.equal(v.setDoubleTapLike(false), true);
+  const next = client(store).v;
+  assert.equal(next.doubleTapLike, false);
+  const {tap, button} = reelFixture(next);
+  let likes = 0;
+  next.likePost = async () => { ++likes; };
+  await tap(0); await tap(160);
+  assert.equal(likes, 0);
+  next.setDoubleTapLike(true);
+  assert.equal(client(store).v.doubleTapLike, true);
+  await tap(400); await tap(560);
+  assert.equal(likes, 1);
+  assert.equal(button.disabled, false);
+});
+
+test('swipes, scrolls, multi-touch and unrelated taps never submit likes', async () => {
+  const {v} = client();
+  const {events, tap, point, stage} = reelFixture(v);
+  v.likePost = async () => assert.fail('Unexpected like');
+  await tap(0); await tap(400); await tap(525, 140);
+  events.scroll(); await tap(600);
+  events.pointerdown(point(670,20)); events.pointermove(point(690,90));
+  await events.pointerup(point(705,20));
+  await tap(800); events.pointercancel(); await tap(900);
+  await tap(1000,20,{...stage});
+  events.pointerdown({...point(1100,20), isPrimary:false});
+  await events.pointerup(point(1140,20));
+});
+
+test('manual and gesture likes share one pending request and isolate wallet state', async () => {
+  const {v} = client();
+  const {tap, button, stage} = reelFixture(v);
+  const [a,b] = Object.values(v.CANONICAL_BRIDGE);
+  v.state.wallet = {address:a};
+  let sent = 0, refreshed = 0;
+  const pending = deferred();
+  v.toast = () => {};
+  v.signAction = async () => ({});
+  v.apiPost = async () => {sent++; return pending.promise;};
+  v.refreshBalance = () => {refreshed++;};
+  await tap(0);
+  const like = tap(150);
+  const pid = stage.dataset.reelDbl;
+  assert.equal(await v.likePost(button, pid), false);
+  pending.resolve({data:{post_id:pid,status:'mempool_batched'}});
+  await like;
+  assert.equal(sent,1);
+  assert.equal(refreshed,1);
+  assert.ok(v.state.likedIds.has('post:' + pid));
+  v.state.wallet = {address:b};
+  assert.ok(!v.state.likedIds.has('post:' + pid));
+  v.state.wallet = {address:a};
+  assert.equal(await v.likePost(button, pid), false);
+  assert.equal(sent,1);
+});
+
+test('disabled gesture leaves manual likes usable and failed likes retryable', async () => {
+  const {v} = client();
+  v.setDoubleTapLike(false);
+  v.state.wallet = {address:v.CANONICAL_BRIDGE.BRIDGE_VAULT};
+  const {button, stage} = reelFixture(v);
+  const pid = stage.dataset.reelDbl;
+  v.toast = () => {};
+  v.refreshBalance = () => {};
+  v.signAction = async () => {throw new Error('Cancelled');};
+  assert.equal(await v.likePost(button, pid), false);
+  assert.equal(button.disabled,false);
+  assert.equal(v.state.likedIds.size,0);
+  v.signAction = async () => ({});
+  v.apiPost = async () => ({data:{post_id:pid,status:'confirmed'}});
+  assert.equal(await v.likePost(button, pid), true);
+});
+
+test('profile uses recent posts, total count and the primary handle from the API', () => {
+  const {v} = client();
+  const recent = [{id:'first'}];
+  const profile = v.profileFields({recent_posts:recent, social_stats:{total_posts:21}, primary_handle:'handle'});
+  assert.equal(profile.posts, recent);
+  assert.equal(profile.totalPosts, 21);
+  assert.equal(profile.primary_bns, 'handle');
+  assert.equal(v.profileFields({posts:recent}).totalPosts, 1);
+});
+
+test('transfer lists show both directions for the active address and distinguish errors', () => {
+  const {v} = client();
+  const [a,b] = Object.values(v.CANONICAL_BRIDGE);
+  const incoming = {to_address:a, from_address:b};
+  const outgoing = {from_address:a, to_address:b};
+  const data = {address:a, incoming:[incoming], outgoing:[outgoing]};
+  const rows = v.pendingTransfers({data}, a);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0], incoming);
+  assert.equal(rows[1], outgoing);
+  assert.equal(v.pendingTransfers({data},b), null);
+  assert.equal(v.pendingTransfers(null,a), null);
+  assert.equal(v.pendingTransfers({address:a,incoming:[],outgoing:[]},a).length,0);
+});
 
 test('balance distinguishes zero, unavailable, hidden and full atomic precision', async () => {
   const {v, display} = client();

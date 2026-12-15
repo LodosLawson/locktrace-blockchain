@@ -9,6 +9,46 @@
   const V2 = global.LTv2;
   const P = (V2.pages = V2.pages || {});
 
+  // Pointer events precede synthesized clicks, which the mobile zoom guard may suppress.
+  V2.bindReelLikes = function (viewport) {
+    let down = null;
+    let previous = null;
+    const reset = () => { down = previous = null; };
+    const moved = (point, ev, limit) => Math.hypot(point.x - ev.clientX, point.y - ev.clientY) > limit;
+    viewport.addEventListener('pointerdown', ev => {
+      const stage = ev.target.closest('[data-reel-dbl]');
+      if (!V2.doubleTapLike || !stage || !ev.isPrimary || ev.button !== 0 ||
+          ev.target.closest('button, a, input, [role="button"]')) return reset();
+      down = {stage, id: ev.pointerId, time: ev.timeStamp, x: ev.clientX, y: ev.clientY};
+    });
+    viewport.addEventListener('pointermove', ev => {
+      if (down && (down.id !== ev.pointerId || moved(down, ev, 14))) reset();
+    });
+    viewport.addEventListener('pointercancel', reset);
+    viewport.addEventListener('scroll', reset, true);
+    viewport.addEventListener('pointerup', async ev => {
+      if (!V2.doubleTapLike || !down || down.id !== ev.pointerId || ev.timeStamp - down.time > 300 ||
+          moved(down, ev, 14) || down.stage !== ev.target.closest('[data-reel-dbl]')) return reset();
+      const stage = down.stage;
+      down = null;
+      if (!previous || previous.stage !== stage || previous.type !== ev.pointerType ||
+          ev.timeStamp - previous.time > 320 || moved(previous, ev, 42)) {
+        previous = {stage, type: ev.pointerType, time: ev.timeStamp, x: ev.clientX, y: ev.clientY};
+        return;
+      }
+      reset();
+      const button = stage.closest('.v2-reel-slide')?.querySelector('[data-like-post]');
+      if (!button || button.disabled) return;
+      const liked = button.classList.contains('v2-liked') || await V2.likePost(button, stage.dataset.reelDbl);
+      const burst = stage.querySelector('.v2-reel-heart-burst');
+      if (liked && burst && stage.isConnected) {
+        burst.classList.remove('pop');
+        void burst.offsetWidth;
+        burst.classList.add('pop');
+      }
+    });
+  };
+
   function trimAmount(n) {
     return Number(n).toFixed(8).replace(/\.?0+$/, '') || '0';
   }
@@ -977,7 +1017,7 @@
             </button>
             <span class="mono" id="v2-space-char" style="font-size:11.5px;color:var(--v2-text-muted);">0 / 280</span>
           </div>
-          <textarea class="v2-composer-textarea" id="v2-space-text" maxlength="280" placeholder="Share a thought on LockTrace…"></textarea>
+          <textarea class="v2-composer-textarea" id="v2-space-text" maxlength="560" placeholder="Share a thought on LockTrace…"></textarea>
           <div class="v2-row wrap" id="v2-space-selected-tags" hidden></div>
           <div class="v2-row" id="v2-space-tag-drawer" hidden style="gap:6px;">
             <input class="v2-input mono" id="v2-space-tag-input" type="text" maxlength="24" placeholder="Type tag (e.g. LockTrace)" style="flex:1;padding:7px 10px;font-size:16px;">
@@ -1005,13 +1045,22 @@
     const filterBar = container.querySelector('#v2-space-filter-bar');
     let reelsMode = true;
     let disposeReels;
-    V2.cleanupPage = () => disposeReels?.();
+    let searchTimer;
+    let feedObserver;
+    let tabGeneration = 0;
+    function cleanupTab() {
+      ++tabGeneration;
+      clearTimeout(searchTimer);
+      feedObserver?.disconnect();
+      disposeReels?.();
+    }
+    V2.cleanupPage = cleanupTab;
     let activeTab = 'for_you';
     let activeTagFilter = '';
     let searchQuery = '';
 
     const filterBySearch = (posts) => {
-      const q = searchQuery.trim().toLowerCase();
+      const q = searchQuery.trim().toLowerCase().replace(/^@/, '');
       if (!q) return posts;
       return posts.filter((p) => {
         const hay = [
@@ -1112,7 +1161,7 @@
                 <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
                 <span>${V2.esc(commentCnt)}</span>
               </button>
-              <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-label="Like Post" title="Like Post">
+              <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-pressed="${isLiked}" aria-label="Like post for 0.01 BCT" title="Like Post">
                 <span class="material-symbols-outlined">favorite</span>
                 <span data-like-cnt>${V2.esc(likeCnt)}</span>
               </button>
@@ -1137,7 +1186,15 @@
       `;
     };
 
-    const loadFeed = async (tagFilter = '') => {
+    // Search stays local. Let the reader continue past a page with no matches.
+    const continueSearch = (offset, load) => {
+      contentEl.innerHTML = '<div class="v2-empty"><div class="v2-empty-title">No matches on this page</div>' +
+        '<button type="button" class="v2-btn v2-btn-soft sm">Search older posts</button></div>';
+      contentEl.querySelector('button').addEventListener('click', () => load(offset), { once: true });
+    };
+
+    const loadFeed = async (tagFilter = '', start = 0) => {
+      const generation = tabGeneration;
       contentEl.innerHTML = V2.skeletonRows(4);
       if (tagFilter) {
         filterBar.hidden = false;
@@ -1155,11 +1212,13 @@
         let offset = 0;
         let hasMore = false;
         let loadingMore = false;
-        const first = await fetchFeedPage(0, tagFilter);
-        offset = first.posts.length;
+        const first = await fetchFeedPage(start, tagFilter);
+        if (generation !== tabGeneration) return;
+        offset = start + first.posts.length;
         hasMore = first.hasMore;
         const initialPosts = filterBySearch(first.posts);
         if (!initialPosts.length) {
+          if (hasMore && first.posts.length) return continueSearch(offset, n => loadFeed(tagFilter, n));
           contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts found</div></div>`;
           return;
         }
@@ -1179,6 +1238,7 @@
           if (moreBtn) { moreBtn.disabled = true; moreBtn.textContent = 'Loading…'; }
           try {
             const next = await fetchFeedPage(offset, tagFilter);
+            if (generation !== tabGeneration) return;
             offset += next.posts.length;
             hasMore = next.hasMore && next.posts.length > 0;
             const filtered = filterBySearch(next.posts);
@@ -1199,17 +1259,21 @@
             if (!document.body.contains(sentinelEl)) { io.disconnect(); return; }
             if (entries.some((e) => e.isIntersecting)) loadMoreFeed();
           }, { rootMargin: '260px 0px' });
+          feedObserver = io;
           io.observe(sentinelEl);
         }
       } catch (_e) {
+        if (generation !== tabGeneration) return;
         contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load Space feed.</div></div>`;
       }
     };
 
     const loadTags = async () => {
+      const generation = tabGeneration;
       contentEl.innerHTML = V2.skeletonRows(3);
       try {
         const res = await V2.apiGet('/api/v1/space/trending_tags');
+        if (generation !== tabGeneration) return;
         const tags = V2.unwrapList(res, 'tags');
         if (!tags.length) {
           contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">tag</span><div class="v2-empty-title">No trending tags yet</div></div>`;
@@ -1226,15 +1290,18 @@
           `;
         }).join('')}</div>`;
       } catch (_e) {
+        if (generation !== tabGeneration) return;
         contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load trending tags.</div></div>`;
       }
     };
 
     const loadAvatars = async () => {
+      const generation = tabGeneration;
       contentEl.innerHTML = V2.skeletonRows(3);
       try {
         const q = w ? ('?address=' + encodeURIComponent(w.address)) : '';
         const res = await V2.apiGet('/api/v1/avatars/catalog' + q, { force: true, ttl: 0 });
+        if (generation !== tabGeneration) return;
         const d = res.data || res;
         const owned = Array.isArray(d.owned_avatars || d.owned) ? (d.owned_avatars || d.owned) : [];
         const items = Array.isArray(d.artworks || d.base_artworks || d.catalog) ? (d.artworks || d.base_artworks || d.catalog) : [];
@@ -1283,11 +1350,13 @@
           </section>
         `;
       } catch (_e) {
+        if (generation !== tabGeneration) return;
         contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load avatar catalog.</div></div>`;
       }
     };
 
     const loadNotifs = async () => {
+      const generation = tabGeneration;
       if (!w) {
         contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">notifications_off</span><div class="v2-empty-title">Connect a wallet to view alerts</div></div>`;
         return;
@@ -1295,6 +1364,7 @@
       contentEl.innerHTML = V2.skeletonRows(3);
       try {
         const res = await V2.apiGet('/api/v1/rooms/notifications/' + encodeURIComponent(w.address));
+        if (generation !== tabGeneration) return;
         const items = V2.unwrapList(res, 'notifications');
         if (!items.length) {
           contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">notifications_none</span><div class="v2-empty-title">No new alerts</div></div>`;
@@ -1310,11 +1380,13 @@
           </div>
         `).join('')}</div>`;
       } catch (_e) {
+        if (generation !== tabGeneration) return;
         contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load alerts.</div></div>`;
       }
     };
 
-    const loadReels = async (tagFilter = '') => {
+    const loadReels = async (tagFilter = '', start = 0) => {
+      const generation = tabGeneration;
       contentEl.innerHTML = V2.skeletonRows(2);
       if (tagFilter) {
         filterBar.hidden = false;
@@ -1332,12 +1404,14 @@
         let offset = 0;
         let hasMore = false;
         let loadingMore = false;
-        const first = await fetchFeedPage(0, tagFilter);
-        offset = first.posts.length;
+        const first = await fetchFeedPage(start, tagFilter);
+        if (generation !== tabGeneration) return;
+        offset = start + first.posts.length;
         hasMore = first.hasMore;
         const posts = filterBySearch(first.posts);
         const displayTotal = searchQuery.trim() ? posts.length : Math.max(first.total || 0, posts.length);
         if (!posts.length) {
+          if (hasMore && first.posts.length) return continueSearch(offset, n => loadReels(tagFilter, n));
           contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">smart_display</span><div class="v2-empty-title">${searchQuery ? 'No matching reels' : (currentSort === 'mine' ? 'No posts from your wallet yet' : 'No reels yet')}</div><div class="v2-empty-desc">${searchQuery ? 'Try another keyword or clear search.' : 'Publish a post on Space to start the vertical Reels stream.'}</div></div>`;
           return;
         }
@@ -1379,7 +1453,7 @@
               </div>
 
               <div class="v2-reel-rail">
-                <button type="button" class="v2-reel-act ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-label="Like">
+                <button type="button" class="v2-reel-act ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-pressed="${isLiked}" aria-label="Like post for 0.01 BCT" title="Like · 0.01 BCT">
                   <span class="v2-reel-act-ico"><span class="material-symbols-outlined">favorite</span></span>
                   <span class="v2-reel-act-cnt" data-like-cnt>${V2.esc(likeCnt)}</span>
                 </button>
@@ -1416,7 +1490,7 @@
                     <div class="mono v2-truncate" style="font-size:11px;color:rgba(255,255,255,0.7);">${V2.esc(V2.shortAddr(authorAddr, 8, 6))}</div>
                   </div>
                 </button>
-                ${idx === 0 && totalCnt > 1 ? `<div class="v2-reel-swipe-hint"><span class="material-symbols-outlined" style="font-size:15px;">keyboard_arrow_down</span><span>Swipe up</span></div>` : ''}
+                ${idx === 0 && (V2.doubleTapLike || totalCnt > 1) ? `<div class="v2-reel-swipe-hint"><span class="material-symbols-outlined" style="font-size:15px;">${V2.doubleTapLike ? 'favorite' : 'keyboard_arrow_down'}</span><span data-reel-hint>${V2.doubleTapLike ? 'Double-tap to like · 0.01 BCT' : 'Swipe up'}</span></div>` : ''}
               </div>
             </article>
           `;
@@ -1475,33 +1549,8 @@
         if (prevBtn) prevBtn.addEventListener('click', () => stepReel(-1));
         if (nextBtn) nextBtn.addEventListener('click', () => stepReel(1));
 
-        /* Double-tap to Like (delegated so newly appended infinite-scroll slides work automatically) */
-        let lastStageTap = 0;
-        let lastStageEl = null;
         if (vp) {
-          vp.addEventListener('click', (ev) => {
-            const stage = ev.target.closest('[data-reel-dbl]');
-            if (!stage) return;
-            const now = Date.now();
-            if (stage === lastStageEl && now - lastStageTap < 320) {
-              const burst = stage.querySelector('.v2-reel-heart-burst');
-              if (burst) {
-                burst.classList.remove('pop');
-                void burst.offsetWidth;
-                burst.classList.add('pop');
-              }
-              const slide = stage.closest('.v2-reel-slide');
-              const likeBtn = slide && slide.querySelector('[data-like-post]');
-              if (likeBtn && !likeBtn.classList.contains('v2-liked')) {
-                likeBtn.click();
-              }
-              lastStageTap = 0;
-              lastStageEl = null;
-            } else {
-              lastStageTap = now;
-              lastStageEl = stage;
-            }
-          });
+          V2.bindReelLikes(vp);
 
           /* Infinite scroll for Reels: fetch next page when within 4 slides of end */
           const loadMoreReels = async () => {
@@ -1509,6 +1558,7 @@
             loadingMore = true;
             try {
               const next = await fetchFeedPage(offset, tagFilter);
+              if (generation !== tabGeneration) return;
               offset += next.posts.length;
               hasMore = next.hasMore && next.posts.length > 0;
               const morePosts = filterBySearch(next.posts);
@@ -1521,9 +1571,26 @@
                 vp.insertAdjacentHTML('beforeend', html);
               }
             } catch (_e) { /* retry on next scroll */ }
-            finally { loadingMore = false; }
+            finally {
+              loadingMore = false;
+              if (generation === tabGeneration && !hasMore) contentEl.querySelector('[data-search-more]')?.remove();
+            }
           };
 
+          if (searchQuery.trim() && hasMore) {
+            const more = document.createElement('button');
+            more.type = 'button';
+            more.className = 'v2-btn v2-btn-soft sm';
+            more.dataset.searchMore = '';
+            more.textContent = 'Search older posts';
+            more.addEventListener('click', async () => {
+              more.disabled = true;
+              await loadMoreReels();
+              more.disabled = false;
+              more.hidden = !hasMore;
+            });
+            contentEl.append(more);
+          }
           vp.addEventListener('scroll', () => {
             if (!hasMore || loadingMore) return;
             const remaining = vp.scrollHeight - vp.scrollTop - vp.clientHeight;
@@ -1550,6 +1617,7 @@
           window.removeEventListener('resize', onResizeReels);
         };
       } catch (_e) {
+        if (generation !== tabGeneration) return;
         contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load Reels stream.</div></div>`;
       }
     };
@@ -1562,7 +1630,8 @@
     const searchClear = container.querySelector('#v2-space-search-clear');
 
     const runActiveTab = () => {
-      disposeReels?.();
+      cleanupTab();
+      if (!contentEl.isConnected) return;
       if (composeBox) composeBox.hidden = reelsMode;
       if (activeTab === 'tags') {
         loadTags();
@@ -1586,10 +1655,9 @@
           runActiveTab();
         }
       });
-      let searchTimer = null;
       searchInput.addEventListener('input', () => {
         searchQuery = searchInput.value;
-        if (searchTimer) clearTimeout(searchTimer);
+        cleanupTab();
         searchTimer = setTimeout(runActiveTab, 220);
       });
       searchBar.addEventListener('submit', (ev) => {
@@ -1638,7 +1706,14 @@
     const tagDrawer = container.querySelector('#v2-space-tag-drawer');
     const tagInput = container.querySelector('#v2-space-tag-input');
 
+    const postContent = () => [spText?.value.trim(), ...composerTags].filter(Boolean).join(' ');
+    const updatePostCount = () => {
+      const length = Array.from(postContent()).length;
+      if (spChar) spChar.textContent = length + ' / 280';
+      if (spText) spText.setCustomValidity(length > 280 ? 'Shorten the post or remove tags to fit 280 characters.' : '');
+    };
     const renderSelectedTags = () => {
+      updatePostCount();
       if (!selTagsBox) return;
       selTagsBox.hidden = !composerTags.length;
       selTagsBox.innerHTML = composerTags.map((tg, idx) => `
@@ -1690,7 +1765,7 @@
     }
 
     if (spText && spChar) {
-      spText.addEventListener('input', () => { spChar.textContent = spText.value.length + ' / 280'; });
+      spText.addEventListener('input', updatePostCount);
       container.querySelectorAll('[data-insert-tag]').forEach((chip) => {
         chip.addEventListener('click', () => addComposerTag(chip.getAttribute('data-insert-tag')));
       });
@@ -1711,20 +1786,7 @@
       const likeBtn = ev.target.closest('[data-like-post]');
       if (likeBtn) {
         const pid = likeBtn.getAttribute('data-like-post');
-        if (!V2.state.wallet) { V2.toast('Connect a wallet to like posts.', true); return; }
-        likeBtn.disabled = true;
-        try {
-          const auth = await V2.signAction(`SPACE_LIKE:${V2.state.wallet.address}:${pid}`, true);
-          const r = await V2.apiPost('/api/v1/space/like', { liker: V2.state.wallet.address, post_id: pid, ...auth });
-          if (r.success === false) throw new Error(r.message || 'Like failed');
-          if (V2.state.likedIds) V2.state.likedIds.add('post:' + pid);
-          likeBtn.classList.add('v2-liked');
-          const cntEl = likeBtn.querySelector('[data-like-cnt]');
-          const srvCnt = r.data && (r.data.likes_count ?? (Array.isArray(r.data.likes) ? r.data.likes.length : null));
-          if (cntEl) cntEl.textContent = srvCnt != null ? String(srvCnt) : String(Number(cntEl.textContent || 0) + 1);
-          V2.toast('Post liked!');
-        } catch (err) { V2.toast(err.message || 'Like failed', true); }
-        finally { likeBtn.disabled = false; }
+        await V2.likePost(likeBtn, pid);
         return;
       }
 
@@ -1766,10 +1828,9 @@
     if (composeForm) {
       composeForm.addEventListener('submit', async (ev) => {
         ev.preventDefault();
-        const baseText = container.querySelector('#v2-space-text').value.trim();
-        const tagSuffix = composerTags.length ? (' ' + composerTags.join(' ')) : '';
-        const text = (baseText + tagSuffix).trim().slice(0, 280);
-        if (!text) return;
+        const text = postContent();
+        const length = Array.from(text).length;
+        if (length < 3 || length > 280) return V2.toast('Use 3 to 280 characters including tags.', true);
         const btn = container.querySelector('#v2-space-post-btn');
         btn.disabled = true;
         try {
@@ -1780,6 +1841,7 @@
           composerTags.length = 0;
           renderSelectedTags();
           if (spChar) spChar.textContent = '0 / 280';
+          void V2.refreshBalance(true);
           V2.toast('Published to Space!');
           runActiveTab();
         } catch (err) {
@@ -1896,7 +1958,7 @@
 
             <div class="v2-post-actions between wrap" style="padding-top:10px;border-top:1px solid var(--v2-border-subtle);">
               <div class="v2-row" style="gap:8px;">
-                <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" id="v2-pd-like-btn" aria-label="Like Post">
+                <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" id="v2-pd-like-btn" aria-pressed="${isLiked}" aria-label="Like post for 0.01 BCT">
                   <span class="material-symbols-outlined">favorite</span>
                   <span data-like-cnt>${V2.esc(likeCnt)}</span>
                 </button>
@@ -1999,18 +2061,7 @@
               V2.openPwaGateModal('Install the LockTrace App (PWA) to like posts and earn rewards.');
               return;
             }
-            if (!V2.state.wallet) { V2.toast('Connect a wallet to like posts.', true); return; }
-            lBtn.disabled = true;
-            try {
-              const auth = await V2.signAction(`SPACE_LIKE:${V2.state.wallet.address}:${postId}`, true);
-              const r = await V2.apiPost('/api/v1/space/like', { liker: V2.state.wallet.address, post_id: postId, ...auth });
-              if (r.success === false) throw new Error(r.message || 'Like failed');
-              if (V2.state.likedIds) V2.state.likedIds.add('post:' + postId);
-              lBtn.classList.add('v2-liked');
-              V2.toast('Post liked!');
-              await loadDetail();
-            } catch (err) { V2.toast(err.message || 'Like failed', true); }
-            finally { lBtn.disabled = false; }
+            await V2.likePost(lBtn, postId);
           });
         }
 
@@ -2031,6 +2082,7 @@
                 ...auth
               });
               if (r.success === false) throw new Error(r.message || 'Comment failed');
+              void V2.refreshBalance(true);
               V2.toast('Comment published on-chain!');
               await loadDetail();
             } catch (err) { V2.toast(err.message || 'Comment failed', true); }

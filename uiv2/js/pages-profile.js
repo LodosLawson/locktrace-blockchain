@@ -14,10 +14,40 @@
     '#F59E0B', '#EF4444', '#14B8A6', '#F8FAFC'
   ];
 
+  V2.profileFields = function (data) {
+    const posts = Array.isArray(data.recent_posts) ? data.recent_posts : V2.unwrapList(data, 'posts');
+    return {
+      ...data, posts,
+      primary_bns: data.primary_handle ?? data.primary_bns ?? '',
+      totalPosts: Number.isSafeInteger(data.social_stats?.total_posts) ? data.social_stats.total_posts : posts.length
+    };
+  };
+
+  V2.pendingTransfers = function (response, address) {
+    const d = response?.data || response;
+    if (!d || V2.normalizeAddr(d.address) !== address || !Array.isArray(d.incoming) || !Array.isArray(d.outgoing)) return null;
+    return [
+      ...d.incoming.filter(p => V2.normalizeAddr(p.to_address) === address),
+      ...d.outgoing.filter(p => V2.normalizeAddr(p.from_address) === address)
+    ];
+  };
+
   P.profile = async function renderProfile(container, opts = {}) {
     container.className = 'v2-container';
     const myWallet = V2.state.wallet;
-    const targetAddr = V2.normalizeAddr((opts && opts.address) || (myWallet && myWallet.address) || '');
+    let targetAddr = V2.normalizeAddr((opts && opts.address) || (myWallet && myWallet.address) || '');
+    if (targetAddr && !/^BCT[0-9a-f]{40}$/i.test(targetAddr)) {
+      container.innerHTML = V2.skeletonRows(2);
+      try {
+        const profile = await V2.apiGet('/api/v1/profile/' + encodeURIComponent(targetAddr));
+        if (!container.isConnected) return;
+        targetAddr = V2.normalizeAddr(profile.data?.address);
+        if (!targetAddr) throw new Error('Unknown profile');
+      } catch (_err) {
+        container.innerHTML = '<div class="v2-empty">Unable to resolve this profile.</div>';
+        return;
+      }
+    }
     const isOwn = Boolean(myWallet && targetAddr && myWallet.address.toLowerCase() === targetAddr.toLowerCase());
 
     if (!targetAddr) {
@@ -74,6 +104,7 @@
     `;
 
     let profData = null;
+    let activeTab = 'posts';
     const headerEl = container.querySelector('#v2-prof-header');
     const bodyEl = container.querySelector('#v2-prof-body');
 
@@ -83,13 +114,13 @@
           V2.apiGet('/api/v1/profile/' + encodeURIComponent(targetAddr), { force: true, ttl: 0 }),
           isOwn ? V2.refreshBalance() : V2.apiGet('/api/v1/balance/' + encodeURIComponent(targetAddr), { ttl: 10000 }).catch(() => null)
         ]);
-        const d = pRes.data || pRes;
+        const d = V2.profileFields(pRes.data || pRes);
+        if (V2.normalizeAddr(d.address) !== targetAddr) throw new Error('Profile mismatch');
         profData = d;
         const b = balRes && (balRes.data || balRes);
         const balance = isOwn ? V2.balanceText() : V2.fmtBct(b?.balance ?? d.balance);
         const followers = Array.isArray(d.followers) ? d.followers : [];
         const following = Array.isArray(d.following) ? d.following : [];
-        const posts = Array.isArray(d.posts) ? d.posts : [];
         const avUrl = V2.safeAvatarUrl(d.avatar_url || (d.avatar && d.avatar.image_url) || '');
         const avBg = (d.avatar && d.avatar.bg_color) || 'var(--v2-surface-high)';
         const displayName = d.primary_bns || d.name || V2.shortAddr(targetAddr, 10, 8);
@@ -147,7 +178,7 @@
             <div class="v2-stat"><span class="v2-stat-lbl">Balance</span><span class="v2-stat-val mono" style="font-size:15px;overflow-wrap:anywhere;" ${isOwn ? 'data-active-balance' : ''}>${V2.esc(balance)}</span></div>
             <button type="button" class="v2-stat clickable" data-jump-tab="followers" title="View Followers"><span class="v2-stat-lbl">Followers</span><span class="v2-stat-val mono" style="font-size:15px;">${followers.length}</span></button>
             <button type="button" class="v2-stat clickable" data-jump-tab="following" title="View Following"><span class="v2-stat-lbl">Following</span><span class="v2-stat-val mono" style="font-size:15px;">${following.length}</span></button>
-            <button type="button" class="v2-stat clickable" data-jump-tab="posts" title="View Posts"><span class="v2-stat-lbl">Posts</span><span class="v2-stat-val mono" style="font-size:15px;">${posts.length}</span></button>
+            <button type="button" class="v2-stat clickable" data-jump-tab="posts" title="View Posts"><span class="v2-stat-lbl">Posts</span><span class="v2-stat-val mono" style="font-size:15px;">${V2.esc(d.totalPosts)}</span></button>
           </div>
         `;
 
@@ -159,6 +190,7 @@
               const auth = await V2.signAction(`follow:${myWallet.address}:${targetAddr}`, true);
               const r = await V2.apiPost('/api/v1/space/follow', { follower: myWallet.address, target: targetAddr, ...auth });
               if (r.success === false) throw new Error(r.message || 'Follow failed');
+              void V2.refreshBalance(true);
               V2.toast(isFollowing ? 'Unfollowed' : 'Following!');
               await loadHeader();
             } catch (err) { V2.toast(err.message || 'Follow failed', true); }
@@ -190,12 +222,18 @@
 
     /* ── Tab 1: Posts ── */
     const renderPostsTab = () => {
-      const posts = (profData && Array.isArray(profData.posts)) ? profData.posts : [];
+      if (!profData) {
+        bodyEl.innerHTML = '<div class="v2-empty">Post history unavailable.</div>';
+        return;
+      }
+      const posts = profData.posts;
       if (!posts.length) {
         bodyEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts yet</div></div>`;
         return;
       }
-      bodyEl.innerHTML = posts.slice(0, 30).map((p) => {
+      const summary = profData.totalPosts > posts.length
+        ? '<div class="v2-page-sub">Showing the latest ' + posts.length + ' of ' + profData.totalPosts + ' posts</div>' : '';
+      bodyEl.innerHTML = summary + posts.map((p) => {
         const pid = p.id || p.post_id || '';
         const likeCnt = p.likes_count ?? (Array.isArray(p.likes) ? p.likes.length : (p.likes || 0));
         const commentCnt = p.comments_count ?? p.comment_count ?? (Array.isArray(p.comments) ? p.comments.length : 0);
@@ -219,7 +257,7 @@
                   <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
                   <span>${V2.esc(commentCnt)}</span>
                 </button>
-                <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-label="Like Post" title="Like Post">
+                <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-pressed="${isLiked}" aria-label="Like post for 0.01 BCT" title="Like Post">
                   <span class="material-symbols-outlined">favorite</span>
                   <span data-like-cnt>${V2.esc(likeCnt)}</span>
                 </button>
@@ -247,10 +285,12 @@
 
     /* ── Tab 2: Soulbound Avatars Studio (Color Picker + Bonding Curve Quote) ── */
     const renderAvatarsTab = async () => {
+      if (activeTab !== 'avatars') return;
       bodyEl.innerHTML = V2.skeletonRows(3);
       try {
         const res = await V2.apiGet('/api/v1/avatars/catalog?address=' + encodeURIComponent(targetAddr), { force: true, ttl: 0 });
         const d = res.data || res;
+        if (activeTab !== 'avatars') return;
         const owned = Array.isArray(d.owned_avatars || d.owned) ? (d.owned_avatars || d.owned) : [];
         const items = Array.isArray(d.artworks || d.base_artworks || d.catalog) ? (d.artworks || d.base_artworks || d.catalog) : [];
         const eqId = d.equipped_variant_id || (d.equipped && d.equipped.variant_id) || '';
@@ -326,6 +366,7 @@
         const picker = bodyEl.querySelector('#v2-av-custom-color');
         if (picker) picker.addEventListener('input', () => updateColor(picker.value));
       } catch (_e) {
+        if (activeTab !== 'avatars') return;
         bodyEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load Avatar Studio.</div></div>`;
       }
     };
@@ -371,17 +412,16 @@
     /* ── Tab 4: Owned BNS Handles & Pending Transfers ── */
     const renderHandlesTab = async () => {
       bodyEl.innerHTML = V2.skeletonRows(2);
-      const [bnsRes, pendRes] = await Promise.all([
-        V2.apiGet('/api/v1/bns/names?limit=100').catch(() => null),
-        isOwn ? V2.apiGet('/api/v1/transfers/pending/' + encodeURIComponent(targetAddr), { force: true, ttl: 0 }).catch(() => null) : Promise.resolve(null)
-      ]);
-      const ownedHandles = V2.unwrapList(bnsRes, 'names').filter((n) => String(n.owner || '').toLowerCase() === targetAddr.toLowerCase());
-      const pending = V2.unwrapList(pendRes, 'proposals');
+      const pendRes = isOwn ? await V2.apiGet('/api/v1/transfers/pending/' + encodeURIComponent(targetAddr),
+        { force: true, ttl: 0 }).catch(() => null) : null;
+      if (activeTab !== 'handles') return;
+      const ownedHandles = Array.isArray(profData?.owned_handles) ? profData.owned_handles : [];
+      const pending = V2.pendingTransfers(pendRes, targetAddr);
 
       bodyEl.innerHTML = `
         <section class="v2-card v2-stack">
           <div class="v2-row between"><span class="v2-card-title">Owned .bct Handles (${ownedHandles.length})</span><button type="button" class="v2-btn v2-btn-ghost xs" data-nav="bns">Manage BNS</button></div>
-          ${!ownedHandles.length ? `<div class="v2-empty"><div class="v2-empty-desc">No .bct handles owned.</div></div>` : ownedHandles.map((n) => {
+          ${!profData ? '<div class="v2-empty">Handles unavailable.</div>' : !ownedHandles.length ? `<div class="v2-empty"><div class="v2-empty-desc">No .bct handles owned.</div></div>` : ownedHandles.map((n) => {
             const full = (n.name || '').endsWith('.bct') ? n.name : (n.name + '.bct');
             const salePrice = Number(n.sale_price || n.price || 0);
             const isForSale = Boolean(n.for_sale || salePrice > 0);
@@ -393,7 +433,7 @@
                 </div>
                 <div class="v2-row" style="gap:6px;flex-shrink:0;">
                   ${!isOwn ? `
-                    ${isForSale ? `<button type="button" class="v2-btn v2-btn-primary xs" data-prof-bns-buy="${V2.esc(full)}" data-prof-bns-price="${salePrice}" data-prof-bns-seller="${V2.esc(n.owner || n.address || '')}">Buy · ${V2.esc(V2.fmtBct(salePrice))}</button>` : ''}
+                    ${isForSale ? `<button type="button" class="v2-btn v2-btn-primary xs" data-prof-bns-buy="${V2.esc(full)}" data-prof-bns-price="${salePrice}" data-prof-bns-seller="${V2.esc(targetAddr)}">Buy · ${V2.esc(V2.fmtBct(salePrice))}</button>` : ''}
                     <button type="button" class="v2-btn v2-btn-secondary xs" data-bns-offer-global="${V2.esc(full)}">
                       <span class="material-symbols-outlined" style="font-size:14px;">gavel</span>
                       <span>Make Offer</span>
@@ -408,8 +448,8 @@
         </section>
         ${isOwn ? `
           <section class="v2-card v2-stack">
-            <div class="v2-card-title">Pending Asset Transfer Approvals (${pending.length})</div>
-            ${!pending.length ? `<div class="v2-empty"><div class="v2-empty-desc">No pending 2-step transfer proposals.</div></div>` : pending.map((pr) => {
+            <div class="v2-card-title">Pending Asset Transfer Approvals (${pending?.length ?? '—'})</div>
+            ${!pending ? '<div class="v2-empty">Transfer status unavailable. Reopen Handles to retry.</div>' : !pending.length ? `<div class="v2-empty"><div class="v2-empty-desc">No pending 2-step transfer proposals.</div></div>` : pending.map((pr) => {
               const pid = String(pr.proposal_id || pr.id || '');
               const isIncoming = String(pr.to_address || '').toLowerCase() === targetAddr.toLowerCase();
               return `
@@ -438,6 +478,7 @@
       btn.addEventListener('click', () => {
         container.querySelectorAll('[data-pr-tab]').forEach((b) => b.classList.toggle('active', b === btn));
         const t = btn.getAttribute('data-pr-tab');
+        activeTab = t;
         if (t === 'posts') renderPostsTab();
         else if (t === 'followers') renderFollowListTab('followers');
         else if (t === 'following') renderFollowListTab('following');
@@ -453,20 +494,7 @@
       const likeBtn = ev.target.closest('[data-like-post]');
       if (likeBtn) {
         const pid = likeBtn.getAttribute('data-like-post');
-        if (!V2.state.wallet) { V2.toast('Connect a wallet to like posts.', true); return; }
-        likeBtn.disabled = true;
-        try {
-          const auth = await V2.signAction(`SPACE_LIKE:${V2.state.wallet.address}:${pid}`, true);
-          const r = await V2.apiPost('/api/v1/space/like', { liker: V2.state.wallet.address, post_id: pid, ...auth });
-          if (r.success === false) throw new Error(r.message || 'Like failed');
-          if (V2.state.likedIds) V2.state.likedIds.add('post:' + pid);
-          likeBtn.classList.add('v2-liked');
-          const cntEl = likeBtn.querySelector('[data-like-cnt]');
-          const srvCnt = r.data && (r.data.likes_count ?? (Array.isArray(r.data.likes) ? r.data.likes.length : null));
-          if (cntEl) cntEl.textContent = srvCnt != null ? String(srvCnt) : String(Number(cntEl.textContent || 0) + 1);
-          V2.toast('Post liked!');
-        } catch (err) { V2.toast(err.message || 'Like failed', true); }
-        finally { likeBtn.disabled = false; }
+        await V2.likePost(likeBtn, pid);
         return;
       }
 
@@ -484,7 +512,8 @@
           if (r.success === false) throw new Error(r.message || 'Purchase failed');
           V2.toast(nm + ' purchased!');
           V2.refreshBalance(true);
-          await renderHandlesTab();
+          await loadHeader();
+          if (activeTab === 'handles') await renderHandlesTab();
         } catch (err) { V2.toast(err.message || 'Purchase failed', true); }
         finally { profBuyBtn.disabled = false; }
         return;
@@ -502,7 +531,8 @@
           const r = await V2.apiPost(`/api/v1/transfers/${encodeURIComponent(pid)}/${act}`, { [bodyKey]: myWallet.address, ...auth });
           if (r.success === false) throw new Error(r.message || 'Action failed');
           V2.toast(act === 'accept' ? 'Transfer accepted!' : (act === 'reject' ? 'Transfer rejected.' : 'Transfer cancelled.'));
-          await renderHandlesTab();
+          await loadHeader();
+          if (activeTab === 'handles') await renderHandlesTab();
         } catch (err) { V2.toast(err.message || 'Transfer action failed', true); }
         finally { xferBtn.disabled = false; }
         return;
@@ -547,7 +577,10 @@
       }
     });
 
+    const tabs = container.querySelectorAll('[data-pr-tab]');
+    tabs.forEach(tab => { tab.disabled = true; });
     await loadHeader();
+    tabs.forEach(tab => { tab.disabled = false; });
     renderPostsTab();
   };
 })(window);

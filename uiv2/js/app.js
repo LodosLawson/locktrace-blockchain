@@ -7,7 +7,72 @@
   'use strict';
 
   const V2 = global.LTv2;
-  V2.state.likedIds = V2.state.likedIds || new Set();
+  const reactions = new Map();
+  Object.defineProperty(V2.state, 'likedIds', {
+    get() {
+      const address = V2.state.wallet?.address || '';
+      if (!reactions.has(address)) reactions.set(address, new Set());
+      return reactions.get(address);
+    }
+  });
+
+  const tapKey = 'locktrace_uiv2_double_tap_like';
+  V2.doubleTapLike = true;
+  try { V2.doubleTapLike = localStorage.getItem(tapKey) !== 'off'; } catch (_err) {}
+  V2.setDoubleTapLike = function (enabled) {
+    V2.doubleTapLike = Boolean(enabled);
+    try {
+      localStorage.setItem(tapKey, enabled ? 'on' : 'off');
+      return true;
+    } catch (_err) { return false; }
+  };
+  global.addEventListener?.('storage', ev => {
+    if (ev.key !== tapKey && ev.key !== null) return;
+    V2.doubleTapLike = ev.newValue !== 'off';
+    const toggle = document.getElementById('v2-double-tap-like');
+    if (toggle) toggle.checked = V2.doubleTapLike;
+    const hint = document.querySelector('[data-reel-hint]');
+    if (hint) {
+      hint.previousElementSibling.textContent = V2.doubleTapLike ? 'favorite' : 'keyboard_arrow_down';
+      hint.textContent = V2.doubleTapLike ? 'Double-tap to like · 0.01 BCT' : 'Swipe up';
+    }
+  });
+
+  const postingLikes = new Set();
+  V2.likePost = async function (button, pid) {
+    const address = V2.state.wallet?.address;
+    if (!address) { V2.toast('Connect a wallet to like posts.', true); return false; }
+    const key = address + ':' + pid;
+    const liked = V2.state.likedIds;
+    if (!pid || button.disabled || button.classList.contains('v2-liked') ||
+        liked.has('post:' + pid) || postingLikes.has(key)) return false;
+    postingLikes.add(key);
+    button.disabled = true;
+    try {
+      const auth = await V2.signAction('SPACE_LIKE:' + address + ':' + pid, true);
+      if (V2.state.wallet?.address !== address || !button.isConnected) return false;
+      const response = await V2.apiPost('/api/v1/space/like', { liker: address, post_id: pid, ...auth });
+      const data = response.data;
+      if (data?.post_id !== pid) throw new Error('Like status unavailable. Refresh before retrying.');
+      liked.add('post:' + pid);
+      if (V2.state.wallet?.address !== address) return false;
+      void V2.refreshBalance(true);
+      const confirmed = data.status === 'confirmed';
+      V2.toast(confirmed ? 'Post liked!' : 'Like submitted. Awaiting confirmation.');
+      if (!button.isConnected) return false;
+      button.classList.add('v2-liked');
+      button.setAttribute('aria-pressed', 'true');
+      const count = button.querySelector('[data-like-cnt]');
+      if (count && Number.isInteger(data.likes_count)) count.textContent = String(data.likes_count);
+      return true;
+    } catch (err) {
+      V2.toast(err.message || 'Like failed', true);
+      return false;
+    } finally {
+      postingLikes.delete(key);
+      button.disabled = false;
+    }
+  };
 
   V2.applyTheme = function applyTheme(theme) {
     const t = theme === 'dark' ? 'dark' : 'light';

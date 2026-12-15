@@ -20,6 +20,7 @@ import secrets
 import logging
 import urllib.parse
 import urllib.request
+from collections import OrderedDict
 from decimal import Decimal, ROUND_HALF_UP
 from typing import List, Dict, Optional, Tuple
 from core.wallet import public_key_to_address, verify_signature, normalize_bct_address
@@ -596,7 +597,7 @@ class Blockchain:
         self._storage: Optional[SQLiteStorage] = None
         self._storage_dir_bound = ""
         self._loaded_revision = -1
-        self._profile_cache: Dict[str, Tuple[int, float, dict]] = {}
+        self._profile_cache: OrderedDict[str, Tuple[int, float, dict]] = OrderedDict()
         self._ledger_index_key: Optional[tuple] = None
         self._unit_balances_map: Dict[str, int] = {}
         self._sender_nonce_map: Dict[str, int] = {}
@@ -4519,6 +4520,7 @@ class Blockchain:
             now = time.time()
             cached = self._profile_cache.get(clean_cache_key)
             if cached and cached[0] == self._loaded_revision and (now - cached[1] < 10.0):
+                self._profile_cache.move_to_end(clean_cache_key)
                 return dict(cached[2])
 
             self._load_state()
@@ -4742,9 +4744,11 @@ class Blockchain:
                 "recent_transactions": recent_txs
             }
 
-            if len(self._profile_cache) >= 20000:
-                self._profile_cache.clear()
+            # Keep recent profiles warm at capacity. Revision invalidation is independent.
             self._profile_cache[clean_cache_key] = (self._loaded_revision, now, dict(profile_res))
+            self._profile_cache.move_to_end(clean_cache_key)
+            if len(self._profile_cache) > 20000:
+                self._profile_cache.popitem(last=False)
             return profile_res
 
 

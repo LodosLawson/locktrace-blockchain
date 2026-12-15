@@ -39,6 +39,19 @@ class TestCoreConsensusAndCrypto(unittest.TestCase):
             pass
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
+    def test_profile_cache_evicts_only_least_recently_used_entry(self):
+        address = Wallet().address
+        self.assertIsNotNone(self.bc.get_user_profile(address))
+        cache = self.bc._profile_cache
+        for key in range(19999):
+            cache[str(key)] = cache[address.lower()]
+        self.bc.get_user_profile(address)
+        self.bc.get_user_profile(Wallet().address)
+        self.assertEqual(len(cache), 20000)
+        self.assertIn(address.lower(), cache)
+        self.assertNotIn("0", cache)
+        self.assertIn("1", cache)
+
     def test_wallet_low_s_malleability_and_key_bounds(self):
         """ECDSA must reject High-S (s > N/2) malleable signatures and out-of-bounds private keys."""
         w = Wallet()

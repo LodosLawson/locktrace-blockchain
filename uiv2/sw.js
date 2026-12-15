@@ -1,5 +1,5 @@
 /* LockTrace UI v2 — Minimal PWA Service Worker (Network-only API, network-first shell) */
-const CACHE_NAME = 'locktrace-uiv2-shell-v36';
+const CACHE_NAME = 'locktrace-uiv2-shell-v37';
 const SHELL_ASSETS = [
   '/uiv2/',
   '/uiv2/index.html',
@@ -13,7 +13,7 @@ const SHELL_ASSETS = [
   '/uiv2/js/pages-profile.js',
   '/uiv2/js/pages-pro.js',
   '/uiv2/js/app.js'
-].map(path => /^\/uiv2\/(css|js)\//.test(path) ? path + '?v=36' : path);
+].map(path => /^\/uiv2\/(css|js)\//.test(path) ? path + '?v=37' : path);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

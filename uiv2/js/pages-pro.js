@@ -1506,6 +1506,16 @@
       </section>
 
       <section class="v2-card v2-stack">
+        <div class="v2-card-title">Space Reels</div>
+        <label class="v2-row between" for="v2-double-tap-like">
+          <span>Double-tap to like</span>
+          <input id="v2-double-tap-like" type="checkbox" role="switch" aria-describedby="v2-double-tap-note"
+            style="width:22px;height:22px;accent-color:var(--v2-primary);" ${V2.doubleTapLike ? 'checked' : ''}>
+        </label>
+        <p id="v2-double-tap-note" class="v2-page-sub" style="margin:0;">Each like costs 0.01 BCT. The heart button works even when double-tap is off. This setting applies to all wallets on this device.</p>
+      </section>
+
+      <section class="v2-card v2-stack">
         <div class="v2-card-title">Install App (PWA — Web, Android, iOS)</div>
         <p class="v2-page-sub" style="margin:0;">Add LockTrace v2 to your home screen for a native full-screen experience.</p>
         <button type="button" class="v2-btn v2-btn-primary sm" id="v2-pwa-install-btn" ${V2.state.deferredInstallPrompt ? '' : 'hidden'}>
@@ -1579,6 +1589,12 @@
         V2.navigate('settings');
       });
     }
+
+    container.querySelector('#v2-double-tap-like').addEventListener('change', ev => {
+      const enabled = ev.currentTarget.checked;
+      const saved = V2.setDoubleTapLike(enabled);
+      V2.toast('Double-tap to like ' + (enabled ? 'enabled' : 'disabled') + (saved ? '.' : ' for this session only.'), !saved);
+    });
 
     container.querySelectorAll('[data-set-theme]').forEach((btn) => {
       btn.addEventListener('click', () => {
