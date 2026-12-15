@@ -1,9 +1,9 @@
 {
   "version": "2.37.0",
-  "released_at": "2026-12-15T11:27:22Z",
+  "released_at": "2026-12-15T11:59:35Z",
   "authority_address": "BCT885bc383a03ebed0aa11cedfbfac0d52be3d4080",
   "authority_public_key": "5e3686d4e64119cc049dd966e57150a04db4160a335610c8740748ba618c002321a5882ed90bfd5597bc144a7c4926369aec9b89070d3d337819d6626c67a150",
-  "node_runner_sha256": "90bbb7d4aa690a7f1098ed20dc157a0e24edf5afb267d96b3c4482bb37aa96ab",
-  "canonical_payload": "LOCKTRACE_NODE_RELEASE:2.37.0:90bbb7d4aa690a7f1098ed20dc157a0e24edf5afb267d96b3c4482bb37aa96ab",
-  "signature": "38db1236002d7a20b9be601f932c8b1bc007fba6f5ec543c496535ceed765ec30689887a3e0c2638dc62be2d33effbeb99214c69c0c08288866b51c313569ba4"
+  "node_runner_sha256": "8374efe16e98626004eb413b59111464df9aeb4b4fdb74f547ccb1771885c313",
+  "canonical_payload": "LOCKTRACE_NODE_RELEASE:2.37.0:8374efe16e98626004eb413b59111464df9aeb4b4fdb74f547ccb1771885c313",
+  "signature": "56eddbc4dccdd958626c63afc7776deaab575ef7dc3f7e0c31fad311773493710792687962b8833f0c0fd5374f5857d2dfcd7adb9162d20134b9f770093aa786"
 }

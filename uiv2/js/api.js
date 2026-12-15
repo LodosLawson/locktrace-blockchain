@@ -220,6 +220,7 @@
   }
 
   V2.apiGet = async function apiGet(path, opts = {}) {
+    if (global.navigator?.onLine === false) throw new Error('Offline. Read-only mode.');
     const ttl = typeof opts.ttl === 'number' ? opts.ttl : 12000;
     const force = Boolean(opts.force);
     const url = V2.getApiBase() + path;
@@ -258,7 +259,21 @@
     return reqPromise;
   };
 
+  V2.requireLiveChain = async function requireLiveChain() {
+    const base = V2.getApiBase();
+    const message = 'Read-only mode. Connect to a healthy blockchain node to continue.';
+    if (global.navigator?.onLine === false) throw new Error(message);
+    const res = await V2.apiGet('/api/v1/health', { force: true, ttl: 0, timeout: 6000 });
+    const h = res?.data || res;
+    if (global.navigator?.onLine === false || base !== V2.getApiBase() ||
+        h?.status !== 'healthy' || h.chain_valid !== true || h.solvency_ok !== true) {
+      throw new Error(message);
+    }
+    return base;
+  };
+
   V2.apiPost = async function apiPost(path, payload) {
+    await V2.requireLiveChain();
     const url = V2.getApiBase() + path;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 45000);
@@ -747,6 +762,7 @@
     const w = V2.state.wallet;
     if (!w || !w.address) throw new Error('Connect a wallet first.');
     const normAddr = V2.normalizeAddr(w.address);
+    if (global.navigator?.onLine === false) throw new Error('Offline. Read-only mode.');
     const privRaw = await V2.resolvePrivateKey(w);
     if (!privRaw || privRaw.length !== 64) {
       throw new Error('Signing cancelled — wallet key is still locked.');
@@ -771,6 +787,7 @@
       nonce = d.nonce;
     }
 
+    await V2.requireLiveChain();
     if (V2.state.wallet?.address !== normAddr) throw new Error('Wallet changed. Review before signing.');
     const timestamp = Math.floor(Date.now() / 1000);
     const signedStr = requireNonce
@@ -931,6 +948,10 @@
 
   V2.removeWallet = function removeWallet(address) {
     const norm = V2.normalizeAddr(address);
+    try {
+      const prefix = 'v2.history.' + norm + ':';
+      Object.keys(localStorage).filter(k => k.startsWith(prefix)).forEach(k => localStorage.removeItem(k));
+    } catch (_) { /* Storage may be disabled. */ }
     const remaining = V2.state.wallets.filter(w => w.address !== norm);
     _writeWalletList(remaining);
     V2.state.wallets = remaining;
@@ -953,7 +974,7 @@
     const health = V2.state.health || {};
     const ver = health.version || V2.state.protocolVersion || '2.37.0';
     const verLabel = ver.startsWith('v') ? ver : ('v' + ver);
-    const verified = Boolean(online && global.isSecureContext && health.frontend_verified === true && !health.frontend_dev_mode &&
+    const verified = Boolean(online && global.isSecureContext && health.frontend_verified === true && health.uiv2_verified === true && !health.frontend_dev_mode &&
       health.chain_valid === true && health.solvency_ok === true && health.status === 'healthy');
 
     if (mobVer) mobVer.textContent = verLabel;
@@ -976,6 +997,19 @@
   };
 
   let networkGeneration = 0;
+  global.addEventListener?.('offline', () => {
+    ++networkGeneration;
+    ++balanceGeneration;
+    _cache.clear();
+    _inflight.clear();
+    V2.state.netOnline = false;
+    V2.state.health = V2.state.priceUsd = null;
+    V2.state.balance = V2.state.balanceUnits = null;
+    V2.syncNetworkBadge();
+    V2.syncBalance();
+    document.getElementById('v2-history-status')?.dispatchEvent(new Event('offline'));
+  });
+
   V2.refreshNetwork = async function refreshNetwork(force = false) {
     const generation = ++networkGeneration;
     try {

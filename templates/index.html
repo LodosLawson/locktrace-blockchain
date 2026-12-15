@@ -12481,6 +12481,15 @@
       }
     }
 
+    async function requireLiveChain(origin = getCandidateRpcOrigins()[0]) {
+      const message = 'Read-only mode. Connect to a healthy blockchain node to continue.';
+      if (navigator.onLine === false) throw new Error(message);
+      const result = await fetchFromOriginWithTimeout(origin, '/health', { cache: 'no-store' }, 6000);
+      const h = result.body?.data || result.body;
+      if (!result.ok || navigator.onLine === false || h?.status !== 'healthy' ||
+          h.chain_valid !== true || h.solvency_ok !== true) throw new Error(message);
+    }
+
     async function apiFetch(path, options = {}) {
       const defaultHeaders = {
         'Content-Type': 'application/json',
@@ -12495,6 +12504,7 @@
       for (let i = 0; i < candidates.length; i++) {
         const cand = candidates[i];
         try {
+          if (!['GET', 'HEAD'].includes(String(opts.method || 'GET').toUpperCase())) await requireLiveChain(cand);
           const result = await fetchFromOriginWithTimeout(cand, path, opts, i === 0 ? 8500 : 5000);
           // If server answered (even HTTP 400 validation error), do not failover unless 502/503/504
           if (result.status > 0 && result.status < 502) {
@@ -14035,6 +14045,7 @@
         const toSign = (accountNonce !== null)
           ? `${canonicalPayload}:${tsStr}:${accountNonce}`
           : `${canonicalPayload}:${tsStr}`;
+        await requireLiveChain();
         const sigHex = LockTraceCrypto.signEcdsaSha256(privHex, toSign);
         const authPayload = {
           public_key: pubHex,
@@ -26201,6 +26212,7 @@
         const endpointHash = LockTraceCrypto.sha256Hex(sub.endpoint);
         const ts = Math.floor(Date.now() / 1000);
         const authMsg = `LOCKTRACE_PUSH_SUB:${currentAccount.address}:${endpointHash}:${ts}`;
+        await requireLiveChain();
         const sig = LockTraceCrypto.signEcdsaSha256(privKey, authMsg);
         const pubKey = currentAccount.public_key || LockTraceCrypto.derivePublicKeyHex(privKey);
 
@@ -26873,6 +26885,7 @@
           if (!priv) return;
           const pubKey = currentAccount.public_key || (typeof LockTraceCrypto !== 'undefined' ? LockTraceCrypto.derivePublicKeyHex(priv) : '');
           const tsNow = Math.floor(Date.now() / 1000);
+          await requireLiveChain();
           const pushSig = LockTraceCrypto.signEcdsaSha256(priv, `PUSH_TEST:${currentAccount.address}:${tsNow}`);
           const testRes = await apiFetch('/notifications/test-push', {
             method: 'POST',
@@ -29856,6 +29869,7 @@
             .slice(0, 16);
           msg = `LOCKTRACE_PUSH_PREFS:${acc.address}:${prefsHash}:${ts}`;
         }
+        await requireLiveChain();
         const sig = LockTraceCrypto.signEcdsaSha256(priv, msg);
         await apiFetch('/notifications/preferences', {
           method: 'POST',

@@ -182,6 +182,19 @@ class SQLiteStorage:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_tx_lookup_block ON tx_lookup(block_index);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_tx_lookup_timestamp ON tx_lookup(timestamp);")
 
+            # Match top-level royalty participants independently of JSON whitespace.
+            try:
+                conn.execute("SELECT json_extract('{}', '$.author')")
+            except sqlite3.OperationalError:
+                self._json_lookup = False
+            else:
+                self._json_lookup = True
+                for field in ("author", "target"):
+                    conn.execute(
+                        f"CREATE INDEX IF NOT EXISTS idx_tx_lookup_{field} ON tx_lookup("
+                        f"CASE WHEN json_valid(extra_json) THEN json_extract(extra_json, '$.{field}') END COLLATE NOCASE)"
+                    )
+
             # One-time automated backfill from historical blocks if tx_lookup is empty
             cur_tx_cnt = conn.execute("SELECT COUNT(*) AS cnt FROM tx_lookup;").fetchone()
             if int(cur_tx_cnt["cnt"]) == 0:
@@ -1086,23 +1099,38 @@ class SQLiteStorage:
             conn.close()
 
     def get_transactions_for_address(self, address: str, limit: int = 100) -> List[dict]:
-        """High-speed indexed retrieval of wallet transaction history O(log N)."""
+        """Retrieve direct and royalty activity, ordered newest first."""
         try:
             safe_limit = max(1, min(int(limit), 200))
         except (TypeError, ValueError):
             safe_limit = 100
-        safe_addr = str(address or "").replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        if self._json_lookup:
+            participants = """
+                rowid IN (
+                    SELECT rowid FROM tx_lookup WHERE sender = ?
+                    UNION SELECT rowid FROM tx_lookup WHERE recipient = ?
+                    UNION SELECT rowid FROM tx_lookup WHERE
+                        (CASE WHEN json_valid(extra_json) THEN json_extract(extra_json, '$.author') END) COLLATE NOCASE = ?
+                    UNION SELECT rowid FROM tx_lookup WHERE
+                        (CASE WHEN json_valid(extra_json) THEN json_extract(extra_json, '$.target') END) COLLATE NOCASE = ?
+                )
+            """
+            values = (address, address)
+        else:
+            safe_addr = str(address or "").replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            participants = "sender = ? OR recipient = ? OR extra_json LIKE ? ESCAPE '\\' OR extra_json LIKE ? ESCAPE '\\'"
+            values = (f'%"author": "{safe_addr}"%', f'%"target": "{safe_addr}"%')
         conn = self._connect()
         try:
             cur = conn.execute(
-                """
+                f"""
                 SELECT tx_hash, block_index, sender, recipient, amount, fee, tx_type, timestamp, extra_json
                 FROM tx_lookup
-                WHERE sender = ? OR recipient = ? OR extra_json LIKE ? ESCAPE '\\' OR extra_json LIKE ? ESCAPE '\\'
+                WHERE {participants}
                 ORDER BY block_index DESC, timestamp DESC
                 LIMIT ?;
                 """,
-                (address, address, f'%"author": "{safe_addr}"%', f'%"target": "{safe_addr}"%', safe_limit),
+                (address, address, *values, safe_limit),
             )
             rows = cur.fetchall()
             results = []

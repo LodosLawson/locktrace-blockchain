@@ -20,7 +20,7 @@ import secrets
 import logging
 import urllib.parse
 import urllib.request
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from decimal import Decimal, ROUND_HALF_UP
 from typing import List, Dict, Optional, Tuple
 from core.wallet import public_key_to_address, verify_signature, normalize_bct_address
@@ -3181,7 +3181,9 @@ class Blockchain:
             p["likers_details"] = likers_details
         return p
 
-    def get_space_feed_page(self, limit: int = 50, offset: int = 0, feed_type: str = "for_you", tag: str = "", author: str = "") -> dict:
+    def get_space_feed_page(self, limit: int = 50, offset: int = 0, feed_type: str = "for_you",
+                            tag: str = "", author: str = "", query: str = "",
+                            start: int = 0, end: int = 253402300800) -> dict:
         with self.lock:
             self._load_state()
             feed = list(self.space_posts.values())
@@ -3220,6 +3222,22 @@ class Blockchain:
                             or clean_author == str(p.get("author_bns", "")).lower()
                         )
                     ]
+
+            if start or end != 253402300800:
+                feed = [p for p in feed if start <= float(p.get("timestamp") or 0) < end]
+            if query:
+                term = query.casefold()
+                handle = term.removeprefix("@")
+
+                def matches(post):
+                    if term in str(post.get("content", "")).casefold():
+                        return True
+                    if post.get("is_anonymous") or post.get("author_bns") == "anonymous":
+                        return False
+                    return (term in str(post.get("author", "")).casefold() or
+                            bool(handle and handle in str(post.get("author_bns", "")).casefold()))
+
+                feed = [post for post in feed if matches(post)]
 
             now_sec = time.time()
             if feed_type == "for_you":
@@ -3486,6 +3504,15 @@ class Blockchain:
                 "pricing": pricing
             }
 
+    def _owned_names(self, address):
+        if getattr(self, "_owner_records", None) is not self.bns_records:
+            owners = {}
+            for name, record in self.bns_records.items():
+                owners.setdefault(record.get("owner"), []).append(name)
+            self._names_by_owner = owners
+            self._owner_records = self.bns_records
+        return list(self._names_by_owner.get(address, ()))
+
     def bns_lookup(self, query: str) -> Optional[dict]:
         with self.lock:
             self._load_state()
@@ -3501,7 +3528,7 @@ class Blockchain:
             if is_valid_bct_address(clean_raw):
                 addr = normalize_bct_address(clean_raw)
                 primary = self.bns_reverse.get(addr, "")
-                all_owned = [name for name, r in self.bns_records.items() if r.get("owner") == addr]
+                all_owned = self._owned_names(addr)
                 if not primary and all_owned:
                     primary = all_owned[0]
                     self.bns_reverse[addr] = primary
@@ -4501,6 +4528,27 @@ class Blockchain:
                 "chart_points": chart_points
             }
 
+    def _profile_history(self, address):
+        """Under the chain lock, index confirmed activity and rebuild on fork or rollback."""
+        height, tip = getattr(self, "_profile_tip", (0, ""))
+        if not height or height > len(self.chain) or self.chain[height - 1].hash != tip:
+            self._profile_activity = {}
+            height = 0
+        for position in range(height, len(self.chain)):
+            block = self.chain[position]
+            for tx in block.transactions:
+                extra = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+                parties = (tx.sender, tx.receiver, extra.get("author"), extra.get("target"))
+                for addr in {a for a in parties if isinstance(a, str) and a}:
+                    if addr not in self._profile_activity:
+                        self._profile_activity[addr] = [0, deque(maxlen=30)]
+                    entry = self._profile_activity[addr]
+                    entry[0] += 1
+                    entry[1].append((block.index, tx))
+            self._profile_tip = (position + 1, block.hash)
+        self._profile_tip = (len(self.chain), self.chain[-1].hash if self.chain else "")
+        return self._profile_activity.get(address, (0, ()))
+
     def get_user_profile(self, address_or_handle: str) -> Optional[dict]:
         """
         Aggregates complete non-custodial user profile:
@@ -4595,9 +4643,9 @@ class Blockchain:
 
             # 3. Owned Handles
             owned_handles = []
-            for name, r in self.bns_records.items():
-                if r.get("owner") == target_address:
-                    owned_handles.append({
+            for name in self._owned_names(target_address):
+                r = self.bns_records[name]
+                owned_handles.append({
                         "name": name,
                         "tier": r.get("tier", "standard"),
                         "sale_price": float(r.get("sale_price", 0.0) or 0.0),
@@ -4657,28 +4705,21 @@ class Blockchain:
                             "extra_data": tx.extra_data
                         })
 
-            for b in reversed(self.chain):
-                for tx in reversed(b.transactions):
-                    is_extra_rec = bool(tx.extra_data) and (
-                        tx.extra_data.get("author") == target_address or tx.extra_data.get("target") == target_address
-                    )
-                    if tx.sender == target_address or tx.receiver == target_address or is_extra_rec:
-                        total_tx_count += 1
-                        th = tx.hash()
-                        if th not in seen_hashes and len(recent_txs) < 30:
-                            seen_hashes.add(th)
-                            recent_txs.append({
-                                "hash": th,
-                                "tx_type": tx.tx_type,
-                                "sender": tx.sender,
-                                "receiver": tx.receiver,
-                                "amount": tx.amount,
-                                "fee": tx.fee,
-                                "timestamp": tx.timestamp,
-                                "status": "confirmed",
-                                "block_index": b.index,
-                                "extra_data": tx.extra_data
-                            })
+            confirmed_count, history = self._profile_history(target_address)
+            total_tx_count += confirmed_count
+            for block_index, tx in reversed(history):
+                if len(recent_txs) >= 30:
+                    break
+                th = tx.hash()
+                if th in seen_hashes:
+                    continue
+                seen_hashes.add(th)
+                recent_txs.append({
+                    "hash": th, "tx_type": tx.tx_type, "sender": tx.sender,
+                    "receiver": tx.receiver, "amount": tx.amount, "fee": tx.fee,
+                    "timestamp": tx.timestamp, "status": "confirmed",
+                    "block_index": block_index, "extra_data": tx.extra_data
+                })
 
             followers_addrs = list(self.follows.get(target_address, []))
             following_addrs = list(self.following.get(target_address, []))
@@ -9199,6 +9240,7 @@ class Blockchain:
                 self._apply_tx_to_bns_maps("Mempool", "mempool", tx, new_bns_records, new_bns_reverse)
             self.bns_records = new_bns_records
             self.bns_reverse = new_bns_reverse
+        self._owner_records = None
         self._bns_index_key = bns_key
 
     def _apply_tx_to_space_maps(

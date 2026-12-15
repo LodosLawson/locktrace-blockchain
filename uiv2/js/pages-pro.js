@@ -1809,7 +1809,13 @@
           warn: !backendVerified && isLocal,
           icon: 'fingerprint',
           title: 'Classic HTML and service worker (SHA-256)',
-          detail: backendVerified ? 'Classic files verified by the server. UI v2 assets are outside this check.' : 'Integrity manifest could not be verified'
+          detail: backendVerified ? 'Classic files verified by the server.' : 'Integrity manifest could not be verified'
+        },
+        {
+          ok: h.uiv2_verified === true,
+          icon: 'verified_user',
+          title: 'UI v2 signed release',
+          detail: h.uiv2_verified === true ? 'Server verified the shell, scripts, styles and vendor files.' : 'UI v2 release unverified'
         },
         {
           ok: cspClean,

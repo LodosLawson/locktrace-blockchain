@@ -1,0 +1,18 @@
+{
+  "version": "2.37.0",
+  "files": {
+    "uiv2/index.html": "9da8c3a62a38777a5c1d536c1322fa9aa90f0892351a4f77676f1033e9eb62c2",
+    "uiv2/sw.js": "8b096ae6e3e8a0be063db217851095159d01565b329e768c92a55a724883110f",
+    "uiv2/manifest.json": "345f531605460f0c66696bb135352e6407461c426e72f2b60aef00c60fb392a5",
+    "uiv2/css/v2-app.css": "749e0a884eeec078f9f9a333f95158019c7208df4ab33610981bbfdadf3cb3af",
+    "uiv2/css/v2-tokens.css": "4cc9e2b6b4f982f51b4b757cb63e44533183d429fa04b76924201a426b981a5a",
+    "uiv2/js/api.js": "9599a277c0d9c2b25bea8067aa32665ea534e17d7ccbb399b74157b5ae568807",
+    "uiv2/js/app.js": "2bfca29e9f4c2b6f476338fe8a1c38a8bc1023b8236f4d70b2f80c1f761857a0",
+    "uiv2/js/pages-core.js": "988cdc835369a08536989e7dfe099cb45f09427cb8a26d6206d1897bdeb6b705",
+    "uiv2/js/pages-profile.js": "0a478701007654c56e86dca10a8aa9464878cb03b543c2cb373b22d0cae38629",
+    "uiv2/js/pages-pro.js": "ccff6b6ba456e2aff58a9eaaade51584445b124afe781e16427748a86f8aad6a",
+    "frontend/vendor/ethers.umd.min.js": "c8550f9644492f2d1278467b301c615c768a0d61d5c22d5bcd107ec7c9cbd329",
+    "frontend/vendor/html5-qrcode.min.js": "660b12437b1d747e3e68b8be0685c08cb728140110ad213f167b14b66f8b1d8e"
+  },
+  "signature": "79dc94ca3108574b1e67ac4032bb183cac1f5affdd38c2e98302755467da6aed39f81299a7ccfe5ed3c1edb3a324a7110e06b311abbb2d000caf972bac740f36"
+}

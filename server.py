@@ -585,7 +585,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-FAaD15zg7AeUVexDH3Tx+HZZm8I9KjvwX5tfh1G6LSg=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-Z742RMLaWqA1kjzNZ/K6yYb7u6FQ9FTvdmgFzZny73k=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -637,6 +637,8 @@ def api_response(success: bool, data=None, message=None, status=200, **extra):
             body[k] = v
     return jsonify(body), status
 
+
+from core.uiv2_integrity import release_status
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 _FRONTEND_INTEGRITY_CACHE: Tuple[Optional[tuple], Optional[dict]] = (None, None)
@@ -1212,6 +1214,7 @@ def api_health():
         "frontend_verified": bool(check.get("verified")),
         "frontend_dev_mode": bool(check.get("dev_mode")),
         "frontend_sha256": check.get("actual_index_sha256", ""),
+        "uiv2_verified": release_status(ROOT_DIR, Config.PROTOCOL_VERSION, RELEASE_AUTHORITY_PUBKEY),
         "chain_valid": chain_ok,
         "solvency_ok": sol_ok,
     })
@@ -3126,7 +3129,16 @@ def api_space_feed():
         feed_type = "for_you"
     tag = str(request.args.get("tag", "") or "").strip()
     author = str(request.args.get("author", "") or "").strip()
-    page = blockchain.get_space_feed_page(limit=limit, offset=offset, feed_type=feed_type, tag=tag, author=author)
+    query = request.args.get("q", "").strip()
+    try:
+        start = int(request.args.get("from_ts", 0))
+        end = int(request.args.get("to_ts", 253402300800))
+        if len(query) > 120 or not 0 <= start < end <= 253402300800:
+            raise ValueError
+    except ValueError:
+        return api_response(False, message="Invalid search or date range.", status=400)
+    page = blockchain.get_space_feed_page(limit=limit, offset=offset, feed_type=feed_type,
+                                          tag=tag, author=author, query=query, start=start, end=end)
     return api_response(True, data={
         "posts": page["posts"],
         "count": len(page["posts"]),
@@ -3136,6 +3148,7 @@ def api_space_feed():
         "has_more": page["has_more"],
         "feed_type": feed_type,
         "filter_tag": tag,
+        "search_supported": True,
     })
 
 

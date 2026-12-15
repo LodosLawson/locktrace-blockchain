@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT_DIR)
 
+from core.uiv2_integrity import sign_release as sign_uiv2, verify_release
 from core.wallet import Wallet, verify_signature, public_key_to_address
 
 RELEASE_AUTHORITY_ADDRESS = "BCT885bc383a03ebed0aa11cedfbfac0d52be3d4080"
@@ -112,6 +113,9 @@ def verify_local_frontend() -> bool:
             print("⛔ UYARI: node_runner.py SHA-256 özeti node_integrity.json ile uyuşmuyor!")
             return False
 
+    if not verify_release(ROOT_DIR, ver, RELEASE_AUTHORITY_PUBKEY):
+        print("UI v2 release verification failed")
+        return False
     print("✅ [DOĞRULANDI] LockTrace Frontend & Node SHA-256 Checksum & ECDSA İmzası Geçerli!")
     print(f"   Sürüm            : v{ver}")
     print(f"   index.html SHA256: {actual_index_sha}")
@@ -240,6 +244,7 @@ def sign_release(version: str, key_file: str):
             with open(out_p, "wb") as f:
                 f.write(node_manifest_bytes)
 
+    sign_uiv2(ROOT_DIR, version, signer)
     print("=" * 72)
     print(f" LOCKTRACE FRONTEND v{version} SIGNED & SEALED SUCCESSFULLY")
     print("=" * 72)

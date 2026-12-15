@@ -31,6 +31,26 @@ function client(store = new Map()) {
   return { v: sandbox.window.LTv2, display, sandbox, store };
 }
 
+test('writes fail closed offline and on degraded nodes, even after a healthy check', async () => {
+  const {v, sandbox} = client();
+  let requests = 0;
+  sandbox.window.navigator = {onLine: false};
+  sandbox.fetch = async (_, options) => {
+    assert.equal(options.method, 'GET');
+    requests++;
+    return Response.json({data:{status:'healthy', chain_valid:requests === 1, solvency_ok:true}});
+  };
+  await assert.rejects(v.apiPost('/api/v1/transaction', {}), /Read-only/);
+  assert.equal(requests, 0);
+  v.state.wallet = {address: 'locked'};
+  v.resolvePrivateKey = () => assert.fail('Unexpected key request while offline');
+  await assert.rejects(v.signAction(''), /Read-only/);
+  sandbox.window.navigator.onLine = true;
+  await v.requireLiveChain();
+  await assert.rejects(v.apiPost('/api/v1/transaction', {}), /Read-only/);
+  assert.equal(requests, 2);
+});
+
 function reelFixture(v) {
   const events = {};
   const viewport = {addEventListener: (name, fn) => {events[name] = fn;}};

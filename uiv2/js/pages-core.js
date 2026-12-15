@@ -355,6 +355,7 @@
             </button>
           </div>
         </div>
+        <div id="v2-history-status" role="status"></div>
         <div class="v2-stack" id="v2-w-txs">${V2.skeletonRows(3)}</div>
       </section>
 
@@ -379,6 +380,23 @@
 
     let txFilter = 'all';
     let cachedTxs = [];
+    let historyRequest = 0;
+    let readOnlyHistory = false;
+    const historyStatus = container.querySelector('#v2-history-status');
+    const historyKey = 'v2.history.' + V2.normalizeAddr(w.address) + ':local';
+    const restoreHistory = () => {
+      readOnlyHistory = true;
+      cachedTxs = [];
+      historyStatus.textContent = 'History unavailable. No saved records for this node.';
+      try {
+        const saved = !V2.getApiBase() && JSON.parse(localStorage.getItem(historyKey));
+        if (saved && Array.isArray(saved.rows) && Number.isFinite(saved.time)) {
+          cachedTxs = saved.rows.slice(0, 20);
+          historyStatus.textContent = 'Read-only copy saved ' + new Date(saved.time).toLocaleString();
+        }
+      } catch (_) { /* No accessible local history. */ }
+      paintTxs();
+    };
 
     const paintBalance = () => {
       V2.syncBalance();
@@ -410,7 +428,7 @@
         const amtColor = isOut ? 'var(--v2-text)' : 'var(--v2-primary)';
         const meta = txVisualMeta(tx, isOut);
         return `
-          <button type="button" class="v2-list-item clickable" data-open-tx="${V2.esc(tx.tx_hash || tx.hash || '')}" style="width:100%;text-align:left;">
+          <button type="button" class="v2-list-item clickable" ${readOnlyHistory ? 'disabled' : ''} data-open-tx="${V2.esc(tx.tx_hash || tx.hash || '')}" style="width:100%;text-align:left;">
             <div class="v2-row" style="min-width:0;flex:1;">
               <span class="v2-avatar"><span class="material-symbols-outlined" style="color:${meta.color};">${meta.icon}</span></span>
               <div style="min-width:0;flex:1;">
@@ -424,7 +442,21 @@
       }).join('');
     };
 
+    historyStatus.addEventListener('offline', () => {
+      ++historyRequest;
+      if (w === V2.state.wallet) restoreHistory();
+    });
     const loadWalletData = async (force = true) => {
+      const request = ++historyRequest;
+      const base = V2.getApiBase();
+      const current = () => request === historyRequest && container.isConnected &&
+        w === V2.state.wallet && V2.getApiBase() === base && container.contains(historyStatus);
+      if (navigator.onLine === false) {
+        V2.state.balance = V2.state.balanceUnits = null;
+        paintBalance();
+        restoreHistory();
+        return;
+      }
       void V2.refreshNetwork();
       await V2.refreshBalance(force === true);
       if (!container.isConnected || w !== V2.state.wallet) return;
@@ -433,11 +465,23 @@
       if (burnBadge) burnBadge.hidden = !w.is_burned;
       try {
         const res = await V2.apiGet('/api/v1/transactions/' + encodeURIComponent(w.address), { force: true, ttl: 0 });
-        cachedTxs = V2.unwrapList(res, 'transactions');
+        if (!current()) return;
+        const rows = (res.data || res).transactions;
+        if (!Array.isArray(rows)) throw new Error('Invalid history response');
+        cachedTxs = rows;
+        readOnlyHistory = false;
+        historyStatus.textContent = '';
+        if (!base) {
+          try {
+            const fields = ['sender', 'receiver', 'tx_type', 'amount', 'timestamp'];
+            const summary = rows.slice(0, 20).map(tx => Object.fromEntries(fields
+              .filter(k => ['string', 'number'].includes(typeof tx[k])).map(k => [k, tx[k]])));
+            localStorage.setItem(historyKey, JSON.stringify({ time: Date.now(), rows: summary }));
+          } catch (_) { /* Private browsing or quota limits must not hide live history. */ }
+        }
         paintTxs();
       } catch (_e) {
-        const txEl = container.querySelector('#v2-w-txs');
-        if (txEl) txEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load history.</div></div>`;
+        if (current()) restoreHistory();
       }
     };
 
@@ -460,7 +504,18 @@
         if (!pk) throw new Error('Key locked');
         const box = container.querySelector('#v2-w-reveal-box');
         box.hidden = false;
-        box.innerHTML = `<span class="mono" style="font-size:11px;word-break:break-all;">${V2.esc(pk)}</span><button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(pk)}">Copy</button>`;
+        if (!box || w !== V2.state.wallet || !container.contains(historyStatus)) return;
+        box.innerHTML = '<span class="mono" style="font-size:11px;word-break:break-all;"></span><button type="button" class="v2-btn v2-btn-secondary xs">Copy</button>';
+        const text = box.querySelector('span');
+        text.textContent = pk;
+        box.querySelector('button').addEventListener('click', () => V2.copyText(text.textContent, 'Private key copied', { sensitive: true }));
+        const hide = () => {
+          text.textContent = '';
+          if (box.contains(text)) { box.replaceChildren(); box.hidden = true; }
+          document.removeEventListener('visibilitychange', hide);
+        };
+        document.addEventListener('visibilitychange', hide);
+        setTimeout(hide, 30000);
       } catch (err) { V2.toast(err.message || 'Unable to unlock key', true); }
     });
 
@@ -997,12 +1052,18 @@
         </div>
       </div>
 
-      <form class="v2-card compact v2-row" id="v2-space-search-bar" hidden style="gap:8px;">
+      <form class="v2-card compact v2-row" id="v2-space-search-bar" hidden style="gap:8px;flex-wrap:wrap;">
         <span class="material-symbols-outlined" style="font-size:18px;color:var(--v2-text-muted);">search</span>
-        <input class="v2-input" id="v2-space-search-input" type="search" placeholder="Search posts, #tags, or @handles…" autocomplete="off" style="flex:1;min-width:0;padding:7px 10px;">
+        <input class="v2-input" id="v2-space-search-input" type="search" maxlength="120" aria-label="Search public posts" placeholder="Search posts, #tags, or @handles…" autocomplete="off" style="flex:1;min-width:0;padding:7px 10px;">
         <button type="button" class="v2-icon-btn xs" id="v2-space-search-clear" aria-label="Clear Search" title="Clear">
           <span class="material-symbols-outlined" style="font-size:16px;">close</span>
         </button>
+        <div style="width:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <label>From <input type="date" name="start"></label>
+          <label>Through <input type="date" name="end"></label>
+          <button class="v2-btn v2-btn-secondary sm" type="submit">Search</button>
+          <small>UTC dates. Search terms are sent to your node.</small>
+        </div>
       </form>
 
       ${w ? `
@@ -1045,12 +1106,12 @@
     const filterBar = container.querySelector('#v2-space-filter-bar');
     let reelsMode = true;
     let disposeReels;
-    let searchTimer;
+
     let feedObserver;
     let tabGeneration = 0;
     function cleanupTab() {
       ++tabGeneration;
-      clearTimeout(searchTimer);
+
       feedObserver?.disconnect();
       disposeReels?.();
     }
@@ -1059,19 +1120,7 @@
     let activeTagFilter = '';
     let searchQuery = '';
 
-    const filterBySearch = (posts) => {
-      const q = searchQuery.trim().toLowerCase().replace(/^@/, '');
-      if (!q) return posts;
-      return posts.filter((p) => {
-        const hay = [
-          p.content || p.text || '',
-          p.author_bns || '',
-          p.author_name || '',
-          p.author || p.address || ''
-        ].join(' ').toLowerCase();
-        return hay.includes(q);
-      });
-    };
+    let fromDate = '', toDate = '';
 
     const reelUniqueBg = (postId, authorAddr) => {
       const seed = String(postId || '') + '::' + String(authorAddr || '').toLowerCase();
@@ -1102,13 +1151,17 @@
 
     const fetchFeedPage = async (offset, tagFilter, limitOverride) => {
       const params = new URLSearchParams();
-      params.set('limit', String(limitOverride || (searchQuery.trim() ? 100 : PAGE_SIZE)));
+      params.set('limit', String(limitOverride || PAGE_SIZE));
+      if (searchQuery) params.set('q', searchQuery);
+      if (fromDate) params.set('from_ts', String(Date.parse(fromDate) / 1000));
+      if (toDate) params.set('to_ts', String(Date.parse(toDate) / 1000 + 86400));
       params.set('offset', String(offset || 0));
       params.set('feed_type', currentSort === 'latest' ? 'latest' : 'for_you');
       if (tagFilter) params.set('tag', tagFilter);
       if (currentSort === 'mine' && w && w.address) params.set('author', w.address);
       const res = await V2.apiGet('/api/v1/space/feed?' + params.toString(), { force: true, ttl: 0 });
       const data = (res && res.data) || res || {};
+      if ((searchQuery || fromDate || toDate) && !data.search_supported) throw new Error('Node does not support global search.');
       const rawPosts = Array.isArray(data.posts) ? data.posts : V2.unwrapList(res, 'posts');
       const total = typeof data.total === 'number' ? data.total : rawPosts.length;
       const hasMore = typeof data.has_more === 'boolean' ? data.has_more : ((offset + rawPosts.length) < total);
@@ -1216,7 +1269,7 @@
         if (generation !== tabGeneration) return;
         offset = start + first.posts.length;
         hasMore = first.hasMore;
-        const initialPosts = filterBySearch(first.posts);
+        const initialPosts = first.posts;
         if (!initialPosts.length) {
           if (hasMore && first.posts.length) return continueSearch(offset, n => loadFeed(tagFilter, n));
           contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts found</div></div>`;
@@ -1241,7 +1294,7 @@
             if (generation !== tabGeneration) return;
             offset += next.posts.length;
             hasMore = next.hasMore && next.posts.length > 0;
-            const filtered = filterBySearch(next.posts);
+            const filtered = next.posts;
             if (filtered.length) {
               listEl.insertAdjacentHTML('beforeend', filtered.map(renderFeedCardHtml).join(''));
             }
@@ -1408,8 +1461,8 @@
         if (generation !== tabGeneration) return;
         offset = start + first.posts.length;
         hasMore = first.hasMore;
-        const posts = filterBySearch(first.posts);
-        const displayTotal = searchQuery.trim() ? posts.length : Math.max(first.total || 0, posts.length);
+        const posts = first.posts;
+        const displayTotal = Math.max(first.total || 0, posts.length);
         if (!posts.length) {
           if (hasMore && first.posts.length) return continueSearch(offset, n => loadReels(tagFilter, n));
           contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">smart_display</span><div class="v2-empty-title">${searchQuery ? 'No matching reels' : (currentSort === 'mine' ? 'No posts from your wallet yet' : 'No reels yet')}</div><div class="v2-empty-desc">${searchQuery ? 'Try another keyword or clear search.' : 'Publish a post on Space to start the vertical Reels stream.'}</div></div>`;
@@ -1561,9 +1614,9 @@
               if (generation !== tabGeneration) return;
               offset += next.posts.length;
               hasMore = next.hasMore && next.posts.length > 0;
-              const morePosts = filterBySearch(next.posts);
+              const morePosts = next.posts;
               if (morePosts.length) {
-                const tot = searchQuery.trim() ? (renderedCount + morePosts.length) : Math.max(next.total || displayTotal, renderedCount + morePosts.length);
+                const tot = Math.max(next.total || displayTotal, renderedCount + morePosts.length);
                 const html = morePosts.map((p) => {
                   const idx = renderedCount++;
                   return renderReelSlideHtml(p, idx, tot);
@@ -1649,26 +1702,33 @@
         searchBar.hidden = !searchBar.hidden;
         searchBtn.classList.toggle('active', !searchBar.hidden);
         if (!searchBar.hidden) searchInput.focus();
-        else if (searchQuery) {
+        else if (searchQuery || fromDate || toDate) {
           searchQuery = '';
-          searchInput.value = '';
+          fromDate = toDate = '';
+          searchBar.reset();
           runActiveTab();
         }
       });
-      searchInput.addEventListener('input', () => {
-        searchQuery = searchInput.value;
-        cleanupTab();
-        searchTimer = setTimeout(runActiveTab, 220);
-      });
       searchBar.addEventListener('submit', (ev) => {
         ev.preventDefault();
-        searchQuery = searchInput.value;
+        const start = searchBar.elements.start.value;
+        const end = searchBar.elements.end.value;
+        if (start && end && start > end) return V2.toast('Invalid date range.', true);
+        fromDate = start;
+        toDate = end;
+        searchQuery = searchInput.value.trim();
+        if (!['for_you', 'latest', 'mine'].includes(activeTab)) {
+          activeTab = currentSort;
+          container.querySelectorAll('[data-sp-tab]').forEach(b =>
+            b.classList.toggle('active', b.getAttribute('data-sp-tab') === activeTab));
+        }
         runActiveTab();
       });
       if (searchClear) {
         searchClear.addEventListener('click', () => {
           searchQuery = '';
-          searchInput.value = '';
+          fromDate = toDate = '';
+          searchBar.reset();
           searchBar.hidden = true;
           searchBtn.classList.remove('active');
           runActiveTab();
