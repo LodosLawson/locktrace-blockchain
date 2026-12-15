@@ -1,11 +1,11 @@
-const CACHE_NAME = 'locktrace-pwa-v137';
+const CACHE_NAME = 'locktrace-pwa-v138';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/vendor/tailwind.min.css?v=2.36.1',
-  '/simple-mode/simple-mode.css?v=2.36.1',
-  '/simple-mode/simple-mode.js?v=2.36.1',
+  '/vendor/tailwind.min.css?v=2.37.0',
+  '/simple-mode/simple-mode.css?v=2.37.0',
+  '/simple-mode/simple-mode.js?v=2.37.0',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-192.png',
@@ -30,7 +30,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) => {
       return Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME) {
+          if (key.startsWith('locktrace-pwa-v') && key !== CACHE_NAME) {
             return caches.delete(key);
           }
         })

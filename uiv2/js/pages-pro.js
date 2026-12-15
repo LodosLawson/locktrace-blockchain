@@ -751,6 +751,7 @@
             </div>
             <span class="v2-chip" id="v2-my-stake-tier">—</span>
           </div>
+          <div class="v2-page-sub" id="v2-stake-lock" aria-live="polite"></div>
           <div class="v2-grid-2">
             <form class="v2-row" id="v2-stake-form">
               <input class="v2-input mono" id="v2-stake-amt" type="number" step="any" min="1" placeholder="Stake BCT (First: 100+)" required style="flex:1;">
@@ -797,6 +798,10 @@
       try {
         const res = await V2.apiGet('/api/v1/validator/stake/' + encodeURIComponent(w.address), { force: true, ttl: 0 });
         const d = res.data || res;
+        const unlock = Number(d.unlock_at) * 1000;
+        container.querySelector('#v2-stake-lock').textContent = unlock > Date.now()
+          ? 'Locked until ' + new Date(unlock).toLocaleString()
+          : d.staked_amount > 0 ? 'Lock period complete' : '';
         container.querySelector('#v2-my-staked-val').textContent = V2.fmtBct(Number(d.staked_amount || 0));
         const tierEl = container.querySelector('#v2-my-stake-tier');
         if (d.is_eligible_validator) { tierEl.textContent = 'Validator (1,000+ BCT)'; tierEl.className = 'v2-chip ok'; }
@@ -913,7 +918,7 @@
             <label class="v2-label" for="v2-br-amt">Amount to Bridge (BCT)</label>
             <span class="mono" id="v2-br-limits" style="font-size:11.5px;color:var(--v2-text-muted);">Limit: —</span>
           </div>
-          <input class="v2-input lg mono" id="v2-br-amt" type="number" step="any" placeholder="15.0" required>
+          <input class="v2-input lg mono" id="v2-br-amt" type="number" step="0.00000001" min="15" max="50" placeholder="15.0" required>
         </div>
         <div class="v2-field">
           <label class="v2-label" for="v2-br-evm">Base Recipient Address (0x...)</label>
@@ -923,7 +928,7 @@
           <span style="font-size:12.5px;color:var(--v2-text-secondary);">Estimated Net Output</span>
           <span class="mono" id="v2-br-net" style="font-weight:700;color:var(--v2-primary);">— wBCT</span>
         </div>
-        <button type="submit" class="v2-btn v2-btn-primary block" id="v2-br-submit">
+        <button type="submit" class="v2-btn v2-btn-primary block" id="v2-br-submit" disabled>
           <span class="material-symbols-outlined">sync_alt</span>
           <span>Create Bridge Order</span>
         </button>
@@ -939,10 +944,14 @@
           <input class="v2-input mono" id="v2-br-burn-tx" type="text" placeholder="0x..." required>
         </div>
         <div class="v2-field">
+          <label class="v2-label" for="v2-br-burn-amount">Exact amount burned (wBCT)</label>
+          <input class="v2-input mono" id="v2-br-burn-amount" type="number" step="0.00000001" min="1" required>
+        </div>
+        <div class="v2-field">
           <label class="v2-label" for="v2-br-bct-dest">Destination LockTrace (BCT) Address</label>
           <input class="v2-input mono" id="v2-br-bct-dest" type="text" value="${V2.esc(w ? w.address : '')}" placeholder="BCT..." required>
         </div>
-        <button type="submit" class="v2-btn v2-btn-primary block" id="v2-br-claim-btn">
+        <button type="submit" class="v2-btn v2-btn-primary block" id="v2-br-claim-btn" disabled>
           <span class="material-symbols-outlined">lock_open</span>
           <span>Unlock BCT (Claim)</span>
         </button>
@@ -1011,7 +1020,7 @@
       const netEl = container.querySelector('#v2-br-net');
       if (!amt || amt <= 0) { netEl.textContent = '— wBCT'; return; }
       const fee = amt * Number(bridgeCfg.fee_rate || 0);
-      netEl.textContent = V2.fmtNum(Math.max(0, amt - fee), 4) + ' wBCT (Fee: ' + V2.fmtNum(fee, 4) + ' BCT)';
+      netEl.textContent = V2.fmtNum(Math.max(0, amt - fee), 8) + ' wBCT (Fee: ' + V2.fmtNum(fee, 8) + ' BCT)';
     });
 
     container.querySelectorAll('[data-br-dir]').forEach((btn) => {
@@ -1036,6 +1045,10 @@
         wbct_contract_address: CANONICAL_WBCT_CONTRACT
       });
       const isOp = d.operational !== false && d.enabled !== false && !bridgeSecurityBlocked;
+      const amountInput = container.querySelector('#v2-br-amt');
+      amountInput.min = d.min_amount ?? 15;
+      amountInput.max = d.max_amount ?? 50;
+      submitBtn.disabled = !isOp;
       const feePct = d.fee_rate != null ? ((Number(d.fee_rate) * 100).toFixed(2).replace(/\.00$/, '') + '%') : '0.2%';
       container.querySelector('#v2-br-peg').textContent = d.conversion_ratio || '1 BCT = 1 wBCT';
       if (!bridgeSecurityBlocked) {
@@ -1056,7 +1069,46 @@
           <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(CANONICAL_BRIDGE_VAULT)}">Copy</button>
         </div>
       `;
-    } catch (_e) { cfgEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load bridge config.</div></div>`; }
+    } catch (_e) { stChip.textContent = 'Unavailable'; cfgEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load bridge config.</div></div>`; }
+
+    function showLockConfirmation(bid, amt, evm) {
+      if (bridgeSecurityBlocked) return V2.toast(bridgeSecurityReason, true);
+      const vault = CANONICAL_BRIDGE_VAULT;
+      const actBox = container.querySelector('#v2-br-active-order');
+      actBox.hidden = false;
+      actBox.innerHTML = `
+        <form class="v2-card v2-stack" id="v2-br-confirm-form">
+          <div class="v2-row between"><span class="v2-card-title">Step 2: Confirm L1 Lock</span><span class="v2-chip ok mono">${V2.esc(bid)}</span></div>
+          <p class="v2-page-sub" style="margin:0;">Base recipient: <span class="mono" style="overflow-wrap:anywhere;">${V2.esc(evm)}</span><br>If you already sent the lock, do not send again. Confirm the existing hash. Otherwise send <strong>${V2.esc(V2.fmtBct(amt))}</strong> to the Canonical Bridge Vault (<span class="mono">${V2.esc(V2.shortAddr(vault, 17, 8))}</span>) and submit your L1 Tx hash.</p>
+          <div class="v2-list-item">
+            <div class="mono" style="font-size:11px;word-break:break-all;">${V2.esc(vault)}</div>
+            <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(vault)}">Copy Vault</button>
+          </div>
+          <input class="v2-input mono" id="v2-br-l1-tx" type="text" pattern="[0-9a-fA-F]{64}" placeholder="64-char L1 Tx Hash" required>
+          <button type="submit" class="v2-btn v2-btn-primary sm">Verify Lock &amp; Mint wBCT</button>
+        </form>
+      `;
+      actBox.querySelector('#v2-br-confirm-form').addEventListener('submit', async (cev) => {
+        cev.preventDefault();
+        if (bridgeSecurityBlocked) {
+          V2.toast(bridgeSecurityReason || 'Bridge security check failed — confirmation refused.', true);
+          return;
+        }
+        const txHash = actBox.querySelector('#v2-br-l1-tx').value.trim().toLowerCase();
+        const submit = cev.currentTarget.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        try {
+          const cAuth = await V2.signAction(`BRIDGE_CONFIRM:${bid}:${txHash}`, false);
+          const cr = await V2.apiPost('/api/v1/bridge/confirm', { bridge_id: bid, tx_hash: txHash, ...cAuth });
+          if (cr.success === false) throw new Error(cr.message || 'Verification failed');
+          V2.toast('Lock verified! Base wBCT delivery queued.');
+          actBox.hidden = true;
+          void loadBridgeHistory();
+        } catch (cerr) { V2.toast(cerr.message || 'Verification failed', true); }
+        finally { submit.disabled = false; }
+      });
+      actBox.scrollIntoView({ block: 'nearest' });
+    }
 
     container.querySelector('#v2-br-form-l1').addEventListener('submit', async (ev) => {
       ev.preventDefault();
@@ -1087,53 +1139,34 @@
           throw new Error(bridgeSecurityReason);
         }
         const bid = ord.bridge_id || ord.id || '';
-        const vault = CANONICAL_BRIDGE_VAULT;
-        V2.toast('Bridge order created! Lock BCT to canonical vault and confirm below.');
-        const actBox = container.querySelector('#v2-br-active-order');
-        actBox.hidden = false;
-        actBox.innerHTML = `
-          <form class="v2-card v2-stack" id="v2-br-confirm-form">
-            <div class="v2-row between"><span class="v2-card-title">Step 2: Confirm L1 Lock</span><span class="v2-chip ok mono">${V2.esc(bid)}</span></div>
-            <p class="v2-page-sub" style="margin:0;">Send <strong>${V2.esc(V2.fmtBct(amt))}</strong> to the Canonical Bridge Vault (<span class="mono">${V2.esc(V2.shortAddr(vault, 17, 8))}</span>) and submit your L1 Tx hash.</p>
-            <div class="v2-list-item">
-              <div class="mono" style="font-size:11px;word-break:break-all;">${V2.esc(vault)}</div>
-              <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(vault)}">Copy Vault</button>
-            </div>
-            <input class="v2-input mono" id="v2-br-l1-tx" type="text" placeholder="64-char L1 Tx Hash" required>
-            <button type="submit" class="v2-btn v2-btn-primary sm">Verify Lock &amp; Mint wBCT</button>
-          </form>
-        `;
-        actBox.querySelector('#v2-br-confirm-form').addEventListener('submit', async (cev) => {
-          cev.preventDefault();
-          if (bridgeSecurityBlocked) {
-            V2.toast(bridgeSecurityReason || 'Bridge security check failed — confirmation refused.', true);
-            return;
-          }
-          const txHash = actBox.querySelector('#v2-br-l1-tx').value.trim().toLowerCase();
-          try {
-            const cAuth = await V2.signAction(`BRIDGE_CONFIRM:${bid}:${txHash}`, false);
-            const cr = await V2.apiPost('/api/v1/bridge/confirm', { bridge_id: bid, tx_hash: txHash, ...cAuth });
-            if (cr.success === false) throw new Error(cr.message || 'Verification failed');
-            V2.toast('Lock verified! Base wBCT delivery queued.');
-            actBox.hidden = true;
-          } catch (cerr) { V2.toast(cerr.message || 'Verification failed', true); }
-        });
+        if (!bid) throw new Error('Bridge order ID missing. Check order history.');
+        V2.toast('Bridge order created. Confirm the L1 lock below.');
+        showLockConfirmation(bid, amt, evm);
+        void loadBridgeHistory();
       } catch (err) { V2.toast(err.message || 'Order failed', true); }
       finally {
         if (!bridgeSecurityBlocked) btn.disabled = false;
       }
     });
 
+    container.querySelector('#v2-br-claim-btn').disabled = false;
     container.querySelector('#v2-br-form-evm').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const evmTx = container.querySelector('#v2-br-burn-tx').value.trim().toLowerCase();
       const bctDest = container.querySelector('#v2-br-bct-dest').value.trim();
+      const amount = Number(container.querySelector('#v2-br-burn-amount').value);
+      if (!Number.isFinite(amount) || amount < 1 || !/^0x[0-9a-f]{64}$/.test(evmTx) || !/^BCT[0-9a-f]{40}$/i.test(bctDest)) {
+        V2.toast('Check the Base transaction hash, amount and destination.', true);
+        return;
+      }
       const btn = container.querySelector('#v2-br-claim-btn');
       btn.disabled = true;
       try {
-        const r = await V2.apiPost('/api/v1/bridge/claim_burn', { evm_tx_hash: evmTx, bct_address: bctDest });
+        const r = await V2.apiPost('/api/v1/bridge/claim_burn', { evm_tx_hash: evmTx, bct_address: bctDest, amount });
         if (r.success === false) throw new Error(r.message || 'Claim failed');
-        V2.toast('Base burn verified! BCT unlocked to your wallet.');
+        V2.toast(r.data?.already_unlocked ? 'This burn was already claimed.' : 'Base burn verified. BCT unlocked to the destination.');
+        if (V2.state.wallet?.address === V2.normalizeAddr(bctDest)) void V2.refreshBalance(true);
+        if (w) void loadBridgeHistory();
         container.querySelector('#v2-br-form-evm').reset();
       } catch (err) { V2.toast(err.message || 'Claim failed', true); }
       finally { btn.disabled = false; }
@@ -1142,9 +1175,9 @@
     const histEl = container.querySelector('#v2-bridge-history');
     if (!w) {
       histEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">sync_alt</span><div class="v2-empty-title">Connect a wallet to view history</div></div>`;
-      return;
     }
     const loadBridgeHistory = async () => {
+      if (!w) return;
       try {
         const res = await V2.apiGet('/api/v1/bridge/history/' + encodeURIComponent(w.address), { force: true, ttl: 0 });
         const items = V2.unwrapList(res, 'orders').length ? V2.unwrapList(res, 'orders') : V2.unwrapList(res, 'history');
@@ -1157,6 +1190,7 @@
               const evm = String(o.evm_address || '').trim();
               const chain = String(o.chain || 'base').trim();
               const errMsg = String(o.error_message || '').trim();
+              const pending = st === 'PENDING' && dir === 'L1_TO_EVM' && o.bridge_id && evm && amt > 0;
               const canResume = st === 'HELD' && dir === 'L1_TO_EVM' && Boolean(o.tx_hash_l1) && Boolean(evm) && !/mismatch|mint cap/i.test(errMsg);
               const chipCls = st === 'COMPLETED' ? 'ok' : (st === 'HELD' || st === 'FAILED' ? 'warn' : '');
               return `
@@ -1171,6 +1205,8 @@
                       <span class="v2-chip ${chipCls}">${V2.esc(st)}</span>
                     </div>
                   </div>
+                  ${o.bridge_id ? `<button type="button" class="v2-btn v2-btn-ghost xs" data-copy="${V2.esc(o.bridge_id)}">Copy order ID · ${V2.esc(V2.shortAddr(o.bridge_id))}</button>` : ''}
+                  ${pending ? `<button type="button" class="v2-btn v2-btn-secondary sm" data-confirm-lock="${V2.esc(o.bridge_id)}">Continue lock confirmation</button>` : ''}
                   ${st === 'HELD' ? `
                     <div style="font-size:11.5px;color:var(--v2-text-muted);line-height:1.4;">
                       ${V2.esc(errMsg || 'Held pending owner signature verification.')}
@@ -1189,6 +1225,24 @@
     };
 
     histEl.addEventListener('click', async (ev) => {
+      const pending = ev.target.closest('[data-confirm-lock]');
+      if (pending) {
+        pending.disabled = true;
+        try {
+          const id = pending.dataset.confirmLock;
+          const res = await V2.apiGet('/api/v1/bridge/status/' + encodeURIComponent(id), { force: true, ttl: 0 });
+          const order = res.data || res;
+          if (!container.isConnected || w !== V2.state.wallet) return;
+          if (order.bridge_id !== id || order.direction !== 'L1_TO_EVM' || order.status !== 'PENDING' ||
+              V2.normalizeAddr(order.bct_address) !== w.address || !verifyBridgePayloadAddresses(order).ok ||
+              !(Number(order.amount_bct) > 0) || !/^0x[0-9a-f]{40}$/i.test(order.evm_address)) {
+            throw new Error('Order is no longer available for confirmation. Refresh history.');
+          }
+          showLockConfirmation(id, Number(order.amount_bct), order.evm_address);
+        } catch (err) { V2.toast(err.message, true); }
+        finally { pending.disabled = false; }
+        return;
+      }
       const btn = ev.target.closest('[data-bridge-resume]');
       if (!btn) return;
       const activeW = V2.state.wallet;
@@ -1555,7 +1609,7 @@
           <div style="font-weight:600;font-size:13.5px;">Protocol v${V2.esc(hd.version || '—')} · ${V2.esc(hd.network || 'mainnet')}</div>
           <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(hd.consensus || '')} · ${V2.esc(hd.storage_engine || '')}</div>
         </div>
-        <span class="v2-chip ${hd.chain_valid !== false ? 'ok' : 'err'}">${hd.status === 'healthy' ? 'Healthy' : V2.esc(hd.status || 'Active')}</span>
+        <span class="v2-chip ${hd.chain_valid === true && hd.status === 'healthy' ? 'ok' : 'err'}">${hd.status === 'healthy' ? 'Healthy' : V2.esc(hd.status || 'Unknown')}</span>
       `;
     } catch (_e) { healthRow.innerHTML = `<span style="font-size:13px;color:var(--v2-text-muted);">Health status unavailable.</span>`; }
 
@@ -1593,13 +1647,13 @@
     const intRow = container.querySelector('#v2-integrity-row');
     try {
       const res = await V2.apiGet('/api/v1/frontend/integrity');
-      const ok = Boolean(res.verified || res.data?.verified);
+      const ok = res.data?.verified === true && !res.data.dev_mode;
       intRow.innerHTML = `
         <div>
-          <div style="font-weight:600;font-size:13.5px;">Cryptographic Integrity</div>
-          <div style="font-size:11.5px;color:var(--v2-text-muted);">Strict CSP (script-src-attr 'none') enforced</div>
+          <div style="font-weight:600;font-size:13.5px;">Classic frontend integrity</div>
+          <div style="font-size:11.5px;color:var(--v2-text-muted);">Server check for Classic HTML and service worker</div>
         </div>
-        <span class="v2-chip ${ok ? 'ok' : 'warn'}">${ok ? 'Verified' : 'Dev'}</span>
+        <span class="v2-chip ${ok ? 'ok' : 'warn'}">${ok ? 'Verified' : 'Unverified'}</span>
       `;
     } catch (_e) { intRow.innerHTML = `<span style="font-size:13px;color:var(--v2-text-muted);">Integrity check unavailable.</span>`; }
   };
@@ -1702,8 +1756,8 @@
       const h = (healthRes && (healthRes.data || healthRes)) || {};
       const s = (statsRes && (statsRes.data || statsRes)) || {};
       const integ = (integRes && (integRes.data || integRes)) || {};
+      V2.state.health = h;
       if (h.version) {
-        V2.state.health = h;
         V2.state.protocolVersion = String(h.version);
       }
       if (typeof s.total_blocks !== 'undefined') {
@@ -1722,9 +1776,9 @@
       const inlineHandlers = document.querySelectorAll('[onclick],[onload],[onerror],[onsubmit]').length;
       const cspClean = inlineScripts === 0 && inlineHandlers === 0;
       const swActive = Boolean(navigator.serviceWorker && navigator.serviceWorker.controller);
-      const backendVerified = Boolean(h.frontend_verified || integ.verified);
+      const backendVerified = h.frontend_verified === true && integ.verified === true && !integ.dev_mode;
       const chainValid = Boolean(h.chain_valid && h.status === 'healthy');
-      const nonCustodial = Boolean(h.non_custodial_signing !== false && global.ethers);
+      const nonCustodial = Boolean(h.non_custodial_signing === true && global.ethers);
 
       const checks = [
         {
@@ -1738,14 +1792,14 @@
           ok: backendVerified,
           warn: !backendVerified && isLocal,
           icon: 'fingerprint',
-          title: 'Server Frontend Integrity (SHA-256)',
-          detail: backendVerified ? 'Signed build matches MainNet integrity manifest' : 'Integrity manifest could not be verified'
+          title: 'Classic HTML and service worker (SHA-256)',
+          detail: backendVerified ? 'Classic files verified by the server. UI v2 assets are outside this check.' : 'Integrity manifest could not be verified'
         },
         {
           ok: cspClean,
           warn: false,
           icon: 'policy',
-          title: 'Strict CSP & Zero Inline Scripts',
+          title: 'Inline script and handler check',
           detail: cspClean ? '0 inline scripts · 0 inline event handlers' : `${inlineScripts} inline scripts · ${inlineHandlers} handlers`
         },
         {
@@ -1782,14 +1836,14 @@
         ring.className = 'v2-sec-ring ' + (allGood ? 'ok' : (passed >= total - 1 ? 'warn' : 'bad'));
         ring.innerHTML = `<span class="material-symbols-outlined">${allGood ? 'verified_user' : 'gpp_maybe'}</span>`;
       }
-      if (titleEl) titleEl.textContent = allGood ? 'Verified Secure' : (passed >= total - 1 ? 'Secure (Partial)' : 'Security Attention');
+      if (titleEl) titleEl.textContent = allGood ? 'All checks passed' : 'Checks incomplete or failed';
       if (subEl) subEl.textContent = `${passed}/${total} live checks passed · Checked at ${checkedAt}`;
       if (scoreChip) {
         scoreChip.className = 'v2-chip ' + (allGood ? 'ok' : 'warn');
         scoreChip.textContent = `${passed} / ${total} Passed`;
       }
       if (metaEl) {
-        const ver = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.36.1';
+        const ver = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.37.0';
         metaEl.innerHTML = `
           <span class="v2-chip ok">${V2.esc(host || 'locktrace.space')}</span>
           <span class="v2-chip">${isPwa ? 'PWA Standalone' : 'Web App'}</span>
@@ -1824,7 +1878,7 @@
           </div>
           <div class="v2-list-item clickable" ${clientDigest ? `data-copy="${V2.esc(clientDigest)}"` : ''} style="padding:10px 12px;">
             <div style="min-width:0;">
-              <div style="font-size:11px;color:var(--v2-text-muted);text-transform:uppercase;letter-spacing:.04em;">Client UI v2 Manifest SHA-256</div>
+              <div style="font-size:11px;color:var(--v2-text-muted);text-transform:uppercase;letter-spacing:.04em;">UI v2 resource URLs SHA-256 (paths only)</div>
               <div class="mono" style="font-size:11.5px;word-break:break-all;margin-top:2px;">${V2.esc(clientDigest || 'Unavailable')}</div>
             </div>
             <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);flex-shrink:0;">content_copy</span>

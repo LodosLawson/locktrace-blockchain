@@ -152,15 +152,15 @@
     const w = V2.state.wallet;
     if (w) {
       await V2.refreshBalance();
-      const bal = V2.state.balance != null ? V2.fmtBct(V2.state.balance) : '— BCT';
-      const usd = V2.state.balance != null ? V2.fmtUsd(V2.state.balance) : '';
+      const bal = V2.balanceText();
+      const usd = !V2.state.hideBalance && V2.state.balance != null ? V2.fmtUsd(V2.state.balance) : '';
       heroEl.innerHTML = `
         <section class="v2-card hero">
           <div class="v2-row between wrap">
             <div>
               <span class="v2-card-label">Active Wallet Balance ${w.is_burned ? '· BURNED' : ''}</span>
-              <div class="v2-balance-amount" style="text-align:left;margin-top:4px;">${V2.esc(bal)}</div>
-              <div class="v2-balance-sub">${usd ? V2.esc(usd) + ' · ' : ''}${V2.esc(w.primary_bns || V2.shortAddr(w.address))}</div>
+              <div class="v2-balance-amount" data-active-balance style="text-align:left;margin-top:4px;">${V2.esc(bal)}</div>
+              <div class="v2-balance-sub"><span data-balance-usd>${V2.esc(usd)}</span> · ${V2.esc(w.primary_bns || V2.shortAddr(w.address))}</div>
             </div>
             <div class="v2-row wrap" style="gap:8px;">
               <button type="button" class="v2-btn v2-btn-secondary sm" data-nav="wallet">Open Wallet</button>
@@ -253,13 +253,13 @@
     container.innerHTML = `
       <section class="v2-card hero v2-balance-hero">
         <div class="v2-row" style="gap:6px;">
-          <span class="v2-card-label">Total Balance</span>
+          <span class="v2-card-label">Available Balance</span>
           <button type="button" class="v2-icon-btn" id="v2-w-eye" style="width:28px;height:28px;" aria-label="Toggle Balance Privacy">
             <span class="material-symbols-outlined" style="font-size:16px;">visibility</span>
           </button>
         </div>
-        <div class="v2-balance-amount" id="v2-w-bal">Loading…</div>
-        <div class="v2-balance-sub" id="v2-w-usd"></div>
+        <div class="v2-balance-amount" id="v2-w-bal" data-active-balance aria-live="polite">Loading…</div>
+        <div class="v2-balance-sub" id="v2-w-usd" data-balance-usd></div>
         <div id="v2-w-burn-badge" hidden><span class="v2-chip err">This wallet is permanently burned</span></div>
         <div class="v2-row wrap" style="justify-content:center;margin-top:4px;">
           <button type="button" class="v2-chip" data-copy="${V2.esc(w.address)}" style="border:none;cursor:pointer;">
@@ -330,23 +330,23 @@
       <details class="v2-details">
         <summary><span style="color:var(--v2-error);">Advanced: Permanently Burn Wallet</span><span class="material-symbols-outlined">expand_more</span></summary>
         <div class="v2-details-body v2-stack">
-          <p class="v2-page-sub" style="margin:0;">This action is irreversible. The wallet is permanently closed on-chain and its remaining balance is burned.</p>
+          <p class="v2-page-sub" style="margin:0;">This action is irreversible. The wallet is permanently closed on-chain and its remaining balance returns to the protocol treasury.</p>
           <button type="button" class="v2-btn v2-btn-danger sm" id="v2-w-burn-btn">Permanently Burn Wallet</button>
         </div>
       </details>
     `;
 
-    let hideBalance = false;
+
     let txFilter = 'all';
     let cachedTxs = [];
 
     const paintBalance = () => {
-      const balEl = container.querySelector('#v2-w-bal');
-      const usdEl = container.querySelector('#v2-w-usd');
-      if (balEl) balEl.textContent = hideBalance ? '•••••• BCT' : V2.fmtBct(V2.state.balance ?? 0);
-      const unitStr = V2.state.priceUsd ? (' · 1 BCT ≈ $' + Number(V2.state.priceUsd).toFixed(4)) : '';
-      if (usdEl) usdEl.textContent = hideBalance ? 'Balance hidden' : ((V2.fmtUsd(V2.state.balance ?? 0) || 'Live on-chain balance') + unitStr);
+      V2.syncBalance();
+      const eye = container.querySelector('#v2-w-eye');
+      eye.setAttribute('aria-pressed', String(V2.state.hideBalance));
+      eye.querySelector('.material-symbols-outlined').textContent = V2.state.hideBalance ? 'visibility_off' : 'visibility';
     };
+    paintBalance();
 
     const paintTxs = () => {
       const txEl = container.querySelector('#v2-w-txs');
@@ -384,8 +384,10 @@
       }).join('');
     };
 
-    const loadWalletData = async () => {
-      await Promise.all([V2.refreshNetwork(), V2.refreshBalance(true)]);
+    const loadWalletData = async (force = true) => {
+      void V2.refreshNetwork();
+      await V2.refreshBalance(force === true);
+      if (!container.isConnected || w !== V2.state.wallet) return;
       paintBalance();
       const burnBadge = container.querySelector('#v2-w-burn-badge');
       if (burnBadge) burnBadge.hidden = !w.is_burned;
@@ -400,8 +402,7 @@
     };
 
     container.querySelector('#v2-w-eye').addEventListener('click', (ev) => {
-      hideBalance = !hideBalance;
-      ev.currentTarget.querySelector('.material-symbols-outlined').textContent = hideBalance ? 'visibility_off' : 'visibility';
+      V2.state.hideBalance = !V2.state.hideBalance;
       paintBalance();
     });
 
@@ -423,13 +424,13 @@
       } catch (err) { V2.toast(err.message || 'Unable to unlock key', true); }
     });
 
-    container.querySelector('#v2-w-refresh').addEventListener('click', loadWalletData);
+    container.querySelector('#v2-w-refresh').addEventListener('click', () => loadWalletData());
     container.querySelector('#v2-w-burn-btn').addEventListener('click', () => {
       V2.openModal('Confirm Permanent Wallet Burn', `
         <form class="v2-stack" id="v2-burn-guard-form">
           <div class="v2-card compact" style="border-color:rgba(239,68,68,0.4);background:rgba(239,68,68,0.08);">
             <div style="font-size:12.5px;color:var(--v2-text);">
-              <strong style="color:var(--v2-error);">Irreversible Action:</strong> Burning <span class="mono">${V2.esc(V2.shortAddr(w.address, 10, 8))}</span> permanently closes this wallet on-chain and destroys its remaining balance.
+              <strong style="color:var(--v2-error);">Irreversible Action:</strong> Burning <span class="mono">${V2.esc(V2.shortAddr(w.address, 10, 8))}</span> permanently closes this wallet on-chain and returns its remaining balance to the protocol treasury.
             </div>
           </div>
 
@@ -521,7 +522,7 @@
           const r = await V2.apiPost('/api/v1/wallet/burn', { address: w.address, ...auth });
           if (r.success === false) throw new Error(r.message || 'Burn failed');
           V2.closeModal();
-          V2.toast('Wallet permanently burned.');
+          V2.toast(r.data?.status === 'confirmed' ? 'Wallet permanently closed.' : 'Wallet closure submitted. Awaiting confirmation.');
           await loadWalletData();
         } catch (err) {
           V2.toast(err.message || 'Burn failed', true);
@@ -531,7 +532,7 @@
       });
     });
 
-    await loadWalletData();
+    await loadWalletData(false);
   };
 
   /* ── 3. SEND (Non-Custodial Signed TX + Camera QR Scanner + Live 1% Fee) ── */
@@ -539,7 +540,7 @@
     container.className = 'v2-container narrow';
     const w = V2.state.wallet;
     if (w) await V2.refreshBalance();
-    const avail = Number(V2.state.balance ?? 0);
+    if (!container.isConnected) return;
     const prefill = (opts && opts.prefillTo) ? String(opts.prefillTo) : '';
 
     container.innerHTML = `
@@ -580,9 +581,9 @@
           <div class="v2-field">
             <div class="v2-row between">
               <label class="v2-label" for="v2-send-amt">Amount (BCT · Min 3)</label>
-              <span class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">Available: ${V2.esc(V2.fmtBct(avail))}</span>
+              <span class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">Available: <span data-active-balance>${V2.esc(V2.balanceText())}</span></span>
             </div>
-            <input class="v2-input lg mono" id="v2-send-amt" type="number" step="any" min="3" placeholder="3.00" required>
+            <input class="v2-input lg mono" id="v2-send-amt" type="number" step="0.00000001" max="10000000" min="3" placeholder="3.00" required>
             <div class="v2-row wrap" style="margin-top:4px;">
               <button type="button" class="v2-btn v2-btn-secondary xs" data-pct="0.25">25%</button>
               <button type="button" class="v2-btn v2-btn-secondary xs" data-pct="0.50">50%</button>
@@ -592,8 +593,8 @@
           </div>
 
           <div class="v2-list-item">
-            <span style="font-size:12.5px;color:var(--v2-text-secondary);">Network Fee (1%) / Net to Recipient</span>
-            <span class="mono" id="v2-send-fee-preview" style="font-size:12px;font-weight:600;color:var(--v2-primary);">—</span>
+            <span style="font-size:12.5px;color:var(--v2-text-secondary);">Transfer summary</span>
+            <span class="mono" id="v2-send-fee-preview" aria-live="polite" style="white-space:pre-line;text-align:right;font-size:12px;font-weight:600;color:var(--v2-primary);">—</span>
           </div>
 
           <button type="submit" class="v2-btn v2-btn-primary block" id="v2-send-submit">
@@ -609,7 +610,7 @@
     const toInput = container.querySelector('#v2-send-to');
     const resolvedEl = container.querySelector('#v2-send-resolved');
     const amtInput = container.querySelector('#v2-send-amt');
-    let resolvedAddr = '';
+    let lookupId = 0;
     let qrScanner = null;
 
     const stopQr = async () => {
@@ -624,13 +625,13 @@
 
     const resolveTarget = async () => {
       const val = toInput.value.trim();
-      resolvedAddr = '';
+      const id = ++lookupId;
       resolvedEl.hidden = true;
       if (val.toLowerCase().endsWith('.bct')) {
-        const res = await V2.apiGet('/api/v1/bns/lookup/' + encodeURIComponent(val));
+        const res = await V2.apiGet('/api/v1/bns/lookup/' + encodeURIComponent(val), { ttl: 0 });
         const owner = res.data?.owner || res.owner || res.address;
         if (!owner) throw new Error('BNS handle not found: ' + val);
-        resolvedAddr = owner;
+        if (id !== lookupId || val !== toInput.value.trim()) throw new Error('Recipient changed. Review before signing.');
         resolvedEl.textContent = 'Resolved: ' + owner;
         resolvedEl.hidden = false;
         return owner;
@@ -638,6 +639,7 @@
       return val;
     };
 
+    V2.cleanupPage = stopQr;
     const scanBtn = container.querySelector('#v2-qr-scan-btn');
     const stopBtn = container.querySelector('#v2-qr-stop-btn');
     if (stopBtn) stopBtn.addEventListener('click', stopQr);
@@ -648,9 +650,11 @@
         scanBtn.disabled = true;
         try {
           const Html5QrcodeCls = await V2.ensureHtml5Qrcode();
+          if (!box.isConnected) return;
           box.hidden = false;
           qrScanner = new Html5QrcodeCls('v2-qr-reader');
-          await qrScanner.start(
+          const scanner = qrScanner;
+          await scanner.start(
             { facingMode: 'environment' },
             { fps: 10, qrbox: { width: 210, height: 210 } },
             async (decoded) => {
@@ -669,11 +673,16 @@
               toInput.value = addr;
               if (reqAmt && Number(reqAmt) > 0) amtInput.value = reqAmt;
               await stopQr();
+              updateFee();
               V2.toast('QR code scanned!');
               resolveTarget().catch(() => {});
             },
             () => {}
           );
+          if (!box.isConnected) {
+            await scanner.stop();
+            scanner.clear();
+          }
         } catch (err) {
           V2.toast(err.message || 'Unable to start camera', true);
           await stopQr();
@@ -688,9 +697,14 @@
       const fp = container.querySelector('#v2-send-fee-preview');
       if (!fp) return;
       if (!val || val <= 0) { fp.textContent = '—'; return; }
-      const fee = Math.max(0.001, val * 0.01);
-      fp.textContent = `${V2.fmtNum(fee, 4)} BCT fee → ${V2.fmtNum(Math.max(0, val - fee), 4)} BCT net`;
+      const { fee, total } = V2.transferQuote(val, toInput.value);
+      fp.textContent = 'Recipient: ' + V2.fmtBct(val) + '\nFee: ' + V2.fmtBct(fee) + '\nTotal debit: ' + V2.fmtBct(total);
     };
+    toInput.addEventListener('input', () => {
+      ++lookupId;
+      resolvedEl.hidden = true;
+      updateFee();
+    });
     amtInput.addEventListener('input', updateFee);
 
     const pasteBtn = container.querySelector('#v2-send-paste');
@@ -698,7 +712,7 @@
       pasteBtn.addEventListener('click', async () => {
         try {
           const txt = await navigator.clipboard.readText();
-          if (txt) { toInput.value = txt.trim(); resolveTarget().catch(() => {}); }
+          if (txt) { toInput.value = txt.trim(); updateFee(); resolveTarget().catch(() => {}); }
         } catch (_e) { V2.toast('Clipboard permission denied', true); }
       });
     }
@@ -706,8 +720,9 @@
     container.querySelectorAll('[data-pct]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const pct = Number(btn.getAttribute('data-pct'));
-        const val = Math.max(0, avail * pct);
-        amtInput.value = val ? Number(val.toFixed(6)) : '';
+        if (V2.state.balance == null) return V2.toast('Balance unavailable. Refresh before sending.', true);
+        const val = V2.transferMax(V2.state.balance * pct, toInput.value);
+        amtInput.value = val ? trimAmount(val) : '';
         updateFee();
       });
     });
@@ -724,7 +739,8 @@
       const btn = container.querySelector('#v2-send-submit');
       btn.disabled = true;
       try {
-        const target = resolvedAddr || (await resolveTarget());
+        const target = await resolveTarget();
+        if (w !== V2.state.wallet || !container.isConnected || amount !== Number(amtInput.value)) throw new Error('Transfer changed. Review before signing.');
         if (!target) throw new Error('Enter a valid recipient address.');
         const amtStr = trimAmount(amount);
         const auth = await V2.signAction(`TX:mainnet:${w.address}:${target}:${amtStr}`, true);
@@ -735,9 +751,10 @@
           ...auth
         });
         if (res.success === false) throw new Error(res.message || 'Transfer failed');
-        V2.toast('Transfer signed & broadcast to network!');
+        V2.toast(res.data?.status === 'confirmed' ? 'Transfer confirmed.' : 'Transfer submitted. Check history for confirmation.');
         ev.target.reset();
-        resolvedAddr = '';
+        ++lookupId;
+        updateFee();
         resolvedEl.hidden = true;
         await V2.refreshBalance(true);
       } catch (err) {
@@ -853,7 +870,7 @@
           human_nonce: humanNonce
         });
         if (res.success === false) throw new Error(res.message || 'Wallet creation failed');
-        V2.saveWallet(derived, true);
+        await V2.saveWallet(derived, true);
         V2.toast('Wallet created & encrypted locally!');
         V2.navigate('wallet');
       } catch (err) {
@@ -878,7 +895,7 @@
           public_key: derived.public_key
         });
         if (res.success === false) throw new Error(res.message || 'Import failed');
-        V2.saveWallet(derived, true);
+        await V2.saveWallet(derived, true);
         V2.toast('Wallet imported & encrypted locally!');
         V2.navigate('wallet');
       } catch (err) {
@@ -987,6 +1004,8 @@
     const contentEl = container.querySelector('#v2-space-content');
     const filterBar = container.querySelector('#v2-space-filter-bar');
     let reelsMode = true;
+    let disposeReels;
+    V2.cleanupPage = () => disposeReels?.();
     let activeTab = 'for_you';
     let activeTagFilter = '';
     let searchQuery = '';
@@ -1423,6 +1442,8 @@
         `;
 
         const vp = contentEl.querySelector('#v2-reels-vp');
+        if (!vp?.isConnected) return;
+        disposeReels?.();
         const fitReelsHeight = () => {
           if (!vp || !document.body.contains(vp)) return;
           const rect = vp.getBoundingClientRect();
@@ -1524,6 +1545,10 @@
           else if (ev.key === 'ArrowUp') { ev.preventDefault(); stepReel(-1); }
         };
         document.addEventListener('keydown', onKey);
+        disposeReels = () => {
+          document.removeEventListener('keydown', onKey);
+          window.removeEventListener('resize', onResizeReels);
+        };
       } catch (_e) {
         contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load Reels stream.</div></div>`;
       }
@@ -1537,6 +1562,7 @@
     const searchClear = container.querySelector('#v2-space-search-clear');
 
     const runActiveTab = () => {
+      disposeReels?.();
       if (composeBox) composeBox.hidden = reelsMode;
       if (activeTab === 'tags') {
         loadTags();
@@ -1789,7 +1815,7 @@
         ]);
         const p = res.data || res.post || res;
         const st = V2.state.stats || {};
-        const intOk = Boolean(intRes && (intRes.verified || (intRes.data && intRes.data.verified)));
+        const intOk = intRes?.data?.verified === true && !intRes.data.dev_mode;
         const w = V2.state.wallet;
         const comments = Array.isArray(p.comments) ? p.comments : [];
         const likers = Array.isArray(p.likers_details) ? p.likers_details : [];
@@ -1831,7 +1857,7 @@
               <div class="v2-row wrap" style="gap:6px;">
                 <span class="v2-chip ${intOk ? 'ok' : 'info'}">
                   <span class="material-symbols-outlined" style="font-size:13px;">verified_user</span>
-                  <span>${intOk ? 'Page Integrity Verified (SHA-256)' : 'Signed On-Chain Post'}</span>
+                  <span>${intOk ? 'Classic integrity verified' : 'Classic integrity unverified'}</span>
                 </span>
                 ${p.block_index ? `<span class="v2-chip mono">Sealed Block #${V2.esc(p.block_index)}</span>` : ''}
                 ${p.tx_hash ? `<span class="v2-chip mono">Tx ${V2.esc(V2.shortAddr(p.tx_hash, 8, 6))}</span>` : ''}

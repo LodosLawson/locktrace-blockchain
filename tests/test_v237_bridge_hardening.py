@@ -185,6 +185,17 @@ class TestServerBridgeRoutes(unittest.TestCase):
             pass
         self.tmp.cleanup()
 
+    def test_balance_api_exposes_exact_ledger_units_and_nonce(self):
+        for address in (self.alice.address, Wallet().address):
+            with self.subTest(address=address):
+                response = self.client.get("/api/v1/balance/" + address)
+                self.assertEqual(response.status_code, 200)
+                data = response.get_json()["data"]
+                self.assertEqual(data["address"], address)
+                self.assertEqual(data["balance_units"], str(self.bc.verify_and_recalc_units(address)))
+                self.assertEqual(data["balance"], self.bc.get_balance(address))
+                self.assertEqual(data["nonce"], self.bc.get_account_nonce(address))
+
     def _post_tx(self, receiver, amount, suffix_evm=None, body_evm=None):
         nonce = self.bc.get_account_nonce(self.alice.address)
         ts = f"{time.time():.3f}"

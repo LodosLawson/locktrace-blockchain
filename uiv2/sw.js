@@ -1,5 +1,5 @@
-/* LockTrace UI v2 — Minimal PWA Service Worker (Network-First for API, Cache-First for Shell) */
-const CACHE_NAME = 'locktrace-uiv2-shell-v35';
+/* LockTrace UI v2 — Minimal PWA Service Worker (Network-only API, network-first shell) */
+const CACHE_NAME = 'locktrace-uiv2-shell-v36';
 const SHELL_ASSETS = [
   '/uiv2/',
   '/uiv2/index.html',
@@ -7,12 +7,13 @@ const SHELL_ASSETS = [
   '/uiv2/css/v2-tokens.css',
   '/uiv2/css/v2-app.css',
   '/vendor/ethers.umd.min.js',
+  '/vendor/html5-qrcode.min.js',
   '/uiv2/js/api.js',
   '/uiv2/js/pages-core.js',
   '/uiv2/js/pages-profile.js',
   '/uiv2/js/pages-pro.js',
   '/uiv2/js/app.js'
-];
+].map(path => /^\/uiv2\/(css|js)\//.test(path) ? path + '?v=36' : path);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -23,7 +24,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k.startsWith('locktrace-uiv2-shell-v') && k !== CACHE_NAME).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
@@ -33,6 +34,12 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname === '/vendor/ethers.umd.min.js' || url.pathname === '/vendor/html5-qrcode.min.js') {
+    event.respondWith(fetch(req).catch(async () => (await caches.open(CACHE_NAME)).match(req)));
+    return;
+  }
+
   // Never cache live blockchain API responses
   if (url.pathname.startsWith('/api/')) {
     return;
@@ -41,14 +48,17 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/uiv2/')) {
     event.respondWith(
       fetch(req, { cache: 'no-store' })
-        .then((res) => {
-          if (res && res.status === 200) {
+        .then(async (res) => {
+          if (res.ok && SHELL_ASSETS.includes(url.pathname + url.search)) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+            await caches.open(CACHE_NAME).then(c => c.put(req, copy)).catch(() => {});
           }
           return res;
         })
-        .catch(() => caches.match(req))
+        .catch(async () => {
+          const cache = await caches.open(CACHE_NAME);
+          return (await cache.match(req)) || (req.mode === 'navigate' && await cache.match('/uiv2/')) || Response.error();
+        })
     );
   }
 });

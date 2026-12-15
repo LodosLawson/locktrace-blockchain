@@ -18,6 +18,8 @@
     wallet: null,
     wallets: [],
     balance: null,
+    balanceUnits: null,
+    hideBalance: false,
     deferredInstallPrompt: null
   };
 
@@ -26,7 +28,7 @@
   const _inflight = new Map();
 
   V2.clearCache = function clearCache(prefix = '') {
-    if (!prefix) { _cache.clear(); return; }
+    if (!prefix) { _cache.clear(); _inflight.clear(); return; }
     for (const k of _cache.keys()) {
       if (k.startsWith(prefix)) _cache.delete(k);
     }
@@ -85,7 +87,46 @@
   };
 
   V2.fmtBct = function fmtBct(n) {
-    return V2.fmtNum(n, 4) + ' BCT';
+    return n == null || !Number.isFinite(Number(n)) ? '— BCT' : V2.fmtNum(n, 8) + ' BCT';
+  };
+
+  V2.transferQuote = function transferQuote(amount, recipient) {
+    const vault = String(recipient).trim().toUpperCase() === V2.CANONICAL_BRIDGE?.BRIDGE_VAULT;
+    const fee = vault ? 0 : Math.max(0.001, Number((amount * 0.01).toFixed(8)));
+    return { fee, total: Number((amount + fee).toFixed(8)), limit: vault ? 50 : 10000000 };
+  };
+
+  V2.transferMax = function transferMax(balance, recipient) {
+    if (!Number.isFinite(balance) || balance <= 0) return 0;
+    // Search in atomic units using the exact same rounding as the preview.
+    let low = 0;
+    let high = V2.transferQuote(0, recipient).limit * 1e8;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (V2.transferQuote(mid / 1e8, recipient).total <= balance) low = mid;
+      else high = mid - 1;
+    }
+    return low / 1e8;
+  };
+
+  V2.balanceText = function balanceText() {
+    if (V2.state.hideBalance) return '•••••• BCT';
+    const units = V2.state.balanceUnits;
+    if (units == null) return V2.fmtBct(V2.state.balance);
+    const digits = units.padStart(9, '0');
+    const fraction = digits.slice(-8).replace(/0+$/, '');
+    return BigInt(digits.slice(0, -8)).toLocaleString('en-US') + (fraction ? '.' + fraction : '') + ' BCT';
+  };
+
+  V2.syncBalance = function syncBalance() {
+    const { balance, hideBalance, priceUsd } = V2.state;
+    const usd = hideBalance ? 'Balance hidden' : balance == null ? 'Balance unavailable' :
+      (V2.fmtUsd(balance) || 'USD price unavailable') + (priceUsd ? ' · 1 BCT ≈ $' + V2.fmtNum(priceUsd, 8) : '');
+    document.querySelectorAll('[data-active-balance]').forEach(el => { el.textContent = V2.balanceText(); });
+    document.querySelectorAll('[data-balance-usd]').forEach(el => { el.textContent = usd; });
+    const badge = document.getElementById('v2-w-burn-badge');
+    if (badge) badge.hidden = !V2.state.wallet?.is_burned;
+    if (V2.syncWalletChrome) V2.syncWalletChrome();
   };
 
   V2.fmtUsd = function fmtUsd(bctAmount) {
@@ -168,18 +209,29 @@
   };
 
   /* ── Live API Helpers ── */
+  async function readResponse(res) {
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || typeof data !== 'object' || data.success === false) {
+      const error = new Error(data?.message || data?.error || (res.ok ? 'Invalid server response' : 'HTTP ' + res.status));
+      error.status = res.status;
+      throw error;
+    }
+    return data;
+  }
+
   V2.apiGet = async function apiGet(path, opts = {}) {
     const ttl = typeof opts.ttl === 'number' ? opts.ttl : 12000;
     const force = Boolean(opts.force);
     const url = V2.getApiBase() + path;
 
+    if (force) _cache.delete(url);
     if (!force && ttl > 0 && _cache.has(url)) {
       const hit = _cache.get(url);
       if (Date.now() - hit.ts < ttl) return hit.data;
     }
     if (!force && _inflight.has(url)) return _inflight.get(url);
 
-    const reqPromise = (async () => {
+    const reqPromise = Promise.resolve().then(async () => {
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const timer = ctrl ? setTimeout(() => ctrl.abort(), opts.timeout || 15000) : null;
       try {
@@ -189,17 +241,18 @@
           cache: 'no-store',
           signal: ctrl ? ctrl.signal : undefined
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok && data.success !== false) {
-          throw new Error(data.message || data.error || ('HTTP ' + res.status));
+        const data = await readResponse(res);
+        if (ttl > 0 && _inflight.get(url) === reqPromise) {
+          _cache.delete(url);
+          if (_cache.size >= 256) _cache.delete(_cache.keys().next().value);
+          _cache.set(url, { ts: Date.now(), data });
         }
-        if (ttl > 0) _cache.set(url, { ts: Date.now(), data });
         return data;
       } finally {
         if (timer) clearTimeout(timer);
-        _inflight.delete(url);
+        if (_inflight.get(url) === reqPromise) _inflight.delete(url);
       }
-    })();
+    });
 
     _inflight.set(url, reqPromise);
     return reqPromise;
@@ -207,17 +260,27 @@
 
   V2.apiPost = async function apiPost(path, payload) {
     const url = V2.getApiBase() + path;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(payload || {})
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok && data.success !== false) {
-      throw new Error(data.message || data.error || ('HTTP ' + res.status));
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 45000);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload || {})
+      });
+      const data = await readResponse(res);
+      if (data.success !== true) throw new Error('Unconfirmed response. Check status before retrying.');
+      return data;
+    } catch (err) {
+      if (err.name === 'AbortError' || err instanceof TypeError) {
+        throw new Error('Request interrupted. Check status before retrying.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      V2.clearCache();
     }
-    V2.clearCache();
-    return data;
   };
 
   /* ── Non-Custodial Security Layer (v4 IndexedDB + v3/v2 Legacy + PBKDF2 PIN Vault) ── */
@@ -501,8 +564,8 @@
 
   /* Persist the wallet list without ever erasing un-migrated legacy envelopes / plaintext entries
      that were stored under the same key until a v4 envelope is confirmed for that wallet. */
-  function _writeWalletList() {
-    const out = V2.state.wallets.map(_sanitizeWalletForStorage);
+  function _writeWalletList(wallets = V2.state.wallets) {
+    const out = wallets.map(_sanitizeWalletForStorage);
     let prev = [];
     try {
       const parsed = JSON.parse(localStorage.getItem(V2_WALLETS_KEY) || '[]');
@@ -519,7 +582,9 @@
       if (p.private_key) cur.private_key = p.private_key;
       if (p.mnemonic) cur.mnemonic = p.mnemonic;
     }
-    localStorage.setItem(V2_WALLETS_KEY, JSON.stringify(out));
+    const encoded = JSON.stringify(out);
+    localStorage.setItem(V2_WALLETS_KEY, encoded);
+    if (localStorage.getItem(V2_WALLETS_KEY) !== encoded) throw new Error('Wallet storage verification failed.');
   }
 
   function _cleanupLegacyDeviceEntropyIfMigrated() {
@@ -645,7 +710,7 @@
             throw new Error('WebCrypto AES-GCM vault encryption is required (HTTPS context).');
           }
           _sessionSecrets.set(normAddr, { private_key: priv, mnemonic: mn, unlockedAt: Date.now() });
-          V2.saveWallet({ ...w, deviceEncryptedEnvelope: envV4, private_key: priv, mnemonic: mn }, true);
+          await V2.saveWallet({ ...w, deviceEncryptedEnvelope: envV4, private_key: priv, mnemonic: mn }, true);
           _pendingLegacyEnvelopes.delete(normAddr);
           _cleanupLegacyDeviceEntropyIfMigrated();
           return priv;
@@ -670,7 +735,7 @@
       const derived = await V2.promptKeyUnlock(w);
       if (derived && derived.private_key) {
         _sessionSecrets.set(normAddr, { private_key: derived.private_key, mnemonic: derived.mnemonic || '', unlockedAt: Date.now() });
-        V2.saveWallet({ ...w, ...derived }, true);
+        await V2.saveWallet({ ...w, ...derived }, true);
         return derived.private_key;
       }
     }
@@ -700,9 +765,13 @@
     if (requireNonce) {
       const balRes = await V2.apiGet('/api/v1/balance/' + encodeURIComponent(normAddr), { force: true, ttl: 0 });
       const d = balRes.data || balRes;
-      nonce = Number(d.nonce ?? 0);
+      if (V2.normalizeAddr(d.address) !== normAddr || !Number.isSafeInteger(d.nonce) || d.nonce < 0) {
+        throw new Error('Could not confirm wallet state. Please refresh.');
+      }
+      nonce = d.nonce;
     }
 
+    if (V2.state.wallet?.address !== normAddr) throw new Error('Wallet changed. Review before signing.');
     const timestamp = Math.floor(Date.now() / 1000);
     const signedStr = requireNonce
       ? `${canonicalPayload}:${timestamp}:${nonce}`
@@ -777,7 +846,9 @@
     });
 
     V2.state.wallets = Array.from(map.values());
-    const savedActive = V2.normalizeAddr(localStorage.getItem(V2_ACTIVE_KEY) || proActiveAddr);
+    let savedActive = proActiveAddr;
+    try { savedActive = V2.normalizeAddr(localStorage.getItem(V2_ACTIVE_KEY) || proActiveAddr); }
+    catch (_err) { V2.toast?.('Wallet storage is unavailable.', true); }
     V2.state.wallet =
       V2.state.wallets.find((w) => w.address === savedActive) ||
       V2.state.wallets.find((w) => w.address === proActiveAddr) ||
@@ -806,13 +877,15 @@
     }
   };
 
-  V2.saveWallet = function saveWallet(walletObj, makeActive = true) {
-    if (!walletObj || !walletObj.address) return;
+  V2.saveWallet = async function saveWallet(walletObj, makeActive = true) {
+    if (!walletObj?.address) throw new Error('Wallet address required.');
     const addr = V2.normalizeAddr(walletObj.address);
     const priv = String(walletObj.private_key || '').trim().replace(/^0x/i, '').toLowerCase();
     const mn = String(walletObj.mnemonic || '').trim();
-    if (/^[0-9a-f]{64}$/.test(priv)) {
-      _sessionSecrets.set(addr, { private_key: priv, mnemonic: mn, unlockedAt: Date.now() });
+    if (!walletObj.vaultEncrypted && (priv || mn)) {
+      const encrypted = await V2.encryptDeviceEnvelopeV4({ private_key: priv, mnemonic: mn });
+      if (!_isV4Envelope(encrypted)) throw new Error('Wallet encryption failed. Keep your recovery backup.');
+      walletObj = { ...walletObj, deviceEncryptedEnvelope: encrypted };
     }
     const list = V2.state.wallets.filter((w) => w.address !== addr);
     const entry = _sanitizeWalletForStorage({
@@ -825,56 +898,45 @@
       primary_bns: walletObj.primary_bns || ''
     });
     list.unshift(entry);
-    V2.state.wallets = list;
-
-    const persistSafe = () => {
-      try {
-        _writeWalletList();
-        if (makeActive) {
-          V2.state.wallet = entry;
-          localStorage.setItem(V2_ACTIVE_KEY, addr);
-        }
-      } catch (_e) { /* ignore */ }
-    };
-
-    if (_isV4Envelope(entry.deviceEncryptedEnvelope) || entry.vaultEncrypted) _pendingLegacyEnvelopes.delete(addr);
-    persistSafe();
-    if (!entry.vaultEncrypted && (/^[0-9a-f]{64}$/.test(priv) || mn)) {
-      V2.encryptDeviceEnvelopeV4({ private_key: priv, mnemonic: mn }).then((env) => {
-        if (_isV4Envelope(env)) {
-          entry.deviceEncryptedEnvelope = env;
-          _pendingLegacyEnvelopes.delete(addr);
-          persistSafe();
-        }
-      }).catch(() => {});
+    try {
+      _writeWalletList(list);
+    } catch (_err) {
+      throw new Error('Could not verify local wallet storage. Keep your recovery backup and retry.');
     }
-    if (typeof V2.syncWalletChrome === 'function') V2.syncWalletChrome();
+    V2.state.wallets = list;
+    if (priv) _sessionSecrets.set(addr, { private_key: priv, mnemonic: mn, unlockedAt: Date.now() });
+    if (entry.deviceEncryptedEnvelope || entry.vaultEncrypted) _pendingLegacyEnvelopes.delete(addr);
+    if (makeActive || V2.state.wallet?.address === addr) V2.setActiveWallet(addr);
   };
 
+  let balanceGeneration = 0;
+  let identityGeneration = 0;
   V2.setActiveWallet = function setActiveWallet(address) {
-    const norm = V2.normalizeAddr(address);
-    const found = V2.state.wallets.find((w) => w.address === norm);
-    if (!found) return;
-    V2.state.wallet = found;
+    const found = V2.state.wallets.find(w => w.address === V2.normalizeAddr(address));
+    if (address && !found) return;
+    ++balanceGeneration;
+    ++identityGeneration;
+    V2.state.wallet = found || null;
     V2.state.balance = null;
-    try { localStorage.setItem(V2_ACTIVE_KEY, found.address); } catch (_e) { /* ignore */ }
-    if (typeof V2.syncWalletChrome === 'function') V2.syncWalletChrome();
+    V2.state.balanceUnits = null;
+    try {
+      if (found) localStorage.setItem(V2_ACTIVE_KEY, found.address);
+      else localStorage.removeItem(V2_ACTIVE_KEY);
+    } catch (_err) {
+      V2.toast?.('Active wallet selection could not be saved.', true);
+    }
+    V2.syncBalance();
+    if (found) return V2.refreshBalance(true);
   };
 
   V2.removeWallet = function removeWallet(address) {
     const norm = V2.normalizeAddr(address);
+    const remaining = V2.state.wallets.filter(w => w.address !== norm);
+    _writeWalletList(remaining);
+    V2.state.wallets = remaining;
     _sessionSecrets.delete(norm);
     _pendingLegacyEnvelopes.delete(norm);
-    V2.state.wallets = V2.state.wallets.filter((w) => w.address !== norm);
-    if (V2.state.wallet && V2.state.wallet.address === norm) {
-      V2.state.wallet = V2.state.wallets[0] || null;
-    }
-    try {
-      _writeWalletList();
-      if (V2.state.wallet) localStorage.setItem(V2_ACTIVE_KEY, V2.state.wallet.address);
-      else localStorage.removeItem(V2_ACTIVE_KEY);
-    } catch (_e) { /* ignore */ }
-    if (typeof V2.syncWalletChrome === 'function') V2.syncWalletChrome();
+    if (V2.state.wallet?.address === norm) V2.setActiveWallet(remaining[0]?.address || '');
   };
 
   /* ── Live Network Heartbeat ── */
@@ -889,9 +951,10 @@
     const online = V2.state.netOnline;
     const h = V2.state.netHeight;
     const health = V2.state.health || {};
-    const ver = health.version || V2.state.protocolVersion || '2.36.1';
+    const ver = health.version || V2.state.protocolVersion || '2.37.0';
     const verLabel = ver.startsWith('v') ? ver : ('v' + ver);
-    const verified = Boolean(online && global.isSecureContext && health.frontend_verified !== false);
+    const verified = Boolean(online && global.isSecureContext && health.frontend_verified === true && !health.frontend_dev_mode &&
+      health.chain_valid === true && health.solvency_ok === true && health.status === 'healthy');
 
     if (mobVer) mobVer.textContent = verLabel;
     if (deskVer) deskVer.textContent = verLabel;
@@ -907,18 +970,23 @@
       if (!btn) return;
       btn.classList.toggle('verified', verified);
       btn.title = verified
-        ? ('Verified Secure · MainNet #' + (h != null ? h : '—') + ' — Tap to inspect')
+        ? ('Classic integrity and chain verified · MainNet #' + (h != null ? h : '—') + ' — Tap to inspect')
         : (online ? ('MainNet #' + (h != null ? h : '—') + ' — Tap to verify security') : 'Connecting — Tap to inspect security');
     });
   };
 
+  let networkGeneration = 0;
   V2.refreshNetwork = async function refreshNetwork(force = false) {
+    const generation = ++networkGeneration;
     try {
       const [statsRes, priceRes, healthRes] = await Promise.all([
         V2.apiGet('/api/v1/stats', { ttl: 10000, force }).catch(() => null),
         V2.apiGet('/api/v1/market/price', { ttl: 20000, force }).catch(() => null),
         V2.apiGet('/api/v1/health', { ttl: 15000, force }).catch(() => null)
       ]);
+      if (generation !== networkGeneration) return V2.state.stats;
+      V2.state.health = null;
+      V2.state.priceUsd = null;
       const st = statsRes && (statsRes.data || statsRes);
       if (st && typeof st.total_blocks !== 'undefined') {
         V2.state.stats = st;
@@ -933,44 +1001,67 @@
         if (hl.version) V2.state.protocolVersion = String(hl.version);
       }
       const p = priceRes && (priceRes.data || priceRes);
-      if (p && (p.price_usd || p.usd || p.price)) {
+      if (p && p.price_available !== false && (p.price_usd || p.usd || p.price)) {
         V2.state.priceUsd = Number(p.price_usd || p.usd || p.price);
       }
     } catch (_e) {
       V2.state.netOnline = false;
     }
     V2.syncNetworkBadge();
+    V2.syncBalance();
     return V2.state.stats;
   };
 
+  async function refreshIdentity(wallet, force) {
+    const id = ++identityGeneration;
+    const path = encodeURIComponent(wallet.address);
+    const options = { ttl: 300000, force };
+    const [names, profile] = await Promise.all([
+      V2.apiGet('/api/v1/bns/lookup/' + path, options).catch(err => err.status === 404 ? {} : null),
+      V2.apiGet('/api/v1/profile/' + path, options).catch(() => null)
+    ]);
+    if (id !== identityGeneration || wallet !== V2.state.wallet) return;
+    const bns = names?.data || names;
+    if (bns) wallet.primary_bns = bns.primary_name || bns.name || '';
+    const pd = profile?.data || profile;
+    if (pd) {
+      wallet.avatar_url = V2.safeAvatarUrl(pd.avatar_url || pd.avatar?.image_url || '');
+      wallet.avatar_bg = pd.avatar?.bg_color || '';
+    }
+    V2.syncWalletChrome?.();
+  }
+
   V2.refreshBalance = async function refreshBalance(force = false) {
-    if (!V2.state.wallet || !V2.state.wallet.address) {
+    const wallet = V2.state.wallet;
+    const id = ++balanceGeneration;
+    if (!wallet?.address) {
       V2.state.balance = null;
+      V2.state.balanceUnits = null;
+      V2.syncBalance();
       return null;
     }
+    const addr = V2.normalizeAddr(wallet.address);
+    void refreshIdentity(wallet, force);
     try {
-      const addr = V2.normalizeAddr(V2.state.wallet.address);
-      const [res, bnsRes, profRes] = await Promise.all([
-        V2.apiGet('/api/v1/balance/' + encodeURIComponent(addr), { ttl: 8000, force }),
-        V2.apiGet('/api/v1/bns/lookup/' + encodeURIComponent(addr), { ttl: 30000, force }).catch(() => null),
-        V2.apiGet('/api/v1/profile/' + encodeURIComponent(addr), { ttl: 30000, force }).catch(() => null)
-      ]);
+      const res = await V2.apiGet('/api/v1/balance/' + encodeURIComponent(addr), { ttl: 8000, force });
+      if (id !== balanceGeneration || wallet !== V2.state.wallet) return null;
       const d = res.data || res;
-      V2.state.balance = Number(d.balance ?? 0);
-      V2.state.wallet.is_burned = Boolean(d.is_burned);
-      V2.state.wallet.nonce = Number(d.nonce ?? 0);
-      const bnsData = bnsRes && (bnsRes.data || bnsRes);
-      if (bnsData && (bnsData.primary_name || bnsData.name)) {
-        V2.state.wallet.primary_bns = bnsData.primary_name || bnsData.name;
+      if (V2.normalizeAddr(d.address) !== addr || !Number.isFinite(d.balance) || d.balance < 0) {
+        throw new Error('Invalid balance response');
       }
-      const pd = profRes && (profRes.data || profRes);
-      if (pd) {
-        V2.state.wallet.avatar_url = V2.safeAvatarUrl(pd.avatar_url || (pd.avatar && pd.avatar.image_url) || '');
-        V2.state.wallet.avatar_bg = (pd.avatar && pd.avatar.bg_color) || '';
-      }
-      if (typeof V2.syncWalletChrome === 'function') V2.syncWalletChrome();
+      if (d.balance_units != null && !/^\d{1,21}$/.test(d.balance_units)) throw new Error('Invalid atomic balance');
+      V2.state.balanceUnits = d.balance_units == null ? null : String(d.balance_units);
+      V2.state.balance = d.balance;
+      wallet.is_burned = Boolean(d.is_burned);
+      wallet.nonce = d.nonce;
+      V2.syncBalance();
       return d;
-    } catch (_e) {
+    } catch (_err) {
+      if (id === balanceGeneration && wallet === V2.state.wallet) {
+        V2.state.balance = null;
+        V2.state.balanceUnits = null;
+        V2.syncBalance();
+      }
       return null;
     }
   };
@@ -978,12 +1069,12 @@
   let _pollTimer = null;
   V2.startNetworkHeartbeat = function startNetworkHeartbeat() {
     if (_pollTimer) return;
-    V2.refreshNetwork(true);
-    if (V2.state.wallet) V2.refreshBalance(true);
+    V2.refreshNetwork();
+    if (V2.state.wallet) V2.refreshBalance();
     _pollTimer = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
-      V2.refreshNetwork(true);
-      if (V2.state.wallet) V2.refreshBalance(true);
+      V2.refreshNetwork();
+      if (V2.state.wallet) V2.refreshBalance();
     }, 20000);
   };
 })(window);

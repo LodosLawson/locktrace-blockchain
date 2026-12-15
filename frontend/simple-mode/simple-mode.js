@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * BLOCTAG & SPACE — STITCH SIMPLIFIED MOBILE UI ENGINE (v2.36.0)
+ * BLOCTAG & SPACE — STITCH SIMPLIFIED MOBILE UI ENGINE (v2.37.0)
  * ============================================================================
  * Modular, self-contained Simple Mode implementation based on the Stitch
  * "Kinetic Minimalist Crypto" mobile design system:
@@ -2610,7 +2610,7 @@
           </div>
           <div class="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-[11px]">
             <span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-            <span>BlocTag Mainnet v2.36.0</span>
+            <span>BlocTag Mainnet v2.37.0</span>
           </div>
         </div>
 
@@ -4912,7 +4912,7 @@
         <div class="mt-4 p-3 rounded-2xl bg-surface-container-low/60 border border-outline-variant/10 flex items-center justify-between text-[11px] text-on-surface-variant">
           <div class="flex items-center gap-2">
             <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span class="font-mono">LockTrace Mainnet v2.36.0</span>
+            <span class="font-mono">LockTrace Mainnet v2.37.0</span>
           </div>
           <span class="font-mono text-[10px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-bold">Simple Mode</span>
         </div>

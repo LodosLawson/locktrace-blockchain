@@ -30,6 +30,7 @@ from flask_cors import CORS
 sys.path.insert(0, os.path.dirname(__file__))
 from config import Config
 from core.blockchain import (
+    ATOMIC_UNIT,
     Blockchain,
     TREASURY_ADDRESS,
     TOTAL_SUPPLY,
@@ -584,7 +585,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-XNZhRTw4TfjUV7nRdmbvevv+IGwvOQJTRKrIU2kb96o=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-FAaD15zg7AeUVexDH3Tx+HZZm8I9KjvwX5tfh1G6LSg=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -1209,6 +1210,7 @@ def api_health():
         "non_custodial_signing": True,
         "multi_node_p2p": True,
         "frontend_verified": bool(check.get("verified")),
+        "frontend_dev_mode": bool(check.get("dev_mode")),
         "frontend_sha256": check.get("actual_index_sha256", ""),
         "chain_valid": chain_ok,
         "solvency_ok": sol_ok,
@@ -1247,6 +1249,7 @@ def api_stats():
 _market_price_cache = {
     "price_usd": float(getattr(Config, "BCT_PRICE_USD", 0.01)),
     "last_fetched": 0.0,
+    "price_available": False,
     "dex": "Uniswap (Base)",
     "pair": "0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28",
     "token": "0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28"
@@ -1302,6 +1305,7 @@ def api_market_price():
                 except Exception:
                     pass
 
+            _market_price_cache["price_available"] = fetched_ok
             if not fetched_ok:
                 _market_price_cache["last_fetched"] = now
         finally:
@@ -1802,14 +1806,18 @@ def api_balance(address):
     if not is_valid_bct_address(clean_addr):
         return api_response(False, message="Invalid address syntax", status=400)
 
-    bal = blockchain.get_balance(clean_addr)
-    nonce = blockchain.get_account_nonce(clean_addr)
-    is_burned = blockchain.is_wallet_burned(clean_addr)
+    with blockchain.lock:
+        # The nonce lookup refreshes the ledger. Read its exact balance before releasing the lock.
+        nonce = blockchain.get_account_nonce(clean_addr)
+        is_burned = blockchain.is_wallet_burned(clean_addr)
+        units = 0 if is_burned else blockchain.verify_and_recalc_units(clean_addr)
+        exists = clean_addr in blockchain.wallets or clean_addr == TREASURY_ADDRESS
     return api_response(True, data={
         "address": clean_addr,
-        "balance": 0.0 if is_burned else bal,
+        "balance": units / ATOMIC_UNIT,
+        "balance_units": str(units),
         "nonce": nonce,
-        "exists": clean_addr in blockchain.wallets or clean_addr == TREASURY_ADDRESS,
+        "exists": exists,
         "is_burned": is_burned,
     })
 

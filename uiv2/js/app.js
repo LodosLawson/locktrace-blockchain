@@ -137,11 +137,14 @@
     document.body.classList.remove('v2-modal-open');
   }
 
+  let modalOpener;
   V2.openModal = function openModal(title, html) {
+    if (backdrop().hidden) modalOpener = document.activeElement;
     modalTitle().textContent = title;
     modalBody().innerHTML = html;
     backdrop().hidden = false;
     _lockBgScroll();
+    document.getElementById('v2-modal-close')?.focus({ preventScroll: true });
   };
 
   V2.closeModal = function closeModal() {
@@ -151,6 +154,8 @@
     backdrop().hidden = true;
     modalBody().innerHTML = '';
     _unlockBgScroll();
+    if (modalOpener?.isConnected) modalOpener.focus({ preventScroll: true });
+    modalOpener = null;
     if (_pendingResolver) {
       const r = _pendingResolver;
       _pendingResolver = null;
@@ -262,7 +267,7 @@
 
     if (w) {
       if (title) title.textContent = w.primary_bns || w.label || 'Active Wallet';
-      if (sub) sub.textContent = V2.state.balance != null ? V2.fmtBct(V2.state.balance) : V2.shortAddr(w.address, 8, 6);
+      if (sub) sub.textContent = V2.state.balance != null ? V2.balanceText() : V2.shortAddr(w.address, 8, 6);
       const avHtml = V2.safeAvatarUrl(w.avatar_url)
         ? `<img src="${V2.esc(V2.safeAvatarUrl(w.avatar_url))}" alt="">`
         : `<span style="font-weight:700;font-size:12px;">${V2.esc((w.primary_bns || w.address.slice(3)).slice(0, 2).toUpperCase())}</span>`;
@@ -530,9 +535,9 @@
         <div class="v2-field">
           <div class="v2-row between">
             <label class="v2-label" for="v2-tip-amt">Tip Amount (BCT · Min 3)</label>
-            <span class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">Bal: ${V2.esc(V2.fmtNum(V2.state.balance ?? 0, 2))} BCT</span>
+            <span class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">Bal: <span data-active-balance>${V2.esc(V2.balanceText())}</span></span>
           </div>
-          <input class="v2-input lg mono" id="v2-tip-amt" type="number" step="any" min="3" value="5" required>
+          <input class="v2-input lg mono" id="v2-tip-amt" type="number" step="0.00000001" max="10000000" min="3" value="5" required>
           <div class="v2-row wrap" style="gap:6px;margin-top:4px;">
             <button type="button" class="v2-btn v2-btn-secondary xs" data-tip-preset="3">3 BCT</button>
             <button type="button" class="v2-btn v2-btn-secondary xs" data-tip-preset="5">5 BCT</button>
@@ -558,7 +563,8 @@
     const feeEl = document.getElementById('v2-tip-fee');
     const updateFee = () => {
       const a = Number(amtInp.value || 0);
-      feeEl.textContent = a > 0 ? (V2.fmtNum(a * 0.01, 4) + ' BCT · Net ' + V2.fmtNum(a * 0.99, 4) + ' BCT') : '—';
+      const quote = V2.transferQuote(a, dest);
+      feeEl.textContent = a > 0 ? V2.fmtBct(quote.fee) + ' · Total debit ' + V2.fmtBct(quote.total) : '—';
     };
     updateFee();
     amtInp.addEventListener('input', updateFee);
@@ -665,14 +671,13 @@
     const clean = String(name || '').trim().toLowerCase().replace(/^@/, '');
     if (!clean) return;
     const full = clean.endsWith('.bct') ? clean : (clean + '.bct');
-    const bal = Number(V2.state.balance ?? 0);
 
     V2.openModal('Make Offer — ' + full, `
       <form class="v2-stack" id="v2-global-bns-offer-form">
         <p class="v2-page-sub" style="margin:0;">Your bid is locked in non-custodial escrow (+0.05 BCT fee) and can be cancelled anytime if not accepted.</p>
         <div class="v2-list-item">
           <span style="font-size:12px;color:var(--v2-text-muted);">Available Balance</span>
-          <span class="mono" style="font-weight:700;color:var(--v2-primary);">${V2.esc(V2.fmtNum(bal, 4))} BCT</span>
+          <span class="mono" style="font-weight:700;color:var(--v2-primary);"><span data-active-balance>${V2.esc(V2.balanceText())}</span></span>
         </div>
         <div class="v2-field">
           <label class="v2-label" for="v2-global-offer-amt">Offer Amount (BCT · Min 0.10)</label>
@@ -785,6 +790,9 @@
     let desiredHash = '#' + target;
     if (target === 'post' && opts && opts.postId) desiredHash = '#post/' + encodeURIComponent(opts.postId);
     else if (target === 'profile' && opts && opts.address) desiredHash = '#profile/' + encodeURIComponent(opts.address);
+    else if (target === 'rooms' && opts.roomId) {
+      desiredHash = '#rooms/' + encodeURIComponent(opts.roomId) + (opts.topicId ? '/' + encodeURIComponent(opts.topicId) : '');
+    }
     if (global.location.hash !== desiredHash) {
       try { global.history.replaceState(null, '', desiredHash); }
       catch (_e) { global.location.hash = desiredHash.slice(1); }
@@ -792,19 +800,31 @@
 
     document.querySelectorAll('[data-nav]').forEach((el) => {
       if (el.classList.contains('v2-nav-btn') || el.classList.contains('v2-bottom-btn')) {
-        el.classList.toggle('active', el.getAttribute('data-nav') === target);
+        const active = el.getAttribute('data-nav') === target;
+        el.classList.toggle('active', active);
+        if (active) el.setAttribute('aria-current', 'page');
+        else el.removeAttribute('aria-current');
       }
     });
 
     const mobileTitle = document.getElementById('v2-mobile-page-title');
     if (mobileTitle) mobileTitle.textContent = PAGE_TITLES[target] || 'LockTrace';
 
-    const view = document.getElementById('v2-view');
-    if (!view) return;
+    const previous = document.getElementById('v2-view');
+    if (!previous) return;
+    V2.cleanupPage?.();
+    V2.cleanupPage = null;
+    // Keep late render callbacks isolated from the next route.
+    const view = previous.cloneNode(false);
+    previous.replaceWith(view);
     window.scrollTo({ top: 0, behavior: 'instant' });
     const mainEl = document.getElementById('v2-main');
     if (mainEl) mainEl.scrollTop = 0;
-    await V2.pages[target](view, opts);
+    try {
+      await V2.pages[target](view, opts);
+    } catch (err) {
+      if (view.isConnected) V2.toast(err.message || 'Unable to load page.', true);
+    }
   };
 
   /* ── Network Information Modal (Triggered by UI v2 / Version Badge) ── */
@@ -815,9 +835,9 @@
         V2.apiGet('/api/v1/health', { force: true, ttl: 0 }).catch(() => null),
         V2.apiGet('/api/v1/stats', { force: true, ttl: 0 }).catch(() => null)
       ]);
-      const h = (hRes && (hRes.data || hRes)) || V2.state.health || {};
+      const h = (hRes && (hRes.data || hRes)) || {};
       const s = (sRes && (sRes.data || sRes)) || V2.state.stats || {};
-      if (h.version) V2.state.health = h;
+      V2.state.health = h;
       if (typeof s.total_blocks !== 'undefined') {
         V2.state.stats = s;
         V2.state.netOnline = true;
@@ -827,7 +847,7 @@
 
       const online = Boolean(V2.state.netOnline || h.status === 'healthy');
       const netName = (h.network || 'mainnet').toUpperCase();
-      const protoVer = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.36.1';
+      const protoVer = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.37.0';
       const blkHash = s.latest_block_hash || '';
       const merkleRoot = s.latest_merkle_root || '';
       const shortHash = (val) => val ? (val.slice(0, 12) + '…' + val.slice(-10)) : '—';
@@ -842,7 +862,7 @@
                 <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(h.consensus || 'pow-v2-merkle-quorum')}</div>
               </div>
             </div>
-            <span class="v2-chip ${online && h.chain_valid !== false ? 'ok' : 'warn'}">${online ? 'Online' : 'Offline'}</span>
+            <span class="v2-chip ${online && h.chain_valid === true ? 'ok' : 'warn'}">${online ? 'Online' : 'Offline'}</span>
           </div>
 
           <div class="v2-net-grid">
@@ -900,7 +920,7 @@
                 <div style="font-size:11px;color:var(--v2-text-muted);text-transform:uppercase;letter-spacing:.04em;">Node Endpoint</div>
                 <div class="mono" style="font-size:12px;font-weight:500;">${V2.esc(global.location.origin)}</div>
               </div>
-              <span class="v2-chip ${h.chain_valid !== false ? 'ok' : 'warn'}">${h.chain_valid !== false ? 'Chain Valid' : 'Syncing'}</span>
+              <span class="v2-chip ${h.chain_valid === true ? 'ok' : 'warn'}">${h.chain_valid === true ? 'Chain Valid' : h.chain_valid === false ? 'Chain Invalid' : 'Unknown'}</span>
             </div>
           </div>
 
@@ -958,7 +978,12 @@
 
     const remW = ev.target.closest('[data-remove-wallet]');
     if (remW) {
-      V2.removeWallet(remW.getAttribute('data-remove-wallet'));
+      const address = remW.getAttribute('data-remove-wallet');
+      if (!global.confirm('Remove ' + V2.shortAddr(address) + ' from this device? Make sure you have a recovery backup. On-chain funds will remain unchanged.')) return;
+      const active = V2.state.wallet?.address === address;
+      try { V2.removeWallet(address); }
+      catch (_err) { V2.toast('Wallet removal could not be saved.', true); return; }
+      if (active) V2.navigate('wallet');
       V2.openWalletsModal();
       V2.toast('Wallet removed from list');
       return;
@@ -1149,6 +1174,15 @@
     }
 
     document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Tab' && modalBg && !modalBg.hidden) {
+        const items = [...modalBg.querySelectorAll('button, input, select, textarea, a[href], [tabindex="0"]')]
+          .filter(el => !el.disabled && el.getClientRects().length);
+        const first = items[0], last = items[items.length - 1];
+        if (first && (!modalBg.contains(document.activeElement) || document.activeElement === (ev.shiftKey ? first : last))) {
+          ev.preventDefault();
+          (ev.shiftKey ? last : first).focus();
+        }
+      }
       if (ev.key === 'Escape' && modalBg && !modalBg.hidden) V2.closeModal();
     });
 
@@ -1158,10 +1192,17 @@
     });
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/uiv2/sw.js', { scope: '/uiv2/' }).catch(() => {});
+      navigator.serviceWorker.register('/uiv2/sw.js', { scope: '/uiv2/' }).catch(() => V2.toast('Offline mode unavailable.', true));
     }
 
     const parseHashRoute = (rawHash) => {
+      try { return decodeRoute(rawHash); }
+      catch (_err) {
+        V2.toast('Invalid link. Opening wallet.', true);
+        return { page: 'wallet', opts: {} };
+      }
+    };
+    const decodeRoute = (rawHash) => {
       const h = String(rawHash || '').replace(/^#/, '');
       if (!h) return { page: 'wallet', opts: {} };
       const parts = h.split('/').filter(Boolean);

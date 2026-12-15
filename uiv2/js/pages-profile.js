@@ -81,12 +81,12 @@
       try {
         const [pRes, balRes] = await Promise.all([
           V2.apiGet('/api/v1/profile/' + encodeURIComponent(targetAddr), { force: true, ttl: 0 }),
-          V2.apiGet('/api/v1/balance/' + encodeURIComponent(targetAddr), { ttl: 10000 }).catch(() => null)
+          isOwn ? V2.refreshBalance() : V2.apiGet('/api/v1/balance/' + encodeURIComponent(targetAddr), { ttl: 10000 }).catch(() => null)
         ]);
         const d = pRes.data || pRes;
         profData = d;
         const b = balRes && (balRes.data || balRes);
-        const balance = Number((b && b.balance) ?? d.balance ?? 0);
+        const balance = isOwn ? V2.balanceText() : V2.fmtBct(b?.balance ?? d.balance);
         const followers = Array.isArray(d.followers) ? d.followers : [];
         const following = Array.isArray(d.following) ? d.following : [];
         const posts = Array.isArray(d.posts) ? d.posts : [];
@@ -144,7 +144,7 @@
           </div>
 
           <div class="v2-grid-4">
-            <div class="v2-stat"><span class="v2-stat-lbl">Balance</span><span class="v2-stat-val mono" style="font-size:15px;">${V2.esc(V2.fmtNum(balance, 2))} BCT</span></div>
+            <div class="v2-stat"><span class="v2-stat-lbl">Balance</span><span class="v2-stat-val mono" style="font-size:15px;overflow-wrap:anywhere;" ${isOwn ? 'data-active-balance' : ''}>${V2.esc(balance)}</span></div>
             <button type="button" class="v2-stat clickable" data-jump-tab="followers" title="View Followers"><span class="v2-stat-lbl">Followers</span><span class="v2-stat-val mono" style="font-size:15px;">${followers.length}</span></button>
             <button type="button" class="v2-stat clickable" data-jump-tab="following" title="View Following"><span class="v2-stat-lbl">Following</span><span class="v2-stat-val mono" style="font-size:15px;">${following.length}</span></button>
             <button type="button" class="v2-stat clickable" data-jump-tab="posts" title="View Posts"><span class="v2-stat-lbl">Posts</span><span class="v2-stat-val mono" style="font-size:15px;">${posts.length}</span></button>

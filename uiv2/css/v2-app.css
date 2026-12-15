@@ -1645,7 +1645,14 @@ body.v2-guest-shared .v2-main {
   gap: 8px;
 }
 
+[data-active-balance] {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
 .v2-balance-amount {
+  max-width: 100%;
   font-size: 42px;
   font-weight: 700;
   letter-spacing: -0.035em;

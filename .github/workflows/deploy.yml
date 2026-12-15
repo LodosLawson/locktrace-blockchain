@@ -41,6 +41,10 @@ jobs:
         run: |
           python scripts/sync_docs.py
           python scripts/sync_csp.py --check
+          python scripts/sync_consensus_rules.py --check
+          python scripts/sign_frontend.py --verify
+          for script in uiv2/js/*.js uiv2/sw.js frontend/sw.js; do node --check "$script"; done
+          node --test tests/uiv2.test.cjs
           python -m pytest -q tests/
 
   deploy:
