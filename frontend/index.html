@@ -6637,6 +6637,11 @@
             </button>
 
             <!-- Order Status Banner (hidden by default) -->
+            <section class="flex flex-col gap-3 p-4 border border-outline-variant rounded-2xl">
+              <div class="flex justify-between items-center"><strong>Held bridge orders</strong>
+                <button type="button" class="text-primary" id="heldRefresh">Refresh</button></div>
+              <div id="heldOrders" class="flex flex-col gap-3 text-sm break-all" aria-live="polite"></div>
+            </section>
             <div id="bridgeStatusBox"
               class="hidden flex flex-col gap-2 p-4 rounded-2xl bg-surface-container-high border border-outline-variant/20">
               <div class="flex items-center justify-between">
@@ -12486,8 +12491,10 @@
       if (navigator.onLine === false) throw new Error(message);
       const result = await fetchFromOriginWithTimeout(origin, '/health', { cache: 'no-store' }, 6000);
       const h = result.body?.data || result.body;
-      if (!result.ok || navigator.onLine === false || h?.status !== 'healthy' ||
-          h.chain_valid !== true || h.solvency_ok !== true) throw new Error(message);
+      if (!result.ok || navigator.onLine === false || h?.chain_valid !== true ||
+          !((h.status === 'healthy' && h.solvency_ok === true) ||
+            (h.status === 'degraded' && h.network === 'mainnet' && h.solvency_ok === false &&
+             h.historical_solvency_only === true))) throw new Error(message);
     }
 
     async function apiFetch(path, options = {}) {
@@ -19787,7 +19794,77 @@
       renderBridgePageTransactions();
     }
 
+    function heldOrderTerms(order, address) {
+      if (!address || order?.status !== 'HELD' || order.can_resume !== true || order.tx_hash_evm || order.direction !== 'L1_TO_EVM' ||
+          order.bct_address !== address || !order.bridge_id || !order.tx_hash_l1 ||
+          (order.chain || 'base') !== 'base' || !/^0x[0-9a-f]{40}$/i.test(order.evm_address) ||
+          !(Number(order.amount_bct) > 0) || !Number.isFinite(Number(order.amount_bct)) ||
+          /mismatch|mint cap/i.test(order.error_message || '')) return null;
+      const amount = Number(order.amount_bct).toFixed(8);
+      const destination = order.evm_address.toLowerCase();
+      return {
+        label: amount + ' BCT → ' + destination + '\nL1 transaction: ' + order.tx_hash_l1,
+        canonical: 'BRIDGE_ORDER:L1_TO_EVM:' + address + ':' + destination + ':' + amount + ':base'
+      };
+    }
+
+    let heldRequest = 0;
+    async function loadHeldOrders(page = 1) {
+      if (!Number.isInteger(page)) page = 1;
+      const host = document.getElementById('heldOrders');
+      const address = currentAccount?.address;
+      const request = ++heldRequest;
+      host.textContent = address ? 'Checking orders…' : 'Connect a wallet to view held orders.';
+      if (!address) return;
+      try {
+        const result = await apiFetch('/bridge/history/' + encodeURIComponent(address) + '?status=HELD&page=' + page, { cache: 'no-store' });
+        if (request !== heldRequest || address !== currentAccount?.address) return;
+        if (!result.ok || !Array.isArray(result.body?.data?.orders)) throw new Error('Unable to load bridge history.');
+        const orders = result.body.data.orders.filter(o => o.status === 'HELD' && o.bct_address === address);
+        host.textContent = orders.length ? '' : 'No held orders for this wallet.';
+        for (const offset of [-1, 1]) {
+          if (page + offset < 1 || page + offset > result.body.data.total_pages) continue;
+          const control = document.createElement('button');
+          control.type = 'button';
+          control.textContent = offset < 0 ? 'Previous' : 'Next';
+          control.addEventListener('click', () => loadHeldOrders(page + offset));
+          host.append(control);
+        }
+        for (const order of orders) {
+          const terms = heldOrderTerms(order, address);
+          const row = document.createElement('div');
+          row.textContent = order.bridge_id + ' · ' + (terms?.label || order.error_message || 'Review required');
+          host.append(row);
+          if (!terms) continue;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'block rounded-xl bg-primary text-on-primary px-4 py-2 mt-2';
+          btn.textContent = 'Sign & Resume';
+          row.append(btn);
+          btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            try {
+              const res = await apiFetch('/bridge/status/' + encodeURIComponent(order.bridge_id), { cache: 'no-store' });
+              const fresh = res.body?.data;
+              if (!res.ok || fresh?.bridge_id !== order.bridge_id || address !== currentAccount?.address ||
+                  heldOrderTerms(fresh, address)?.label !== terms.label) throw new Error('Order or wallet changed. Refresh history.');
+              if (!confirm('Resume this existing lock without a new transfer?\n' + terms.label)) return;
+              const auth = await buildSignedAuthPayload(terms.canonical);
+              if (address !== currentAccount?.address) throw new Error('Wallet changed.');
+              const response = await apiFetch('/bridge/resume-held', { method: 'POST', body: JSON.stringify({ bridge_id: order.bridge_id, ...auth }) });
+              if (!response.ok) throw new Error(response.body?.message || 'Resume failed.');
+              showToast('Resume request accepted.', 'verified');
+              await loadHeldOrders();
+            } catch (error) { showToast(error.message, 'error', true); }
+            finally { btn.disabled = false; }
+          });
+        }
+      } catch (error) { if (request === heldRequest) host.textContent = error.message; }
+    }
+
     async function initBridgeTab() {
+      document.getElementById('heldRefresh').addEventListener('click', loadHeldOrders);
+      void loadHeldOrders();
       // 1. Load active bridge parameters & supported networks (passive, no aggressive wallet popups)
       try {
         if (typeof refreshBaseInfrastructureTelemetry === 'function') {
@@ -22024,7 +22101,7 @@
 
           // 1. Submit L1 Lock Transfer directly to Bridge Vault on BlocTag Layer-1
           if (btnText) btnText.textContent = 'Signing L1 Lock Transaction...';
-          const lockCanonical = `TX:mainnet:${currentAccount.address}:${vaultAddr}:${amtTrimmed}`;
+          const lockCanonical = `TX:mainnet:${currentAccount.address}:${vaultAddr}:${amtTrimmed}:${String(destAddr).toLowerCase()}`;
           const lockAuth = await buildSignedAuthPayload(lockCanonical);
 
           if (btnText) btnText.textContent = 'Broadcasting L1 Lock...';
@@ -22033,6 +22110,7 @@
             body: JSON.stringify(Object.assign({
               sender: currentAccount.address,
               receiver: vaultAddr,
+              evm_address: String(destAddr).toLowerCase(),
               amount: roundedAmt
             }, lockAuth))
           });
@@ -23153,7 +23231,7 @@
         }
 
         closeBnsTransferModal();
-        showToast(`Transferred '@${pendingBnsTransferName}' to ${shortAddr(toAddr)}!`, 'verified');
+        showToast('Transfer requested. Awaiting recipient approval.', 'verified');
         await refreshCurrentAccountBalance();
         await loadBnsData();
       } catch (err) {
@@ -23259,7 +23337,13 @@
 
         // My owned items
         const myAddr = currentAccount ? currentAccount.address : '';
-        bnsMyHandlesCache = myAddr ? bnsDirectoryCache.filter(it => it.owner === myAddr) : [];
+        bnsMyHandlesCache = [];
+        if (myAddr) {
+          const profile = await apiFetch('/profile/' + encodeURIComponent(myAddr), {cache:'no-store'});
+          if (myAddr !== currentAccount?.address) return;
+          if (!profile.ok || !Array.isArray(profile.body?.data?.owned_handles)) throw new Error('Handles unavailable.');
+          bnsMyHandlesCache = profile.body.data.owned_handles.map(n => ({...n, owner: myAddr, for_sale: Number(n.sale_price) > 0}));
+        }
 
         // Update counts
         const myBadge = document.getElementById('bnsMyCountBadge');

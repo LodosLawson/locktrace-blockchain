@@ -185,6 +185,22 @@ class TestServerBridgeRoutes(unittest.TestCase):
             pass
         self.tmp.cleanup()
 
+    def test_only_exact_archival_discrepancy_is_advisory(self):
+        legacy = "BCTa3cf1fe94acd83ea39b247665ccb8fcee080cb44"
+        for addresses, units, expected in (([legacy], -98_996_800_000, True),
+                                           ([legacy], -98_996_800_001, False),
+                                           ([legacy, self.alice.address], -98_996_800_000, False),
+                                           ([self.alice.address], -98_996_800_000, False)):
+            with self.subTest(addresses=addresses, units=units), \
+                    patch.dict(server._health_solvency_cache, key=None), \
+                    patch.object(self.bc, "check_solvency_quick", return_value=(False, addresses)), \
+                    patch.dict(self.bc._confirmed_units_map, {legacy: units}):
+                for _ in range(2):
+                    data = self.client.get("/api/v1/health").get_json()["data"]
+                    self.assertFalse(data["solvency_ok"])
+                    self.assertEqual(data["status"], "degraded")
+                    self.assertEqual(data["historical_solvency_only"], expected)
+
     def test_balance_api_exposes_exact_ledger_units_and_nonce(self):
         for address in (self.alice.address, Wallet().address):
             with self.subTest(address=address):
@@ -322,6 +338,12 @@ class TestSafeBlockFailClosed(unittest.TestCase):
                     ("Order has no stored owner signature (legacy or tampered order); manual review required.", bid),
                 )
 
+            held, count = bm.history_page(alice.address, status="HELD", limit=1)
+            self.assertEqual(count, 1)
+            self.assertTrue(held[0]["can_resume"])
+            self.assertNotIn("order_signature", held[0])
+            self.assertEqual(bm.history_page(alice.address, page=2, limit=1, status="HELD")[0], [])
+            self.assertEqual(bm.history_page(alice.address, direction="EVM_TO_L1")[1], 0)
             payload, sig, pub = _signed_order(alice, evm=evm, amount=25.0, chain="base")
             res = bm.resume_held_order(bid, payload, sig, pub, l1_confirmed=True)
             self.assertTrue(res["success"], res)

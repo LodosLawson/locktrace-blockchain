@@ -266,15 +266,19 @@
     const res = await V2.apiGet('/api/v1/health', { force: true, ttl: 0, timeout: 6000 });
     const h = res?.data || res;
     if (global.navigator?.onLine === false || base !== V2.getApiBase() ||
-        h?.status !== 'healthy' || h.chain_valid !== true || h.solvency_ok !== true) {
+        h?.chain_valid !== true ||
+          !((h.status === 'healthy' && h.solvency_ok === true) ||
+            (h.status === 'degraded' && h.network === 'mainnet' && h.solvency_ok === false &&
+             h.historical_solvency_only === true))) {
       throw new Error(message);
     }
     return base;
   };
 
   V2.apiPost = async function apiPost(path, payload) {
-    await V2.requireLiveChain();
-    const url = V2.getApiBase() + path;
+    const base = await V2.requireLiveChain();
+    if (base !== V2.getApiBase()) throw new Error('RPC changed. Review again.');
+    const url = base + path;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 45000);
     try {
@@ -448,6 +452,43 @@
     } finally {
       ptBytes.fill(0);
     }
+  };
+
+  V2.protectionLabel = wallet => !wallet ? 'No wallet connected' :
+    wallet.vaultEncrypted && wallet.vaultBundle ? 'PIN vault' :
+    _isV4Envelope(wallet.deviceEncryptedEnvelope) ? 'Device encryption (AES-GCM)' : 'Recovery required';
+
+  V2.changeProtection = async (wallet, currentPin, newPin) => {
+    if (!wallet || wallet !== V2.state.wallet) throw new Error('Wallet changed.');
+    const secret = wallet.vaultEncrypted ? await V2.decryptSecretsWithPin(wallet.vaultBundle, currentPin)
+      : await V2.unlockDeviceEnvelopeV4(wallet.deviceEncryptedEnvelope);
+    const key = _extractPrivFromSecrets(secret);
+    if (!key || V2.normalizeAddr(V2.deriveWalletFromPrivateKey(key).address) !== wallet.address)
+      throw new Error('Key verification failed.');
+    const data = {private_key:key, mnemonic:_extractMnemonicFromSecrets(secret)};
+    const next = {...wallet, vaultEncrypted:Boolean(newPin), vaultBundle:null, deviceEncryptedEnvelope:''};
+    let verify;
+    if (newPin) {
+      if (newPin.length < 8) throw new Error('Use at least eight characters.');
+      const salt = global.crypto.getRandomValues(new Uint8Array(16));
+      const iv = global.crypto.getRandomValues(new Uint8Array(12));
+      const aes = await V2.deriveAesKeyFromPin(newPin, salt);
+      const bytes = new TextEncoder().encode(JSON.stringify(data));
+      try {
+        const cipher = await global.crypto.subtle.encrypt({name:'AES-GCM',iv}, aes, bytes);
+        next.vaultBundle = {v:2, iterations:PIN_VAULT_KDF_ITERATIONS,
+          saltHex:_bytesToHex(salt), ivHex:_bytesToHex(iv), cipherHex:_bytesToHex(new Uint8Array(cipher))};
+      } finally { bytes.fill(0); }
+      verify = await V2.decryptSecretsWithPin(next.vaultBundle, newPin);
+    } else {
+      if (!wallet.vaultEncrypted) throw new Error('Choose a new PIN.');
+      next.deviceEncryptedEnvelope = await V2.encryptDeviceEnvelopeV4(data);
+      verify = await V2.unlockDeviceEnvelopeV4(next.deviceEncryptedEnvelope);
+    }
+    if (wallet !== V2.state.wallet || _extractPrivFromSecrets(verify) !== key || _extractMnemonicFromSecrets(verify) !== data.mnemonic)
+      throw new Error('Local encryption verification failed.');
+    await V2.saveWallet(next);
+    _sessionSecrets.delete(wallet.address);
   };
 
   V2.lockSessionVault = function lockSessionVault() {
@@ -763,6 +804,7 @@
     if (!w || !w.address) throw new Error('Connect a wallet first.');
     const normAddr = V2.normalizeAddr(w.address);
     if (global.navigator?.onLine === false) throw new Error('Offline. Read-only mode.');
+    const signingBase = V2.getApiBase();
     const privRaw = await V2.resolvePrivateKey(w);
     if (!privRaw || privRaw.length !== 64) {
       throw new Error('Signing cancelled — wallet key is still locked.');
@@ -788,6 +830,7 @@
     }
 
     await V2.requireLiveChain();
+    if (signingBase !== V2.getApiBase()) throw new Error('RPC changed. Review again.');
     if (V2.state.wallet?.address !== normAddr) throw new Error('Wallet changed. Review before signing.');
     const timestamp = Math.floor(Date.now() / 1000);
     const signedStr = requireNonce
@@ -863,6 +906,13 @@
     });
 
     V2.state.wallets = Array.from(map.values());
+    for (const entry of V2.state.wallets) {
+      if (entry.vaultEncrypted) {
+        entry.deviceEncryptedEnvelope = '';
+        _sessionSecrets.delete(entry.address);
+        _pendingLegacyEnvelopes.delete(entry.address);
+      }
+    }
     let savedActive = proActiveAddr;
     try { savedActive = V2.normalizeAddr(localStorage.getItem(V2_ACTIVE_KEY) || proActiveAddr); }
     catch (_err) { V2.toast?.('Wallet storage is unavailable.', true); }
@@ -949,6 +999,8 @@
   V2.removeWallet = function removeWallet(address) {
     const norm = V2.normalizeAddr(address);
     try {
+      localStorage.removeItem('v2.recipients.' + norm);
+      localStorage.removeItem('v2.alerts.' + norm);
       const prefix = 'v2.history.' + norm + ':';
       Object.keys(localStorage).filter(k => k.startsWith(prefix)).forEach(k => localStorage.removeItem(k));
     } catch (_) { /* Storage may be disabled. */ }
@@ -977,11 +1029,13 @@
     const verified = Boolean(online && global.isSecureContext && health.frontend_verified === true && health.uiv2_verified === true && !health.frontend_dev_mode &&
       health.chain_valid === true && health.solvency_ok === true && health.status === 'healthy');
 
-    if (mobVer) mobVer.textContent = verLabel;
-    if (deskVer) deskVer.textContent = verLabel;
+    const degraded = online && health.status === 'degraded';
+    if (mobVer) mobVer.textContent = degraded ? 'Degraded' : verLabel;
+    if (deskVer) deskVer.textContent = degraded ? 'Degraded' : verLabel;
     if (pill) {
       pill.className = 'v2-net-pill ' + (online ? 'online' : 'offline');
-      pill.textContent = online ? ('Mainnet · #' + (h != null ? V2.fmtNum(h, 0) : '—')) : 'Connecting…';
+      pill.classList.toggle('degraded', degraded);
+      pill.textContent = degraded ? 'Mainnet · Degraded' : online ? ('Mainnet · #' + (h != null ? V2.fmtNum(h, 0) : '—')) : 'Connecting…';
     }
     [mobDot, deskDot].forEach((dot) => {
       if (!dot) return;

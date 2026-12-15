@@ -585,7 +585,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-Z742RMLaWqA1kjzNZ/K6yYb7u6FQ9FTvdmgFzZny73k=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-DpIrCgUAJ1IOVMJ4pDlqX3NWtNp93qluaParDUs44tw=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -1195,8 +1195,15 @@ def api_health():
     with _health_solvency_lock:
         if _health_solvency_cache["key"] == tip_key and (now_h - _health_solvency_cache["ts"]) < 5.0:
             sol_ok = _health_solvency_cache["ok"]
+            historical_only = _health_solvency_cache.get("historical_only", False)
         else:
-            sol_ok, _sol_neg = blockchain.check_solvency_quick()
+            # Only the exact documented pre-V4 ledger discrepancy is advisory.
+            with blockchain.lock:
+                sol_ok, _sol_neg = blockchain.check_solvency_quick()
+                legacy = "BCTa3cf1fe94acd83ea39b247665ccb8fcee080cb44"
+                historical_only = (not sol_ok and _sol_neg == [legacy] and
+                                   blockchain._confirmed_units_map.get(legacy) == -98_996_800_000)
+            _health_solvency_cache["historical_only"] = historical_only
             _health_solvency_cache["key"] = tip_key
             _health_solvency_cache["ts"] = now_h
             _health_solvency_cache["ok"] = sol_ok
@@ -1217,6 +1224,7 @@ def api_health():
         "uiv2_verified": release_status(ROOT_DIR, Config.PROTOCOL_VERSION, RELEASE_AUTHORITY_PUBKEY),
         "chain_valid": chain_ok,
         "solvency_ok": sol_ok,
+        "historical_solvency_only": historical_only,
     })
 
 
@@ -5370,13 +5378,19 @@ def api_bridge_get_history(address: str):
     if not check_rate_limit("bridge_history", limit=60, window_seconds=60):
         return api_response(False, message="Bridge history query rate limit exceeded.", status=429)
     clean_addr = (address or "").strip()
-    history = bridge_manager.get_history_by_address(clean_addr)
+    if not clean_addr:
+        return api_response(False, message="Address required.", status=400)
+    page = safe_int(request.args.get("page", 1), default=1, min_val=1, max_val=100000)
+    limit = safe_int(request.args.get("limit", 20), default=20, min_val=1, max_val=100)
+    history, total = bridge_manager.history_page(clean_addr, page, limit,
+                                                  request.args.get("status", ""), request.args.get("direction", ""))
     safe_history = []
     for item in history:
         d = dict(item)
         d.pop("error_message", None)
         safe_history.append(d)
-    return api_response(True, data={"orders": safe_history, "total": len(safe_history)})
+    return api_response(True, data={"orders": safe_history, "total": total, "page": page,
+                                   "total_pages": max(1, (total + limit - 1) // limit)})
 
 
 @app.route("/api/v1/bridge/base-transactions", methods=["GET"])
@@ -5390,10 +5404,8 @@ def api_bridge_base_transactions():
     limit = safe_int(request.args.get("limit", 50), default=50, min_val=1, max_val=200)
     filter_addr = str(request.args.get("address", "")).strip().lower()
 
-    if filter_addr:
-        raw_txs = bridge_manager.get_history_by_address(filter_addr, limit=limit)
-    else:
-        raw_txs = bridge_manager.get_all_transactions(limit=limit)
+    page = safe_int(request.args.get("page", 1), default=1, min_val=1, max_val=100000)
+    raw_txs, total = bridge_manager.history_page(filter_addr, page, limit)
 
     contract_addr = getattr(bridge_manager, "wbct_contract", "0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28")
     formatted_txs = []
@@ -5428,7 +5440,7 @@ def api_bridge_base_transactions():
 
     return api_response(True, data={
         "transactions": formatted_txs,
-        "total": len(formatted_txs),
+        "total": total, "page": page, "total_pages": max(1, (total + limit - 1) // limit),
         "contract_address": contract_addr,
         "chain_id": 8453,
         "chain_name": "Base Mainnet",

@@ -212,6 +212,21 @@
     document.getElementById('v2-modal-close')?.focus({ preventScroll: true });
   };
 
+  V2.review = (title, fields, action = 'Confirm & Sign') => new Promise(resolve => {
+    V2.openModal(title, '<div class="v2-stack">' + fields.map(([label, value]) =>
+      '<div class="v2-list-item wrap"><span class="v2-page-sub">' + V2.esc(label) +
+      '</span><strong style="overflow-wrap:anywhere">' + V2.esc(String(value)) + '</strong></div>').join('') +
+      '<div class="v2-grid-2"><button type="button" class="v2-btn v2-btn-secondary" id="review-cancel">Cancel</button>' +
+      '<button type="button" class="v2-btn v2-btn-primary" id="review-sign">' + V2.esc(action) + '</button></div></div>');
+    _pendingResolver = resolve;
+    document.getElementById('review-cancel').addEventListener('click', V2.closeModal);
+    document.getElementById('review-sign').addEventListener('click', () => {
+      _pendingResolver = null;
+      V2.closeModal();
+      resolve(true);
+    });
+  });
+
   V2.closeModal = function closeModal() {
     if (document.activeElement && typeof document.activeElement.blur === 'function') {
       try { document.activeElement.blur(); } catch (_e) {}
@@ -359,6 +374,74 @@
   };
 
   /* ── Receive Modal (QR Code + Optional Request Amount) ── */
+  V2.openAlerts = async function openAlerts() {
+    const w = V2.state.wallet;
+    if (!w) return V2.toast('Connect a wallet first.',true);
+    V2.openModal('Notifications', `<div class="v2-stack" id="alerts">
+      <div class="v2-row wrap">
+        <select class="v2-input" aria-label="Category"><option>All</option><option>Wallet</option><option>Space</option><option>Rooms</option><option>BNS</option><option>Bridge</option></select>
+        <button class="v2-btn v2-btn-secondary xs" data-read>Mark all read</button>
+        <button class="v2-btn v2-btn-ghost xs" data-clear>Clear list</button>
+      </div>
+      <small role="status">Loading recent activity…</small><section class="v2-stack"></section></div>`);
+    const host = document.getElementById('alerts');
+    const key = 'v2.alerts.' + w.address;
+    let flags = {};
+    try { flags = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (_) {}
+    const rows = [];
+    const select = host.querySelector('select');
+    const status = host.querySelector('small');
+    const list = host.querySelector('section');
+    const activity = async (path, field, project) => {
+      const res = await V2.apiGet('/api/v1/' + path,{ttl:10000});
+      for (const item of V2.unwrapList(res, field)) {
+        const row = project(item);
+        if (row.id) rows.push({...row, id:row.group + '.' + row.id, time:Number(item.timestamp || item.updated_at || item.created_at || 0)});
+      }
+    };
+    const results = await Promise.allSettled([
+      activity('rooms/notifications/' + w.address,'notifications', n => ({group:'Rooms',id:n.id || [n.room_id,n.topic_id,n.timestamp].join('.'),
+        text:n.message || n.body || n.title || n.type, go:() => V2.navigate('rooms',{roomId:n.room_id,topicId:n.topic_id})})),
+      activity('transactions/' + w.address + '?limit=60','transactions', t => {
+        const a = V2.activity(t,w.address);
+        const hash = t.tx_hash || t.hash;
+        return {group:/space|follow|like|comment/.test(t.tx_type) ? 'Space' : 'Wallet',id:hash && hash + '.' + t.status,
+          text:a.label + ' · ' + (Number.isFinite(a.value) ? V2.fmtBct(a.value) : '—') + ' · ' + t.status, go:() => V2.openTxModal(hash)};
+      }),
+      activity('bns/my-offers/' + w.address,'received_offers', o => ({group:'BNS',id:o.offer_id && o.offer_id + '.' + o.status,
+        text:o.name + ' · ' + o.status, go:() => V2.navigate('bns',{mine:true})})),
+      activity('bridge/history/' + w.address,'orders', o => ({group:'Bridge',id:o.bridge_id + '.' + o.status,
+        text:o.direction + ' · ' + o.status, go:() => V2.navigate('bridge')}))
+    ]);
+    if (!host.isConnected || w !== V2.state.wallet) return;
+    rows.sort((a,b) => b.time - a.time);
+    const paint = () => {
+      list.replaceChildren();
+      const shown = rows.filter(r => flags[r.id] !== 'hidden' && (select.value === 'All' || r.group === select.value));
+      status.textContent = shown.filter(r => !flags[r.id]).length + ' unread' +
+        (results.some(r => r.status === 'rejected') ? ' · Some sources unavailable' : '');
+      if (!shown.length) list.textContent = 'No recent alerts.';
+      for (const item of shown) {
+        const row = document.createElement('div');
+        row.className = 'v2-row between';
+        row.innerHTML = '<button type="button" class="v2-list-item clickable" style="flex:1;text-align:left;overflow-wrap:anywhere"></button>' +
+          '<button type="button" class="v2-icon-btn" aria-label="Dismiss">×</button>';
+        row.firstChild.textContent = (flags[item.id] ? '' : '● ') + item.group + ' · ' + item.text + (item.time ? ' · ' + V2.timeAgo(item.time) : '');
+        row.firstChild.addEventListener('click', () => { flags[item.id] = 'read'; save(); V2.closeModal(); item.go(); });
+        row.lastChild.addEventListener('click', () => { flags[item.id] = 'hidden'; save(); });
+        list.append(row);
+      }
+    };
+    const save = () => {
+      try { localStorage.setItem(key,JSON.stringify(Object.fromEntries(Object.entries(flags).slice(-400)))); } catch (_) {}
+      paint();
+    };
+    select.addEventListener('change',paint);
+    host.querySelector('[data-read]').addEventListener('click', () => { rows.forEach(r => flags[r.id] ||= 'read'); save(); });
+    host.querySelector('[data-clear]').addEventListener('click', () => { rows.forEach(r => flags[r.id] = 'hidden'); save(); });
+    paint();
+  };
+
   V2.openReceiveModal = function openReceiveModal() {
     const w = V2.state.wallet;
     if (!w) { V2.navigate('create-wallet'); return; }
@@ -403,6 +486,23 @@
     `);
 
     const amtInp = document.getElementById('v2-recv-req-amt');
+    const radar = document.createElement('small');
+    radar.setAttribute('role','status');
+    amtInp.after(radar);
+    const opened = Date.now() / 1000;
+    const watch = async () => {
+      if (!radar.isConnected || w !== V2.state.wallet) return;
+      try {
+        const res = await V2.apiGet('/api/v1/transactions/' + w.address + '?limit=30', {force:true,ttl:0});
+        const tx = V2.unwrapList(res,'transactions').find(t => t.timestamp >= opened && t.tx_type === 'transfer' &&
+          V2.normalizeAddr(t.receiver || t.recipient) === w.address && (!Number(amtInp.value) || V2.activity(t,w.address).value === Number(amtInp.value)));
+        radar.textContent = tx ? (tx.status === 'confirmed' ? 'Incoming transfer confirmed · ' : 'Awaiting confirmation · ') +
+          V2.fmtBct(V2.activity(tx,w.address).value) + ' · ' + V2.shortAddr(tx.sender) : 'Watching for new incoming transfers…';
+        if (tx?.status === 'confirmed') { void V2.refreshBalance(true); return; }
+      } catch (_) { radar.textContent = 'Payment status unavailable.'; }
+      if (radar.isConnected) setTimeout(watch, 12000);
+    };
+    void watch();
     const qrImg = document.getElementById('v2-recv-qr-img');
     if (amtInp && qrImg) {
       amtInp.addEventListener('input', () => {
@@ -414,10 +514,13 @@
     const shareBtn = document.getElementById('v2-recv-share-btn');
     if (shareBtn) {
       shareBtn.addEventListener('click', async () => {
+        const amount = Number(amtInp.value);
+        const text = Number.isFinite(amount) && amount > 0 ? 'locktrace:' + w.address + '?amount=' + amount : w.address;
         if (navigator.share) {
-          try { await navigator.share({ title: 'My LockTrace (BCT) Address', text: w.address }); return; } catch (_e) {}
+          try { await navigator.share({ title: 'LockTrace payment request', text }); return; }
+          catch (err) { if (err.name === 'AbortError') return; }
         }
-        V2.copyText(w.address, 'Address copied');
+        V2.copyText(text, 'Payment request copied');
       });
     }
   };
@@ -748,6 +851,7 @@
           <label class="v2-label" for="v2-global-offer-amt">Offer Amount (BCT · Min 0.10)</label>
           <input class="v2-input lg mono" id="v2-global-offer-amt" type="number" step="any" min="0.1" placeholder="10.0" required>
         </div>
+        <label>Offer validity<select class="v2-input" id="offer-ttl"><option value="86400">24 hours</option><option value="604800" selected>7 days</option><option value="2592000">30 days</option></select></label>
         <button type="submit" class="v2-btn v2-btn-primary block" id="v2-global-offer-submit">
           <span class="material-symbols-outlined">gavel</span>
           <span>Sign &amp; Submit Offer</span>
@@ -769,8 +873,9 @@
         const btn = document.getElementById('v2-global-offer-submit');
         btn.disabled = true;
         try {
-          const auth = await V2.signAction(`BNS_OFFER:${full}:${w.address}:${rounded}`, true);
-          const r = await V2.apiPost('/api/v1/bns/offer', { name: full, bidder: w.address, amount: rounded, ...auth });
+          const ttl_seconds = Number(document.getElementById("offer-ttl").value);
+        const auth = await V2.signAction(`BNS_OFFER:${full}:${w.address}:${rounded}:${ttl_seconds}`, true);
+          const r = await V2.apiPost('/api/v1/bns/offer', { name: full, bidder: w.address, amount: rounded, ttl_seconds, ...auth });
           if (r.success === false) throw new Error(r.message || 'Offer failed');
           V2.toast('Escrowed offer submitted for ' + full + '!');
           V2.closeModal();
@@ -803,11 +908,48 @@
   V2.state.navHistory = V2.state.navHistory || [];
   let _currentOpts = {};
 
+  const navChoices = {home:['Home','home'],profile:['Profile','person'],bns:['BNS','badge'],bridge:['Bridge','swap_horiz'],
+    nodes:['Nodes','hub'],explorer:['Explorer','search'],settings:['Settings','settings']};
+  let idleTimer, lockMinutes = 0;
+  V2.resetIdleTimer = () => {
+    clearTimeout(idleTimer);
+    if (lockMinutes > 0) idleTimer = setTimeout(() => {
+      if (V2.state.wallet && V2.isVaultUnlockedInMemory(V2.state.wallet.address)) V2.lockSessionVault();
+    }, lockMinutes * 60000);
+  };
+  V2.applyNav = (change = {}) => {
+    let prefs = {};
+    try { prefs = JSON.parse(localStorage.getItem('v2.nav') || '{}'); } catch (_) {}
+    prefs = {...prefs,...change};
+    lockMinutes = Number(prefs.lock || 0);
+    const id = Object.hasOwn(navChoices,prefs.shortcut) ? prefs.shortcut : 'home';
+    const button = document.querySelector('.v2-bottom-btn:last-child');
+    if (button) {
+      const [label,icon] = navChoices[id];
+      button.dataset.nav = id;
+      button.lastElementChild.textContent = label;
+      button.querySelector('.material-symbols-outlined').textContent = icon;
+      button.setAttribute('aria-label',label);
+      button.classList.toggle('active', V2.state.page === id);
+    }
+    document.body.classList.toggle('v2-hide-mobile-back',!!prefs.noBack);
+    document.querySelectorAll('.v2-bottom-btn').forEach(b => {
+      if (!b.hasAttribute('aria-label')) b.setAttribute('aria-label',b.lastElementChild.textContent);
+      b.lastElementChild.hidden = !!prefs.icons;
+    });
+    if (Object.keys(change).length) {
+      try { localStorage.setItem('v2.nav',JSON.stringify(prefs)); } catch (_) { V2.toast('Unable to save navigation.',true); }
+    }
+    _syncBackButtons();
+    return {...prefs,shortcut:id};
+  };
+  V2.navChoices = navChoices;
+
   function _syncBackButtons() {
     const hasBack = V2.state.navHistory.length > 0;
     const mBack = document.getElementById('v2-mobile-back-btn');
     const dWrap = document.getElementById('v2-desktop-back-wrap');
-    if (mBack) mBack.hidden = !hasBack;
+    if (mBack) mBack.hidden = !hasBack || document.body.classList.contains('v2-hide-mobile-back');
     if (dWrap) dWrap.hidden = !hasBack;
   }
 
@@ -1133,6 +1275,33 @@
 
     V2.loadWallets();
     V2.syncWalletChrome();
+    V2.applyNav();
+    for (const action of ['pointerdown','keydown']) document.addEventListener(action, V2.resetIdleTimer,{passive:true});
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && lockMinutes === -1) V2.lockSessionVault();
+    });
+    V2.resetIdleTimer();
+    const shortcut = document.querySelector('.v2-bottom-btn:last-child');
+    let hold;
+    shortcut?.addEventListener('pointerdown', () => {
+      hold = setTimeout(() => {
+        suppressClick = true;
+        V2.openModal('Choose shortcut', Object.entries(navChoices).map(([id,[label]]) =>
+          '<button class="v2-list-item clickable" data-shortcut="' + id + '">' + label + '</button>').join(''));
+        modalBody().querySelectorAll('[data-shortcut]').forEach(btn => btn.addEventListener('click', () => {
+          V2.applyNav({shortcut:btn.dataset.shortcut});
+          V2.closeModal();
+        }));
+      },650);
+    });
+    let suppressClick = false;
+    for (const event of ['pointerup','pointercancel','pointerleave']) shortcut?.addEventListener(event,() => {
+      clearTimeout(hold);
+      setTimeout(() => { suppressClick = false; },400);
+    });
+    shortcut?.addEventListener('click', ev => {
+      if (suppressClick) { ev.stopPropagation(); ev.preventDefault(); suppressClick = false; }
+    });
     V2.startNetworkHeartbeat();
 
     const sidebarWalletBtn = document.getElementById('v2-sidebar-wallet-btn');
@@ -1152,24 +1321,7 @@
         if (V2.isGuestSharedLocked()) { V2.openPwaGateModal('Install the LockTrace App (PWA) to receive real-time alerts.'); return; }
         const w = V2.state.wallet;
         if (!w) { V2.toast('Connect a wallet to view alerts.', true); return; }
-        V2.openModal('Alerts', V2.skeletonRows(3));
-        try {
-          const res = await V2.apiGet('/api/v1/rooms/notifications/' + encodeURIComponent(w.address), { force: true, ttl: 0 });
-          const items = V2.unwrapList(res, 'notifications');
-          modalBody().innerHTML = !items.length
-            ? `<div class="v2-empty"><span class="material-symbols-outlined">notifications_none</span><div class="v2-empty-title">No new alerts</div></div>`
-            : `<div class="v2-stack">${items.map((n) => `
-                <div class="v2-list-item">
-                  <div style="min-width:0;">
-                    <div style="font-weight:600;font-size:13.5px;">${V2.esc(n.title || n.type || 'Alert')}</div>
-                    <div style="font-size:12.5px;color:var(--v2-text-secondary);">${V2.esc(n.message || n.body || '')}</div>
-                  </div>
-                  <span style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(n.timestamp || n.created_at))}</span>
-                </div>
-              `).join('')}</div>`;
-        } catch (_e) {
-          modalBody().innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load alerts.</div></div>`;
-        }
+        await V2.openAlerts();
       });
     }
 

@@ -25,6 +25,107 @@
     });
   }
 
+    function heldOrderTerms(order, address) {
+      if (!address || order?.status !== 'HELD' || order.can_resume !== true || order.tx_hash_evm || order.direction !== 'L1_TO_EVM' ||
+          order.bct_address !== address || !order.bridge_id || !order.tx_hash_l1 ||
+          (order.chain || 'base') !== 'base' || !/^0x[0-9a-f]{40}$/i.test(order.evm_address) ||
+          !(Number(order.amount_bct) > 0) || !Number.isFinite(Number(order.amount_bct)) ||
+          /mismatch|mint cap/i.test(order.error_message || '')) return null;
+      const amount = Number(order.amount_bct).toFixed(8);
+      const destination = order.evm_address.toLowerCase();
+      return {
+        label: amount + ' BCT → ' + destination + '\nL1 transaction: ' + order.tx_hash_l1,
+        canonical: 'BRIDGE_ORDER:L1_TO_EVM:' + address + ':' + destination + ':' + amount + ':base'
+      };
+    }
+
+  V2.recordView = function recordView(record, depth = 0) {
+    if (record == null) return '—';
+    if (typeof record !== 'object') return V2.esc(String(record));
+    if (depth > 4) return '';
+    const entries = Object.entries(record);
+    if (!entries.length) return '<small>No records</small>';
+    return entries.map(([key, value]) => {
+      const label = V2.esc(key.replaceAll('_', ' '));
+      if (value && typeof value === 'object') return '<details class="v2-details"><summary>' + label +
+        (Array.isArray(value) ? ' (' + value.length + ')' : '') + '</summary>' + recordView(value, depth + 1) + '</details>';
+      const text = /(?:timestamp|created_at|expires_at|registered_at)$/.test(key) && Number(value) > 0
+        ? new Date(Number(value) * 1000).toLocaleString() : String(value ?? '—');
+      const attr = /^BCT[0-9a-f]{40}$/i.test(text) ? 'data-open-profile' : key === 'tx_hash' ? 'data-open-tx' : '';
+      const content = attr ? '<button class="v2-btn v2-btn-secondary xs" style="white-space:normal;overflow-wrap:anywhere" ' +
+        attr + '="' + V2.esc(text) + '">' + V2.esc(text) + '</button>' : V2.esc(text);
+      return '<div class="v2-list-item wrap"><span class="v2-page-sub" style="text-transform:capitalize">' +
+        label + '</span><strong style="overflow-wrap:anywhere;min-width:0">' + content + '</strong></div>';
+    }).join('');
+  };
+
+  V2.trend = (points, title) => {
+    const data = points.filter(p => Number.isFinite(p.price));
+    if (data.length < 2) return '';
+    const low = Math.min(0,...data.map(p => p.price));
+    const high = Math.max(0,...data.map(p => p.price));
+    const range = high - low || 1;
+    const values = data.map((p,i) => (i * 300 / (data.length - 1)).toFixed(2) + ',' + (80 - (p.price - low) * 76 / range).toFixed(2));
+    return `<details class="v2-details" open><summary>${V2.esc(title)} · BCT</summary>
+      <svg viewBox="0 0 300 84" width="100%" role="img" aria-label="${V2.esc(title)}">
+        <path d="M0 ${80 + low * 76 / range} h300" stroke="currentColor" opacity=".3"/>
+        <polyline points="${values.join(' ')}" fill="none" stroke="var(--v2-primary)" stroke-width="2"/>
+      </svg><div class="v2-row between"><small>Low ${V2.esc(V2.fmtBct(Math.min(...data.map(p=>p.price))))}</small>
+      <small>High ${V2.esc(V2.fmtBct(Math.max(...data.map(p=>p.price))))}</small></div>
+      <details><summary>Values</summary>${data.map(p => '<div>' + V2.esc(p.label || new Date(p.timestamp*1000).toLocaleDateString()) + ' · ' + V2.esc(V2.fmtBct(p.price)) + '</div>').join('')}</details></details>`;
+  };
+
+  V2.marketChart = host => {
+    if (!host) return;
+    const pool = '0xf38d2770459e2c4b5fa14af657c8726f1e96242af36d75ba4db1e57a911a9139';
+    const sources = [['DEX Screener','https://dexscreener.com/base/' + pool + '?embed=1&theme=dark'],
+      ['GeckoTerminal','https://www.geckoterminal.com/base/pools/' + pool + '?embed=1&info=0&swaps=0']];
+    host.innerHTML = '<details class="v2-details"><summary>wBCT market · Base</summary><small>Select an external chart provider to load market data.</small><div class="v2-row wrap"></div><section></section></details>';
+    for (const [label,url] of sources) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'v2-btn v2-btn-secondary xs';
+      button.textContent = label;
+      button.addEventListener('click', () => {
+        const frame = document.createElement('iframe');
+        frame.title = label;
+        frame.referrerPolicy = 'no-referrer';
+        frame.sandbox = 'allow-scripts allow-same-origin';
+        frame.src = url;
+        frame.width = '100%';
+        frame.height = '340';
+        const link = document.createElement('a');
+        link.href = url.split('?')[0]; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        link.textContent = 'Open on ' + label;
+        host.querySelector('section').replaceChildren(frame,link);
+      });
+      host.querySelector('.v2-row').append(button);
+    }
+  };
+
+  V2.inspect = async (title, path) => {
+    try {
+      const res = await V2.apiGet(path, {force:true, ttl:0});
+      const data = res.data || res;
+      const trend = data.timeline_points || data.history;
+      V2.openModal(title, (Array.isArray(trend) ? V2.trend(trend,'Recent prices') : '') + V2.recordView(data));
+    } catch (error) { V2.toast(error.message, true); }
+  };
+
+  function pager(host, page, total, load) {
+    host.replaceChildren();
+    if (!(total > 1)) return;
+    for (const [label, target] of [['Previous', page - 1], [page + ' / ' + total, 0], ['Next', page + 1]]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'v2-btn v2-btn-secondary sm';
+      btn.textContent = label;
+      btn.disabled = target < 1 || target > total;
+      btn.addEventListener('click', () => load(target));
+      host.append(btn);
+    }
+  }
+
   function verifyBridgePayloadAddresses(payload) {
     if (!payload || typeof payload !== 'object') {
       return { ok: true, mismatches: [] };
@@ -50,7 +151,7 @@
   }
 
   /* ── 7. BNS (.bct DOMAINS) ── */
-  P.bns = async function renderBns(container) {
+  P.bns = async function renderBns(container, opts = {}) {
     container.className = 'v2-container';
     container.innerHTML = `
       <div class="v2-page-head">
@@ -191,7 +292,7 @@
             const auth = await V2.signAction(`BNS_TRANSFER:${full}:${w.address}:${toAddr}`, true);
             const r = await V2.apiPost('/api/v1/bns/transfer', { name: full, from_address: w.address, to_address: toAddr, ...auth });
             if (r.success === false) throw new Error(r.message || 'Transfer failed');
-            V2.toast(full + ' transferred!');
+            V2.toast('Transfer requested. Awaiting recipient approval.');
             V2.closeModal();
             loadMine();
           } catch (err) { V2.toast(err.message || 'Transfer failed', true); }
@@ -269,13 +370,30 @@
       }
     });
 
-    const loadMarket = async () => {
+    const tools = document.createElement('div');
+    tools.className = 'v2-row wrap';
+    tools.innerHTML = '<button type="button" class="v2-btn v2-btn-secondary sm">BNS analytics</button><button type="button" class="v2-btn v2-btn-secondary sm">Name history</button>';
+    container.querySelector('#v2-bns-search-form').after(tools);
+    tools.firstChild.addEventListener('click', () => V2.inspect('Market activity', '/api/v1/bns/analytics'));
+    tools.lastChild.addEventListener('click', () => {
+      const q = container.querySelector('#v2-bns-query').value.trim();
+      if (q) V2.inspect(q, '/api/v1/bns/history/' + encodeURIComponent(q));
+      else V2.toast('Enter a name first.', true);
+    });
+    const marketPages = document.createElement('div');
+    marketPages.className = 'v2-row between';
+    marketListEl.after(marketPages);
+    let marketRequest = 0;
+    const loadMarket = async (page = 1) => {
+      const request = ++marketRequest;
       marketListEl.innerHTML = V2.skeletonRows(4);
       try {
         const q = marketFilter === 'sale' ? '?for_sale=true&limit=50' : '?limit=50';
-        const res = await V2.apiGet('/api/v1/bns/names' + q);
+        const res = await V2.apiGet('/api/v1/bns/names' + q + '&page=' + page, {force:true,ttl:0});
+        if (request !== marketRequest) return;
+        pager(marketPages, page, res.data.total_pages, loadMarket);
         const names = V2.unwrapList(res, 'names');
-        countEl.textContent = names.length + ' handles';
+        countEl.textContent = res.data.total + ' handles';
         if (!names.length) {
           marketListEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">storefront</span><div class="v2-empty-title">${marketFilter === 'sale' ? 'No active listings' : 'No registered handles'}</div><div class="v2-empty-desc">${marketFilter === 'sale' ? 'Switch to All Registered to bid on any existing .bct handle.' : ''}</div></div>`;
           return;
@@ -316,12 +434,14 @@
       offersBox.innerHTML = V2.skeletonRows(2);
 
       const [allRes, offRes] = await Promise.all([
-        V2.apiGet('/api/v1/bns/names?limit=100').catch(() => null),
+        V2.apiGet('/api/v1/profile/' + encodeURIComponent(w.address), {force:true, ttl:0}).catch(() => null),
         V2.apiGet('/api/v1/bns/my-offers/' + encodeURIComponent(w.address), { force: true, ttl: 0 }).catch(() => null)
       ]);
 
-      const myNames = V2.unwrapList(allRes, 'names').filter((n) => String(n.owner || '').toLowerCase() === w.address.toLowerCase());
-      namesBox.innerHTML = !myNames.length
+      if (V2.state.wallet !== w) return;
+      const owned = allRes?.data?.owned_handles;
+      const myNames = Array.isArray(owned) ? owned.map(n => ({...n, for_sale:Number(n.sale_price) > 0})) : [];
+      namesBox.innerHTML = !Array.isArray(owned) ? 'Handles unavailable. Please retry.' : !myNames.length
         ? `<div class="v2-empty"><span class="material-symbols-outlined">badge</span><div class="v2-empty-title">No .bct handles owned yet</div></div>`
         : myNames.map((n) => {
             const full = (n.name || '').endsWith('.bct') ? n.name : (n.name + '.bct');
@@ -345,11 +465,13 @@
       const outgoing = Array.isArray(offData.sent_offers || offData.outgoing) ? (offData.sent_offers || offData.outgoing) : [];
       const combined = [...incoming.map((o) => ({ ...o, _dir: 'in' })), ...outgoing.map((o) => ({ ...o, _dir: 'out' }))];
 
-      offersBox.innerHTML = !combined.length
+      offersBox.innerHTML = !offRes ? 'Offers unavailable. Please retry.' : !combined.length
         ? `<div class="v2-empty"><span class="material-symbols-outlined">gavel</span><div class="v2-empty-title">No active offers</div></div>`
         : combined.map((o) => {
+            const expiry = Number(o.expires_at || 0) * 1000;
+            const elapsed = expiry > 0 && expiry <= Date.now();
             const stUpper = String(o.status || 'active').toUpperCase();
-            const isActive = stUpper === 'ACTIVE' || stUpper === 'OPEN';
+            const isActive = !elapsed && (stUpper === 'ACTIVE' || stUpper === 'OPEN');
             const oName = String(o.name || '');
             const oId = String(o.offer_id || o.id || '');
             const oAmt = Number(o.amount ?? o.amount_bct ?? 0);
@@ -359,6 +481,8 @@
                 <div style="min-width:0;flex:1;">
                   <div class="mono v2-truncate" style="font-weight:600;">${V2.esc(oName)} · <span style="color:var(--v2-primary);">${V2.esc(V2.fmtBct(oAmt))}</span></div>
                   <div style="font-size:11.5px;color:var(--v2-text-muted);">${o._dir === 'in' ? 'Incoming Offer' : 'Your Bid'} · ${V2.esc(stUpper)}</div>
+                  <small style="overflow-wrap:anywhere">${V2.esc(oBidder)} · ${expiry ? V2.esc(new Date(expiry).toLocaleString()) : 'No expiry'}</small>
+                  ${elapsed && ['ACTIVE','OPEN','EXPIRED'].includes(stUpper) ? `<button type="button" class="v2-btn v2-btn-secondary xs" data-expire="${V2.esc(oId)}" data-name="${V2.esc(oName)}">Reclaim expired escrow</button>` : ''}
                 </div>
                 <div class="v2-row" style="gap:6px;flex-shrink:0;">
                   ${o._dir === 'in' && isActive ? `
@@ -386,6 +510,7 @@
       });
     });
 
+    if (opts.mine) container.querySelector('[data-bns-tab="mine"]').click();
     container.querySelectorAll('[data-bns-mfilter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         marketFilter = btn.getAttribute('data-bns-mfilter');
@@ -437,6 +562,21 @@
         return;
       }
 
+      const expired = ev.target.closest('[data-expire]');
+      if (expired) {
+        const {name, expire: offer_id} = expired.dataset;
+        const actor = V2.state.wallet?.address;
+        expired.disabled = true;
+        try {
+          const auth = await V2.signAction(`BNS_EXPIRE_OFFER:${name}:${actor}:${offer_id}`, true);
+          await V2.apiPost('/api/v1/bns/offer/expire', {actor, offer_id, name, ...auth});
+          V2.toast('Expiry request submitted.');
+          await loadMine();
+          await V2.refreshBalance(true);
+        } catch (e) { V2.toast(e.message, true); }
+        finally { expired.disabled = false; }
+        return;
+      }
       const accBtn = ev.target.closest('[data-offer-accept]');
       if (accBtn) {
         const oid = accBtn.getAttribute('data-offer-accept');
@@ -477,7 +617,7 @@
   };
 
   /* ── 8. EXPLORER ── */
-  P.explorer = async function renderExplorer(container) {
+  P.explorer = async function renderExplorer(container, opts = {}) {
     container.className = 'v2-container';
     container.innerHTML = `
       <div class="v2-page-head">
@@ -548,19 +688,30 @@
 
     const listEl = container.querySelector('#v2-ex-list');
     const titleEl = container.querySelector('#v2-ex-list-title');
+    const pages = document.createElement('div');
+    pages.className = 'v2-row between';
+    listEl.after(pages);
+    let listRequest = 0;
+    let searchRequest = 0;
     const searchRes = container.querySelector('#v2-ex-search-result');
 
     container.querySelector('#v2-ex-search-form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const q = container.querySelector('#v2-ex-query').value.trim();
       if (!q) return;
+      const request = ++searchRequest;
       searchRes.innerHTML = V2.skeletonRows(1);
       try {
         const res = await V2.apiGet('/api/v1/explorer/search?q=' + encodeURIComponent(q));
+        if (request !== searchRequest) return;
+        const data = res.data || res;
         searchRes.innerHTML = `
           <div class="v2-card v2-stack">
             <div class="v2-row between"><span class="v2-card-title">Search Result</span><span class="v2-chip ok">${V2.esc(res.type || res.data?.type || 'Match')}</span></div>
-            <pre class="v2-code">${V2.esc(JSON.stringify(res.data || res, null, 2))}</pre>
+            ${V2.recordView(data.result || data)}
+            ${['matched_accounts','matched_transactions','matched_blocks'].map(k => data[k]?.length ?
+              '<details class="v2-details"><summary>' + V2.esc(k.replaceAll('_',' ')) + ' (' + data[k].length + ')</summary>' + V2.recordView(data[k]) + '</details>' : '').join('')}
+            <details><summary>View raw JSON</summary><pre class="v2-code">${V2.esc(JSON.stringify(data, null, 2))}</pre></details>
           </div>
         `;
       } catch (err) {
@@ -568,11 +719,15 @@
       }
     });
 
-    const loadBlocks = async () => {
+    const loadBlocks = async (page = 1) => {
+      const request = ++listRequest;
+      pages.replaceChildren();
       titleEl.textContent = 'Latest Blocks';
       listEl.innerHTML = V2.skeletonRows(5);
       try {
-        const res = await V2.apiGet('/api/v1/blocks/latest?limit=15');
+        const res = await V2.apiGet('/api/v1/blocks/latest?limit=15&page=' + page);
+        if (request !== listRequest) return;
+        pager(pages, page, res.data.total_pages, loadBlocks);
         const blocks = V2.unwrapList(res, 'blocks');
         listEl.innerHTML = !blocks.length
           ? `<div class="v2-empty"><div class="v2-empty-title">No blocks</div></div>`
@@ -591,11 +746,15 @@
       } catch (_e) { listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load blocks.</div></div>`; }
     };
 
-    const loadTxs = async () => {
+    const loadTxs = async (page = 1) => {
+      const request = ++listRequest;
+      pages.replaceChildren();
       titleEl.textContent = 'Latest Transactions';
       listEl.innerHTML = V2.skeletonRows(5);
       try {
-        const res = await V2.apiGet('/api/v1/transactions/latest?limit=20');
+        const res = await V2.apiGet('/api/v1/transactions/latest?limit=20&page=' + page);
+        if (request !== listRequest) return;
+        pager(pages, page, res.data.total_pages, loadTxs);
         const txs = V2.unwrapList(res, 'transactions');
         listEl.innerHTML = !txs.length
           ? `<div class="v2-empty"><div class="v2-empty-title">No transactions</div></div>`
@@ -615,18 +774,22 @@
       } catch (_e) { listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load transactions.</div></div>`; }
     };
 
-    const loadHolders = async () => {
+    const loadHolders = async (page = 1) => {
+      const request = ++listRequest;
+      pages.replaceChildren();
       titleEl.textContent = 'Top Holders';
       listEl.innerHTML = V2.skeletonRows(5);
       try {
-        const res = await V2.apiGet('/api/v1/explorer/holders?limit=20');
+        const res = await V2.apiGet('/api/v1/explorer/holders?limit=20&page=' + page);
+        if (request !== listRequest) return;
+        pager(pages, page, res.data.total_pages, loadHolders);
         const holders = V2.unwrapList(res, 'holders');
         listEl.innerHTML = !holders.length
           ? `<div class="v2-empty"><div class="v2-empty-title">No data</div></div>`
           : holders.slice(0, 20).map((h, idx) => `
               <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(h.address)}" style="width:100%;text-align:left;">
                 <div class="v2-row">
-                  <span class="v2-chip mono">#${idx + 1}</span>
+                  <span class="v2-chip mono">#${(page - 1) * 20 + idx + 1}</span>
                   <span class="mono" style="font-size:12.5px;font-weight:600;">${V2.esc(h.primary_bns || V2.shortAddr(h.address, 10, 8))}</span>
                 </div>
                 <span class="mono" style="font-weight:600;color:var(--v2-primary);">${V2.esc(V2.fmtBct(h.balance || 0))}</span>
@@ -657,15 +820,19 @@
       } catch (_e) { document.getElementById('v2-modal-body').innerHTML = '<div class="v2-empty">Unable to load block details.</div>'; }
     });
 
-    const loadBaseL2 = async () => {
+    const loadBaseL2 = async (page = 1) => {
+      const request = ++listRequest;
+      pages.replaceChildren();
       titleEl.textContent = 'Base Mainnet wBCT Transactions';
       listEl.innerHTML = V2.skeletonRows(4);
       try {
-        const res = await V2.apiGet('/api/v1/bridge/base-transactions?limit=20');
+        const res = await V2.apiGet('/api/v1/bridge/base-transactions?limit=20&page=' + page);
+        if (request !== listRequest) return;
+        pager(pages, page, res.data.total_pages, loadBaseL2);
         const txs = V2.unwrapList(res, 'transactions');
         listEl.innerHTML = !txs.length
           ? `<div class="v2-empty"><div class="v2-empty-title">No Base L2 transactions available</div></div>`
-          : txs.slice(0, 20).map((t) => {
+          : txs.map((t) => {
               const dir = String(t.direction || 'L1_TO_EVM').toUpperCase();
               const isToL1 = dir.startsWith('EVM');
               const fromAddr = isToL1
@@ -723,6 +890,10 @@
       });
     });
 
+    if (opts.query) {
+      container.querySelector('#v2-ex-query').value = opts.query;
+      container.querySelector('#v2-ex-search-form').requestSubmit();
+    }
     await loadBlocks();
   };
 
@@ -793,6 +964,64 @@
       </details>
     `;
 
+    const tools = document.createElement('section');
+    tools.className = 'v2-card v2-stack';
+    tools.innerHTML = '<strong>Node operator</strong><div class="v2-row wrap">' +
+      '<button class="v2-btn v2-btn-secondary sm" id="local-node">Check local node</button>' +
+      (w ? '<button class="v2-btn v2-btn-secondary sm" id="node-telemetry">Validator activity</button><button class="v2-btn v2-btn-secondary sm" id="node-role"></button>' : '') +
+      '</div><div role="status" id="local-result"></div>';
+    container.append(tools);
+    const localStatus = tools.querySelector('#local-result');
+    const checkLocal = async () => {
+      localStatus.textContent = 'Checking local RPC…';
+      for (const port of [5000,5050]) {
+        try {
+          const start = performance.now();
+          const response = await fetch('http://127.0.0.1:' + port + '/p2p/status',{cache:'no-store',signal:AbortSignal.timeout(2000)});
+          if (!response.ok) continue;
+          const state = await response.json();
+          localStatus.innerHTML = V2.recordView({port, latency_ms:Math.round(performance.now()-start),
+            height:state.height ?? state.chain_length, peers:state.peer_count, miner:state.miner_address});
+          return state;
+        } catch (_) { /* Try the other configured port. */ }
+      }
+      localStatus.textContent = 'No reachable local node. Browser permissions may restrict loopback access.';
+    };
+    tools.querySelector('#local-node').addEventListener('click',checkLocal);
+    if (w) {
+      tools.querySelector('#node-telemetry').addEventListener('click', () => V2.inspect('Validator activity','/api/v1/validator/telemetry/' + encodeURIComponent(w.address)));
+      const key = 'locktrace_node_wallet_' + w.address.toLowerCase();
+      const role = tools.querySelector('#node-role');
+      const update = () => { role.textContent = localStorage.getItem(key) === 'true' ? 'Remove local node label' : 'Link local node wallet'; };
+      role.addEventListener('click', async () => {
+        if (localStorage.getItem(key) === 'true') localStorage.removeItem(key);
+        else {
+          const local = await checkLocal();
+          if (!local?.miner_address || V2.normalizeAddr(local.miner_address) !== w.address || V2.state.wallet !== w)
+            return V2.toast('Local miner address does not match.',true);
+          localStorage.setItem(key,'true');
+        }
+        update();
+      });
+      update();
+    }
+
+    const readStake = async () => {
+      const result = await V2.apiGet('/api/v1/validator/stake/' + encodeURIComponent(w.address), {force:true,ttl:0});
+      if (w !== V2.state.wallet) throw new Error('Wallet changed.');
+      return result.data;
+    };
+    const reviewStake = async (amt, withdraw) => {
+      const d = await readStake();
+      const remaining = Number((d.staked_amount + (withdraw ? -amt : amt)).toFixed(8));
+      if (!Number.isFinite(amt) || amt <= 0 || remaining < 0 || remaining > d.max_stake ||
+          (!withdraw && (amt > d.wallet_balance || remaining < d.min_observer_stake))) throw new Error('Check stake limits and available balance.');
+      if (withdraw && d.unlock_at * 1000 > Date.now()) throw new Error('Stake is still locked.');
+      const confirmed = await V2.review(withdraw ? 'Unstake' : 'Stake', [['Wallet',w.address],['Amount',V2.fmtBct(amt)],
+        ['New stake',V2.fmtBct(remaining)],['Validator threshold',V2.fmtBct(d.min_validator_stake)],
+        ['Lock period (hours)',d.lockup_seconds / 3600]]);
+      return confirmed && w === V2.state.wallet;
+    };
     const refreshMyStake = async () => {
       if (!w) return;
       try {
@@ -811,12 +1040,27 @@
     };
 
     if (w) {
+      for (const type of ['stake','unstake']) {
+        const input = container.querySelector('#v2-' + type + '-amt');
+        const max = document.createElement('button');
+        max.type = 'button';
+        max.className = 'v2-btn v2-btn-ghost xs';
+        max.textContent = 'Max';
+        max.addEventListener('click',async () => {
+          try {
+            const d = await readStake();
+            input.value = type === 'stake' ? Math.max(0, Math.min(d.wallet_balance,d.max_stake-d.staked_amount)).toFixed(8) : d.staked_amount;
+          } catch (e) { V2.toast(e.message,true); }
+        });
+        input.after(max);
+      }
       container.querySelector('#v2-stake-form').addEventListener('submit', async (ev) => {
         ev.preventDefault();
         const amt = Number(container.querySelector('#v2-stake-amt').value);
         const btn = container.querySelector('#v2-stake-btn');
         btn.disabled = true;
         try {
+          if (!await reviewStake(amt, false)) return;
           const auth = await V2.signAction(`VALIDATOR_STAKE:${w.address}:${amt}`, true);
           const r = await V2.apiPost('/api/v1/validator/stake', { sender: w.address, amount: amt, ...auth });
           if (r.success === false) throw new Error(r.message || 'Stake failed');
@@ -833,6 +1077,7 @@
         const btn = container.querySelector('#v2-unstake-btn');
         btn.disabled = true;
         try {
+          if (!await reviewStake(amt, true)) return;
           const auth = await V2.signAction(`VALIDATOR_UNSTAKE:${w.address}:${amt}`, true);
           const r = await V2.apiPost('/api/v1/validator/unstake', { sender: w.address, amount: amt, ...auth });
           if (r.success === false) throw new Error(r.message || 'Unstake failed');
@@ -854,7 +1099,7 @@
     container.querySelector('#v2-nodes-count').textContent = nodes.length + ' nodes';
     container.querySelector('#v2-nodes-list').innerHTML = !nodes.length
       ? `<div class="v2-empty"><span class="material-symbols-outlined">dns</span><div class="v2-empty-title">No active nodes</div></div>`
-      : nodes.slice(0, 15).map((n) => `
+      : nodes.map((n) => `
           <div class="v2-list-item">
             <div>
               <div style="font-weight:600;font-size:13px;">${V2.esc(n.name || n.node_id || V2.shortAddr(n.wallet_address || n.address))}</div>
@@ -868,7 +1113,7 @@
     container.querySelector('#v2-stakes-count').textContent = stakes.length + ' stakers';
     container.querySelector('#v2-stakes-list').innerHTML = !stakes.length
       ? `<div class="v2-empty"><span class="material-symbols-outlined">verified_user</span><div class="v2-empty-title">No active stakers</div></div>`
-      : stakes.slice(0, 15).map((s) => `
+      : stakes.map((s) => `
           <div class="v2-list-item">
             <div>
               <div class="mono" style="font-weight:600;font-size:13px;">${V2.esc(V2.shortAddr(s.address || s.wallet_address))}</div>
@@ -1071,6 +1316,158 @@
       `;
     } catch (_e) { stChip.textContent = 'Unavailable'; cfgEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load bridge config.</div></div>`; }
 
+    async function checkBridge() {
+      await V2.requireLiveChain();
+      const {data} = await V2.apiGet('/api/v1/bridge/config', {force:true,ttl:0});
+      if (bridgeSecurityBlocked || data?.operational !== true || data.enabled === false ||
+          data.bridge_vault_address !== CANONICAL_BRIDGE_VAULT ||
+          data.wbct_contract_address?.toLowerCase() !== CANONICAL_WBCT_CONTRACT.toLowerCase() ||
+          !verifyBridgePayloadAddresses(data).ok) throw new Error('Bridge configuration unavailable or changed.');
+    }
+    const walletPanel = document.createElement('section');
+    walletPanel.className = 'v2-card v2-stack';
+    walletPanel.innerHTML = `
+      <div class="v2-row between wrap"><strong>Base wallet</strong>
+        <button type="button" class="v2-btn v2-btn-secondary xs" id="evm-refresh">Refresh wallets</button>
+      </div>
+      <div class="v2-row wrap" id="providers"></div>
+      <small id="evm-info" role="status" style="overflow-wrap:anywhere">Connect a browser wallet to view ETH and wBCT.</small>
+      <div class="v2-row wrap" id="evm-actions" hidden>
+        <button type="button" class="v2-btn v2-btn-secondary xs" id="evm-use">Use address</button>
+        <button type="button" class="v2-btn v2-btn-secondary xs" id="evm-watch">Add wBCT</button>
+        <button type="button" class="v2-btn v2-btn-ghost xs" id="evm-clear">Disconnect locally</button>
+      </div>`;
+    submitBtn.closest('form').before(walletPanel);
+    const info = walletPanel.querySelector('#evm-info');
+    const actions = walletPanel.querySelector('#evm-actions');
+    const providers = walletPanel.querySelector('#providers');
+    const claimForm = container.querySelector('#v2-br-form-evm');
+    const burn = document.createElement('button');
+    burn.type = 'button';
+    burn.className = 'v2-btn v2-btn-secondary';
+    burn.textContent = 'New burn on Base';
+    burn.disabled = true;
+    container.querySelector('#v2-br-claim-btn').before(burn);
+    let provider, account;
+    const disconnect = () => {
+      provider?.removeListener?.('chainChanged', disconnect);
+      provider?.removeListener?.('accountsChanged', disconnect);
+      provider = account = null;
+      info.textContent = 'Wallet disconnected. Reconnect to check balances.';
+      actions.hidden = burn.disabled = true;
+    };
+    const abi = global.ethers?.Interface && new global.ethers.Interface(['function balanceOf(address) view returns (uint256)',
+      'function burnToBridge(uint256 amount,string locktraceRecipient)']);
+    const readBase = async (wallet, address) => {
+      const chain = await wallet.request({method:'eth_chainId'});
+      if (Number(chain) !== 8453) throw new Error('Switch to Base Mainnet.');
+      const [active] = await wallet.request({method:'eth_accounts'});
+      if (!address || active !== address) throw new Error('Account changed. Reconnect.');
+      const data = abi.encodeFunctionData('balanceOf',[address]);
+      const [balance, gas] = await Promise.all([
+        wallet.request({method:'eth_call',params:[{to:CANONICAL_WBCT_CONTRACT,data},'latest']}),
+        wallet.request({method:'eth_getBalance',params:[address,'latest']})
+      ]);
+      return {amount:BigInt(balance), gas:BigInt(gas)};
+    };
+    const discover = () => {
+      providers.replaceChildren();
+      const seen = new Set();
+      const add = (wallet, label) => {
+        if (!wallet?.request || seen.has(wallet)) return;
+        seen.add(wallet);
+        const b = document.createElement('button');
+        b.className = 'v2-btn v2-btn-primary sm';
+        b.type = 'button';
+        b.textContent = 'Connect ' + label;
+        b.addEventListener('click', async () => {
+          disconnect();
+          b.disabled = true;
+          try {
+            const [addr] = await wallet.request({method:'eth_requestAccounts'});
+            if (Number(await wallet.request({method:'eth_chainId'})) !== 8453)
+              await wallet.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x2105'}]});
+            const state = await readBase(wallet, addr);
+            disconnect();
+            provider = wallet;
+            account = addr;
+            wallet.on?.('chainChanged', disconnect);
+            wallet.on?.('accountsChanged', disconnect);
+            info.textContent = addr + ' · Base · ' + global.ethers.formatEther(state.amount) + ' wBCT · ' +
+              global.ethers.formatEther(state.gas) + ' ETH';
+            actions.hidden = false;
+            burn.disabled = bridgeSecurityBlocked || submitBtn.disabled;
+          } catch (e) { info.textContent = e.message; }
+          finally { b.disabled = false; }
+        });
+        providers.append(b);
+      };
+      const announce = ev => add(ev.detail?.provider, ev.detail?.info?.name || 'wallet');
+      global.addEventListener('eip6963:announceProvider', announce);
+      global.dispatchEvent(new Event('eip6963:requestProvider'));
+      global.removeEventListener('eip6963:announceProvider', announce);
+      if (!seen.size) add(global.ethereum, 'Web3 wallet');
+      if (!seen.size) providers.textContent = 'Open this page in your wallet browser or use the manual forms below.';
+    };
+    walletPanel.querySelector('#evm-refresh').addEventListener('click', discover);
+    walletPanel.querySelector('#evm-clear').addEventListener('click', disconnect);
+    walletPanel.querySelector('#evm-use').addEventListener('click', () => {
+      if (account) container.querySelector('#v2-br-evm').value = account;
+    });
+    walletPanel.querySelector('#evm-watch').addEventListener('click', async () => {
+      try {
+        await readBase(provider,account);
+        await provider.request({method:'wallet_watchAsset',params:{type:'ERC20',
+          options:{address:CANONICAL_WBCT_CONTRACT, symbol:'wBCT',decimals:18}}});
+      } catch (e) { V2.toast(e.message,true); }
+    });
+    if (global.MutationObserver) {
+      const detached = new MutationObserver(() => {
+        if (!walletPanel.isConnected) { disconnect(); detached.disconnect(); }
+      });
+      detached.observe(container, {childList:true});
+    }
+    if (abi) discover();
+    burn.addEventListener('click', async () => {
+      const wallet = provider, addr = account;
+      const hash = claimForm.querySelector('#v2-br-burn-tx');
+      const to = V2.normalizeAddr(claimForm.querySelector('#v2-br-bct-dest').value);
+      const input = claimForm.querySelector('#v2-br-burn-amount');
+      if (hash.value.trim()) return V2.toast('An existing burn must be claimed, not repeated.',true);
+      if (!/^BCT[0-9a-f]{40}$/i.test(to) || !input.checkValidity() || Number(input.value) < 15 || Number(input.value) > 50)
+        return V2.toast('New burns require 15–50 wBCT and a valid destination.',true);
+      burn.disabled = true;
+      let submitted = false;
+      try {
+        const amount = global.ethers.parseUnits(input.value, 18);
+        if (!await V2.review('Burn on Base', [['From',addr],['Contract',CANONICAL_WBCT_CONTRACT],
+          ['Destination',to],['Irreversible burn',input.value + ' wBCT'],['Gas','Paid in ETH']], 'Review in wallet')) return;
+        await checkBridge();
+        const state = await readBase(wallet,addr);
+        if (state.amount < amount || !state.gas) throw new Error('Insufficient wBCT or ETH for gas.');
+        if (provider !== wallet || account !== addr || !burn.isConnected || hash.value.trim() ||
+            amount !== global.ethers.parseUnits(input.value,18) || V2.normalizeAddr(claimForm.querySelector('#v2-br-bct-dest').value) !== to)
+          throw new Error('Request changed. Review again.');
+        const data = abi.encodeFunctionData('burnToBridge',[amount,to]);
+        submitted = true;
+        const id = await wallet.request({method:'eth_sendTransaction',params:[{from:addr,to:CANONICAL_WBCT_CONTRACT,data,chainId:'0x2105'}]});
+        if (!/^0x[0-9a-f]{64}$/i.test(id)) throw new Error('Check wallet activity before retrying.');
+        hash.value = id;
+        info.textContent = 'Burn submitted. Save this hash: ' + id;
+        for (let i=0; i<24 && burn.isConnected && provider === wallet; i++) {
+          const receipt = await wallet.request({method:'eth_getTransactionReceipt',params:[id]});
+          if (receipt) {
+            info.textContent = Number(receipt.status) === 1 ? 'Burn mined. Use Claim after confirmations.' : 'Burn reverted. Check Base activity.';
+            break;
+          }
+          await new Promise(resolve => setTimeout(resolve,5000));
+        }
+      } catch (error) {
+        if (error.code === 4001) submitted = false;
+        V2.toast(error.message + (submitted ? ' Check wallet activity before retrying.' : ''),true);
+      } finally { burn.disabled = submitted || !provider || bridgeSecurityBlocked; }
+    });
+
     function showLockConfirmation(bid, amt, evm) {
       if (bridgeSecurityBlocked) return V2.toast(bridgeSecurityReason, true);
       const vault = CANONICAL_BRIDGE_VAULT;
@@ -1084,10 +1481,56 @@
             <div class="mono" style="font-size:11px;word-break:break-all;">${V2.esc(vault)}</div>
             <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(vault)}">Copy Vault</button>
           </div>
+          <button type="button" class="v2-btn v2-btn-secondary" id="lock-now">Send a new lock from this wallet</button>
+          <small role="status" id="lock-progress"></small>
           <input class="v2-input mono" id="v2-br-l1-tx" type="text" pattern="[0-9a-fA-F]{64}" placeholder="64-char L1 Tx Hash" required>
           <button type="submit" class="v2-btn v2-btn-primary sm">Verify Lock &amp; Mint wBCT</button>
         </form>
       `;
+      const lock = actBox.querySelector('#lock-now');
+      const hashInput = actBox.querySelector('#v2-br-l1-tx');
+      const progress = actBox.querySelector('#lock-progress');
+      const lockKey = 'v2.lock.' + w.address + '.' + bid;
+      try {
+        const saved = localStorage.getItem(lockKey);
+        if (saved) {
+          lock.disabled = true;
+          if (/^[0-9a-f]{64}$/i.test(saved)) hashInput.value = saved;
+          progress.textContent = 'Previous submission detected. Check history and confirm the existing hash.';
+        }
+      } catch (_) { lock.disabled = true; }
+      lock.addEventListener('click', async () => {
+        if (hashInput.value.trim()) return V2.toast('Confirm your existing lock instead.',true);
+        lock.disabled = true;
+        let attempted = false;
+        try {
+          if (!await V2.review('New L1 lock', [['Wallet',w.address], ['Base recipient',evm], ['Vault',vault],
+            ['Amount',V2.fmtBct(amt)],['Warning','Send only once. Never repeat an existing lock.']])) return;
+          await checkBridge();
+          const order = (await V2.apiGet('/api/v1/bridge/status/' + encodeURIComponent(bid), {force:true,ttl:0})).data;
+          if (order?.bridge_id !== bid || order.status !== 'PENDING' || order.tx_hash_l1 || order.bct_address !== w.address ||
+              order.direction !== 'L1_TO_EVM' || order.chain !== 'base' || Number(order.amount_bct) !== amt ||
+              order.evm_address?.toLowerCase() !== evm.toLowerCase() || !verifyBridgePayloadAddresses(order).ok)
+            throw new Error('Order changed. Refresh bridge history.');
+          const balance = await V2.refreshBalance(true);
+          if (!balance || balance.balance < amt || w !== V2.state.wallet || !lock.isConnected) throw new Error('Check wallet and balance.');
+          const value = amt.toFixed(8).replace(/\.?0+$/, '');
+          const auth = await V2.signAction(`TX:mainnet:${w.address}:${vault}:${value}:${evm.toLowerCase()}`,true);
+          if (hashInput.value.trim() || localStorage.getItem(lockKey) || !lock.isConnected || w !== V2.state.wallet)
+            throw new Error('Check existing lock before continuing.');
+          localStorage.setItem(lockKey,'attempted');
+          attempted = true;
+          progress.textContent = 'Check history before any retry.';
+          const result = await V2.apiPost('/api/v1/transaction',{sender:w.address,receiver:vault,amount:amt,evm_address:evm.toLowerCase(),...auth});
+          const hash = result.data?.tx_hash || result.data?.hash;
+          if (!/^[a-f0-9]{64}$/i.test(hash)) throw new Error('Check activity for the submitted lock hash.');
+          hashInput.value = hash;
+          progress.textContent = 'Lock sent. Save this hash and verify once confirmed.';
+          localStorage.setItem(lockKey,hash);
+          if (result.data.status === 'confirmed' && hashInput.isConnected) hashInput.form.requestSubmit();
+        } catch (e) { V2.toast(e.message,true); }
+        finally { lock.disabled = attempted || Boolean(localStorage.getItem(lockKey)); }
+      });
       actBox.querySelector('#v2-br-confirm-form').addEventListener('submit', async (cev) => {
         cev.preventDefault();
         if (bridgeSecurityBlocked) {
@@ -1101,6 +1544,7 @@
           const cAuth = await V2.signAction(`BRIDGE_CONFIRM:${bid}:${txHash}`, false);
           const cr = await V2.apiPost('/api/v1/bridge/confirm', { bridge_id: bid, tx_hash: txHash, ...cAuth });
           if (cr.success === false) throw new Error(cr.message || 'Verification failed');
+          try { localStorage.removeItem(lockKey); } catch (_) {}
           V2.toast('Lock verified! Base wBCT delivery queued.');
           actBox.hidden = true;
           void loadBridgeHistory();
@@ -1126,6 +1570,9 @@
         if (!activeW || !activeW.address) {
           throw new Error('Connect a wallet first.');
         }
+        if (w !== activeW || !await V2.review('Create bridge order', [['From',w.address],['Base recipient',evm],['Amount',V2.fmtBct(amt)]])) return;
+        await checkBridge();
+        if (activeW !== V2.state.wallet) throw new Error('Wallet changed.');
         const canonical = `BRIDGE_ORDER:L1_TO_EVM:${activeW.address}:${evm.toLowerCase()}:${amt.toFixed(8)}:base`;
         const auth = await V2.signAction(canonical, true);
         const r = await V2.apiPost('/api/v1/bridge/order', {
@@ -1172,18 +1619,38 @@
       finally { btn.disabled = false; }
     });
 
+    const market = document.createElement('div');
+    walletPanel.after(market);
+    V2.marketChart(market);
     const histEl = container.querySelector('#v2-bridge-history');
     if (!w) {
       histEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">sync_alt</span><div class="v2-empty-title">Connect a wallet to view history</div></div>`;
     }
-    const loadBridgeHistory = async () => {
+    const filters = document.createElement('div');
+    filters.className = 'v2-grid-2';
+    filters.innerHTML = '<select class="v2-input" aria-label="Status"><option value="">All statuses</option></select><select class="v2-input" aria-label="Direction"><option value="">Both directions</option><option value="L1_TO_EVM">To Base</option><option value="EVM_TO_L1">To LockTrace</option></select>';
+    const historyPages = document.createElement('div');
+    historyPages.className = 'v2-row between';
+    histEl.before(filters);
+    histEl.after(historyPages);
+    let historyRequest = 0;
+    for (const status of ['PENDING','PENDING_CONFIRMATION','LOCKED','MINTING','MINTED','BURNED','HELD','COMPLETED','FAILED']) filters.firstChild.add(new Option(status, status));
+    filters.addEventListener('change', () => loadBridgeHistory());
+    const loadBridgeHistory = async (page = 1) => {
       if (!w) return;
+      const request = ++historyRequest;
       try {
-        const res = await V2.apiGet('/api/v1/bridge/history/' + encodeURIComponent(w.address), { force: true, ttl: 0 });
-        const items = V2.unwrapList(res, 'orders').length ? V2.unwrapList(res, 'orders') : V2.unwrapList(res, 'history');
+        const params = new URLSearchParams({page,limit:15,status:filters.firstChild.value,direction:filters.lastChild.value});
+        const res = await V2.apiGet('/api/v1/bridge/history/' + encodeURIComponent(w.address) + '?' + params, {force:true,ttl:0});
+        if (request !== historyRequest || w !== V2.state.wallet) return;
+        const items = V2.unwrapList(res, 'orders');
+        for (const status of new Set(items.map(o => o.status))) {
+          if (![...filters.firstChild.options].some(o => o.value === status)) filters.firstChild.add(new Option(status, status));
+        }
+        pager(historyPages, page, res.data.total_pages, loadBridgeHistory);
         histEl.innerHTML = !items.length
           ? `<div class="v2-empty"><span class="material-symbols-outlined">history</span><div class="v2-empty-title">No bridge orders yet</div></div>`
-          : items.slice(0, 15).map((o) => {
+          : items.map((o) => {
               const st = String(o.status || 'PENDING').toUpperCase();
               const dir = String(o.direction || 'BCT ↔ wBCT').toUpperCase();
               const amt = Number(o.amount_bct ?? o.amount ?? 0);
@@ -1191,7 +1658,7 @@
               const chain = String(o.chain || 'base').trim();
               const errMsg = String(o.error_message || '').trim();
               const pending = st === 'PENDING' && dir === 'L1_TO_EVM' && o.bridge_id && evm && amt > 0;
-              const canResume = st === 'HELD' && dir === 'L1_TO_EVM' && Boolean(o.tx_hash_l1) && Boolean(evm) && !/mismatch|mint cap/i.test(errMsg);
+              const canResume = Boolean(heldOrderTerms(o,w.address));
               const chipCls = st === 'COMPLETED' ? 'ok' : (st === 'HELD' || st === 'FAILED' ? 'warn' : '');
               return `
                 <div class="v2-list-item" style="flex-direction:column;align-items:stretch;gap:8px;">
@@ -1209,7 +1676,7 @@
                   ${pending ? `<button type="button" class="v2-btn v2-btn-secondary sm" data-confirm-lock="${V2.esc(o.bridge_id)}">Continue lock confirmation</button>` : ''}
                   ${st === 'HELD' ? `
                     <div style="font-size:11.5px;color:var(--v2-text-muted);line-height:1.4;">
-                      ${V2.esc(errMsg || 'Held pending owner signature verification.')}
+                      ${V2.esc(errMsg || (canResume ? 'Held pending owner signature verification.' : 'Operator review required.'))}
                     </div>
                     ${canResume ? `
                       <button type="button" class="v2-btn v2-btn-primary xs" data-bridge-resume="${V2.esc(o.bridge_id || '')}" data-br-evm="${V2.esc(evm)}" data-br-amt="${V2.esc(amt.toFixed(8))}" data-br-chain="${V2.esc(chain)}">
@@ -1254,8 +1721,15 @@
       if (!bid || !evm) return;
       btn.disabled = true;
       try {
+        const response = await V2.apiGet('/api/v1/bridge/status/' + encodeURIComponent(bid), {force:true,ttl:0});
+        const order = response.data;
+        const terms = heldOrderTerms(order, activeW.address);
         const canonical = `BRIDGE_ORDER:L1_TO_EVM:${activeW.address}:${evm}:${amtStr}:${chain}`;
-        const auth = await V2.signAction(canonical, false);
+        if (!terms || terms.canonical !== canonical || order.bridge_id !== bid || !verifyBridgePayloadAddresses(order).ok)
+          throw new Error('Order changed. Refresh bridge history.');
+        if (!await V2.review('Resume existing lock', [['Order', bid], ['No new transfer', terms.label]], 'Sign & Resume')) return;
+        if (activeW !== V2.state.wallet) throw new Error('Wallet changed.');
+        const auth = await V2.signAction(canonical, true);
         const r = await V2.apiPost('/api/v1/bridge/resume-held', { bridge_id: bid, ...auth });
         if (r.success === false) throw new Error(r.message || 'Resume failed');
         V2.toast(r.message || 'Order signed and resumed!');
@@ -1339,6 +1813,7 @@
         <div class="v2-row between">
           <span class="mono" style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(b.address, 10, 8))}</span>
           <button type="button" class="v2-btn v2-btn-ghost xs" data-copy="${V2.esc(b.address)}">Copy</button>
+          <button type="button" class="v2-btn v2-btn-secondary xs" data-bot="${V2.esc(b.address)}">Details</button>
         </div>
       </div>
     `);
@@ -1357,6 +1832,15 @@
         </div>
       `);
     }
+    box.addEventListener('click', event => {
+      const btn = event.target.closest('[data-bot]');
+      if (btn) V2.inspect('Bot wallet','/api/v1/market/bot-wallet/' + encodeURIComponent(btn.dataset.bot) + '?refresh=1');
+    });
+    const checkRelayer = document.createElement('button');
+    checkRelayer.className = 'v2-btn v2-btn-secondary sm';
+    checkRelayer.textContent = 'Relayer details';
+    checkRelayer.addEventListener('click',() => V2.inspect('Bridge relayer','/api/v1/bridge/relayer?refresh=1'));
+    box.before(checkRelayer);
     box.innerHTML = cards.length ? cards.join('') : `<div class="v2-empty"><div class="v2-empty-desc">Unable to load bot wallets.</div></div>`;
   };
 
@@ -1364,6 +1848,25 @@
   P['api-docs'] = async function renderApiDocs(container) {
     container.className = 'v2-container';
     const endpoints = [
+      { method: 'GET', path: '/api/v1/frontend/integrity', desc: 'Frontend SHA-256 checksum, IPFS CIDv1, and ECDSA Release Authority signature' },
+      { method: 'GET', path: '/api/v1/profile/<address_or_bns_handle>', desc: 'On-chain user portfolio, balance, BNS handles, and post history' },
+      { method: 'GET', path: '/api/v1/bns/lookup/<query>', desc: 'BNS handle lookup & reverse address resolution (.bct handle to address)' },
+      { method: 'GET', path: '/api/v1/bns/check/<name>', desc: 'Check .bct handle availability and character-tier registration pricing' },
+      { method: 'POST', path: '/api/v1/bns/register', desc: 'Register a new .bct handle with 80% Treasury pool return (Returned to Reserve) and 20% miner rewards' },
+      { method: 'POST', path: '/api/v1/space/post', desc: 'Publish a permanent, censorship-resistant thought to the blockchain (0.10 BCT fee)' },
+      { method: 'POST', path: '/api/v1/space/like', desc: 'Like a post with hybrid batching (20s window / 15 likes quota) delivering +0.002 BCT royalty to creator' },
+      { method: 'POST', path: '/api/v1/space/comment', desc: 'Comment on a post with hybrid batching (50s window / 10 comments quota) delivering +0.004 BCT royalty to author' },
+      { method: 'POST', path: '/api/v1/transaction', desc: 'Broadcast client-signed Non-Custodial SECP256k1 ECDSA transfer' },
+      { method: 'GET', path: '/api/v1/explorer/merkle-proof/<tx_hash>', desc: 'SPV Merkle cryptographic inclusion proof for light clients' },
+      { method: 'GET', path: '/p2p/peers', desc: 'Direct peer-to-peer (P2P Gossip) discovery directory' },
+      { method: 'GET', path: '/api/v1/mining/template', desc: 'Block mining template for external PoW miners' },
+      { method: 'POST', path: '/api/v1/mining/submit', desc: 'Submit solved block from external PoW miner to network' },
+      { method: 'POST', path: '/api/v1/bridge/order', desc: 'Create a bridge order before locking BCT and confirming the L1 transaction' },
+      { method: 'POST', path: '/api/v1/bridge/claim_burn', desc: 'Verify Base wBCT burn event (multi-RPC quorum) to unlock 1:1 native BCT on Layer-1' },
+      { method: 'GET', path: '/api/v1/snapshot/latest', desc: 'Deterministic State Root snapshot over sorted accounts & BNS records for warp sync' },
+      { method: 'POST', path: '/p2p/gossip/compact_block', desc: 'P2P Compact Block Relay (BIP-152 short txids, ~90% bandwidth reduction)' },
+      { method: 'POST', path: '/p2p/getblocktxn', desc: 'P2P Compact Block missing transaction request and reconstruction' },
+      { method: 'GET', path: '/api/v1/blocks?page=1&limit=5', desc: 'Paginated archival blocks directory for explorers and light clients' },
       { method: 'GET', path: '/api/v1/health', desc: 'Server health, consensus & protocol version' },
       { method: 'GET', path: '/api/v1/stats', desc: 'Live chain, supply & vault metrics' },
       { method: 'GET', path: '/api/v1/market/price', desc: 'Live BCT/USD price feed' },
@@ -1392,7 +1895,7 @@
               </div>
               <div style="font-size:12px;color:var(--v2-text-muted);margin-top:4px;">${V2.esc(ep.desc)}</div>
             </div>
-            <button type="button" class="v2-btn v2-btn-secondary xs" data-test-api="${V2.esc(ep.path)}">Test</button>
+            ${ep.method === 'GET' && !ep.path.includes('<') && !ep.path.includes('snapshot') ? `<button type="button" class="v2-btn v2-btn-secondary xs" data-test-api="${V2.esc(ep.path)}">Test</button>` : '<small>Reference</small>'}
           </div>
         `).join('')}
       </section>
@@ -1470,15 +1973,24 @@
           <div>
             <div style="font-weight:600;font-size:13.5px;">Local Key Protection</div>
             <div style="font-size:11.5px;color:var(--v2-text-muted);">
-              ${V2.state.wallet && V2.state.wallet.vaultEncrypted
-                ? 'PBKDF2-600k + AES-256-GCM PIN Vault active'
-                : 'IndexedDB AES-256-GCM (v4) device encryption active'}
+              ${V2.esc(V2.protectionLabel(V2.state.wallet))}
             </div>
           </div>
-          <span class="v2-chip ok">${V2.state.wallet && V2.isVaultUnlockedInMemory(V2.state.wallet.address) ? 'Unlocked' : 'Protected'}</span>
+          <span class="v2-chip ok">${V2.state.wallet && V2.isVaultUnlockedInMemory(V2.state.wallet.address) ? 'Unlocked' : 'No session'}</span>
         </div>
         ${V2.state.wallet ? `
-          <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-lock-vault-btn">
+          <details class="v2-details">
+          <summary>Manage UI v2 PIN</summary>
+          <form id="protection" class="v2-stack">
+            <small>Only the UI v2 copy changes. Other apps and backups keep their own protection. Save a recovery backup first.</small>
+            ${V2.state.wallet.vaultEncrypted ? '<input type="password" class="v2-input" name="current" autocomplete="current-password" placeholder="Current PIN" required>' : ''}
+            <input type="password" name="pin" class="v2-input" minlength="8" autocomplete="new-password" placeholder="New PIN or passphrase" required>
+            <input type="password" name="repeat" class="v2-input" autocomplete="new-password" placeholder="Repeat new PIN" required>
+            <button type="submit" class="v2-btn v2-btn-primary">Save PIN</button>
+            ${V2.state.wallet.vaultEncrypted ? '<button type="submit" value="disable" formnovalidate class="v2-btn v2-btn-secondary">Switch to device encryption</button>' : ''}
+          </form>
+        </details>
+        <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-lock-vault-btn">
             <span class="material-symbols-outlined">lock</span>
             <span>Lock Session Keys</span>
           </button>
@@ -1533,6 +2045,12 @@
 
       <section class="v2-card v2-stack">
         <div class="v2-card-title">Network Health &amp; Integrity</div>
+        <div class="v2-row wrap" id="alert-tools">
+          <button type="button" class="v2-btn v2-btn-secondary sm" data-alert="list">Notifications</button>
+          <button type="button" class="v2-btn v2-btn-secondary sm" data-alert="subscribe">Enable push</button>
+          <button type="button" class="v2-btn v2-btn-secondary sm" data-alert="test-push">Test push</button>
+          <button type="button" class="v2-btn v2-btn-ghost sm" data-alert="unsubscribe">Disable push</button>
+        </div>
         <div class="v2-list-item" id="v2-health-row"><span style="font-size:13px;color:var(--v2-text-secondary);">Checking server health…</span></div>
         <div class="v2-list-item" id="v2-integrity-row"><span style="font-size:13px;color:var(--v2-text-secondary);">Checking frontend integrity…</span></div>
         <div class="v2-row wrap">
@@ -1582,6 +2100,22 @@
       ` : ''}
     `;
 
+    const protectedWallet = V2.state.wallet;
+    container.querySelector('#protection')?.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const f = ev.currentTarget;
+      const fields = f.elements;
+      const disable = ev.submitter?.value === 'disable';
+      if (protectedWallet?.vaultEncrypted && !fields.current.value) return V2.toast('Enter your current PIN.',true);
+      if (!disable && fields.pin.value !== fields.repeat.value) return V2.toast('PINs do not match.', true);
+      f.querySelectorAll('button').forEach(b => b.disabled = true);
+      try {
+        await V2.changeProtection(protectedWallet, fields.current?.value, disable ? '' : fields.pin.value);
+        V2.toast('Verified and saved local protection.');
+        if (f.isConnected) V2.navigate('settings');
+      } catch (_) { V2.toast('Unable to verify or save protection. Check the PIN and device storage.',true); }
+      finally { f.reset(); f.querySelectorAll('button').forEach(b => b.disabled = false); }
+    });
     const lockBtn = container.querySelector('#v2-lock-vault-btn');
     if (lockBtn) {
       lockBtn.addEventListener('click', () => {
@@ -1616,7 +2150,141 @@
       });
     }
 
+    container.querySelector('#alert-tools').addEventListener('click', async ev => {
+      const button = ev.target.closest('[data-alert]');
+      if (!button) return;
+      const task = button.dataset.alert;
+      if (task === 'list') return V2.openAlerts();
+      const wallet = V2.state.wallet;
+      if (!wallet) return V2.toast('Connect a wallet.',true);
+      if (V2.getApiBase()) return V2.toast('Use the default node for push notifications.',true);
+      button.disabled = true;
+      try {
+        if (!global.Notification || !navigator.serviceWorker || !global.PushManager) throw new Error('Push is unavailable on this device.');
+        if (task === 'subscribe' && await Notification.requestPermission() !== 'granted') throw new Error('Notification permission required.');
+        await V2.requireLiveChain();
+        const registration = await navigator.serviceWorker.getRegistration('/uiv2/');
+        if (!registration?.active || new URL(registration.scope).pathname !== '/uiv2/') throw new Error('Install or reload UI v2 first.');
+        let subscription = await registration.pushManager.getSubscription();
+        if (!subscription && task === 'subscribe') {
+          const key = (await V2.apiGet('/api/v1/notifications/vapid-key')).data.public_key.replace(/-/g,'+').replace(/_/g,'/');
+          const bytes = Uint8Array.from(atob(key), c => c.charCodeAt(0));
+          subscription = await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
+        }
+        if (!subscription) throw new Error('No active push subscription.');
+        const address = wallet.address;
+        const hash = global.ethers.sha256(global.ethers.toUtf8Bytes(subscription.endpoint)).slice(2);
+        const command = task === 'test-push' ? 'PUSH_TEST:' + address :
+          (task === 'subscribe' ? 'LOCKTRACE_PUSH_SUB:' : 'LOCKTRACE_PUSH_UNSUB:') + address + ':' + hash;
+        if (V2.state.wallet !== wallet || V2.getApiBase()) throw new Error('Wallet or node changed.');
+        const auth = await V2.signAction(command,false);
+        if (V2.getApiBase()) throw new Error('Node changed.');
+        const payload = {wallet_address:address,...auth};
+        if (task === 'subscribe') payload.subscription = subscription.toJSON();
+        if (task === 'unsubscribe') payload.endpoint = subscription.endpoint;
+        await V2.apiPost('/api/v1/notifications/' + task,payload);
+        if (task === 'unsubscribe') await subscription.unsubscribe();
+        V2.toast(task === 'test-push' ? 'Test requested.' : 'Push settings updated.');
+      } catch (e) { V2.toast(e.message,true); }
+      finally { button.disabled = false; }
+    });
+    const nav = document.createElement('details');
+    nav.className = 'v2-details';
+    nav.innerHTML = `<summary>Navigation and session</summary>
+      <div class="v2-stack">
+        <label>Bottom shortcut<select class="v2-input" name="shortcut"></select></label>
+        <label><input type="checkbox" name="icons"> Icons only</label>
+        <label><input type="checkbox" name="noBack"> Hide mobile back button</label>
+        <label>Clear session keys<select name="lock" class="v2-input">
+          <option value="0">Manually</option><option value="-1">When hidden</option>
+          <option value="1">After 1 minute idle</option><option value="5">After 5 minutes idle</option>
+        </select></label>
+        <small>Session clearing removes cached keys. Device encryption can unlock again without a PIN.</small>
+        <button type="button" class="v2-btn v2-btn-secondary sm">Restore navigation</button>
+      </div>`;
+    container.querySelector('.v2-page-head').after(nav);
+    const shortcut = nav.querySelector('[name=shortcut]');
+    for (const [id,[label]] of Object.entries(V2.navChoices)) shortcut.add(new Option(label,id));
+    const setNav = prefs => {
+      shortcut.value = prefs.shortcut;
+      nav.querySelector('[name=icons]').checked = !!prefs.icons;
+      nav.querySelector('[name=noBack]').checked = !!prefs.noBack;
+      nav.querySelector('[name=lock]').value = prefs.lock || '0';
+    };
+    setNav(V2.applyNav());
+    nav.addEventListener('change', ({target}) => {
+      setNav(V2.applyNav({[target.name]:target.type === 'checkbox' ? target.checked : target.value}));
+      V2.resetIdleTimer();
+    });
+    nav.querySelector('button').addEventListener('click',() => setNav(V2.applyNav({shortcut:'home',icons:false,noBack:false})));
     const healthRow = container.querySelector('#v2-health-row');
+    const rpc = document.createElement('details');
+    rpc.className = 'v2-details';
+    rpc.innerHTML = `<summary>RPC and application storage</summary>
+      <div class="v2-stack">
+        <small>Only use a trusted MainNet origin. The node sees account queries and signed requests.</small>
+        <input type="url" aria-label="Custom RPC origin" class="v2-input" placeholder="HTTPS origin">
+        <div class="v2-row wrap">
+          <button type="button" class="v2-btn v2-btn-secondary xs" data-node="check">Compare nodes</button>
+          <button type="button" class="v2-btn v2-btn-secondary xs" data-node="apply">Use custom RPC</button>
+          <button type="button" class="v2-btn v2-btn-secondary xs" data-node="reset">Restore default</button>
+          <button type="button" class="v2-btn v2-btn-ghost xs" data-node="refresh">Refresh application files</button>
+        </div><div role="status"></div>
+      </div>`;
+    healthRow.after(rpc);
+    const originInput = rpc.querySelector('input');
+    originInput.value = V2.getApiBase();
+    const output = rpc.querySelector('[role=status]');
+    rpc.addEventListener('click', async ev => {
+      const btn = ev.target.closest('[data-node]');
+      if (!btn) return;
+      const task = btn.dataset.node;
+      btn.disabled = true;
+      try {
+        if (task === 'refresh') {
+          if (!navigator.onLine) throw new Error('Reconnect before refreshing files.');
+          const reg = await navigator.serviceWorker.getRegistration('/uiv2/');
+          if (!reg || new URL(reg.scope).pathname !== '/uiv2/') throw new Error('No UI v2 worker found.');
+          await reg.update();
+          const keys = await caches.keys();
+          for (const key of keys.filter(k => /^locktrace-uiv2-shell-v\d+$/.test(k))) {
+            const cache = await caches.open(key);
+            const requests = await cache.keys();
+            await cache.addAll(requests.map(r => new Request(r,{cache:'reload'})));
+          }
+          global.location.reload();
+          return;
+        }
+        const settingsKey = 'locktrace_rpc_settings_v1';
+        const prev = JSON.parse(localStorage.getItem(settingsKey) || '{}');
+        if (task === 'reset') {
+          localStorage.setItem(settingsKey,JSON.stringify({...prev,customEnabled:false,url:''}));
+          global.location.reload();
+          return;
+        }
+        const url = new URL(originInput.value);
+        if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash)
+          throw new Error('Enter an HTTPS origin without credentials or paths.');
+        const compare = async origin => {
+          const get = async path => {
+            const response = await fetch(origin + '/api/v1/' + path,{credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6000)});
+            if (!response.ok) throw new Error('Node unavailable.');
+            return (await response.json()).data;
+          };
+          const [h,s] = await Promise.all([get('health'),get('stats')]);
+          if (h.network !== 'mainnet' || h.chain_valid !== true || !s.latest_block_hash) throw new Error('MainNet validation unavailable.');
+          return {origin, height:s.total_blocks, tip:s.latest_block_hash,status:h.status};
+        };
+        const [official,custom] = await Promise.all([compare(location.origin),compare(url.origin)]);
+        output.innerHTML = V2.recordView({default:official,custom});
+        if (task === 'check') return;
+        if (official.tip !== custom.tip || official.height !== custom.height) throw new Error('Tips differ. Compare again before switching.');
+        if (!await V2.review('Use custom RPC', [['Origin',custom.origin],['Height',custom.height]],'Switch node')) return;
+        localStorage.setItem(settingsKey,JSON.stringify({...prev,customEnabled:true,url:url.origin}));
+        global.location.reload();
+      } catch (e) { V2.toast(e.message,true); }
+      finally { btn.disabled = false; }
+    });
     try {
       const hRes = await V2.apiGet('/api/v1/health', { force: true, ttl: 0 });
       const hd = hRes.data || hRes;
@@ -1732,22 +2400,34 @@
     `;
 
     async function computeClientDigest() {
-      const scripts = Array.from(document.querySelectorAll('script[src]')).map((s) => s.getAttribute('src') || '').sort();
-      const styles = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map((l) => l.getAttribute('href') || '').sort();
-      const payload = [
-        global.location.origin,
-        global.location.pathname,
-        ...scripts,
-        ...styles
-      ].join('|');
-      if (global.crypto && global.crypto.subtle && global.TextEncoder) {
-        const buf = await global.crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload));
-        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
-      }
-      if (global.ethers && global.ethers.sha256) {
-        return global.ethers.sha256(global.ethers.toUtf8Bytes(payload)).replace(/^0x/, '');
-      }
-      return '';
+      const expected = ['uiv2/index.html','uiv2/manifest.json','uiv2/sw.js',
+        'uiv2/css/v2-app.css','uiv2/css/v2-tokens.css',
+        'uiv2/js/api.js','uiv2/js/app.js','uiv2/js/pages-core.js','uiv2/js/pages-profile.js','uiv2/js/pages-pro.js',
+        'frontend/vendor/ethers.umd.min.js','frontend/vendor/html5-qrcode.min.js'].sort();
+      const fetchAsset = path => fetch(path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)});
+      const manifest = await (await fetchAsset('/uiv2/integrity.json')).json();
+      const {files,version,signature} = manifest;
+      if (JSON.stringify(Object.keys(files).sort()) !== JSON.stringify(expected) || !/^[0-9a-f]{128}$/i.test(signature)) return '';
+      const sha = text => global.ethers.sha256(global.ethers.toUtf8Bytes(text));
+      const sorted = Object.fromEntries(expected.map(key => [key,files[key]]));
+      const digest = sha('LOCKTRACE_UIV2_RELEASE:' + JSON.stringify({files:sorted,version}));
+      const authority = '0x045e3686d4e64119cc049dd966e57150a04db4160a335610c8740748ba618c002321a5882ed90bfd5597bc144a7c4926369aec9b89070d3d337819d6626c67a150';
+      const valid = [27,28].some(v => {
+        try {
+          return global.ethers.SigningKey.recoverPublicKey(digest, {
+            r:'0x'+signature.slice(0,64),s:'0x'+signature.slice(64),v
+          }).toLowerCase() === authority;
+        } catch (_) { return false; }
+      });
+      if (!valid) return '';
+      const assets = Array.from(document.querySelectorAll('script[src],link[rel="stylesheet"]'), el => new URL(el.src || el.href));
+      const results = await Promise.all(expected.map(async key => {
+        const path = '/' + key.replace(/^frontend\//,'');
+        const url = assets.find(a => a.origin === location.origin && a.pathname === path);
+        const response = await fetchAsset(url?.href || path);
+        return response.ok && sha((await response.text()).replace(/\r\n/g,'\n')).slice(2) === files[key];
+      }));
+      return results.every(Boolean) ? digest.slice(2) : '';
     }
 
     async function runChecks() {
@@ -1816,6 +2496,12 @@
           icon: 'verified_user',
           title: 'UI v2 signed release',
           detail: h.uiv2_verified === true ? 'Server verified the shell, scripts, styles and vendor files.' : 'UI v2 release unverified'
+        },
+        {
+          ok: Boolean(clientDigest),
+          icon: 'fingerprint',
+          title: 'Release signature and asset contents',
+          detail: clientDigest ? '12 files checked in this browser against the signed inventory.' : 'Unable to verify this release in the browser.'
         },
         {
           ok: cspClean,
@@ -1900,7 +2586,7 @@
           </div>
           <div class="v2-list-item clickable" ${clientDigest ? `data-copy="${V2.esc(clientDigest)}"` : ''} style="padding:10px 12px;">
             <div style="min-width:0;">
-              <div style="font-size:11px;color:var(--v2-text-muted);text-transform:uppercase;letter-spacing:.04em;">UI v2 resource URLs SHA-256 (paths only)</div>
+              <div style="font-size:11px;color:var(--v2-text-muted);text-transform:uppercase;letter-spacing:.04em;">Signed UI v2 inventory SHA-256</div>
               <div class="mono" style="font-size:11.5px;word-break:break-all;margin-top:2px;">${V2.esc(clientDigest || 'Unavailable')}</div>
             </div>
             <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);flex-shrink:0;">content_copy</span>

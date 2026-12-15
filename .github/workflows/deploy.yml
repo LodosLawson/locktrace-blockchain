@@ -9,6 +9,7 @@ on:
       - "templates/integrity.json"
       - "frontend/node_integrity.json"
       - "templates/node_integrity.json"
+      - "uiv2/integrity.json"
   workflow_dispatch:
 
 concurrency:

@@ -53,6 +53,20 @@
     return Number(n).toFixed(8).replace(/\.?0+$/, '') || '0';
   }
 
+  V2.activity = (tx, address) => {
+    const out = V2.normalizeAddr(tx.sender || tx.from) === V2.normalizeAddr(address);
+    const extra = tx.extra_data || {};
+    const follow = !out && (tx.is_creator_follow_reward || (tx.tx_type === 'space_follow' && extra.target === address));
+    const royalty = !out && (follow || tx.is_author_royalty || (extra.author === address && extra.author_cut != null));
+    const fee = Number(tx.fee || 0);
+    const amount = Number(tx.amount);
+    const legacy = !out && ['transfer', 'bns_buy', 'bns_accept_offer'].includes(tx.tx_type) &&
+      (tx.fee_mode ?? extra.fee_mode) !== 'sender_pays';
+    const value = royalty ? Number(tx.royalty_amount ?? (follow ? extra.creator_cut : extra.author_cut) ?? NaN)
+      : legacy ? Math.max(0, amount - fee) : amount;
+    return {out, value, royalty, fee, label: follow ? 'Follower reward' : royalty ? 'Creator royalty' : txVisualMeta(tx, out).label};
+  };
+
   function txVisualMeta(tx, isOut) {
     const t = String(tx.tx_type || tx.type || 'transfer').toLowerCase();
     if (t.includes('like')) return { icon: 'favorite', label: 'Like', color: '#f43f5e' };
@@ -355,6 +369,10 @@
             </button>
           </div>
         </div>
+        <details class="v2-card compact"><summary>Activity analytics</summary><div id="activity-summary" class="v2-stack"></div></details>
+        <div id="wallet-market"></div>
+        <input id="activity-search" class="v2-input" type="search" placeholder="Hash, address or activity type" aria-label="Filter activity">
+        <div class="v2-grid-2"><label>From (UTC)<input type="date" class="v2-input" id="activity-from"></label><label>Through (UTC)<input type="date" class="v2-input" id="activity-to"></label></div>
         <div id="v2-history-status" role="status"></div>
         <div class="v2-stack" id="v2-w-txs">${V2.skeletonRows(3)}</div>
       </section>
@@ -379,7 +397,12 @@
 
 
     let txFilter = 'all';
+    V2.marketChart(container.querySelector('#wallet-market'));
     let cachedTxs = [];
+    let visibleRows = 25;
+    const search = container.querySelector('#activity-search');
+    const startDate = container.querySelector('#activity-from');
+    const endDate = container.querySelector('#activity-to');
     let historyRequest = 0;
     let readOnlyHistory = false;
     const historyStatus = container.querySelector('#v2-history-status');
@@ -410,6 +433,10 @@
       const txEl = container.querySelector('#v2-w-txs');
       if (!txEl) return;
       const filtered = cachedTxs.filter((tx) => {
+        if (startDate.value && tx.timestamp * 1000 < startDate.valueAsNumber) return false;
+        if (endDate.value && tx.timestamp * 1000 >= endDate.valueAsNumber + 86400000) return false;
+        if (search.value && ![tx.tx_hash, tx.hash, tx.sender, tx.receiver, tx.tx_type, V2.activity(tx, w.address).label]
+            .join(' ').toLowerCase().includes(search.value.trim().toLowerCase())) return false;
         const isOut = String(tx.sender || tx.from || '').toLowerCase() === w.address.toLowerCase();
         const tType = String(tx.tx_type || tx.type || 'transfer').toLowerCase();
         if (txFilter === 'in') return !isOut;
@@ -417,30 +444,63 @@
         if (txFilter === 'space') return /space|room|avatar|like|comment|follow|post|reply|topic|upvote/.test(tType);
         return true;
       });
+      const totals = new Map();
+      const netByDay = new Map();
+      for (const tx of filtered) {
+        const a = V2.activity(tx, w.address);
+        if (!Number.isFinite(a.value) || tx.status !== 'confirmed') continue;
+        const key = a.royalty ? 'Royalties' : tx.tx_type === 'transfer' ? (a.out ? 'Transfers sent' : 'Transfers received') : '';
+        if (key && Number.isFinite(tx.timestamp)) {
+          const day = new Date(tx.timestamp * 1000).toISOString().slice(0,10);
+          const senderFee = a.out && (tx.extra_data?.fee_mode ?? tx.fee_mode) === 'sender_pays' ? a.fee : 0;
+          const movement = a.out ? -a.value - senderFee : a.value;
+          netByDay.set(day,(netByDay.get(day) || 0) + Math.round(movement * 1e8));
+        }
+        if (key) totals.set(key, (totals.get(key) || 0) + Math.round(a.value * 1e8));
+        if (a.out && (tx.extra_data?.fee_mode ?? tx.fee_mode) === 'sender_pays') totals.set('Sender fees', (totals.get('Sender fees') || 0) + Math.round(a.fee * 1e8));
+      }
+      const peak = Math.max(1, ...totals.values());
+      container.querySelector('#activity-summary').innerHTML = '<small>Confirmed transfers and rewards in the filtered records · ' + cachedTxs.length + ' records loaded</small>' +
+        [...totals].map(([key, units]) => '<label>' + key + ' · ' + V2.esc(V2.fmtBct(units / 1e8)) +
+          '<progress style="width:100%" max="' + peak + '" value="' + units + '"></progress></label>').join('');
+      const flows = Array.from(netByDay).sort(([a],[b]) => a.localeCompare(b));
+      const net = flows.reduce((sum,[,amount]) => sum + amount,0);
+      if (flows.length) container.querySelector('#activity-summary').insertAdjacentHTML('beforeend',
+        '<strong>Net transfers and royalties · ' + V2.esc(V2.fmtBct(net / 1e8)) + '</strong>' +
+        V2.trend(flows.map(([date,amount]) => ({label:date,price:amount / 1e8})), 'Daily net movement'));
       if (!filtered.length) {
         txEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">history</span><div class="v2-empty-title">No matching transactions</div></div>`;
         return;
       }
-      txEl.innerHTML = filtered.slice(0, 25).map((tx) => {
+      txEl.innerHTML = filtered.slice(0, visibleRows).map((tx) => {
         const isOut = String(tx.sender || tx.from || '').toLowerCase() === w.address.toLowerCase();
         const peer = isOut ? (tx.receiver || tx.recipient || tx.to) : (tx.sender || tx.from);
         const sign = isOut ? '-' : '+';
         const amtColor = isOut ? 'var(--v2-text)' : 'var(--v2-primary)';
         const meta = txVisualMeta(tx, isOut);
+        const activity = V2.activity(tx, w.address);
         return `
           <button type="button" class="v2-list-item clickable" ${readOnlyHistory ? 'disabled' : ''} data-open-tx="${V2.esc(tx.tx_hash || tx.hash || '')}" style="width:100%;text-align:left;">
             <div class="v2-row" style="min-width:0;flex:1;">
               <span class="v2-avatar"><span class="material-symbols-outlined" style="color:${meta.color};">${meta.icon}</span></span>
               <div style="min-width:0;flex:1;">
-                <div class="v2-truncate" style="font-weight:600;font-size:13.5px;">${V2.esc(meta.label)}</div>
+                <div class="v2-truncate" style="font-weight:600;font-size:13.5px;">${V2.esc(activity.label)}</div>
                 <div class="mono v2-truncate" style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(peer))} · ${V2.esc(V2.timeAgo(tx.timestamp))}</div>
               </div>
             </div>
-            <div class="mono" style="font-weight:600;color:${amtColor};white-space:nowrap;">${sign}${V2.esc(V2.fmtBct(tx.amount || 0))}</div>
+            <div class="mono" style="font-weight:600;color:${amtColor};white-space:nowrap;">${Number.isFinite(activity.value) ? sign + V2.esc(V2.fmtBct(activity.value)) : '—'}</div>
           </button>
         `;
       }).join('');
+      if (visibleRows < filtered.length) {
+        const more = document.createElement('button');
+        more.className = 'v2-btn v2-btn-secondary';
+        more.textContent = 'Show more activity';
+        more.addEventListener('click', () => { visibleRows += 25; paintTxs(); });
+        txEl.append(more);
+      }
     };
+    [search, startDate, endDate].forEach(el => el.addEventListener('input', () => { visibleRows = 25; paintTxs(); }));
 
     historyStatus.addEventListener('offline', () => {
       ++historyRequest;
@@ -464,7 +524,7 @@
       const burnBadge = container.querySelector('#v2-w-burn-badge');
       if (burnBadge) burnBadge.hidden = !w.is_burned;
       try {
-        const res = await V2.apiGet('/api/v1/transactions/' + encodeURIComponent(w.address), { force: true, ttl: 0 });
+        const res = await V2.apiGet('/api/v1/transactions/' + encodeURIComponent(w.address) + '?limit=500', { force: true, ttl: 0 });
         if (!current()) return;
         const rows = (res.data || res).transactions;
         if (!Array.isArray(rows)) throw new Error('Invalid history response');
@@ -473,9 +533,14 @@
         historyStatus.textContent = '';
         if (!base) {
           try {
-            const fields = ['sender', 'receiver', 'tx_type', 'amount', 'timestamp'];
-            const summary = rows.slice(0, 20).map(tx => Object.fromEntries(fields
-              .filter(k => ['string', 'number'].includes(typeof tx[k])).map(k => [k, tx[k]])));
+            const fields = ['sender', 'receiver', 'tx_type', 'amount', 'timestamp', 'fee', 'status'];
+            const summary = rows.slice(0, 20).map(tx => {
+              const a = V2.activity(tx, w.address);
+              return { ...Object.fromEntries(fields.filter(k => ['string', 'number'].includes(typeof tx[k])).map(k => [k, tx[k]])),
+                fee_mode: tx.extra_data?.fee_mode === 'sender_pays' ? 'sender_pays' : '',
+                is_author_royalty: Boolean(a.royalty), is_creator_follow_reward: Boolean(tx.is_creator_follow_reward),
+                royalty_amount: a.royalty ? a.value : null };
+            });
             localStorage.setItem(historyKey, JSON.stringify({ time: Date.now(), rows: summary }));
           } catch (_) { /* Private browsing or quota limits must not hide live history. */ }
         }
@@ -705,6 +770,17 @@
     const toInput = container.querySelector('#v2-send-to');
     const resolvedEl = container.querySelector('#v2-send-resolved');
     const amtInput = container.querySelector('#v2-send-amt');
+    let resolvedRecipient = '';
+    const recentKey = 'v2.recipients.' + w.address;
+    let recent = [];
+    try { recent = JSON.parse(localStorage.getItem(recentKey) || '[]').filter(a => /^BCT[0-9a-f]{40}$/i.test(a)); } catch (_) {}
+    if (recent.length) {
+      const list = document.createElement('datalist');
+      list.id = 'recent-recipients';
+      recent.forEach(a => list.append(new Option(a, a)));
+      toInput.after(list);
+      toInput.setAttribute('list', list.id);
+    }
     let lookupId = 0;
     let qrScanner = null;
 
@@ -729,6 +805,8 @@
         if (id !== lookupId || val !== toInput.value.trim()) throw new Error('Recipient changed. Review before signing.');
         resolvedEl.textContent = 'Resolved: ' + owner;
         resolvedEl.hidden = false;
+        resolvedRecipient = owner;
+        updateFee();
         return owner;
       }
       return val;
@@ -792,10 +870,11 @@
       const fp = container.querySelector('#v2-send-fee-preview');
       if (!fp) return;
       if (!val || val <= 0) { fp.textContent = '—'; return; }
-      const { fee, total } = V2.transferQuote(val, toInput.value);
+      const { fee, total } = V2.transferQuote(val, resolvedRecipient || toInput.value);
       fp.textContent = 'Recipient: ' + V2.fmtBct(val) + '\nFee: ' + V2.fmtBct(fee) + '\nTotal debit: ' + V2.fmtBct(total);
     };
     toInput.addEventListener('input', () => {
+      resolvedRecipient = '';
       ++lookupId;
       resolvedEl.hidden = true;
       updateFee();
@@ -816,7 +895,7 @@
       btn.addEventListener('click', () => {
         const pct = Number(btn.getAttribute('data-pct'));
         if (V2.state.balance == null) return V2.toast('Balance unavailable. Refresh before sending.', true);
-        const val = V2.transferMax(V2.state.balance * pct, toInput.value);
+        const val = V2.transferMax(V2.state.balance * pct, resolvedRecipient || toInput.value);
         amtInput.value = val ? trimAmount(val) : '';
         updateFee();
       });
@@ -834,10 +913,34 @@
       const btn = container.querySelector('#v2-send-submit');
       btn.disabled = true;
       try {
-        const target = await resolveTarget();
+        const input = toInput.value.trim();
+        const base = V2.getApiBase();
+        const target = V2.normalizeAddr(await resolveTarget());
         if (w !== V2.state.wallet || !container.isConnected || amount !== Number(amtInput.value)) throw new Error('Transfer changed. Review before signing.');
         if (!target) throw new Error('Enter a valid recipient address.');
+        const vault = target === V2.CANONICAL_BRIDGE.BRIDGE_VAULT;
+        if (!vault && !/^BCT[0-9a-f]{40}$/i.test(target)) throw new Error('Invalid recipient.');
+        if (target === w.address) throw new Error('Choose a different wallet.');
+        if (vault && (amount < 15 || amount > 50)) throw new Error('Bridge locks require 15–50 BCT.');
         const amtStr = trimAmount(amount);
+        if (Number(amtStr) !== amount) throw new Error('Use up to eight decimal places.');
+        const {fee, total, limit} = V2.transferQuote(amount, target);
+        if (amount > limit) throw new Error('Amount exceeds the transfer limit.');
+        const checkFunds = async () => {
+          const balance = await V2.refreshBalance(true);
+          if (!balance || V2.getApiBase() !== base || w !== V2.state.wallet || !btn.isConnected ||
+              input !== toInput.value.trim() || amount !== Number(amtInput.value)) throw new Error('Transfer changed. Review again.');
+          if (balance.balance < total) throw new Error('Insufficient funds including the network fee.');
+          return balance.balance;
+        };
+        const before = await checkFunds();
+        if (!await V2.review('Review transfer', [
+          ['Network', 'LockTrace MainNet'], ['From', w.address], ['Recipient', input],
+          ...(target !== input ? [['Resolved address', target]] : []),
+          ['Amount', amtStr + ' BCT'], ['Fee', V2.fmtBct(fee)], ['Total debit', V2.fmtBct(total)],
+          ['Remaining', V2.fmtBct(before - total)], ['Finality', 'Transfers cannot be reversed.']
+        ])) return;
+        if (await checkFunds() !== before || V2.normalizeAddr(await resolveTarget()) !== target) throw new Error('Wallet or recipient changed. Review again.');
         const auth = await V2.signAction(`TX:mainnet:${w.address}:${target}:${amtStr}`, true);
         const res = await V2.apiPost('/api/v1/transaction', {
           sender: w.address,
@@ -847,6 +950,10 @@
         });
         if (res.success === false) throw new Error(res.message || 'Transfer failed');
         V2.toast(res.data?.status === 'confirmed' ? 'Transfer confirmed.' : 'Transfer submitted. Check history for confirmation.');
+        resolvedRecipient = '';
+        if (!vault) {
+          try { localStorage.setItem(recentKey, JSON.stringify([target, ...recent.filter(a => a !== target)].slice(0, 8))); } catch (_) {}
+        }
         ev.target.reset();
         ++lookupId;
         updateFee();
@@ -1004,7 +1111,43 @@
   };
 
   /* ── 5. SPACE (Compact Header, Expandable Icon Pills, #Tag Composer + Right Publish) ── */
-  P.space = async function renderSpace(container) {
+  const postBody = text => String(text).split(/([#@$][\p{L}\p{N}_.-]+)/gu).map((token, i) =>
+    i % 2 ? '<button type="button" class="v2-chip" data-filter-tag="' + V2.esc(token) + '">' + V2.esc(token) + '</button>' : V2.esc(token)).join('');
+
+  async function addIdentity(host, w) {
+    if (!host || !w) return;
+    try {
+      const result = await V2.apiGet('/api/v1/bns/lookup/' + encodeURIComponent(w.address), {force:true,ttl:0});
+      const names = result.data?.owned_names;
+      if (!names?.length || w !== V2.state.wallet || !host.isConnected) return;
+      const select = document.createElement('select');
+      select.className = 'v2-input';
+      select.setAttribute('aria-label', 'Publish as');
+      select.add(new Option('Default identity', ''));
+      for (const name of names) select.add(new Option('@' + name, name));
+      host.append(select);
+      const primary = document.createElement('button');
+      primary.type = 'button';
+      primary.className = 'v2-btn v2-btn-secondary xs';
+      primary.textContent = 'Set primary';
+      primary.disabled = true;
+      select.addEventListener('change', () => { primary.disabled = !select.value; });
+      primary.addEventListener('click', async () => {
+        const name = select.value;
+        primary.disabled = true;
+        try {
+          if (!await V2.review('Set primary handle', [['Name',name],['Wallet',w.address]]) || w !== V2.state.wallet) return;
+          const auth = await V2.signAction(`BNS_SET_PRIMARY:${name}:${w.address}`, true);
+          await V2.apiPost('/api/v1/bns/set-primary', {name,owner:w.address,...auth});
+          V2.toast('Primary handle request submitted.');
+        } catch (e) { V2.toast(e.message,true); }
+        finally { primary.disabled = !select.value; }
+      });
+      host.append(primary);
+    } catch (_) { host.textContent = 'Custom identities unavailable.'; }
+  }
+
+  P.space = async function renderSpace(container, opts = {}) {
     container.className = 'v2-container narrow';
     const w = V2.state.wallet;
     let currentSort = 'for_you';
@@ -1078,6 +1221,7 @@
             </button>
             <span class="mono" id="v2-space-char" style="font-size:11.5px;color:var(--v2-text-muted);">0 / 280</span>
           </div>
+          <div class="v2-row" id="post-identity"></div>
           <textarea class="v2-composer-textarea" id="v2-space-text" maxlength="560" placeholder="Share a thought on LockTrace…"></textarea>
           <div class="v2-row wrap" id="v2-space-selected-tags" hidden></div>
           <div class="v2-row" id="v2-space-tag-drawer" hidden style="gap:6px;">
@@ -1117,7 +1261,7 @@
     }
     V2.cleanupPage = cleanupTab;
     let activeTab = 'for_you';
-    let activeTagFilter = '';
+    let activeTagFilter = opts.tag || '';
     let searchQuery = '';
 
     let fromDate = '', toDate = '';
@@ -1207,7 +1351,7 @@
               </span>
             ` : ''}
           </div>
-          <div class="v2-post-body clickable" data-open-post="${V2.esc(pid)}" style="cursor:pointer;">${V2.esc(p.content || p.text || '')}</div>
+          <div class="v2-post-body clickable" data-open-post="${V2.esc(pid)}" style="cursor:pointer;">${postBody(p.content || p.text || '')}</div>
           <div class="v2-post-actions between">
             <div class="v2-row" style="gap:6px;">
               <button type="button" class="v2-btn v2-btn-ghost xs" data-open-post="${V2.esc(pid)}" title="View Post & Comments">
@@ -1705,6 +1849,9 @@
         else if (searchQuery || fromDate || toDate) {
           searchQuery = '';
           fromDate = toDate = '';
+          if (feedOptions.firstChild.value) activeTagFilter = '';
+          feedOptions.querySelector('input').checked = false;
+          contentEl.classList.remove('compact-feed');
           searchBar.reset();
           runActiveTab();
         }
@@ -1728,6 +1875,9 @@
         searchClear.addEventListener('click', () => {
           searchQuery = '';
           fromDate = toDate = '';
+          if (feedOptions.firstChild.value) activeTagFilter = '';
+          feedOptions.querySelector('input').checked = false;
+          contentEl.classList.remove('compact-feed');
           searchBar.reset();
           searchBar.hidden = true;
           searchBtn.classList.remove('active');
@@ -1834,6 +1984,7 @@
     contentEl.addEventListener('click', async (ev) => {
       const tagBtn = ev.target.closest('[data-filter-tag]');
       if (tagBtn) {
+        ev.stopPropagation();
         activeTagFilter = tagBtn.getAttribute('data-filter-tag') || '';
         activeTab = currentSort || 'for_you';
         container.querySelectorAll('[data-sp-tab]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-sp-tab') === activeTab));
@@ -1884,6 +2035,12 @@
       }
     });
 
+    const feedOptions = document.createElement('div');
+    feedOptions.className = 'v2-row wrap';
+    feedOptions.innerHTML = '<select class="v2-input" aria-label="Feed filter" style="width:auto"><option value="">All topics</option><option value="$">Financial tags</option><option value="@">Mentions</option></select><label><input type="checkbox"> Compact feed</label>';
+    searchBar.append(feedOptions);
+    feedOptions.firstChild.addEventListener('change', e => { activeTagFilter = e.target.value; runActiveTab(); });
+    feedOptions.querySelector('input').addEventListener('change', e => contentEl.classList.toggle('compact-feed', e.target.checked));
     const composeForm = container.querySelector('#v2-space-compose');
     if (composeForm) {
       composeForm.addEventListener('submit', async (ev) => {
@@ -1894,8 +2051,9 @@
         const btn = container.querySelector('#v2-space-post-btn');
         btn.disabled = true;
         try {
-          const auth = await V2.signAction(`SPACE_POST:${w.address}:${text}`, true);
-          const res = await V2.apiPost('/api/v1/space/post', { author: w.address, content: text, ...auth });
+          const bns_name = container.querySelector('#post-identity select')?.value || '';
+          const auth = await V2.signAction(`SPACE_POST:${w.address}:${bns_name ? bns_name + ':' : ''}${text}`, true);
+          const res = await V2.apiPost('/api/v1/space/post', { author: w.address, content: text, bns_name, ...auth });
           if (res.success === false) throw new Error(res.message || 'Publish failed');
           container.querySelector('#v2-space-text').value = '';
           composerTags.length = 0;
@@ -1912,7 +2070,21 @@
       });
     }
 
-    await loadReels();
+    void addIdentity(container.querySelector('#post-identity'), w);
+    if (composeBox) {
+      const voices = document.createElement('button');
+      voices.type = 'button';
+      voices.className = 'v2-btn v2-btn-secondary xs';
+      voices.textContent = 'Suggested voices';
+      voices.addEventListener('click', () => V2.inspect('Suggested voices', '/api/v1/space/suggested-voices?viewer=' + encodeURIComponent(w.address)));
+      composeBox.append(voices);
+    }
+    if (opts.quote && spText) {
+      spText.value = opts.quote;
+      updatePostCount();
+      reelsToggleBtn.click();
+      spText.focus();
+    } else await loadReels(activeTagFilter);
   };
 
   /* ── 5b. DEDICATED POST VIEW (#post/<id>) ── */
@@ -2007,7 +2179,10 @@
               </span>
             </div>
 
-            <div class="v2-post-body" style="font-size:15.5px;line-height:1.6;">${V2.esc(p.content || p.text || '')}</div>
+            <div class="v2-post-body" style="font-size:15.5px;line-height:1.6;">${postBody(p.content || p.text || '')}</div>
+            <details class="v2-details"><summary>Royalty history · ${V2.esc(String(remTransfers))} transfers left</summary>
+              ${V2.recordView(p.royalty_transfers || [])}</details>
+            ${w ? '<button type="button" class="v2-btn v2-btn-secondary sm" id="quote-post">Quote post</button>' : ''}
 
             ${royaltyOwner && royaltyOwner.toLowerCase() !== authorAddr.toLowerCase() ? `
               <div class="v2-list-item">
@@ -2052,7 +2227,7 @@
             <details class="v2-details">
               <summary><span>Liked by (${likers.length}) — View Profiles</span><span class="material-symbols-outlined">expand_more</span></summary>
               <div class="v2-details-body v2-stack">
-                ${likers.slice(0, 30).map((lk) => `
+                ${likers.map((lk) => `
                   <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(lk.address)}" style="width:100%;text-align:left;">
                     <div class="v2-row">
                       <span class="v2-avatar" style="width:30px;height:30px;background:${V2.esc((lk.avatar && lk.avatar.bg_color) || 'var(--v2-surface-high)')};">
@@ -2071,6 +2246,7 @@
           ` : ''}
 
           ${w ? `
+            <div class="v2-row" id="comment-identity"></div>
             <form class="v2-card compact v2-row" id="v2-pd-comment-form">
               <input class="v2-input" id="v2-pd-comment-input" type="text" maxlength="300" placeholder="Write a comment…" required style="flex:1;min-width:0;">
               <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-pd-comment-btn">Send</button>
@@ -2095,13 +2271,14 @@
             <div class="v2-card-title">Comments (${comments.length})</div>
             ${!comments.length
               ? `<div class="v2-empty"><div class="v2-empty-desc">No comments yet.</div></div>`
-              : comments.map((c) => `
+              : comments.map((c, i) => `
                   <div class="v2-list-item" style="align-items:flex-start;">
                     <div style="min-width:0;flex:1;">
                       <button type="button" data-open-profile="${V2.esc(c.commenter || c.author || c.address || '')}" style="background:none;border:none;color:var(--v2-primary);font-weight:600;font-size:13px;cursor:pointer;padding:0;">
                         ${V2.esc(c.commenter_bns || c.author_bns || V2.shortAddr(c.commenter || c.author || c.address))}
                       </button>
                       <div style="font-size:13px;color:var(--v2-text-secondary);margin-top:2px;word-break:break-word;">${V2.esc(c.content || c.text || '')}</div>
+                      ${w ? '<button type="button" class="v2-btn v2-btn-ghost xs" data-comment-reply="' + i + '">Reply</button>' : ''}
                     </div>
                     <span style="font-size:11px;color:var(--v2-text-muted);flex-shrink:0;">${V2.esc(V2.timeAgo(c.timestamp || c.created_at))}</span>
                   </div>
@@ -2125,6 +2302,18 @@
           });
         }
 
+        void addIdentity(wrap.querySelector('#comment-identity'), w);
+        wrap.querySelectorAll('[data-filter-tag]').forEach(b => b.addEventListener('click', () => V2.navigate('space', {tag:b.dataset.filterTag})));
+        wrap.querySelector('#quote-post')?.addEventListener('click', () => V2.navigate('space', {
+          quote: '🔁 Quote: ' + (p.author_bns || 'Author') + ' (' + authorAddr + ')\n"' + String(p.content || '').slice(0,140) + '"\n\n'
+        }));
+        wrap.querySelectorAll('[data-comment-reply]').forEach(b => b.addEventListener('click', () => {
+          const c = comments[Number(b.dataset.commentReply)];
+          const input = wrap.querySelector('#v2-pd-comment-input');
+          if (!input) return;
+          input.value = '@' + (c.commenter_bns || c.commenter || 'anonymous') + ' ' + input.value;
+          input.focus();
+        }));
         const cForm = wrap.querySelector('#v2-pd-comment-form');
         if (cForm) {
           cForm.addEventListener('submit', async (ev) => {
@@ -2134,9 +2323,10 @@
             const cBtn = wrap.querySelector('#v2-pd-comment-btn');
             cBtn.disabled = true;
             try {
-              const auth = await V2.signAction(`SPACE_COMMENT:${V2.state.wallet.address}:${postId}:${txt}`, true);
+              const bns_name = wrap.querySelector('#comment-identity select')?.value || '';
+              const auth = await V2.signAction(`SPACE_COMMENT:${V2.state.wallet.address}:${postId}:${bns_name ? bns_name + ':' : ''}${txt}`, true);
               const r = await V2.apiPost('/api/v1/space/comment', {
-                commenter: V2.state.wallet.address,
+                commenter: V2.state.wallet.address, bns_name,
                 post_id: postId,
                 content: txt,
                 ...auth
@@ -2165,6 +2355,22 @@
     const body = container.querySelector('#v2-rooms-body');
     const likedTopics = new Set();
 
+    const avatarFields = '<label>Room avatar<select name="art" class="v2-input"><option value="">No avatar</option></select></label>' +
+      '<label>Background <input type="color" name="color" value="#10b981"></label>';
+    async function populateArt(form) {
+      try {
+        const {data} = await V2.apiGet('/api/v1/avatars/catalog');
+        for (const art of data.artworks || data.base_artworks || data.catalog || []) {
+          const id = art.base_id || art.id;
+          if (id) form.elements.art.add(new Option(art.name || id, id));
+        }
+      } catch (_) { V2.toast('Avatar catalog unavailable.',true); }
+    }
+    const artSelection = form => {
+      const avatar_base_id = form.elements.art.value.toUpperCase();
+      const avatar_bg_color = form.elements.color.value.toUpperCase();
+      return {avatar_base_id, avatar_bg_color, tag:avatar_base_id ? avatar_base_id + '-' + avatar_bg_color.slice(1) : 'NONE'};
+    };
     const openCreateRoomModal = () => {
       if (!V2.state.wallet) { V2.toast('Connect a wallet to create a room.', true); return; }
       V2.openModal('Create Room', `
@@ -2177,10 +2383,12 @@
             <label class="v2-label" for="v2-rm-desc">Description</label>
             <textarea class="v2-textarea" id="v2-rm-desc" maxlength="240" placeholder="What is this room about?" required></textarea>
           </div>
-          <button type="submit" class="v2-btn v2-btn-primary block" id="v2-rm-submit">Sign &amp; Create Room</button>
+          ${avatarFields}
+          <button type="submit" class="v2-btn v2-btn-primary block" id="v2-rm-submit">Review cost</button>
         </form>
       `);
       const f = document.getElementById('v2-create-room-form');
+      if (f) void populateArt(f);
       if (f) {
         f.addEventListener('submit', async (ev) => {
           ev.preventDefault();
@@ -2189,11 +2397,20 @@
           const btn = document.getElementById('v2-rm-submit');
           btn.disabled = true;
           try {
-            const qRes = await V2.apiGet('/api/v1/rooms/quote?name=' + encodeURIComponent(name) + '&has_avatar=false', { force: true, ttl: 0 });
-            const slug = (qRes.data && qRes.data.slug) || qRes.slug || name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+            const {avatar_base_id, avatar_bg_color, tag} = artSelection(f);
             const w = V2.state.wallet;
-            const auth = await V2.signAction(`ROOM_CREATE:${w.address}:${slug}:${desc}:NONE`, true);
-            const r = await V2.apiPost('/api/v1/rooms', { creator: w.address, name, description: desc, ...auth });
+            const qRes = await V2.apiGet('/api/v1/rooms/quote?name=' + encodeURIComponent(name) + '&has_avatar=' + Boolean(avatar_base_id), {force:true,ttl:0});
+            const q = qRes.data;
+            if (!f.isConnected || w !== V2.state.wallet) return;
+            if (!q?.available || !q.slug || !Number.isFinite(q.total_cost)) throw new Error('Room unavailable.');
+            const balance = await V2.refreshBalance(true);
+            if (!balance || balance.balance < q.total_cost) throw new Error('Check your available balance.');
+            if (!f.isConnected || !await V2.review('Create room', [['Name',name], ['Description',desc],
+              ['Permanent avatar',tag], ['Base fee',V2.fmtBct(q.base_fee)], ['Total',V2.fmtBct(q.total_cost)],
+              ['Remaining',V2.fmtBct(balance.balance - q.total_cost)]])) return;
+            if (w !== V2.state.wallet) throw new Error('Wallet changed.');
+            const auth = await V2.signAction(`ROOM_CREATE:${w.address}:${q.slug}:${desc}:${tag}`, true);
+            const r = await V2.apiPost('/api/v1/rooms', {creator:w.address, name, description:desc, avatar_base_id, avatar_bg_color, ...auth});
             if (r.success === false) throw new Error(r.message || 'Room creation failed');
             V2.toast('Room created!');
             V2.closeModal();
@@ -2228,6 +2445,7 @@
       }
     };
 
+    let roomQuery = '', roomSort = 'active';
     const loadRoomList = async () => {
       body.innerHTML = `
         <div class="v2-room-bar">
@@ -2240,12 +2458,25 @@
             <span>New Room</span>
           </button>
         </div>
+        <form class="v2-row wrap" id="room-filter">
+          <input class="v2-input" style="flex:1;min-width:120px" name="query" type="search" aria-label="Room name" maxlength="64" placeholder="Find rooms" value="${V2.esc(roomQuery)}">
+          <select class="v2-input" style="width:auto" name="sort" aria-label="Sort rooms"><option value="active">Active</option><option value="newest">Newest</option><option value="topics">Topics</option></select>
+          <button class="v2-btn v2-btn-primary sm">Search</button>
+        </form>
         <div id="v2-rooms-list-wrap">${V2.skeletonRows(4)}</div>
       `;
       body.querySelector('#v2-new-room-btn').addEventListener('click', openCreateRoomModal);
+      const filter = body.querySelector('#room-filter');
+      filter.elements.sort.value = roomSort;
+      filter.addEventListener('submit', ev => {
+        ev.preventDefault();
+        roomQuery = filter.elements.query.value.trim();
+        roomSort = filter.elements.sort.value;
+        loadRoomList();
+      });
       const wrap = body.querySelector('#v2-rooms-list-wrap');
       try {
-        const res = await V2.apiGet('/api/v1/rooms');
+        const res = await V2.apiGet('/api/v1/rooms?' + new URLSearchParams({sort:roomSort,q:roomQuery,limit:100}));
         const rooms = V2.unwrapList(res, 'rooms');
         if (!rooms.length) {
           wrap.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No rooms yet</div></div>`;
@@ -2554,6 +2785,32 @@
             }).join('')}
           </section>
         `;
+        const bar = body.querySelector('#v2-room-back').closest('.v2-room-bar');
+        const details = document.createElement('details');
+        details.className = 'v2-details';
+        details.innerHTML = '<summary>Room ownership history</summary>' + V2.recordView(d.transfer_history || []);
+        bar.after(details);
+        if (isRoomOwner && !d.avatar_locked) {
+          const form = document.createElement('form');
+          form.className = 'v2-stack';
+          form.innerHTML = avatarFields + '<button class="v2-btn v2-btn-secondary">Seal avatar permanently</button>';
+          details.append(form);
+          details.addEventListener('toggle', () => { if (details.open && form.elements.art.length === 1) void populateArt(form); });
+          form.addEventListener('submit', async ev => {
+            ev.preventDefault();
+            const {avatar_base_id, avatar_bg_color, tag} = artSelection(form);
+            if (!avatar_base_id) return V2.toast('Select an avatar.',true);
+            if (!Number.isFinite(d.tokenomics?.room_avatar_seal_fee)) return V2.toast('Fee unavailable.',true);
+            if (!await V2.review('Permanent room avatar', [['Room',rid],['Avatar',tag],['Fee',V2.fmtBct(d.tokenomics.room_avatar_seal_fee)],['Change','Cannot be undone']])) return;
+            try {
+              if (myAddr !== V2.state.wallet?.address) throw new Error('Wallet changed.');
+              const auth = await V2.signAction(`ROOM_AVATAR:${myAddr}:${rid}:${tag}`,true);
+              await V2.apiPost('/api/v1/rooms/' + encodeURIComponent(rid) + '/avatar',{creator:myAddr,avatar_base_id,avatar_bg_color,...auth});
+              V2.toast('Avatar request submitted.');
+              loadRoomDetail(rid);
+            } catch (e) { V2.toast(e.message,true); }
+          });
+        }
         body.querySelector('#v2-room-back').addEventListener('click', loadRoomList);
         const toggleBtn = body.querySelector('#v2-toggle-topic-btn');
         const closeBtn = body.querySelector('#v2-close-topic-form');

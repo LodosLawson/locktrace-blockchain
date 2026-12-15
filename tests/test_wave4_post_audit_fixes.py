@@ -59,7 +59,7 @@ class TestWave4PostAuditFixes(unittest.TestCase):
         self.assertIn("https://dexscreener.com", netlify)
 
         sw = (ROOT / "frontend" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("locktrace-pwa-v139", sw)
+        self.assertIn("locktrace-pwa-v140", sw)
         self.assertIn("url.pathname.startsWith('/uiv2/')", sw)
         self.assertIn("url.pathname === '/node_runner.py'", sw)
         self.assertIn("url.searchParams.has('_nc')", sw)

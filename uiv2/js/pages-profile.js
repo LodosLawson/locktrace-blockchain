@@ -93,6 +93,9 @@
               <span class="v2-ip-lbl">Avatars</span>
             </button>
           ` : ''}
+          <button type="button" class="v2-icon-pill" data-pr-tab="txs" aria-label="Transactions" title="Transactions">
+            <span class="material-symbols-outlined">receipt_long</span><span class="v2-ip-lbl">Activity</span>
+          </button>
           <button type="button" class="v2-icon-pill" data-pr-tab="handles" aria-label="Handles" title="Handles">
             <span class="material-symbols-outlined">badge</span>
             <span class="v2-ip-lbl">Handles</span>
@@ -100,6 +103,11 @@
         </div>
       </div>
 
+      <div class="v2-row wrap">
+        <input class="v2-input" style="flex:1;min-width:140px" type="search" id="profile-search" aria-label="Search current profile tab" placeholder="Search this tab">
+        <button type="button" class="v2-btn v2-btn-secondary sm" id="inspect-profile">Explorer</button>
+        <button type="button" class="v2-btn v2-btn-secondary sm" data-share-hash="profile/${V2.esc(targetAddr)}" data-share-title="LockTrace profile">Share</button>
+      </div>
       <div class="v2-stack" id="v2-prof-body">${V2.skeletonRows(3)}</div>
     `;
 
@@ -221,12 +229,28 @@
     };
 
     /* ── Tab 1: Posts ── */
+    const search = container.querySelector('#profile-search');
+    container.querySelector('#inspect-profile').addEventListener('click', () => V2.navigate('explorer', {query:targetAddr}));
+    const matches = text => String(text).toLowerCase().includes(search.value.trim().toLowerCase());
+    const renderActivity = () => {
+      if (!profData) { bodyEl.textContent = 'Activity unavailable.'; return; }
+      const rows = (profData.recent_transactions || []).filter(tx => matches([tx.tx_type, tx.hash, tx.sender, tx.receiver].join(' ')));
+      bodyEl.innerHTML = '<div class="v2-card">Transactions · ' + V2.esc(String(profData.total_tx_count ?? '—')) +
+        ' · Staked ' + V2.esc(V2.fmtBct(profData.staked_amount)) + ' · Handles ' + (profData.owned_handles?.length || 0) +
+        '</div><small>Recent activity</small>' + (rows.map(tx => {
+          const a = V2.activity(tx, targetAddr);
+          return `<button type="button" class="v2-list-item clickable" data-open-tx="${V2.esc(tx.hash)}">
+            <span>${V2.esc(a.label)}<br><small>${V2.esc(tx.status)} · ${V2.esc(V2.timeAgo(tx.timestamp))}</small></span>
+            <strong>${Number.isFinite(a.value) ? (a.out ? '−' : '+') + V2.esc(V2.fmtBct(a.value)) : '—'}</strong></button>`;
+        }).join('') || '<small>No matching activity</small>');
+    };
+
     const renderPostsTab = () => {
       if (!profData) {
         bodyEl.innerHTML = '<div class="v2-empty">Post history unavailable.</div>';
         return;
       }
-      const posts = profData.posts;
+      const posts = profData.posts.filter(p => matches(p.content || p.text));
       if (!posts.length) {
         bodyEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts yet</div></div>`;
         return;
@@ -404,7 +428,7 @@
           </div>
           ${!list.length
             ? `<div class="v2-empty"><span class="material-symbols-outlined">${mode === 'followers' ? 'group' : 'person_check'}</span><div class="v2-empty-desc">${emptyMsg}</div></div>`
-            : list.slice(0, 60).map(row).join('')}
+            : list.filter(f => matches(typeof f === "string" ? f : [f.address, f.primary_bns, f.bns_name, f.name].join(" "))).map(row).join('')}
         </section>
       `;
     };
@@ -420,6 +444,7 @@
 
       bodyEl.innerHTML = `
         <section class="v2-card v2-stack">
+          ${isOwn ? '<button type="button" class="v2-btn v2-btn-secondary sm" id="royalty-preview">Review bulk royalty transfer</button>' : ''}
           <div class="v2-row between"><span class="v2-card-title">Owned .bct Handles (${ownedHandles.length})</span><button type="button" class="v2-btn v2-btn-ghost xs" data-nav="bns">Manage BNS</button></div>
           ${!profData ? '<div class="v2-empty">Handles unavailable.</div>' : !ownedHandles.length ? `<div class="v2-empty"><div class="v2-empty-desc">No .bct handles owned.</div></div>` : ownedHandles.map((n) => {
             const full = (n.name || '').endsWith('.bct') ? n.name : (n.name + '.bct');
@@ -474,11 +499,19 @@
       `;
     };
 
+    search.addEventListener('input', () => {
+      if (activeTab === 'posts') renderPostsTab();
+      else if (activeTab === 'txs') renderActivity();
+      else if (['followers','following'].includes(activeTab)) renderFollowListTab(activeTab);
+    });
     container.querySelectorAll('[data-pr-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         container.querySelectorAll('[data-pr-tab]').forEach((b) => b.classList.toggle('active', b === btn));
         const t = btn.getAttribute('data-pr-tab');
         activeTab = t;
+        search.value = '';
+        search.hidden = ['avatars','handles'].includes(t);
+        if (t === 'txs') return renderActivity();
         if (t === 'posts') renderPostsTab();
         else if (t === 'followers') renderFollowListTab('followers');
         else if (t === 'following') renderFollowListTab('following');
@@ -488,6 +521,38 @@
     });
 
     bodyEl.addEventListener('click', async (ev) => {
+      if (ev.target.closest('#royalty-preview') && isOwn && myWallet === V2.state.wallet) {
+        try {
+          const preview = async () => (await V2.apiGet('/api/v1/space/royalty/bulk-preview/' + encodeURIComponent(targetAddr),{force:true,ttl:0})).data;
+          const quote = await preview();
+          if (!quote || quote.holder !== targetAddr || !Number.isFinite(quote.fee_bct) || !quote.eligible_count)
+            throw new Error('No eligible royalties available.');
+          V2.openModal('Bulk royalty transfer', `<form id="all-royalties" class="v2-stack">
+            <strong>All eligible posts · ${V2.esc(String(quote.eligible_count))}</strong>
+            <small>Skipped due to yearly limits · ${V2.esc(String(quote.skipped_limit_count))}</small>
+            <details><summary>Post IDs</summary>${V2.recordView(quote.eligible_post_ids)}</details>
+            <strong>Fee · ${V2.esc(V2.fmtBct(quote.fee_bct))}</strong>
+            <label>New royalty holder<input class="v2-input" name="destination" placeholder="BCT address" required></label>
+            <button type="submit" class="v2-btn v2-btn-secondary">Review proposal</button></form>`);
+          document.getElementById('all-royalties').addEventListener('submit',async e => {
+            e.preventDefault();
+            const to = V2.normalizeAddr(e.currentTarget.elements.destination.value);
+            try {
+              if (!/^BCT[0-9a-f]{40}$/i.test(to) || to === targetAddr) throw new Error('Enter another wallet address.');
+              if (!await V2.review('Transfer all eligible royalty rights', [['From',targetAddr],['To',to],
+                  ['Eligible now',quote.eligible_count],['Fee',V2.fmtBct(quote.fee_bct)],['Scope','All eligible rights, subject to recipient approval.']])) return;
+              const latest = await preview();
+              if (myWallet !== V2.state.wallet || latest.fee_bct !== quote.fee_bct ||
+                  JSON.stringify(latest.eligible_post_ids) !== JSON.stringify(quote.eligible_post_ids)) throw new Error('Eligibility changed. Review again.');
+              const auth = await V2.signAction(`POST_ROYALTY_TRANSFER_ALL:${targetAddr}:${to}`,true);
+              await V2.apiPost('/api/v1/space/royalty/transfer-all',{from_address:targetAddr,to_address:to,...auth});
+              V2.toast('Proposal sent. Awaiting recipient approval.');
+              if (activeTab === 'handles') await renderHandlesTab();
+            } catch (error) { V2.toast(error.message,true); }
+          });
+        } catch (error) { V2.toast(error.message,true); }
+        return;
+      }
       const postBtn = ev.target.closest('[data-open-post]');
       if (postBtn) { V2.openPostModal(postBtn.getAttribute('data-open-post')); return; }
 

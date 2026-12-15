@@ -885,9 +885,34 @@ class BridgeManager:
     @staticmethod
     def _public_row(row) -> Dict[str, Any]:
         d = dict(row)
+        if d.get("status") == "HELD":
+            reason = str(d.get("error_message") or "").lower()
+            d["can_resume"] = bool(
+                d.get("direction") == "L1_TO_EVM" and d.get("tx_hash_l1") and not d.get("tx_hash_evm")
+                and "mismatch" not in reason and "mint cap" not in reason
+                and 0 < float(d.get("net_amount") or 0) <= float(os.environ.get("BCT_MAX_MINT_PER_TX", "5000"))
+            )
         for k in ("order_payload", "order_signature", "order_pubkey"):
             d.pop(k, None)
         return d
+
+    def history_page(self, address="", page=1, limit=20, status="", direction=""):
+        """Read a stable, filtered window for the bridge activity views."""
+        conditions, args = [], []
+        if address:
+            conditions.append("(lower(bct_address) = ? OR lower(evm_address) = ?)")
+            args.extend([address.strip().lower()] * 2)
+        for field, value in (("status", status), ("direction", direction)):
+            if value:
+                conditions.append(field + " = ?")
+                args.append(value.upper())
+        where = " WHERE " + " AND ".join(conditions) if conditions else ""
+        with self._get_connection() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM bridge_transactions" + where, args).fetchone()[0]
+            rows = conn.execute("SELECT * FROM bridge_transactions" + where +
+                                " ORDER BY created_at DESC, bridge_id DESC LIMIT ? OFFSET ?",
+                                [*args, limit, (page - 1) * limit]).fetchall()
+            return [self._public_row(row) for row in rows], total
 
     def get_history_by_address(self, address: str, limit: int = 20) -> List[Dict[str, Any]]:
         """Retrieves recent bridge orders for a given BCT or EVM address."""

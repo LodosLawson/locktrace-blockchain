@@ -1777,6 +1777,34 @@ body.v2-guest-shared .v2-main {
   justify-content: space-between;
 }
 
+.compact-feed #v2-feed-list {
+  gap: 6px;
+}
+.compact-feed #v2-feed-list > * {
+  padding: 10px 12px;
+}
+.compact-feed .v2-post-body {
+  margin-block: 4px;
+  line-height: 1.4;
+}
+.v2-net-pill.degraded {
+  color: var(--v2-warning, #d97706);
+}
+#activity-summary progress {
+  accent-color: var(--v2-primary);
+}
+#alerts .v2-list-item,
+#alert-tools,
+#protection,
+#v2-bridge-history,
+#v2-ex-search-result,
+#v2-bns-my-offers {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.v2-details > .v2-stack {
+  padding: 12px;
+}
 .v2-details summary::-webkit-details-marker {
   display: none;
 }

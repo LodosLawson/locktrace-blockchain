@@ -31,7 +31,70 @@ function client(store = new Map()) {
   return { v: sandbox.window.LTv2, display, sandbox, store };
 }
 
-test('writes fail closed offline and on degraded nodes, even after a healthy check', async () => {
+test('only a verified historical ledger discrepancy permits degraded MainNet writes', async () => {
+  const {v} = client();
+  const data = {chain_valid:true, network:'mainnet', status:'degraded', solvency_ok:false};
+  v.apiGet = async () => ({data});
+  await assert.rejects(v.requireLiveChain(), /Read-only/);
+  data.historical_solvency_only = true;
+  await v.requireLiveChain();
+  data.chain_valid = false;
+  await assert.rejects(v.requireLiveChain(), /Read-only/);
+  data.chain_valid = true;
+  data.network = 'unknown';
+  await assert.rejects(v.requireLiveChain(), /Read-only/);
+});
+
+test('activity shows royalty shares and preserves zero and net transfer amounts', () => {
+  const {v} = client();
+  const row = {tx_type:'space_follow', amount:1, sender:'a', extra_data:{target:'b', creator_cut:0.5}};
+  assert.equal(v.activity(row, 'b').value,0.5);
+  assert.equal(v.activity({...row,royalty_amount:0},'b').value,0);
+  assert.equal(v.activity(row,'a').out,true);
+  assert.equal(v.activity({...row,is_author_royalty:true,royalty_amount:0.12},'c').value,0.12);
+  const t = {tx_type:'transfer',amount:20,fee:0.2,sender:'a',receiver:'b'};
+  assert.equal(v.activity(t,'b').value,19.8);
+  assert.equal(v.activity({...t,extra_data:{fee_mode:'sender_pays'}},'b').value,20);
+});
+
+test('PIN changes verify encrypted secrets, reject incorrect PINs and survive reload', async () => {
+  const {v,sandbox,store} = client();
+  Object.assign(sandbox,{TextEncoder,TextDecoder,Uint8Array});
+  sandbox.window.crypto = require('node:crypto').webcrypto;
+  sandbox.window.ethers = require('../frontend/vendor/ethers.umd.min.js');
+  const bytes = sandbox.window.crypto.getRandomValues(new Uint8Array(32));
+  const wallet = v.deriveWalletFromPrivateKey(Buffer.from(bytes).toString('hex'));
+  const aes = await sandbox.window.crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  v.getOrCreateDeviceKey = async () => aes;
+  v.refreshBalance = async () => null;
+  await v.saveWallet(wallet,true);
+  const pin = Buffer.from(bytes.slice(0,8)).toString('hex');
+  await v.changeProtection(v.state.wallet,'',pin);
+  const saved = store.get('locktrace_uiv2_wallets_v1');
+  assert.ok(!saved.includes(wallet.private_key) && !saved.includes(pin));
+  v.loadWallets();
+  assert.equal(v.protectionLabel(v.state.wallet),'PIN vault');
+  await assert.rejects(v.changeProtection(v.state.wallet,'incorrect',''));
+  assert.ok(store.get('locktrace_uiv2_wallets_v1') === saved);
+  await v.changeProtection(v.state.wallet,pin,'');
+  v.loadWallets();
+  assert.ok((await v.resolvePrivateKey(v.state.wallet)) === wallet.private_key);
+});
+
+test('both interfaces use the same held order terms and exclude non-resumable orders', () => {
+  const extract = path => read(path).match(/function heldOrderTerms[\s\S]*?\n    }/)[0].replaceAll('\r','');
+  assert.match(read('uiv2/js/pages-pro.js'), /V2\.signAction\(canonical, true\);\s*const r = await V2\.apiPost\('\/api\/v1\/bridge\/resume-held'/);
+  const source = extract('frontend/index.html');
+  assert.equal(source,extract('uiv2/js/pages-pro.js'));
+  const terms = vm.runInNewContext('(' + source + ')');
+  const order = {status:'HELD',direction:'L1_TO_EVM',bridge_id:'id',tx_hash_l1:'hash',amount_bct:25,
+    bct_address:'owner',evm_address:'0x'+'ab'.repeat(20),chain:'base',can_resume:true};
+  assert.equal(terms(order,'owner').canonical, 'BRIDGE_ORDER:L1_TO_EVM:owner:' + order.evm_address + ':25.00000000:base');
+  for (const change of [{can_resume:false},{status:'LOCKED'},{tx_hash_l1:''},{tx_hash_evm:'sent'},{bct_address:'other'}])
+    assert.equal(terms({...order,...change},'owner'),null);
+});
+
+test('writes fail closed offline and on invalid chains, even after a healthy check', async () => {
   const {v, sandbox} = client();
   let requests = 0;
   sandbox.window.navigator = {onLine: false};
