@@ -336,7 +336,8 @@ def verify_evm_burn_receipt(
             meta = pre_ev if pre_ev else {"confirmations": confs, "required": min_confs}
             return False, f"EVM transaction has {confs} confirmation(s); at least {min_confs} required for reorg security.", meta
 
-        # 2b-ii. Verify Base L2 "safe" finality head (blockNumber <= safe_block_number) with clean fallback
+        # 2b-ii. Verify Base L2 "safe" finality head (blockNumber <= safe_block_number). FAIL-CLOSED (v2.37.0):
+        # if the safe block cannot be obtained via RPC quorum, the claim is NOT accepted (retryable error).
         safe_block_num: Optional[int] = None
         try:
             safe_blk_res = _call_base_rpc(
@@ -354,10 +355,17 @@ def verify_evm_burn_receipt(
             elif isinstance(raw_safe_num, int) and not isinstance(raw_safe_num, bool) and raw_safe_num > 0:
                 safe_block_num = raw_safe_num
         except Exception as safe_err:
-            logger.debug(f"Could not query Base 'safe' finality block; falling back to latest depth check: {safe_err}")
+            logger.warning(f"Could not query Base 'safe' finality block: {safe_err}")
             safe_block_num = None
 
-        if safe_block_num is not None and rb_int > safe_block_num:
+        if safe_block_num is None:
+            return (
+                False,
+                "Could not verify Base safe finality block (RPC quorum unavailable); please retry shortly.",
+                {"network_error": True, "confirmations": confs, "required": min_confs},
+            )
+
+        if rb_int > safe_block_num:
             pre_ev = _decode_burn_log()
             meta = pre_ev if pre_ev else {"confirmations": confs, "required": min_confs}
             meta["safe_block"] = safe_block_num
@@ -491,7 +499,10 @@ class BridgeManager:
                     error_message TEXT,
                     evm_log_index INTEGER NOT NULL DEFAULT 0,
                     retry_count INTEGER NOT NULL DEFAULT 0,
-                    next_retry_at REAL NOT NULL DEFAULT 0.0
+                    next_retry_at REAL NOT NULL DEFAULT 0.0,
+                    order_payload TEXT,
+                    order_signature TEXT,
+                    order_pubkey TEXT
                 );
             """)
             # v2.27.0 live schema migrations for existing SQLite databases
@@ -504,6 +515,10 @@ class BridgeManager:
                 conn.execute("ALTER TABLE bridge_transactions ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0;")
             if "next_retry_at" not in existing_cols:
                 conn.execute("ALTER TABLE bridge_transactions ADD COLUMN next_retry_at REAL NOT NULL DEFAULT 0.0;")
+            # v2.37.0: persist the owner-signed bridge order so the relayer can verify authorization (fail-closed)
+            for _col in ("order_payload", "order_signature", "order_pubkey"):
+                if _col not in existing_cols:
+                    conn.execute(f"ALTER TABLE bridge_transactions ADD COLUMN {_col} TEXT;")
 
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS bridge_scanner_state (
@@ -577,6 +592,9 @@ class BridgeManager:
         allow_verified_burn_override: bool = False,
         evm_log_index: int = 0,
         l1_confirmed: bool = True,
+        order_payload: str = "",
+        order_signature: str = "",
+        order_pubkey: str = "",
     ) -> Dict[str, Any]:
         """
         Registers an intent or record to bridge BCT <-> wBCT.
@@ -680,12 +698,14 @@ class BridgeManager:
                     INSERT INTO bridge_transactions (
                         bridge_id, direction, status, bct_address, evm_address, chain,
                         amount_bct, fee_bct, net_amount, tx_hash_l1, tx_hash_evm,
-                        created_at, updated_at, evm_log_index
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        created_at, updated_at, evm_log_index,
+                        order_payload, order_signature, order_pubkey
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
                     bridge_id, direction, status, clean_bct, clean_evm, chain,
                     amount_bct, fee, net, tx_hash_l1 or None, tx_hash_evm or None,
-                    now, now, clean_log_idx
+                    now, now, clean_log_idx,
+                    (order_payload or None), (order_signature or None), (order_pubkey or None)
                 ))
         except sqlite3.IntegrityError:
             with self._get_connection() as conn:
@@ -791,7 +811,14 @@ class BridgeManager:
             row = conn.execute("SELECT * FROM bridge_transactions WHERE bridge_id = ?", (bridge_id,)).fetchone()
             if not row:
                 return None
-            return dict(row)
+            return self._public_row(row)
+
+    @staticmethod
+    def _public_row(row) -> Dict[str, Any]:
+        d = dict(row)
+        for k in ("order_payload", "order_signature", "order_pubkey"):
+            d.pop(k, None)
+        return d
 
     def get_history_by_address(self, address: str, limit: int = 20) -> List[Dict[str, Any]]:
         """Retrieves recent bridge orders for a given BCT or EVM address."""
@@ -803,7 +830,7 @@ class BridgeManager:
                 ORDER BY created_at DESC
                 LIMIT ?
             """, (clean, clean, limit)).fetchall()
-            return [dict(r) for r in rows]
+            return [self._public_row(r) for r in rows]
 
     def get_all_transactions(self, limit: int = 100) -> List[Dict[str, Any]]:
         """Retrieves recent cross-chain bridge and Base L2 wBCT operations."""
@@ -813,5 +840,5 @@ class BridgeManager:
                 ORDER BY created_at DESC
                 LIMIT ?
             """, (limit,)).fetchall()
-            return [dict(r) for r in rows]
+            return [self._public_row(r) for r in rows]
 

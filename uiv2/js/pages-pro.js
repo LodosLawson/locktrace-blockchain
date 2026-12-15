@@ -255,7 +255,7 @@
                 <span class="v2-chip ${salePrice > 0 ? 'ok' : 'warn'}">${salePrice > 0 ? ('For Sale · ' + V2.fmtBct(salePrice)) : 'Registered'}</span>
               </div>
               <div class="v2-row wrap">
-                ${salePrice > 0 ? `<button type="button" class="v2-btn v2-btn-primary sm" data-bns-buy="${V2.esc(full)}" data-bns-price="${salePrice}">Buy Now (${V2.esc(V2.fmtBct(salePrice))})</button>` : ''}
+                ${salePrice > 0 ? `<button type="button" class="v2-btn v2-btn-primary sm" data-bns-buy="${V2.esc(full)}" data-bns-price="${salePrice}" data-bns-seller="${V2.esc(owner)}">Buy Now (${V2.esc(V2.fmtBct(salePrice))})</button>` : ''}
                 <button type="button" class="v2-btn v2-btn-secondary sm" data-bns-offer="${V2.esc(full)}">
                   <span class="material-symbols-outlined" style="font-size:17px;">gavel</span>
                   <span>Make Offer</span>
@@ -292,7 +292,7 @@
                 <div class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">Owner: ${V2.esc(V2.shortAddr(item.owner))}</div>
               </div>
               <div class="v2-row wrap" style="justify-content:flex-end;">
-                ${isForSale ? `<button type="button" class="v2-btn v2-btn-primary xs" data-bns-buy="${V2.esc(full)}" data-bns-price="${salePrice}">Buy · ${V2.esc(V2.fmtBct(salePrice))}</button>` : ''}
+                ${isForSale ? `<button type="button" class="v2-btn v2-btn-primary xs" data-bns-buy="${V2.esc(full)}" data-bns-price="${salePrice}" data-bns-seller="${V2.esc(item.owner || '')}">Buy · ${V2.esc(V2.fmtBct(salePrice))}</button>` : ''}
                 <button type="button" class="v2-btn v2-btn-secondary xs" data-bns-offer="${V2.esc(full)}">Make Offer</button>
               </div>
             </div>
@@ -406,10 +406,12 @@
       if (buyBtn) {
         const nm = buyBtn.getAttribute('data-bns-buy');
         const price = Number(buyBtn.getAttribute('data-bns-price') || 0);
+        const seller = buyBtn.getAttribute('data-bns-seller') || '';
+        if (!seller) { V2.toast('Seller address unavailable. Refresh and retry.', true); return; }
         buyBtn.disabled = true;
         try {
           const w = V2.state.wallet;
-          const auth = await V2.signAction(`BNS_BUY:${nm}:${w.address}:${price}`, true);
+          const auth = await V2.signAction(`BNS_BUY:${nm}:${w.address}:${seller}:${price}`, true);
           const r = await V2.apiPost('/api/v1/bns/market/buy', { name: nm, buyer: w.address, ...auth });
           if (r.success === false) throw new Error(r.message || 'Purchase failed');
           V2.toast(nm + ' purchased!');

@@ -15,6 +15,17 @@ Environment="RELAYER_KEY_PATH=/etc/locktrace-relayer/relayer_wallet.json"
 NoNewPrivileges=true
 ProtectHome=true
 PrivateTmp=true
+# Hardening (v2.37): needs a careful live check after deploy (systemd-analyze security, journalctl, health)
+ProtectSystem=strict
+ReadWritePaths=/opt/blockchaint -/etc/locktrace-relayer
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 ExecStart=/opt/blockchaint/venv/bin/python /opt/blockchaint/core/bridge_relayer.py
 Restart=always
 RestartSec=5

@@ -263,8 +263,8 @@
     if (w) {
       if (title) title.textContent = w.primary_bns || w.label || 'Active Wallet';
       if (sub) sub.textContent = V2.state.balance != null ? V2.fmtBct(V2.state.balance) : V2.shortAddr(w.address, 8, 6);
-      const avHtml = w.avatar_url
-        ? `<img src="${V2.esc(w.avatar_url)}" alt="">`
+      const avHtml = V2.safeAvatarUrl(w.avatar_url)
+        ? `<img src="${V2.esc(V2.safeAvatarUrl(w.avatar_url))}" alt="">`
         : `<span style="font-weight:700;font-size:12px;">${V2.esc((w.primary_bns || w.address.slice(3)).slice(0, 2).toUpperCase())}</span>`;
       if (sideAv) {
         sideAv.style.background = w.avatar_bg || 'var(--v2-surface-high)';
@@ -751,7 +751,7 @@
   };
 
   V2.navigate = async function navigate(pageId, opts = {}) {
-    const target = V2.pages[pageId] ? pageId : 'wallet';
+    const target = (typeof pageId === 'string' && Object.prototype.hasOwnProperty.call(V2.pages, pageId)) ? pageId : 'wallet';
 
     /* Guest Shared Post Gate: guests viewing a shared post must install the PWA to browse other pages */
     if (V2.isGuestSharedLocked() && !opts._allowGuestInitial) {
@@ -934,7 +934,7 @@
     const copyEl = ev.target.closest('[data-copy]');
     if (copyEl) {
       ev.preventDefault();
-      V2.copyText(copyEl.getAttribute('data-copy'), 'Copied to clipboard');
+      V2.copyText(copyEl.getAttribute('data-copy'), 'Copied to clipboard', { sensitive: copyEl.hasAttribute('data-copy-sensitive') });
       return;
     }
 
@@ -1177,7 +1177,7 @@
           }
         };
       }
-      return { page: V2.pages[base] ? base : 'wallet', opts: {} };
+      return { page: (typeof base === 'string' && Object.prototype.hasOwnProperty.call(V2.pages, base)) ? base : 'wallet', opts: {} };
     };
 
     global.addEventListener('hashchange', () => {

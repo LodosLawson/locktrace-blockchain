@@ -315,7 +315,10 @@ class TestV226SecurityAndLogicFixes(unittest.TestCase):
         zero_fee_social_tx = Transaction(
             sender=w_actor.address, receiver="BCT_TREASURY", amount=0.0, fee=0.0, tx_type="space_like"
         )
-        ok, msg = self.bc._admit_or_evict_mempool(zero_fee_social_tx)
+        # Capacity logic only; signature binding is covered by test_v237 consensus tests.
+        from unittest.mock import patch as _patch
+        with _patch.object(self.bc, "_v3_user_tx_admissible", return_value=(True, "")):
+            ok, msg = self.bc._admit_or_evict_mempool(zero_fee_social_tx)
         self.assertFalse(ok)
         self.assertIn("capacity", msg.lower())
         self.assertEqual(len(self.bc.pending_transactions), MAX_GLOBAL_MEMPOOL_SIZE)

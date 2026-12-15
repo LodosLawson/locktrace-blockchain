@@ -236,6 +236,9 @@ class TestCoreConsensusAndCrypto(unittest.TestCase):
             if m == "eth_blockNumber":
                 return {"result": "0x96"}  # 150 -> 51 confs (>= 12)
             if m == "eth_getBlockByNumber":
+                params = payload.get("params") or []
+                if params and params[0] in ("safe", "finalized"):
+                    return {"result": {"number": "0x96", "hash": "0x" + "c" * 64}}  # safe head well past the receipt
                 return {"result": {"hash": reorg_blk_hash}}  # MISMATCH!
             return None
 
@@ -363,7 +366,10 @@ class TestCoreConsensusAndCrypto(unittest.TestCase):
             for _ in range(MAX_GLOBAL_MEMPOOL_SIZE - 1)
         ]
         high_fee_tx = Transaction(sender=bidder.address, receiver=owner.address, amount=1.0, fee=0.5, tx_type="transfer")
-        admitted, _ = self.bc._admit_or_evict_mempool(high_fee_tx)
+        # This scenario exercises RBF capacity logic only; signature binding is covered by test_v237 consensus tests.
+        from unittest.mock import patch as _patch
+        with _patch.object(self.bc, "_v3_user_tx_admissible", return_value=(True, "")):
+            admitted, _ = self.bc._admit_or_evict_mempool(high_fee_tx)
         self.assertTrue(admitted)
         self.assertTrue(any(t.tx_type == "wallet_burn" for t in self.bc.pending_transactions))
 

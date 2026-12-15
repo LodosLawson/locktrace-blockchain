@@ -71,7 +71,7 @@ class TestRoyaltyTransferAndBurnRedirect(unittest.TestCase):
         )
 
     def _create_post(self, w: Wallet, content: str) -> str:
-        payload = f"{w.address}:{content}"
+        payload = f"SPACE_POST:{w.address}:{content}"
         sig = w.sign(payload)
         ok, msg, res = self.bc.create_space_post(
             author=w.address,
@@ -104,7 +104,7 @@ class TestRoyaltyTransferAndBurnRedirect(unittest.TestCase):
         treasury_before = self.bc.verify_and_recalc_units(TREASURY_ADDRESS)
 
         # Wallet B likes A's post (0.01 BCT: 0.002 author_cut -> redirected to TREASURY + 0.007 treasury + 0.001 fee)
-        like_payload = f"like:{self.wb.address}:{pid}"
+        like_payload = f"SPACE_LIKE:{self.wb.address}:{pid}"
         ok, msg, res_like = self.bc.like_space_post(
             liker=self.wb.address,
             post_id=pid,
@@ -118,7 +118,7 @@ class TestRoyaltyTransferAndBurnRedirect(unittest.TestCase):
 
         # Wallet B comments on A's post (0.02 BCT: 0.004 author_cut -> redirected to TREASURY)
         cmt_text = "Comment on burned author post"
-        cmt_payload = f"{self.wb.address}:{pid}:{cmt_text}"
+        cmt_payload = f"SPACE_COMMENT:{self.wb.address}:{pid}:{cmt_text}"
         ok, msg, res_cmt = self.bc.comment_space_post(
             commenter=self.wb.address,
             post_id=pid,
@@ -209,10 +209,10 @@ class TestRoyaltyTransferAndBurnRedirect(unittest.TestCase):
         bal_a_before = self.bc.verify_and_recalc_units(self.wa.address)
         bal_b_before = self.bc.verify_and_recalc_units(self.wb.address)
 
-        lp = f"like:{self.wc.address}:{pid}"
+        lp = f"SPACE_LIKE:{self.wc.address}:{pid}"
         ok, msg, _ = self.bc.like_space_post(self.wc.address, pid, self.wc.sign(lp), self.wc.pub_hex, lp)
         self.assertTrue(ok, msg)
-        cp = f"{self.wc.address}:{pid}:Great post!"
+        cp = f"SPACE_COMMENT:{self.wc.address}:{pid}:Great post!"
         ok, msg, _ = self.bc.comment_space_post(self.wc.address, pid, "Great post!", self.wc.sign(cp), self.wc.pub_hex, cp)
         self.assertTrue(ok, msg)
 
@@ -311,7 +311,7 @@ class TestRoyaltyTransferAndBurnRedirect(unittest.TestCase):
         b_before = self.bc.verify_and_recalc_units(self.wb.address)
         a_before = self.bc.verify_and_recalc_units(rich_a.address)
         for p_target in (pid1, pid2, pid3):
-            lp = f"like:{self.wc.address}:{p_target}"
+            lp = f"SPACE_LIKE:{self.wc.address}:{p_target}"
             ok, msg, _ = self.bc.like_space_post(self.wc.address, p_target, self.wc.sign(lp), self.wc.pub_hex, lp)
             self.assertTrue(ok, msg)
         self.assertEqual(self.bc.verify_and_recalc_units(self.wb.address) - b_before, int(round(0.004 * ATOMIC_UNIT)))

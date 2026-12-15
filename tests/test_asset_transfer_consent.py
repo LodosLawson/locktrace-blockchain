@@ -133,11 +133,11 @@ class TestTwoStepAssetTransferConsent(unittest.TestCase):
     def test_post_royalty_and_bulk_propose_cancel_and_accept_with_persistence(self):
         """Tests Space Post Royalty (single + bulk 1,000 BCT) propose, SQLite reload persistence, cancel, and accept."""
         # Alice creates 2 posts
-        p1_pl = f"{self.alice.address}:Post One"
+        p1_pl = f"SPACE_POST:{self.alice.address}:Post One"
         ok, _, r1 = self.bc.create_space_post(self.alice.address, "Post One", self.alice.sign(p1_pl), self.alice.pub_hex, p1_pl)
         self.assertTrue(ok)
         pid1 = r1["post_id"]
-        p2_pl = f"{self.alice.address}:Post Two"
+        p2_pl = f"SPACE_POST:{self.alice.address}:Post Two"
         ok, _, r2 = self.bc.create_space_post(self.alice.address, "Post Two", self.alice.sign(p2_pl), self.alice.pub_hex, p2_pl)
         self.assertTrue(ok)
         pid2 = r2["post_id"]

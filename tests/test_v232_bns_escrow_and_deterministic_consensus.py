@@ -252,9 +252,22 @@ class TestV232BnsEscrowAndDeterministicConsensus(unittest.TestCase):
         ts_str = str(round(time.time(), 3))
         fake_a = "a" * 64
         fake_b = "b" * 64
-        ev_canon = {"node_id": "val1-node", "block_hash": canon_hash, "timestamp": ts_str, "signature": self.val1.sign(f"ATTEST:val1-node:{b_idx}:{canon_hash}:{ts_str}")}
-        ev_fake_a = {"node_id": "val1-node", "block_hash": fake_a, "timestamp": ts_str, "signature": self.val1.sign(f"ATTEST:val1-node:{b_idx}:{fake_a}:{ts_str}")}
-        ev_fake_b = {"node_id": "val1-node", "block_hash": fake_b, "timestamp": ts_str, "signature": self.val1.sign(f"ATTEST:val1-node:{b_idx}:{fake_b}:{ts_str}")}
+        # Attestations are network/genesis-bound; legacy chain-agnostic attestations are not valid slashing evidence.
+        net_name, gen16 = self.bc._chain_attest_context()
+
+        def _ev(h):
+            msg = f"ATTEST:{net_name}:{gen16}:val1-node:{b_idx}:{h}:{ts_str}"
+            return {"node_id": "val1-node", "block_hash": h, "timestamp": ts_str, "signature": self.val1.sign(msg)}
+
+        ev_canon = _ev(canon_hash)
+        ev_fake_a = _ev(fake_a)
+        ev_fake_b = _ev(fake_b)
+        legacy_canon = {"node_id": "val1-node", "block_hash": canon_hash, "timestamp": ts_str,
+                        "signature": self.val1.sign(f"ATTEST:val1-node:{b_idx}:{canon_hash}:{ts_str}")}
+        legacy_fake = {"node_id": "val1-node", "block_hash": fake_b, "timestamp": ts_str,
+                       "signature": self.val1.sign(f"ATTEST:val1-node:{b_idx}:{fake_b}:{ts_str}")}
+        ok_legacy, _, _ = self.bc.submit_slash_evidence(self.val1.address, self.val1.get_public_key_hex(), b_idx, legacy_canon, legacy_fake)
+        self.assertFalse(ok_legacy)
 
         # Forged evidence (same hash) MUST be rejected
         ok_bad, _, _ = self.bc.submit_slash_evidence(self.val1.address, self.val1.get_public_key_hex(), b_idx, ev_canon, ev_canon)

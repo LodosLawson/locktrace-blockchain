@@ -134,13 +134,37 @@
     }, 3200);
   };
 
-  V2.copyText = async function copyText(text, label = 'Copied to clipboard') {
+  const SENSITIVE_CLIPBOARD_TTL_MS = 60000;
+  let _clipboardClearTimer = null;
+
+  /* Auto-clear the clipboard after 60s when it still holds the sensitive text (best effort). */
+  function _scheduleClipboardClear(copied) {
+    if (_clipboardClearTimer) clearTimeout(_clipboardClearTimer);
+    _clipboardClearTimer = setTimeout(async () => {
+      _clipboardClearTimer = null;
+      try {
+        const current = await navigator.clipboard.readText();
+        if (current === copied) await navigator.clipboard.writeText('');
+      } catch (_e) { /* best effort: permission denied or unfocused */ }
+    }, SENSITIVE_CLIPBOARD_TTL_MS);
+  }
+
+  V2.copyText = async function copyText(text, label = 'Copied to clipboard', opts = {}) {
     try {
-      await navigator.clipboard.writeText(String(text || ''));
+      const value = String(text || '');
+      await navigator.clipboard.writeText(value);
+      if (opts && opts.sensitive && value) _scheduleClipboardClear(value);
       V2.toast(label);
     } catch (_e) {
       V2.toast('Copy failed', true);
     }
+  };
+
+  /* Only same-origin /avatars/ relative paths are rendered; anything else falls back to the default avatar. */
+  V2.safeAvatarUrl = function safeAvatarUrl(url) {
+    const u = typeof url === 'string' ? url.trim() : '';
+    if (!u || u.length > 300 || u.includes('..')) return '';
+    return /^\/avatars\/[A-Za-z0-9._\/-]+$/.test(u) ? u : '';
   };
 
   /* ── Live API Helpers ── */
@@ -469,6 +493,35 @@
     };
   }
 
+  function _isLegacyMaterial(p) {
+    if (!p || typeof p !== 'object' || p.vaultEncrypted) return false;
+    if (p.deviceEncryptedEnvelope && !_isV4Envelope(p.deviceEncryptedEnvelope)) return true;
+    return Boolean(String(p.private_key || '').trim() || String(p.mnemonic || '').trim());
+  }
+
+  /* Persist the wallet list without ever erasing un-migrated legacy envelopes / plaintext entries
+     that were stored under the same key until a v4 envelope is confirmed for that wallet. */
+  function _writeWalletList() {
+    const out = V2.state.wallets.map(_sanitizeWalletForStorage);
+    let prev = [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem(V2_WALLETS_KEY) || '[]');
+      if (Array.isArray(parsed)) prev = parsed;
+    } catch (_e) { /* ignore */ }
+    for (const p of prev) {
+      if (!_isLegacyMaterial(p) || !p.address) continue;
+      const addr = V2.normalizeAddr(p.address);
+      const cur = out.find((o) => o.address === addr);
+      if (!cur || cur.vaultEncrypted || _isV4Envelope(cur.deviceEncryptedEnvelope)) continue;
+      if (p.deviceEncryptedEnvelope && !_isV4Envelope(p.deviceEncryptedEnvelope)) {
+        cur.deviceEncryptedEnvelope = p.deviceEncryptedEnvelope;
+      }
+      if (p.private_key) cur.private_key = p.private_key;
+      if (p.mnemonic) cur.mnemonic = p.mnemonic;
+    }
+    localStorage.setItem(V2_WALLETS_KEY, JSON.stringify(out));
+  }
+
   function _cleanupLegacyDeviceEntropyIfMigrated() {
     try {
       const legacyKeys = [PRO_ACTIVE_KEY, 'locktrace_wallet_v1', 'bct_wallet'];
@@ -504,8 +557,8 @@
     }
     const devKey = await V2.getOrCreateDeviceKey();
     if (!devKey) {
-      // Refuse legacy XOR fallback when WebCrypto AES-GCM / IndexedDB is unavailable
-      _pendingLegacyEnvelopes.clear();
+      // Refuse legacy XOR fallback when WebCrypto AES-GCM / IndexedDB is unavailable.
+      // Keep the pending legacy envelopes and the raw storage untouched until a v4 write is possible.
       return;
     }
     let upgradedAny = false;
@@ -535,12 +588,12 @@
           _pendingLegacyEnvelopes.delete(addr);
         }
       } catch (_e) {
-        _pendingLegacyEnvelopes.delete(addr);
+        /* keep the legacy envelope pending; never drop it on a transient failure */
       }
     }
     if (upgradedAny) {
       try {
-        localStorage.setItem(V2_WALLETS_KEY, JSON.stringify(V2.state.wallets.map(_sanitizeWalletForStorage)));
+        _writeWalletList();
       } catch (_e) { /* ignore */ }
     }
     _cleanupLegacyDeviceEntropyIfMigrated();
@@ -586,7 +639,6 @@
         const sec = await V2.unlockLegacyDeviceEnvelope(legacyEnv);
         priv = _extractPrivFromSecrets(sec);
         const mn = _extractMnemonicFromSecrets(sec);
-        _pendingLegacyEnvelopes.delete(normAddr);
         if (priv) {
           const envV4 = await V2.encryptDeviceEnvelopeV4({ private_key: priv, mnemonic: mn });
           if (!_isV4Envelope(envV4)) {
@@ -594,11 +646,12 @@
           }
           _sessionSecrets.set(normAddr, { private_key: priv, mnemonic: mn, unlockedAt: Date.now() });
           V2.saveWallet({ ...w, deviceEncryptedEnvelope: envV4, private_key: priv, mnemonic: mn }, true);
+          _pendingLegacyEnvelopes.delete(normAddr);
           _cleanupLegacyDeviceEntropyIfMigrated();
           return priv;
         }
       } catch (_e) {
-        _pendingLegacyEnvelopes.delete(normAddr);
+        /* keep legacy envelope pending: upgrade not confirmed */
       }
     }
 
@@ -743,7 +796,7 @@
               if (_isV4Envelope(envV4)) {
                 w.deviceEncryptedEnvelope = envV4;
                 try {
-                  localStorage.setItem(V2_WALLETS_KEY, JSON.stringify(V2.state.wallets.map(_sanitizeWalletForStorage)));
+                  _writeWalletList();
                 } catch (_e) { /* ignore */ }
               }
             }
@@ -761,8 +814,6 @@
     if (/^[0-9a-f]{64}$/.test(priv)) {
       _sessionSecrets.set(addr, { private_key: priv, mnemonic: mn, unlockedAt: Date.now() });
     }
-    _pendingLegacyEnvelopes.delete(addr);
-
     const list = V2.state.wallets.filter((w) => w.address !== addr);
     const entry = _sanitizeWalletForStorage({
       address: addr,
@@ -778,8 +829,7 @@
 
     const persistSafe = () => {
       try {
-        const sanitized = V2.state.wallets.map(_sanitizeWalletForStorage);
-        localStorage.setItem(V2_WALLETS_KEY, JSON.stringify(sanitized));
+        _writeWalletList();
         if (makeActive) {
           V2.state.wallet = entry;
           localStorage.setItem(V2_ACTIVE_KEY, addr);
@@ -787,11 +837,13 @@
       } catch (_e) { /* ignore */ }
     };
 
+    if (_isV4Envelope(entry.deviceEncryptedEnvelope) || entry.vaultEncrypted) _pendingLegacyEnvelopes.delete(addr);
     persistSafe();
     if (!entry.vaultEncrypted && (/^[0-9a-f]{64}$/.test(priv) || mn)) {
       V2.encryptDeviceEnvelopeV4({ private_key: priv, mnemonic: mn }).then((env) => {
         if (_isV4Envelope(env)) {
           entry.deviceEncryptedEnvelope = env;
+          _pendingLegacyEnvelopes.delete(addr);
           persistSafe();
         }
       }).catch(() => {});
@@ -818,7 +870,7 @@
       V2.state.wallet = V2.state.wallets[0] || null;
     }
     try {
-      localStorage.setItem(V2_WALLETS_KEY, JSON.stringify(V2.state.wallets.map(_sanitizeWalletForStorage)));
+      _writeWalletList();
       if (V2.state.wallet) localStorage.setItem(V2_ACTIVE_KEY, V2.state.wallet.address);
       else localStorage.removeItem(V2_ACTIVE_KEY);
     } catch (_e) { /* ignore */ }
@@ -913,7 +965,7 @@
       }
       const pd = profRes && (profRes.data || profRes);
       if (pd) {
-        V2.state.wallet.avatar_url = pd.avatar_url || (pd.avatar && pd.avatar.image_url) || '';
+        V2.state.wallet.avatar_url = V2.safeAvatarUrl(pd.avatar_url || (pd.avatar && pd.avatar.image_url) || '');
         V2.state.wallet.avatar_bg = (pd.avatar && pd.avatar.bg_color) || '';
       }
       if (typeof V2.syncWalletChrome === 'function') V2.syncWalletChrome();

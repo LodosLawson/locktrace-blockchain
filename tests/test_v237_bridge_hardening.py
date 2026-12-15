@@ -1,0 +1,294 @@
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+
+from config import Config
+from core.wallet import Wallet
+from core.blockchain import Blockchain, Transaction, TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS
+from core.bridge import BridgeManager, verify_evm_burn_receipt, WBCT_OFFICIAL_CONTRACT
+from core.bridge_relayer import BridgeRelayer
+import server
+
+EVM_ADDR = "0x" + "22" * 20
+EVM_ATTACKER = "0x" + "99" * 20
+L1_HASH = "ab" * 32
+
+
+def _signed_order(wallet, evm=EVM_ADDR, amount=20.0, chain="base", direction="L1_TO_EVM"):
+    ts = f"{time.time():.3f}"
+    canonical = f"BRIDGE_ORDER:{direction}:{wallet.address}:{evm.lower()}:{amount:.8f}:{chain}"
+    payload = f"{canonical}:{ts}:0"
+    return payload, wallet.sign(payload), wallet.get_public_key_hex()
+
+
+class TestRelayerFailClosed(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.db = os.path.join(self.tmp.name, "bridge.db")
+        self.bm = BridgeManager(db_path=self.db)
+        self.wallet = Wallet()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _seed_chain(self, sender):
+        conn = sqlite3.connect(self.db)
+        with conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS tx_lookup (tx_hash TEXT PRIMARY KEY, block_index INTEGER, sender TEXT, "
+                         "recipient TEXT, amount REAL, fee REAL, tx_type TEXT, timestamp REAL, extra_json TEXT DEFAULT '{}')")
+            conn.execute("CREATE TABLE IF NOT EXISTS blocks (block_index INTEGER PRIMARY KEY, transactions_json TEXT)")
+            conn.execute("CREATE TABLE IF NOT EXISTS block_attestations (block_index INTEGER)")
+            conn.execute("INSERT OR REPLACE INTO tx_lookup VALUES (?,?,?,?,?,?,?,?,?)",
+                         (L1_HASH, 1, sender, BRIDGE_VAULT_ADDRESS, 20.0, 0.0, "transfer", time.time(), "{}"))
+            for i in range(0, 12):
+                conn.execute("INSERT OR IGNORE INTO blocks VALUES (?, '[]')", (i,))
+        conn.close()
+
+    def _relayer(self):
+        r = BridgeRelayer(db_path=self.db, key_path="", chain_db_path=self.db)
+        r.account = SimpleNamespace(address="0x" + "11" * 20)
+        w3 = MagicMock()
+        w3.eth.get_balance.return_value = 10 ** 18
+        w3.to_wei.side_effect = lambda v, u: int(v * 10 ** 18)
+        r.w3 = w3
+        r._reconcile_minting_orders = lambda: None
+        r._reconcile_attested_orders = lambda: None
+        r._recheck_stalled_locks = lambda: None
+        return r
+
+    def _create(self, **kw):
+        res = self.bm.create_bridge_order(
+            direction="L1_TO_EVM", bct_address=self.wallet.address, evm_address=EVM_ADDR,
+            amount_bct=20.0, tx_hash_l1=L1_HASH, **kw,
+        )
+        self.assertTrue(res["success"], res)
+        return res["data"]["bridge_id"]
+
+    def _row(self, bid):
+        conn = sqlite3.connect(self.db)
+        try:
+            return conn.execute("SELECT status, error_message, evm_address FROM bridge_transactions WHERE bridge_id = ?", (bid,)).fetchone()
+        finally:
+            conn.close()
+
+    def test_valid_signed_order_is_minted(self):
+        payload, sig, pub = _signed_order(self.wallet)
+        bid = self._create(order_payload=payload, order_signature=sig, order_pubkey=pub)
+        self._seed_chain(self.wallet.address)
+        r = self._relayer()
+        fake_web3 = MagicMock()
+        fake_web3.is_address.return_value = True
+        with patch("core.bridge_relayer.Web3", fake_web3), \
+                patch.object(r, "_mint_on_base", return_value="0x" + "ee" * 32) as mint:
+            n = r.process_pending_locks()
+        self.assertEqual(n, 1)
+        mint.assert_called_once()
+        self.assertEqual(mint.call_args[0][0].lower(), EVM_ADDR)
+        self.assertEqual(self._row(bid)[0], "COMPLETED")
+
+    def test_tampered_db_evm_address_is_held(self):
+        payload, sig, pub = _signed_order(self.wallet)
+        bid = self._create(order_payload=payload, order_signature=sig, order_pubkey=pub)
+        conn = sqlite3.connect(self.db)
+        with conn:
+            conn.execute("UPDATE bridge_transactions SET evm_address = ? WHERE bridge_id = ?", (EVM_ATTACKER, bid))
+        conn.close()
+        self._seed_chain(self.wallet.address)
+        r = self._relayer()
+        with patch.object(r, "_mint_on_base", return_value="0x" + "ee" * 32) as mint:
+            r.process_pending_locks()
+        mint.assert_not_called()
+        self.assertEqual(self._row(bid)[0], "HELD")
+
+    def test_legacy_order_without_signature_is_held(self):
+        bid = self._create()
+        self._seed_chain(self.wallet.address)
+        r = self._relayer()
+        with patch.object(r, "_mint_on_base") as mint:
+            r.process_pending_locks()
+        mint.assert_not_called()
+        st = self._row(bid)
+        self.assertEqual(st[0], "HELD")
+        self.assertIn("signature", st[1].lower())
+
+    def test_lock_sender_mismatch_is_held(self):
+        payload, sig, pub = _signed_order(self.wallet)
+        bid = self._create(order_payload=payload, order_signature=sig, order_pubkey=pub)
+        self._seed_chain(Wallet().address)  # lock sealed from a different wallet
+        r = self._relayer()
+        with patch.object(r, "_mint_on_base") as mint:
+            r.process_pending_locks()
+        mint.assert_not_called()
+        self.assertEqual(self._row(bid)[0], "HELD")
+
+    def test_signature_from_other_key_is_held(self):
+        attacker = Wallet()
+        payload, sig, pub = _signed_order(self.wallet)
+        a_payload, a_sig, a_pub = _signed_order(attacker)
+        # forged: attacker's pubkey/sig over a payload naming the victim's address
+        forged_sig = attacker.sign(payload)
+        bid = self._create(order_payload=payload, order_signature=forged_sig, order_pubkey=a_pub)
+        self._seed_chain(self.wallet.address)
+        r = self._relayer()
+        with patch.object(r, "_mint_on_base") as mint:
+            r.process_pending_locks()
+        mint.assert_not_called()
+        self.assertEqual(self._row(bid)[0], "HELD")
+
+    def test_migration_adds_columns_idempotently(self):
+        BridgeManager(db_path=self.db)
+        conn = sqlite3.connect(self.db)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(bridge_transactions)")}
+        conn.close()
+        self.assertTrue({"order_payload", "order_signature", "order_pubkey"} <= cols)
+
+    def test_public_status_hides_signature_material(self):
+        payload, sig, pub = _signed_order(self.wallet)
+        bid = self._create(order_payload=payload, order_signature=sig, order_pubkey=pub)
+        st = self.bm.get_bridge_status(bid)
+        self.assertNotIn("order_signature", st)
+        self.assertNotIn("order_payload", st)
+
+
+class TestServerBridgeRoutes(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.bc = Blockchain(auto_mine=False, data_dir=self.tmp.name)
+        self.orig_bc = server.blockchain
+        self.orig_bm = server.bridge_manager
+        server.blockchain = self.bc
+        server.bridge_manager = BridgeManager(db_path=os.path.join(self.tmp.name, "bridge.db"))
+        server.app.config["TESTING"] = True
+        self.client = server.app.test_client()
+        self.alice = Wallet()
+        tx = Transaction(sender=TREASURY_ADDRESS, receiver=self.alice.address, amount=500.0, fee=0.0,
+                         signature=f"test_fund_{time.time_ns()}", tx_type="reward")
+        self.bc.pending_transactions.append(tx)
+        self.bc.mine_pending_block()
+
+    def tearDown(self):
+        server.blockchain = self.orig_bc
+        server.bridge_manager = self.orig_bm
+        try:
+            self.bc.close()
+        except Exception:
+            pass
+        self.tmp.cleanup()
+
+    def _post_tx(self, receiver, amount, suffix_evm=None, body_evm=None):
+        nonce = self.bc.get_account_nonce(self.alice.address)
+        ts = f"{time.time():.3f}"
+        base = f"TX:{Config.NETWORK_NAME}:{self.alice.address}:{receiver}:{amount}"
+        if suffix_evm:
+            base = f"{base}:{suffix_evm}"
+        sig = self.alice.sign(f"{base}:{ts}:{nonce}")
+        body = {"sender": self.alice.address, "receiver": receiver, "amount": amount,
+                "public_key": self.alice.get_public_key_hex(), "signature": sig, "timestamp": ts, "nonce": nonce}
+        if body_evm:
+            body["evm_address"] = body_evm
+        return self.client.post("/api/v1/transaction", json=body)
+
+    def test_evm_address_with_base_variant_signature_rejected(self):
+        resp = self._post_tx(BRIDGE_VAULT_ADDRESS, 20, suffix_evm=None, body_evm=EVM_ADDR)
+        self.assertEqual(resp.status_code, 403, resp.get_data(as_text=True))
+
+    def test_evm_address_with_evm_suffixed_signature_accepted(self):
+        resp = self._post_tx(BRIDGE_VAULT_ADDRESS, 20, suffix_evm=EVM_ADDR, body_evm=EVM_ADDR)
+        self.assertEqual(resp.status_code, 201, resp.get_data(as_text=True))
+
+    def test_no_evm_address_still_works(self):
+        resp = self._post_tx(BRIDGE_VAULT_ADDRESS, 20)
+        self.assertEqual(resp.status_code, 201, resp.get_data(as_text=True))
+
+    def test_evm_address_on_non_vault_receiver_rejected(self):
+        bob = Wallet()
+        resp = self._post_tx(bob.address, 20, suffix_evm=EVM_ADDR, body_evm=EVM_ADDR)
+        self.assertEqual(resp.status_code, 400, resp.get_data(as_text=True))
+
+    def _post_order(self, tx_hash):
+        nonce = self.bc.get_account_nonce(self.alice.address)
+        ts = f"{time.time():.3f}"
+        canon = f"BRIDGE_ORDER:L1_TO_EVM:{self.alice.address}:{EVM_ADDR}:{20.0:.8f}:base"
+        sig = self.alice.sign(f"{canon}:{ts}:{nonce}")
+        return self.client.post("/api/v1/bridge/order", json={
+            "direction": "L1_TO_EVM", "bct_address": self.alice.address, "evm_address": EVM_ADDR,
+            "amount": 20.0, "chain": "base", "tx_hash_l1": tx_hash,
+            "public_key": self.alice.get_public_key_hex(), "signature": sig, "timestamp": ts, "nonce": nonce,
+        })
+
+    def test_order_does_not_mutate_mempool_tx_and_persists_signature(self):
+        # Lock tx (no evm extra_data) sits in mempool
+        resp = self._post_tx(BRIDGE_VAULT_ADDRESS, 20)
+        self.assertEqual(resp.status_code, 201)
+        tx_hash = resp.get_json()["data"]["tx_hash"]
+        before = [(t.hash(), json.dumps(t.extra_data, sort_keys=True)) for t in self.bc.pending_transactions]
+        resp2 = self._post_order(tx_hash)
+        self.assertEqual(resp2.status_code, 201, resp2.get_data(as_text=True))
+        after = [(t.hash(), json.dumps(t.extra_data, sort_keys=True)) for t in self.bc.pending_transactions]
+        self.assertEqual(before, after)
+        self.assertEqual(resp2.get_json()["data"].get("tx_hash_l1", tx_hash), tx_hash)
+        bid = resp2.get_json()["data"]["bridge_id"]
+        conn = sqlite3.connect(server.bridge_manager.db_path)
+        row = conn.execute("SELECT order_payload, order_signature, order_pubkey FROM bridge_transactions WHERE bridge_id = ?", (bid,)).fetchone()
+        conn.close()
+        self.assertTrue(all(row))
+        self.assertTrue(row[0].startswith("BRIDGE_ORDER:L1_TO_EVM:"))
+
+
+class TestSafeBlockFailClosed(unittest.TestCase):
+    def test_safe_block_unavailable_rejects_claim(self):
+        alice = Wallet()
+        tx_hash = "0x" + "ab" * 32
+        blk_hash = "0x" + "cd" * 32
+        receipt = {"status": "0x1", "to": WBCT_OFFICIAL_CONTRACT, "logs": [], "blockNumber": hex(1000), "blockHash": blk_hash}
+
+        def fake_rpc(payload, primary_rpc="", timeout=10, require_quorum=False):
+            m = payload["method"]
+            if m == "eth_getTransactionReceipt":
+                return {"result": receipt}
+            if m == "eth_blockNumber":
+                return {"result": hex(5000)}
+            if m == "eth_getBlockByNumber" and payload["params"][0] == "safe":
+                return None  # quorum unavailable
+            return {"result": {"hash": blk_hash, "number": hex(1000)}}
+
+        with patch("core.bridge._call_base_rpc", side_effect=fake_rpc):
+            ok, msg, meta = verify_evm_burn_receipt(tx_hash, alice.address, 10.0)
+        self.assertFalse(ok)
+        self.assertTrue(meta.get("network_error"), (msg, meta))
+        self.assertIn("safe", msg.lower())
+
+    def test_safe_block_raises_rejects_claim(self):
+        alice = Wallet()
+        tx_hash = "0x" + "ab" * 32
+        blk_hash = "0x" + "cd" * 32
+        receipt = {"status": "0x1", "to": WBCT_OFFICIAL_CONTRACT, "logs": [], "blockNumber": hex(1000), "blockHash": blk_hash}
+
+        def fake_rpc(payload, primary_rpc="", timeout=10, require_quorum=False):
+            m = payload["method"]
+            if m == "eth_getTransactionReceipt":
+                return {"result": receipt}
+            if m == "eth_blockNumber":
+                return {"result": hex(5000)}
+            if m == "eth_getBlockByNumber" and payload["params"][0] == "safe":
+                raise RuntimeError("boom")
+            return {"result": {"hash": blk_hash, "number": hex(1000)}}
+
+        with patch("core.bridge._call_base_rpc", side_effect=fake_rpc):
+            ok, msg, meta = verify_evm_burn_receipt(tx_hash, alice.address, 10.0)
+        self.assertFalse(ok)
+        self.assertTrue(meta.get("network_error"))
+
+
+if __name__ == "__main__":
+    unittest.main()

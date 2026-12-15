@@ -16,6 +16,17 @@ Environment="BCT_DEV_MODE=false"
 NoNewPrivileges=true
 ProtectHome=true
 PrivateTmp=true
+# Hardening (v2.37): needs a careful live check after deploy (systemd-analyze security, journalctl, health)
+ProtectSystem=strict
+ReadWritePaths=/opt/blockchaint
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 LimitNOFILE=65535
 LimitNPROC=65535
 ExecStart=/opt/blockchaint/venv/bin/gunicorn \

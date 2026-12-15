@@ -148,7 +148,7 @@ class TestV230BlockV3Consensus(unittest.TestCase):
                 "signature": sig,
                 "timestamp": time.time(),
                 "tx_type": "transfer",
-                "extra_data": {"public_key": alice.get_public_key_hex(), "signed_payload": pl},
+                "extra_data": {"public_key": alice.get_public_key_hex(), "signed_payload": pl, "fee_mode": "sender_pays"},
             }
             self.assertFalse(node.verify_single_block(_mine_v3_dict(valid_tx), base_difficulty=3, from_gossip=True))
             node.snapshot_height = 1499

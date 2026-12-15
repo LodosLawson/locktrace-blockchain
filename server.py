@@ -1914,11 +1914,19 @@ def api_transaction():
         f"{sender}{receiver}{amount_raw}",
     ]
     if clean_evm:
+        # v2.37.0: an EVM destination is only valid on a bridge-vault lock, and ONLY signature variants that
+        # commit to the EVM address are accepted (base variants would leave the destination unauthenticated).
+        if not is_bridge_vault_tx:
+            return api_response(
+                False,
+                message="evm_address is only allowed on transfers to the official Bridge Vault.",
+                status=400,
+            )
         evm_variants = []
         for evm_tag in dict.fromkeys([clean_evm, raw_evm]):
             for v in base_variants:
                 evm_variants.append(f"{v}:{evm_tag}")
-        canonical_variants = list(dict.fromkeys(evm_variants + base_variants))
+        canonical_variants = list(dict.fromkeys(evm_variants))
     else:
         canonical_variants = list(dict.fromkeys(base_variants))
     auth_ok, auth_status, auth_err, signature, pub_key, signed_payload = resolve_authenticated_action(
@@ -1956,12 +1964,6 @@ def api_transaction():
         success, message, tx_info = blockchain.create_transaction(**tx_kwargs)
 
     if success:
-        if clean_evm and is_bridge_vault_tx and isinstance(tx_info, dict) and tx_info.get("tx_hash"):
-            ok_bind, _bind_err, eff_hash = _ensure_mempool_tx_evm_address(
-                tx_info["tx_hash"], clean_evm, expected_sender=sender
-            )
-            if ok_bind and eff_hash:
-                tx_info["tx_hash"] = eff_hash
         is_mempool_tx = (tx_info or {}).get("status") == "mempool"
         logger.info(f"Transaction {'Broadcast (Mempool)' if is_mempool_tx else 'Confirmed'}: {tx_info['tx_hash'][:16]} {sender[:8]}->{receiver[:8]} {amount} BCT")
         if push_service and receiver:
@@ -5187,44 +5189,27 @@ def api_bridge_relayer():
     return api_response(True, data=get_relayer_public_status(force_refresh=force))
 
 
-def _ensure_mempool_tx_evm_address(tx_hash: str, evm_address: str, expected_sender: str = "") -> Tuple[bool, str, str]:
+def _validate_mempool_lock_tx(tx_hash: str, expected_sender: str = "") -> Tuple[bool, str]:
     """
-    If `tx_hash` is still in `blockchain.pending_transactions` for `BRIDGE_VAULT_ADDRESS`,
-    records `extra_data['evm_address']` once (or verifies an already-recorded value matches).
+    Read-only check: if `tx_hash` is still pending in the mempool it must be a transfer to the official
+    BRIDGE_VAULT_ADDRESS from `expected_sender`. NEVER mutates the transaction (hash/extra_data are immutable
+    after admission; the EVM destination is authenticated by the owner-signed bridge order instead).
     """
     clean_hash = (tx_hash or "").strip().lower()
-    clean_evm = (evm_address or "").strip().lower()
-    if not clean_hash or not EVM_ADDRESS_RE.match(clean_evm):
-        return True, "", clean_hash
+    if not clean_hash:
+        return True, ""
     clean_sender = normalize_bct_address(expected_sender) if expected_sender else ""
-
     with blockchain.lock:
         blockchain._load_state(sweep_overdue=False)
-        for tx in getattr(blockchain, "pending_transactions", []):
+        for tx in list(getattr(blockchain, "pending_transactions", [])):
             if tx.hash().lower() != clean_hash:
                 continue
             if normalize_bct_address(tx.receiver) != BRIDGE_VAULT_ADDRESS:
-                return False, f"Transaction recipient must be the official Bridge Vault ({BRIDGE_VAULT_ADDRESS}).", clean_hash
+                return False, f"Transaction recipient must be the official Bridge Vault ({BRIDGE_VAULT_ADDRESS})."
             if clean_sender and normalize_bct_address(tx.sender) != clean_sender:
-                return False, "Transaction sender does not match the bridge order BCT wallet address.", clean_hash
-            if not isinstance(tx.extra_data, dict):
-                tx.extra_data = {}
-            existing_evm = str(tx.extra_data.get("evm_address") or "").strip().lower()
-            if existing_evm:
-                if existing_evm != clean_evm:
-                    return False, f"Layer-1 lock transaction is already bound to a different EVM destination ({existing_evm}).", clean_hash
-                return True, "", tx.hash()
-            old_h = tx.hash()
-            tx.extra_data["evm_address"] = clean_evm
-            tx._cached_hash = ""
-            tx._cached_v3_hash = ""
-            tx._cached_dict = None
-            new_h = tx.hash()
-            if new_h != old_h and hasattr(blockchain, "_removed_mempool_hashes"):
-                blockchain._removed_mempool_hashes.append(old_h)
-            blockchain._save_state()
-            return True, "", new_h
-    return True, "", clean_hash
+                return False, "Transaction sender does not match the bridge order BCT wallet address."
+            return True, ""
+    return True, ""
 
 
 def _verify_l1_bridge_lock_tx(
@@ -5302,7 +5287,7 @@ def api_bridge_create_order():
 
     # F-10: orders are bound to the wallet owner's signature (BCT address + EVM destination + amount + chain)
     order_canonical = f"BRIDGE_ORDER:{direction}:{bct_address}:{evm_address.lower()}:{amount_bct:.8f}:{chain}"
-    ok_auth, auth_status, auth_err, _sig, _pub, _signed = resolve_authenticated_action(payload, bct_address, order_canonical)
+    ok_auth, auth_status, auth_err, order_sig, order_pub, order_signed = resolve_authenticated_action(payload, bct_address, order_canonical)
     if not ok_auth:
         return api_response(False, message=auth_err or "Wallet signature required to create bridge orders.", status=auth_status)
 
@@ -5315,22 +5300,10 @@ def api_bridge_create_order():
             return api_response(False, message=lock_err, status=400)
         tx_obj_chk = blockchain.get_tx_by_hash(tx_hash_l1)
         l1_confirmed = bool(tx_obj_chk and str(tx_obj_chk.get("status", "")).lower() == "confirmed")
-        clean_evm_order = evm_address.lower()
-        if (
-            not l1_confirmed
-            and EVM_ADDRESS_RE.match(clean_evm_order)
-            and clean_evm_order not in (
-                "0x0000000000000000000000000000000000000000",
-                str(WBCT_OFFICIAL_CONTRACT or "").strip().lower(),
-            )
-        ):
-            ok_bind, bind_err, eff_hash = _ensure_mempool_tx_evm_address(
-                tx_hash_l1, clean_evm_order, expected_sender=bct_address
-            )
-            if not ok_bind:
-                return api_response(False, message=bind_err, status=400)
-            if eff_hash:
-                tx_hash_l1 = eff_hash
+        if not l1_confirmed:
+            ok_mp, mp_err = _validate_mempool_lock_tx(tx_hash_l1, expected_sender=bct_address)
+            if not ok_mp:
+                return api_response(False, message=mp_err, status=400)
     elif direction == "EVM_TO_L1" and tx_hash_evm:
         return api_response(False, message="EVM burn claims must be submitted via /api/v1/bridge/claim_burn for on-chain Base verification.", status=400)
 
@@ -5343,6 +5316,9 @@ def api_bridge_create_order():
         tx_hash_l1=tx_hash_l1,
         tx_hash_evm=tx_hash_evm,
         l1_confirmed=l1_confirmed,
+        order_payload=order_signed,
+        order_signature=order_sig,
+        order_pubkey=order_pub,
     )
 
     if not result.get("success"):

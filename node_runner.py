@@ -347,6 +347,575 @@ def _normalize_bct_address(addr: str) -> str:
     return clean
 
 
+# >>> LOCKTRACE-SHARED-CONSENSUS-RULES BEGIN >>>
+import json as _cr_json
+import math as _cr_math
+import re as _cr_re
+from decimal import Decimal as _CRDecimal, ROUND_HALF_UP as _CR_ROUND_HALF_UP
+
+CR_TREASURY = "BCT_HAZINE_0000000000000000000000000000000000000000"
+CR_BRIDGE_VAULT = "BCT_BRIDGE_VAULT_000000000000000000000000000000000"
+CR_STAKE_VAULT = "BCT_STAKE_VAULT_00000000000000000000000000000000"
+CR_ESCROW_VAULT = "BCT_BNS_ESCROW_0000000000000000000000000000000"
+CR_PROTECTED_VAULTS = frozenset({CR_BRIDGE_VAULT, CR_STAKE_VAULT, CR_ESCROW_VAULT})
+
+# Protocol constants (defaults mirror config.py). Consensus amounts are fixed protocol rules.
+CR_PARAMS = {
+    "network_name": "mainnet",
+    "fee_percent": 0.01,
+    "min_transfer_fee": 0.001,
+    "space_post_fee": 0.10,
+    "space_like_fee": 0.01,
+    "space_comment_fee": 0.02,
+    "space_follow_fee": 1.00,
+    "post_royalty_transfer_fee": 0.50,
+    "post_royalty_bulk_fee": 1000.0,
+    "room_create_fees": (50.0, 25.0, 10.0),
+    "room_avatar_seal_fee": 2.00,
+    "room_transfer_fee": 0.50,
+    "room_topic_fee": 0.25,
+    "room_reply_fee": 0.05,
+    "room_upvote_fee": 0.01,
+    "bns_fees": (100.0, 50.0, 10.0),
+    "bns_transfer_fee": 0.50,
+    "bns_set_price_fee": 0.05,
+    "bns_set_primary_fee": 0.05,
+    "bns_cancel_offer_fee": 0.01,
+    "bns_offer_fee": 0.05,
+    "avatar_equip_fee": 0.20,
+    "avatar_swap_fee": 0.40,
+}
+
+CR_USER_TX_PREFIXES = {
+    "space_post": ("SPACE_POST:",),
+    "space_like": ("SPACE_LIKE:",),
+    "space_comment": ("SPACE_COMMENT:",),
+    "space_follow": ("SPACE_FOLLOW:", "FOLLOW:"),
+    "space_royalty_transfer": ("SPACE_ROYALTY_TRANSFER:", "POST_ROYALTY_TRANSFER:"),
+    "space_royalty_transfer_all": ("SPACE_ROYALTY_TRANSFER_ALL:", "POST_ROYALTY_TRANSFER_ALL:"),
+    "bns_register": ("BNS_REGISTER:", "BNS_REG:"),
+    "bns_transfer": ("BNS_TRANSFER:",),
+    "bns_set_price": ("BNS_SET_PRICE:", "BNS_PRICE:"),
+    "bns_buy": ("BNS_BUY:",),
+    "bns_set_primary": ("BNS_SET_PRIMARY:",),
+    "bns_offer": ("BNS_OFFER:",),
+    "bns_cancel_offer": ("BNS_CANCEL_OFFER:",),
+    "bns_accept_offer": ("BNS_ACCEPT_OFFER:",),
+    "bns_expire_offer": ("BNS_EXPIRE_OFFER:",),
+    "room_create": ("ROOM_CREATE:",),
+    "room_set_avatar": ("ROOM_SET_AVATAR:", "ROOM_AVATAR:"),
+    "room_transfer": ("ROOM_TRANSFER:",),
+    "room_topic": ("ROOM_TOPIC:",),
+    "room_reply": ("ROOM_REPLY:",),
+    "room_upvote": ("ROOM_UPVOTE:",),
+    "room_verify": ("ROOM_VERIFY:",),
+    "avatar_mint": ("AVATAR_MINT:",),
+    "avatar_equip": ("AVATAR_EQUIP:",),
+    "validator_stake": ("VALIDATOR_STAKE:",),
+    "validator_unstake": ("VALIDATOR_UNSTAKE:",),
+    "wallet_burn": ("WALLET_BURN:", "BURN_WALLET:"),
+}
+
+CR_TREASURY_RECEIVER_TYPES = frozenset({
+    "space_post", "space_like", "space_comment", "space_follow",
+    "space_royalty_transfer", "space_royalty_transfer_all",
+    "bns_register", "bns_transfer", "bns_set_price", "bns_set_primary", "bns_cancel_offer",
+    "room_create", "room_set_avatar", "room_transfer", "room_topic", "room_reply", "room_upvote", "room_verify",
+    "avatar_mint", "avatar_equip", "wallet_burn",
+})
+
+
+def cr_units(val) -> int:
+    return int((_CRDecimal(str(val)) * _CRDecimal(100000000)).to_integral_value(rounding=_CR_ROUND_HALF_UP))
+
+
+def cr_norm(addr) -> str:
+    if not addr or not isinstance(addr, str):
+        return ""
+    clean = addr.strip()
+    if len(clean) == 43 and clean[:3].upper() == "BCT" and all(c in "0123456789abcdefABCDEF" for c in clean[3:]):
+        return "BCT" + clean[3:].lower()
+    upper = clean.upper()
+    if upper in ("GENESIS", "GENESIS_VAULT") or upper.startswith((
+        "BCT_HAZINE_", "BCT_TREASURY_", "BCT_BURN_", "BCT_BRIDGE_VAULT_", "BCT_STAKE_VAULT_", "BCT_BNS_ESCROW_",
+    )):
+        return upper
+    return clean
+
+
+def cr_is_user_addr(addr) -> bool:
+    a = cr_norm(addr)
+    return len(a) == 43 and a.startswith("BCT") and all(c in "0123456789abcdef" for c in a[3:])
+
+
+def cr_bns_key(name) -> str:
+    s = str(name or "").strip().lower()
+    while s.startswith("@"):
+        s = s[1:]
+    if s.endswith(".bct"):
+        s = s[:-4]
+    return s
+
+
+def cr_num_units(tok):
+    """Strict decimal token -> atomic units, or None (rejects '1e1', '.5', '+1', 'NaN')."""
+    t = str(tok if tok is not None else "").strip()
+    if not _cr_re.fullmatch(r"\d+(\.\d+)?", t):
+        return None
+    return cr_units(t)
+
+
+def cr_field_bound(spl: str, value) -> bool:
+    """True if `value` appears in the signed payload as one or more whole ':'-delimited fields."""
+    v = str(value if value is not None else "")
+    if v == "":
+        return False
+    return (":" + v + ":") in (str(spl) + ":")
+
+
+def cr_parse_amount(val):
+    if isinstance(val, bool):
+        return None
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return None
+    if not _cr_math.isfinite(f) or f < 0:
+        return None
+    return f
+
+
+def cr_validate_social_cuts(tx_type, amount, fee, extra=None, receiver="") -> bool:
+    """Fixed protocol amounts on social/room actions and atomic conservation of all cut fields."""
+    amt_f = cr_parse_amount(amount)
+    fee_f = cr_parse_amount(fee)
+    if amt_f is None or fee_f is None:
+        return False
+    amt_u = cr_units(amt_f)
+    fee_u = cr_units(fee_f)
+    tt = str(tx_type or "transfer").strip().lower()
+    ex = extra if isinstance(extra, dict) else {}
+    is_sender_pays = (tt == "transfer" and ex.get("fee_mode") == "sender_pays")
+    if not is_sender_pays and fee_u > amt_u:
+        return False
+
+    def _cut(key):
+        if key not in ex or ex[key] is None:
+            return 0
+        f = cr_parse_amount(ex[key])
+        return None if f is None else cr_units(f)
+
+    t_cut = _cut("treasury_cut")
+    a_cut = _cut("author_cut")
+    c_cut = _cut("creator_cut")
+    rc_cut = _cut("room_creator_cut")
+    ta_cut = _cut("topic_author_cut")
+    if None in (t_cut, a_cut, c_cut, rc_cut, ta_cut):
+        return False
+    norm_rec = cr_norm(receiver) if receiver else ""
+    P = CR_PARAMS
+
+    fixed = {
+        "space_post": P["space_post_fee"],
+        "space_like": P["space_like_fee"],
+        "space_comment": P["space_comment_fee"],
+        "space_follow": P["space_follow_fee"],
+        "room_topic": P["room_topic_fee"],
+        "room_reply": P["room_reply_fee"],
+        "room_upvote": P["room_upvote_fee"],
+    }
+    if tt in fixed:
+        if amt_u != cr_units(fixed[tt]):
+            return False
+        if receiver and norm_rec != CR_TREASURY:
+            return False
+    if tt == "space_post":
+        return (fee_u + t_cut) <= amt_u
+    if tt in ("space_like", "space_comment", "room_upvote"):
+        return a_cut <= (amt_u - fee_u) and (fee_u + a_cut + t_cut) <= amt_u
+    if tt == "space_follow":
+        return c_cut <= (amt_u - fee_u) and (fee_u + c_cut + t_cut) <= amt_u
+    if tt == "room_topic":
+        return (fee_u + rc_cut + t_cut) <= amt_u
+    if tt == "room_reply":
+        return (fee_u + ta_cut + rc_cut + t_cut) <= amt_u
+    if tt in ("space_royalty_transfer", "space_royalty_transfer_all", "room_create", "room_set_avatar",
+              "room_transfer", "bns_register", "bns_transfer", "avatar_mint", "avatar_equip"):
+        return (fee_u + t_cut) <= amt_u
+    return True
+
+
+def cr_verify_payload_binding(tx_type, sender, receiver, amount, fee, signed_pl, extra=None, network_name=None) -> bool:
+    """
+    Binds a user transaction's ECDSA-signed payload to every value- or state-moving field of the
+    transaction: tx_type (domain prefix), signer, receiver, exact atomic amount, protocol fee,
+    network id, and the extra_data fields that the ledger / BNS / room / social state machines
+    execute (names, offer ids, recipients, prices, content, variants). Any field that is executed
+    but not committed to by the signature MUST be validated against chain state by the caller.
+    """
+    spl = str(signed_pl or "").strip()
+    if not spl:
+        return False
+    spl_up = spl.upper()
+    spl_low = spl.lower()
+    tt = str(tx_type or "").strip()
+    if tt != tt.lower() or not tt:
+        return False
+    ex = extra if isinstance(extra, dict) else {}
+    P = CR_PARAMS
+    net = str(network_name if network_name is not None else P["network_name"]).strip().lower() or "mainnet"
+
+    amt_f = cr_parse_amount(amount)
+    fee_f = cr_parse_amount(fee)
+    if amt_f is None or fee_f is None:
+        return False
+
+    if tt == "transfer":
+        if any(spl_up.startswith(p) for pfx in CR_USER_TX_PREFIXES.values() for p in pfx):
+            return False
+    else:
+        allowed = CR_USER_TX_PREFIXES.get(tt)
+        if not allowed or not any(spl_up.startswith(p) for p in allowed):
+            return False
+
+    norm_snd = cr_norm(sender)
+    norm_rec = cr_norm(receiver)
+    if not cr_validate_social_cuts(tt, amt_f, fee_f, ex, norm_rec):
+        return False
+
+    if tt == "validator_unstake":
+        expected_signer = norm_rec
+    elif tt == "bns_expire_offer":
+        expected_signer = cr_norm(ex.get("actor", ""))
+    else:
+        expected_signer = norm_snd
+    if not expected_signer or expected_signer.lower() not in spl_low:
+        return False
+
+    tx_amt_u = cr_units(amt_f)
+    tx_fee_u = cr_units(fee_f)
+    parts = spl.split(":")
+
+    # ---------------- Native transfers ----------------
+    if tt == "transfer":
+        if tx_amt_u <= 0 or not norm_rec or norm_rec == norm_snd or norm_rec.lower() not in spl_low:
+            return False
+        # Every native transfer is created with fee_mode="sender_pays" (fee added on top of amount);
+        # requiring it prevents a block producer from silently shifting the fee onto the receiver.
+        fee_mode = ex.get("fee_mode")
+        if fee_mode != "sender_pays":
+            return False
+        expected_fee_u = 0 if norm_rec == CR_BRIDGE_VAULT else cr_units(
+            max(P["min_transfer_fee"], round(amt_f * P["fee_percent"], 8))
+        )
+        if tx_fee_u != expected_fee_u:
+            return False
+        evm_x = ex.get("evm_address")
+        if evm_x is not None and evm_x != "":
+            if norm_rec != CR_BRIDGE_VAULT or not cr_field_bound(spl_low, str(evm_x).strip().lower()):
+                return False
+        parsed_amt_u = None
+        if spl.startswith("{") and spl.endswith("}"):
+            try:
+                jobj = _cr_json.loads(spl)
+            except Exception:
+                return False
+            if not isinstance(jobj, dict) or "amount" not in jobj:
+                return False
+            j_amt = cr_parse_amount(jobj.get("amount"))
+            if j_amt is None:
+                return False
+            parsed_amt_u = cr_units(j_amt)
+            if cr_norm(jobj.get("sender", "")) != norm_snd or cr_norm(jobj.get("receiver", "")) != norm_rec:
+                return False
+            if "fee_mode" in jobj and jobj.get("fee_mode") != "sender_pays":
+                return False
+            if "fee" in jobj:
+                j_fee = cr_parse_amount(jobj.get("fee"))
+                if j_fee is None or cr_units(j_fee) != tx_fee_u:
+                    return False
+            for nk in ("network", "chain", "network_name"):
+                if nk in jobj and str(jobj.get(nk) or "").strip().lower() != net:
+                    return False
+        elif len(parts) >= 5 and parts[0].upper() == "TX":
+            if parts[1].strip().lower() != net:
+                return False
+            if cr_norm(parts[2]) != norm_snd or cr_norm(parts[3]) != norm_rec:
+                return False
+            parsed_amt_u = cr_num_units(parts[4])
+        elif len(parts) >= 4 and parts[0].upper() == "TRANSFER":
+            if cr_norm(parts[1]) != norm_snd or cr_norm(parts[2]) != norm_rec:
+                return False
+            parsed_amt_u = cr_num_units(parts[3])
+        elif len(parts) >= 3 and cr_is_user_addr(parts[0]) and cr_norm(parts[1]) == norm_rec:
+            if cr_norm(parts[0]) != norm_snd:
+                return False
+            parsed_amt_u = cr_num_units(parts[2])
+        else:
+            snd_rec = (norm_snd + norm_rec).lower()
+            if snd_rec and spl_low.startswith(snd_rec):
+                rest = spl[len(snd_rec):].split(":", 1)[0].strip()
+                parsed_amt_u = cr_num_units(rest)
+        if parsed_amt_u is None or parsed_amt_u != tx_amt_u:
+            return False
+        return True
+
+    # ---------------- Non-transfer user actions ----------------
+    if tx_fee_u > tx_amt_u:
+        return False
+    if tt in CR_TREASURY_RECEIVER_TYPES and norm_rec != CR_TREASURY:
+        return False
+
+    def _tok(i):
+        return parts[i].strip() if len(parts) > i else ""
+
+    def _amt_tok(i):
+        return cr_num_units(_tok(i))
+
+    def _addr_or_handle_matches(tok, resolved_addr) -> bool:
+        # A raw BCT address token must equal the executed address exactly. A handle token
+        # (e.g. "@bob.bct") is resolved against chain state by the stateful validator.
+        if cr_is_user_addr(tok):
+            return cr_norm(tok) == cr_norm(resolved_addr)
+        return bool(tok) and cr_is_user_addr(resolved_addr)
+
+    def _name_bound(idx) -> bool:
+        nm = ex.get("name")
+        return bool(nm) and cr_bns_key(_tok(idx)) == cr_bns_key(nm)
+
+    if tt == "space_post":
+        if cr_norm(_tok(1)) != norm_snd:
+            return False
+        content = ex.get("content")
+        if content is None or not cr_field_bound(spl, content):
+            return False
+        if ex.get("author") and cr_norm(ex.get("author")) != norm_snd:
+            return False
+    elif tt == "space_like":
+        if cr_norm(_tok(1)) != norm_snd or not ex.get("post_id") or _tok(2) != str(ex.get("post_id")).strip():
+            return False
+        if ex.get("liker") and cr_norm(ex.get("liker")) != norm_snd:
+            return False
+    elif tt == "space_comment":
+        if cr_norm(_tok(1)) != norm_snd or not ex.get("post_id") or _tok(2) != str(ex.get("post_id")).strip():
+            return False
+        content = ex.get("content")
+        if content is None or not cr_field_bound(spl, content):
+            return False
+        if ex.get("commenter") and cr_norm(ex.get("commenter")) != norm_snd:
+            return False
+    elif tt == "space_follow":
+        target_addr = cr_norm(ex.get("target", ""))
+        if not (cr_is_user_addr(target_addr) or target_addr == CR_TREASURY):
+            return False
+        if cr_norm(_tok(1)) != norm_snd or cr_norm(_tok(2)) != target_addr:
+            return False
+        royalty_rec = cr_norm(ex.get("royalty_recipient") or target_addr)
+        if royalty_rec not in (target_addr, CR_TREASURY):
+            return False
+    elif tt == "space_royalty_transfer":
+        if tx_amt_u != cr_units(P["post_royalty_transfer_fee"]):
+            return False
+        if cr_norm(_tok(1)) != norm_snd or not ex.get("post_id") or _tok(2) != str(ex.get("post_id")).strip():
+            return False
+        if cr_norm(ex.get("from_address") or norm_snd) != norm_snd:
+            return False
+        if not _addr_or_handle_matches(_tok(3), ex.get("to_address", "")):
+            return False
+    elif tt == "space_royalty_transfer_all":
+        if tx_amt_u != cr_units(P["post_royalty_bulk_fee"]):
+            return False
+        if cr_norm(_tok(1)) != norm_snd or cr_norm(ex.get("from_address") or norm_snd) != norm_snd:
+            return False
+        if not _addr_or_handle_matches(_tok(2), ex.get("to_address", "")):
+            return False
+    elif tt == "room_create":
+        valid_totals = {cr_units(v) for v in P["room_create_fees"]} | {
+            cr_units(float(v) + P["room_avatar_seal_fee"]) for v in P["room_create_fees"]
+        }
+        if tx_amt_u not in valid_totals or cr_norm(_tok(1)) != norm_snd:
+            return False
+        if ex.get("creator") and cr_norm(ex.get("creator")) != norm_snd:
+            return False
+    elif tt == "room_set_avatar":
+        if tx_amt_u != cr_units(P["room_avatar_seal_fee"]) or cr_norm(_tok(1)) != norm_snd:
+            return False
+        if not ex.get("room_id") or _tok(2).upper() != str(ex.get("room_id")).strip().upper():
+            return False
+        if not ex.get("avatar_variant_id") or not cr_field_bound(spl, ex.get("avatar_variant_id")):
+            return False
+    elif tt == "room_transfer":
+        if tx_amt_u != cr_units(P["room_transfer_fee"]) or cr_norm(_tok(1)) != norm_snd:
+            return False
+        if not ex.get("room_id") or _tok(2).upper() != str(ex.get("room_id")).strip().upper():
+            return False
+        if cr_norm(ex.get("from_address") or norm_snd) != norm_snd:
+            return False
+        if not _addr_or_handle_matches(_tok(3), ex.get("to_address", "")):
+            return False
+    elif tt == "room_topic":
+        if cr_norm(_tok(1)) != norm_snd or not ex.get("room_id") or _tok(2).upper() != str(ex.get("room_id")).strip().upper():
+            return False
+        if ex.get("author") and cr_norm(ex.get("author")) != norm_snd:
+            return False
+        for fk in ("title", "content"):
+            fv = ex.get(fk)
+            if fv not in (None, "") and not cr_field_bound(spl, fv):
+                return False
+    elif tt == "room_reply":
+        if cr_norm(_tok(1)) != norm_snd or not ex.get("topic_id") or _tok(2) != str(ex.get("topic_id")).strip():
+            return False
+        if ex.get("author") and cr_norm(ex.get("author")) != norm_snd:
+            return False
+        fv = ex.get("content")
+        if fv not in (None, "") and not cr_field_bound(spl, fv):
+            return False
+    elif tt == "room_upvote":
+        if cr_norm(_tok(1)) != norm_snd or not ex.get("topic_id") or _tok(2) != str(ex.get("topic_id")).strip():
+            return False
+        if ex.get("voter") and cr_norm(ex.get("voter")) != norm_snd:
+            return False
+    elif tt == "room_verify":
+        if tx_amt_u != 0 or tx_fee_u != 0:
+            return False
+    elif tt == "bns_register":
+        if tx_amt_u not in {cr_units(v) for v in P["bns_fees"]} or not _name_bound(1):
+            return False
+        if cr_norm(_tok(2)) != norm_snd or cr_norm(ex.get("owner") or norm_snd) != norm_snd:
+            return False
+        if len(parts) >= 4 and _amt_tok(3) is not None and _amt_tok(3) != tx_amt_u:
+            return False
+    elif tt == "bns_transfer":
+        if tx_amt_u != cr_units(P["bns_transfer_fee"]) or not _name_bound(1):
+            return False
+        if cr_norm(_tok(2)) != norm_snd or cr_norm(ex.get("from_address") or norm_snd) != norm_snd:
+            return False
+        if not _addr_or_handle_matches(_tok(3), ex.get("to_address", "")):
+            return False
+    elif tt == "bns_set_price":
+        if tx_amt_u != cr_units(P["bns_set_price_fee"]) or not _name_bound(1):
+            return False
+        if cr_norm(_tok(2)) != norm_snd or cr_norm(ex.get("owner") or norm_snd) != norm_snd:
+            return False
+        price_u = cr_parse_amount(ex.get("price"))
+        if price_u is None or _amt_tok(3) is None or _amt_tok(3) != cr_units(price_u):
+            return False
+    elif tt == "bns_set_primary":
+        if tx_amt_u != cr_units(P["bns_set_primary_fee"]) or not _name_bound(1):
+            return False
+        if cr_norm(_tok(2)) != norm_snd or cr_norm(ex.get("owner") or norm_snd) != norm_snd:
+            return False
+    elif tt == "bns_cancel_offer":
+        if tx_amt_u != cr_units(P["bns_cancel_offer_fee"]) or not _name_bound(1):
+            return False
+        if cr_norm(_tok(2)) != norm_snd or not ex.get("offer_id") or _tok(3) != str(ex.get("offer_id")).strip():
+            return False
+        if cr_norm(ex.get("actor") or norm_snd) != norm_snd:
+            return False
+    elif tt == "bns_buy":
+        if not _name_bound(1) or cr_norm(_tok(2)) != norm_snd or cr_norm(_tok(3)) != norm_rec:
+            return False
+        if _amt_tok(4) is None or _amt_tok(4) != tx_amt_u or tx_amt_u <= 0:
+            return False
+        if cr_norm(ex.get("seller") or norm_rec) != norm_rec or cr_norm(ex.get("buyer") or norm_snd) != norm_snd:
+            return False
+        if ex.get("price") is not None:
+            pr = cr_parse_amount(ex.get("price"))
+            if pr is None or cr_units(pr) != tx_amt_u:
+                return False
+        exp_fee = min(tx_amt_u, cr_units(max(0.001, round(amt_f * P["fee_percent"], 8))))
+        if tx_fee_u != exp_fee:
+            return False
+    elif tt == "bns_offer":
+        if ex.get("escrowed"):
+            if norm_rec != CR_ESCROW_VAULT:
+                return False
+            of = cr_parse_amount(ex.get("offer_fee", P["bns_offer_fee"]))
+            if of is None or cr_units(of) != cr_units(P["bns_offer_fee"]):
+                return False
+        elif norm_rec not in (CR_ESCROW_VAULT, CR_TREASURY):
+            return False
+        if not _name_bound(1) or cr_norm(_tok(2)) != norm_snd:
+            return False
+        if _amt_tok(3) is None or _amt_tok(3) != tx_amt_u or tx_amt_u < cr_units(0.1):
+            return False
+        if cr_norm(ex.get("bidder") or norm_snd) != norm_snd:
+            return False
+        if ex.get("amount") is not None:
+            oa = cr_parse_amount(ex.get("amount"))
+            if oa is None or cr_units(oa) != tx_amt_u:
+                return False
+    elif tt == "bns_accept_offer":
+        if not _name_bound(1) or cr_norm(_tok(2)) != norm_snd or tx_amt_u <= 0:
+            return False
+        if not ex.get("offer_id") or _tok(3) != str(ex.get("offer_id")).strip():
+            return False
+        if cr_norm(ex.get("seller") or norm_snd) != norm_snd or cr_norm(ex.get("bidder") or norm_rec) != norm_rec:
+            return False
+        if len(parts) >= 6:
+            if cr_norm(_tok(4)) != norm_rec or _amt_tok(5) is None or _amt_tok(5) != tx_amt_u:
+                return False
+        if ex.get("amount") is not None:
+            aa = cr_parse_amount(ex.get("amount"))
+            if aa is None or cr_units(aa) != tx_amt_u:
+                return False
+        exp_fee = min(tx_amt_u, cr_units(max(0.001, round(amt_f * P["fee_percent"], 8))))
+        if tx_fee_u != exp_fee:
+            return False
+    elif tt == "bns_expire_offer":
+        if norm_snd != CR_ESCROW_VAULT or tx_fee_u != 0 or tx_amt_u <= 0:
+            return False
+        if not _name_bound(1) or cr_norm(_tok(2)) != expected_signer:
+            return False
+        if not ex.get("offer_id") or _tok(3) != str(ex.get("offer_id")).strip():
+            return False
+    elif tt == "avatar_mint":
+        if tx_amt_u <= 0 or cr_norm(_tok(1)) != norm_snd:
+            return False
+        if not ex.get("variant_id") or _tok(2) != str(ex.get("variant_id")).strip():
+            return False
+        if ex.get("price") is not None:
+            mp = cr_parse_amount(ex.get("price"))
+            if mp is None or cr_units(mp) != tx_amt_u:
+                return False
+    elif tt == "avatar_equip":
+        if tx_amt_u not in {cr_units(P["avatar_equip_fee"]), cr_units(P["avatar_swap_fee"])}:
+            return False
+        if cr_norm(_tok(1)) != norm_snd:
+            return False
+        vid = ex.get("variant_id")
+        if vid not in (None, "") and _tok(2) != str(vid).strip():
+            return False
+    elif tt == "validator_stake":
+        if norm_rec != CR_STAKE_VAULT or tx_fee_u != 0 or tx_amt_u <= 0:
+            return False
+        if cr_norm(_tok(1)) != norm_snd or _amt_tok(2) is None or _amt_tok(2) != tx_amt_u:
+            return False
+    elif tt == "validator_unstake":
+        if norm_snd != CR_STAKE_VAULT or tx_fee_u != 0 or tx_amt_u <= 0:
+            return False
+        if cr_norm(_tok(1)) != norm_rec or _amt_tok(2) is None or _amt_tok(2) != tx_amt_u:
+            return False
+    elif tt == "wallet_burn":
+        if tx_fee_u != 0 or cr_norm(_tok(1)) != norm_snd:
+            return False
+    else:
+        return False
+    return True
+# <<< LOCKTRACE-SHARED-CONSENSUS-RULES END <<<
+
+
+def _is_safe_api_proxy_path(path: str) -> bool:
+    """Only plain, already-normalized /api/v1/... paths may be relayed upstream (no traversal or encoding tricks)."""
+    if not isinstance(path, str) or not path.startswith("/api/v1/") or len(path) > 256:
+        return False
+    if "%" in path or "\\" in path or "//" in path:
+        return False
+    if any(seg in (".", "..") for seg in path.split("/")):
+        return False
+    return re.fullmatch(r"/api/v1/[A-Za-z0-9._~:@!$&'()*+,;=/-]+", path) is not None
+
+
 def _detect_lan_ip() -> str:
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -1478,6 +2047,29 @@ class LockTraceNode:
                         if au_addr and au_addr == clean_addr and tx_type == "room_upvote":
                             exists = True
                             units += _to_units(extra.get("author_cut", 0.0))
+                    # Escrow refunds mirror core _apply_tx_to_ledger_maps (escrow vault -> bidder).
+                    if tx_type == "bns_cancel_offer" and extra.get("escrowed"):
+                        r_u = _to_units(extra.get("refund_amount", 0.0))
+                        if r_u > 0:
+                            r_bid = _normalize_bct_address(str(extra.get("refund_bidder", ""))) or TREASURY_ADDRESS
+                            if clean_addr == BNS_ESCROW_VAULT_ADDRESS:
+                                units -= r_u
+                            if clean_addr == r_bid:
+                                exists = True
+                                units += r_u
+                    elif tx_type in ("bns_buy", "bns_transfer") and isinstance(extra.get("escrow_refunds"), list):
+                        for ref in extra.get("escrow_refunds") or []:
+                            if not isinstance(ref, dict):
+                                continue
+                            r_u = _to_units(ref.get("amount", 0.0))
+                            if r_u <= 0:
+                                continue
+                            r_bid = _normalize_bct_address(str(ref.get("bidder", ""))) or TREASURY_ADDRESS
+                            if clean_addr == BNS_ESCROW_VAULT_ADDRESS:
+                                units -= r_u
+                            if clean_addr == r_bid:
+                                exists = True
+                                units += r_u
                     if clean_addr == TREASURY_ADDRESS and tx_type in fee_bearing and fee_u > 0:
                         units += fee_u
 
@@ -3021,6 +3613,9 @@ class LockTraceNode:
 
                 # Upstream transparent proxy for any unhandled /api/v1/* GET route (strictly rate-limited against IP-jail amplification)
                 if path.startswith("/api/v1/"):
+                    if not _is_safe_api_proxy_path(path):
+                        self._send_json(400, {"success": False, "message": "Invalid API path."})
+                        return
                     if not _node_check_rate_limit(f"proxy_get:{self._client_ip()}", limit=30, window_s=60):
                         self._send_json(429, {"success": False, "message": "Upstream proxy rate limit exceeded (30/min)."})
                         return
@@ -3143,6 +3738,9 @@ class LockTraceNode:
                     return
 
                 if path.startswith("/api/v1/"):
+                    if not _is_safe_api_proxy_path(path):
+                        self._send_json(400, {"success": False, "message": "Invalid API path."})
+                        return
                     code, resp = node_ref.handle_decentralized_write(path, payload)
                     self._send_json(code, resp)
                     return
@@ -3225,6 +3823,182 @@ class LockTraceNode:
                 json.dump(ordered, f)
             os.replace(tmp_file, chain_file)
 
+    # ---------------- V5 stateful consensus checks (chain-scan based; mirrors core stateful validation) ----------------
+    @staticmethod
+    def _v3_state_new(partial: bool) -> dict:
+        return {"bns_owner": {}, "offers": {}, "post_owner": {}, "room_owner": {}, "topic_author": {}, "partial": partial}
+
+    @staticmethod
+    def _v3_apply_state_tx(st: dict, t: dict) -> None:
+        if not isinstance(t, dict):
+            return
+        tt = str(t.get("tx_type", ""))
+        ex = t.get("extra_data") if isinstance(t.get("extra_data"), dict) else {}
+        snd = cr_norm(str(t.get("sender", "")))
+        rec = cr_norm(str(t.get("receiver", "")))
+        for r in (ex.get("escrow_refunds") or []) if isinstance(ex.get("escrow_refunds"), list) else []:
+            if isinstance(r, dict) and r.get("offer_id") in st["offers"]:
+                st["offers"][r.get("offer_id")]["active"] = False
+        key = cr_bns_key(ex.get("name", ""))
+        if tt == "bns_register" and key and key not in st["bns_owner"]:
+            st["bns_owner"][key] = cr_norm(ex.get("owner") or snd)
+        elif tt == "bns_transfer" and key:
+            st["bns_owner"][key] = cr_norm(ex.get("to_address", ""))
+        elif tt == "bns_buy" and key:
+            st["bns_owner"][key] = snd
+        elif tt == "bns_accept_offer" and key:
+            st["bns_owner"][key] = rec
+            if ex.get("offer_id") in st["offers"]:
+                st["offers"][ex.get("offer_id")]["active"] = False
+        elif tt == "bns_offer" and ex.get("escrowed") and ex.get("offer_id"):
+            st["offers"][ex.get("offer_id")] = {
+                "bidder": snd, "amount_u": cr_units(t.get("amount", 0.0)), "name": key, "active": True,
+            }
+        elif tt in ("bns_cancel_offer", "bns_expire_offer") and ex.get("offer_id") in st["offers"]:
+            st["offers"][ex.get("offer_id")]["active"] = False
+        elif tt == "space_post" and ex.get("post_id"):
+            st["post_owner"][str(ex["post_id"])] = cr_norm(ex.get("author") or snd)
+        elif tt == "space_royalty_transfer" and ex.get("post_id"):
+            st["post_owner"][str(ex["post_id"])] = cr_norm(ex.get("to_address", ""))
+        elif tt == "space_royalty_transfer_all":
+            for pid in (ex.get("post_ids") or []):
+                st["post_owner"][str(pid)] = cr_norm(ex.get("to_address", ""))
+        elif tt == "room_create" and ex.get("room_id"):
+            st["room_owner"][str(ex["room_id"]).upper()] = cr_norm(ex.get("creator") or snd)
+        elif tt == "room_transfer" and ex.get("room_id"):
+            st["room_owner"][str(ex["room_id"]).upper()] = cr_norm(ex.get("to_address", ""))
+        elif tt == "room_topic" and ex.get("topic_id"):
+            st["topic_author"][str(ex["topic_id"])] = cr_norm(ex.get("author") or snd)
+
+    def _v3_scan_state(self, upto_idx: int) -> dict:
+        st = self._v3_state_new(partial=bool(self.snapshot_height > 0))
+        with self.chain_lock:
+            for idx in sorted(k for k in self.chain_by_index if k < upto_idx):
+                for t in self.chain_by_index[idx].get("transactions", []) or []:
+                    self._v3_apply_state_tx(st, t)
+        return st
+
+    @staticmethod
+    def _v3_check_state_tx(st: dict, t: dict) -> bool:
+        tt = str(t.get("tx_type", ""))
+        ex = t.get("extra_data") if isinstance(t.get("extra_data"), dict) else {}
+        snd = cr_norm(str(t.get("sender", "")))
+        rec = cr_norm(str(t.get("receiver", "")))
+        partial = bool(st.get("partial"))
+        amt_u = cr_units(t.get("amount", 0.0))
+
+        def _known(mapping, k):
+            return k in mapping
+
+        def _owner_ok(mapping, k, who) -> bool:
+            if not _known(mapping, k):
+                return partial
+            return mapping[k] == who
+
+        def _paid_ok(paid_to, mapping, k) -> bool:
+            paid = cr_norm(paid_to or "")
+            if not paid or paid == CR_TREASURY:
+                return True
+            if not _known(mapping, k):
+                return partial
+            return mapping[k] == paid
+
+        def _offer_ok(oid, bidder, amount_u) -> bool:
+            off = st["offers"].get(oid)
+            if off is None:
+                return partial
+            return bool(off["active"]) and off["bidder"] == cr_norm(bidder) and off["amount_u"] == amount_u
+
+        refunds = ex.get("escrow_refunds")
+        if refunds is not None:
+            if not isinstance(refunds, list):
+                return False
+            seen = set()
+            for r in refunds:
+                if not isinstance(r, dict) or not r.get("offer_id") or r.get("offer_id") in seen:
+                    return False
+                seen.add(r.get("offer_id"))
+                if not _offer_ok(r.get("offer_id"), r.get("bidder", ""), cr_units(r.get("amount", 0.0))):
+                    return False
+
+        spl_parts = str(ex.get("signed_payload", "") or "").split(":")
+        rec_idx = {"bns_transfer": 3, "room_transfer": 3, "space_royalty_transfer": 3, "space_royalty_transfer_all": 2}.get(tt)
+        if rec_idx is not None:
+            tok = spl_parts[rec_idx].strip() if len(spl_parts) > rec_idx else ""
+            if not cr_is_user_addr(tok):
+                owner = st["bns_owner"].get(cr_bns_key(tok))
+                if owner is None:
+                    if not partial:
+                        return False
+                elif owner != cr_norm(ex.get("to_address", "")):
+                    return False
+
+        key = cr_bns_key(ex.get("name", ""))
+        if tt == "bns_register":
+            if key in st["bns_owner"]:
+                return False
+        elif tt in ("bns_transfer", "bns_set_price", "bns_set_primary", "bns_accept_offer"):
+            if not _owner_ok(st["bns_owner"], key, snd):
+                return False
+            if tt == "bns_accept_offer" and ex.get("escrowed"):
+                if not _offer_ok(ex.get("offer_id"), rec, amt_u):
+                    return False
+        elif tt == "bns_buy":
+            if not _owner_ok(st["bns_owner"], key, rec):
+                return False
+        elif tt == "bns_offer":
+            if _known(st["bns_owner"], key) and st["bns_owner"][key] == snd:
+                return False
+        elif tt == "bns_cancel_offer":
+            if ex.get("escrowed") or ex.get("refund_bidder") or ex.get("refund_amount"):
+                if not _offer_ok(ex.get("offer_id"), ex.get("refund_bidder", ""), cr_units(ex.get("refund_amount", 0.0))):
+                    return False
+                off = st["offers"].get(ex.get("offer_id"))
+                if off is not None and snd not in (off["bidder"], st["bns_owner"].get(off["name"])):
+                    return False
+        elif tt == "bns_expire_offer":
+            if not _offer_ok(ex.get("offer_id"), ex.get("bidder", ""), amt_u):
+                return False
+        elif tt in ("space_like", "space_comment"):
+            if not _paid_ok(ex.get("royalty_recipient") or ex.get("author"), st["post_owner"], str(ex.get("post_id", ""))):
+                return False
+        elif tt == "space_royalty_transfer":
+            if not _owner_ok(st["post_owner"], str(ex.get("post_id", "")), snd):
+                return False
+        elif tt == "space_royalty_transfer_all":
+            for pid in (ex.get("post_ids") or []):
+                if _known(st["post_owner"], str(pid)) and st["post_owner"][str(pid)] != snd:
+                    return False
+        elif tt in ("room_transfer", "room_set_avatar"):
+            if not _owner_ok(st["room_owner"], str(ex.get("room_id", "")).upper(), snd):
+                return False
+        elif tt == "room_topic":
+            if not _paid_ok(ex.get("room_creator_royalty_recipient") or ex.get("room_creator"),
+                            st["room_owner"], str(ex.get("room_id", "")).upper()):
+                return False
+        elif tt == "room_reply":
+            if not _paid_ok(ex.get("topic_author_royalty_recipient") or ex.get("topic_author"),
+                            st["topic_author"], str(ex.get("topic_id", ""))):
+                return False
+            if not _paid_ok(ex.get("room_creator_royalty_recipient") or ex.get("room_creator"),
+                            st["room_owner"], str(ex.get("room_id", "")).upper()):
+                return False
+        return True
+
+    def _attest_chain_context(self) -> tuple:
+        """(network_name, genesis_hash_prefix_16) that bind validator attestations to this chain."""
+        net = str(os.environ.get("BCT_NETWORK", "mainnet") or "mainnet").strip().lower() or "mainnet"
+        gen = ""
+        try:
+            with self.chain_lock:
+                g = self.chain_by_index.get(0)
+            gen = str((g or {}).get("hash", "") or "").lower()
+        except Exception:
+            gen = ""
+        if not gen and net == "mainnet":
+            gen = MAINNET_GENESIS_HASH
+        return net, gen[:16]
+
     def verify_single_block(self, blk: dict, base_difficulty: int = 3, from_gossip: bool = False) -> bool:
         if not isinstance(blk, dict):
             return False
@@ -3290,18 +4064,8 @@ class LockTraceNode:
                         if k in self.chain_by_index
                     ]
                     if len(recent_blks) >= 2:
-                        if is_v3 and len(recent_blks) == 20:
-                            def _lz(h_str: str) -> int:
-                                c = 0
-                                for ch in str(h_str or "").lower():
-                                    if ch == "0":
-                                        c += 1
-                                    else:
-                                        break
-                                return c
-                            lz_counts = sorted(_lz(rb.get("hash", "")) for rb in recent_blks)
-                            median_lz = lz_counts[len(lz_counts) // 2]
-                            req_diff = max(lwma_floor, min(MAX_DIFFICULTY, max(req_diff, median_lz)))
+                        # Difficulty is derived from timestamps only (mirrors core compute_lwma_difficulty);
+                        # miner-achieved leading zeros must never ratchet the required target.
                         recent_ts = [float(rb.get("timestamp", 0.0)) for rb in recent_blks]
                         t_diffs = [max(0.1, min(recent_ts[k] - recent_ts[k - 1], 120.0)) for k in range(1, len(recent_ts))]
                         w_sum = sum((idx_i + 1) * d for idx_i, d in enumerate(t_diffs))
@@ -3343,9 +4107,11 @@ class LockTraceNode:
         computed_tx_hashes = []
         seen_block_sigs = set()
         existing_chain_sigs = set()
-        if is_v3 and from_gossip:
+        if is_v3:
             with self.chain_lock:
-                for cb in self.chain_by_index.values():
+                for cb_idx, cb in self.chain_by_index.items():
+                    if cb_idx >= b_idx:
+                        continue
                     for ctx in cb.get("transactions", []):
                         cs = str(ctx.get("signature", "") or "").strip().lower()
                         if cs.startswith("0x"):
@@ -3471,14 +4237,26 @@ class LockTraceNode:
                     hb = str(ev_b.get("block_hash", "") or "").strip().lower()
                     if not ha or not hb or ha == hb:
                         return False
+                    # Slash evidence must reference this chain: one hash must be canonical (when known locally)
+                    # and both attestations must be network/genesis-bound (mirrors core verify_slash_evidence).
+                    with self.chain_lock:
+                        canon_blk = self.chain_by_index.get(s_bidx)
+                        gen_blk = self.chain_by_index.get(0)
+                    canon_h = str((canon_blk or {}).get("hash", "") or "").lower()
+                    if canon_h and ha != canon_h and hb != canon_h:
+                        return False
+                    att_net, att_gen16 = self._attest_chain_context()
+                    if not att_gen16 and gen_blk:
+                        att_gen16 = str(gen_blk.get("hash", "") or "").lower()[:16]
                     for ev in (ev_a, ev_b):
                         enid = str(ev.get("node_id", "") or "").strip()
                         eh = str(ev.get("block_hash", "") or "").strip().lower()
                         ets = str(ev.get("timestamp", "") or "").strip()
                         esig = str(ev.get("signature", "") or "").strip()
-                        if not enid or not eh or not ets or not esig:
+                        if not enid or not eh or not ets or not esig or not att_gen16:
                             return False
-                        if not PureSecp256k1.verify_sha256(s_pub, f"ATTEST:{enid}:{s_bidx}:{eh}:{ets}", esig):
+                        bound_msg = f"ATTEST:{att_net}:{att_gen16}:{enid}:{s_bidx}:{eh}:{ets}"
+                        if not PureSecp256k1.verify_sha256(s_pub, bound_msg, esig):
                             return False
                 elif is_v3 and ttype == "bridge_unlock":
                     evm_h = str(extra.get("evm_tx_hash", "")).strip().lower()
@@ -3487,7 +4265,7 @@ class LockTraceNode:
                     if from_gossip:
                         # Untrusted P2P gossip cannot unilaterally forge bridge_unlock blocks; must sync from canonical chain
                         return False
-                elif (b_idx >= 800 and ttype not in system_tx_types) or (is_v3 and ttype in ("validator_unstake", "bns_expire_offer")):
+                elif ((b_idx >= 800 or is_v3) and ttype not in system_tx_types) or (is_v3 and ttype in ("validator_unstake", "bns_expire_offer")):
                     sig_hex = str(t.get("signature", "")).strip()
                     if sig_hex.lower().startswith("0x"):
                         sig_hex = sig_hex[2:]
@@ -3498,7 +4276,7 @@ class LockTraceNode:
                         return False
                     sig_low = sig_hex.lower()
                     if is_v3:
-                        if sig_low in seen_block_sigs or (from_gossip and sig_low in existing_chain_sigs):
+                        if sig_low in seen_block_sigs or sig_low in existing_chain_sigs:
                             return False
                         seen_block_sigs.add(sig_low)
                     pub_hex = str(t.get("public_key", "") or extra.get("public_key", "")).strip()
@@ -3519,183 +4297,14 @@ class LockTraceNode:
                         derived = PureSecp256k1.public_key_to_address(pub_hex)
                         if not derived or derived != expected_signer:
                             return False
-                        # Y3/V5 Hardening: bind signed_payload to expected signer, tx_type, receiver, and exact amount
+                        # V5 Hardening: shared consensus rules (byte-identical with core/consensus_rules.py) bind the
+                        # signed payload to tx_type, signer, receiver, network, exact amount/fee and executed extra_data.
                         spl_str = str(signed_pl).strip()
-                        spl_low = spl_str.lower()
-                        spl_up = spl_str.upper()
-                        if expected_signer.lower() not in spl_low:
+                        if not cr_verify_payload_binding(
+                            ttype, str(t.get("sender", "")), str(t.get("receiver", "")),
+                            t.get("amount", 0.0), t.get("fee", 0.0), spl_str, extra,
+                        ):
                             return False
-                        _pfx_map = {
-                            "SPACE_POST:": {"space_post"},
-                            "SPACE_LIKE:": {"space_like"},
-                            "SPACE_COMMENT:": {"space_comment"},
-                            "SPACE_FOLLOW:": {"space_follow"},
-                            "FOLLOW:": {"space_follow"},
-                            "SPACE_ROYALTY_TRANSFER:": {"space_royalty_transfer"},
-                            "POST_ROYALTY_TRANSFER:": {"space_royalty_transfer"},
-                            "SPACE_ROYALTY_TRANSFER_ALL:": {"space_royalty_transfer_all"},
-                            "POST_ROYALTY_TRANSFER_ALL:": {"space_royalty_transfer_all"},
-                            "BNS_REGISTER:": {"bns_register"},
-                            "BNS_TRANSFER:": {"bns_transfer"},
-                            "BNS_SET_PRICE:": {"bns_set_price"},
-                            "BNS_BUY:": {"bns_buy"},
-                            "BNS_SET_PRIMARY:": {"bns_set_primary"},
-                            "BNS_OFFER:": {"bns_offer"},
-                            "BNS_CANCEL_OFFER:": {"bns_cancel_offer"},
-                            "BNS_ACCEPT_OFFER:": {"bns_accept_offer"},
-                            "BNS_EXPIRE_OFFER:": {"bns_expire_offer"},
-                            "ROOM_CREATE:": {"room_create"},
-                            "ROOM_SET_AVATAR:": {"room_set_avatar"},
-                            "ROOM_AVATAR:": {"room_set_avatar"},
-                            "ROOM_TRANSFER:": {"room_transfer"},
-                            "ROOM_TOPIC:": {"room_topic"},
-                            "ROOM_REPLY:": {"room_reply"},
-                            "ROOM_UPVOTE:": {"room_upvote"},
-                            "ROOM_VERIFY:": {"room_verify"},
-                            "AVATAR_MINT:": {"avatar_mint"},
-                            "AVATAR_EQUIP:": {"avatar_equip"},
-                            "VALIDATOR_STAKE:": {"validator_stake"},
-                            "STAKE:": {"validator_stake"},
-                            "VALIDATOR_UNSTAKE:": {"validator_unstake"},
-                            "UNSTAKE:": {"validator_unstake"},
-                            "WALLET_BURN:": {"wallet_burn"},
-                            "BURN_WALLET:": {"wallet_burn"},
-                            "TRANSFER:": {"transfer"},
-                            "TX:": {"transfer"},
-                            "ATTEST:": set(),
-                        }
-                        for _pfx, _allowed in _pfx_map.items():
-                            if spl_up.startswith(_pfx) and ttype not in _allowed:
-                                return False
-                        _strict_action_prefixes = {
-                            "space_post": ("SPACE_POST:",),
-                            "space_like": ("SPACE_LIKE:",),
-                            "space_comment": ("SPACE_COMMENT:",),
-                            "space_follow": ("SPACE_FOLLOW:", "FOLLOW:"),
-                            "bns_buy": ("BNS_BUY:",),
-                            "bns_register": ("BNS_REGISTER:",),
-                            "bns_transfer": ("BNS_TRANSFER:",),
-                            "bns_set_price": ("BNS_SET_PRICE:",),
-                            "bns_set_primary": ("BNS_SET_PRIMARY:",),
-                            "bns_offer": ("BNS_OFFER:",),
-                            "bns_cancel_offer": ("BNS_CANCEL_OFFER:",),
-                            "bns_accept_offer": ("BNS_ACCEPT_OFFER:",),
-                            "bns_expire_offer": ("BNS_EXPIRE_OFFER:",),
-                            "room_create": ("ROOM_CREATE:",),
-                            "room_set_avatar": ("ROOM_SET_AVATAR:", "ROOM_AVATAR:"),
-                            "room_transfer": ("ROOM_TRANSFER:",),
-                            "room_topic": ("ROOM_TOPIC:",),
-                            "room_reply": ("ROOM_REPLY:",),
-                            "room_upvote": ("ROOM_UPVOTE:",),
-                            "room_verify": ("ROOM_VERIFY:",),
-                            "avatar_mint": ("AVATAR_MINT:",),
-                            "avatar_equip": ("AVATAR_EQUIP:",),
-                            "space_royalty_transfer": ("SPACE_ROYALTY_TRANSFER:", "POST_ROYALTY_TRANSFER:"),
-                            "space_royalty_transfer_all": ("SPACE_ROYALTY_TRANSFER_ALL:", "POST_ROYALTY_TRANSFER_ALL:"),
-                            "validator_stake": ("VALIDATOR_STAKE:", "STAKE:"),
-                            "validator_unstake": ("VALIDATOR_UNSTAKE:", "UNSTAKE:"),
-                            "wallet_burn": ("WALLET_BURN:", "BURN_WALLET:"),
-                        }
-                        if ttype in _strict_action_prefixes:
-                            if not any(spl_up.startswith(p) for p in _strict_action_prefixes[ttype]):
-                                return False
-                        elif ttype != "transfer":
-                            return False
-
-                        _treasury_receiver_types = {
-                            "space_post", "space_like", "space_comment", "space_follow",
-                            "space_royalty_transfer", "space_royalty_transfer_all",
-                            "bns_register", "bns_transfer", "bns_set_price", "bns_set_primary", "bns_cancel_offer",
-                            "room_create", "room_set_avatar", "room_transfer", "room_topic", "room_reply", "room_upvote", "room_verify",
-                            "avatar_mint", "avatar_equip", "wallet_burn",
-                        }
-                        if ttype in _treasury_receiver_types and rec_canon != TREASURY_ADDRESS:
-                            return False
-                        if ttype == "validator_stake" and rec_canon != VALIDATOR_STAKE_VAULT_ADDRESS:
-                            return False
-                        if ttype == "bns_offer" and extra.get("escrowed") and rec_canon != BNS_ESCROW_VAULT_ADDRESS:
-                            return False
-
-                        if ttype == "transfer":
-                            if not rec or rec not in spl_low:
-                                return False
-                            _fee_mode_val = extra.get("fee_mode")
-                            if _fee_mode_val not in (None, "", "sender_pays"):
-                                return False
-                            _amt_f = float(t.get("amount", 0.0))
-                            _exp_tx_fee_u = 0 if rec_canon == BRIDGE_VAULT_ADDRESS else _to_units(max(0.001, round(_amt_f * 0.01, 8)))
-                            if fee_u != _exp_tx_fee_u:
-                                return False
-                            _parsed_amt_u = None
-                            if spl_str.startswith("{") and spl_str.endswith("}"):
-                                try:
-                                    _jobj = json.loads(spl_str)
-                                    if isinstance(_jobj, dict) and "amount" in _jobj and not isinstance(_jobj["amount"], bool):
-                                        if _fee_mode_val == "sender_pays" and _jobj.get("fee_mode") != "sender_pays":
-                                            return False
-                                        if "fee" in _jobj:
-                                            if isinstance(_jobj["fee"], bool) or _to_units(float(_jobj["fee"])) != fee_u:
-                                                return False
-                                        _jamt = float(_jobj["amount"])
-                                        if math.isfinite(_jamt) and _jamt >= 0:
-                                            _parsed_amt_u = _to_units(_jamt)
-                                except Exception:
-                                    return False
-                            else:
-                                _parts = spl_str.split(":")
-                                if len(_parts) >= 5 and _parts[0].upper() == "TX":
-                                    try:
-                                        _parsed_amt_u = _to_units(_parts[4])
-                                    except Exception:
-                                        return False
-                                elif len(_parts) >= 4 and _parts[0].upper() == "TRANSFER":
-                                    try:
-                                        _parsed_amt_u = _to_units(_parts[3])
-                                    except Exception:
-                                        return False
-                                elif len(_parts) >= 3 and _parts[0].upper().startswith("BCT") and _parts[1].upper().startswith("BCT"):
-                                    try:
-                                        _parsed_amt_u = _to_units(_parts[2])
-                                    except Exception:
-                                        return False
-                                else:
-                                    _sr = (_normalize_bct_address(str(t.get("sender", ""))) + _normalize_bct_address(str(t.get("receiver", "")))).lower()
-                                    if _sr and spl_low.startswith(_sr):
-                                        _rest = spl_str[len(_sr):].split(":", 1)[0].strip()
-                                        if re.fullmatch(r"\d+(\.\d+)?", _rest):
-                                            try:
-                                                _parsed_amt_u = _to_units(_rest)
-                                            except Exception:
-                                                return False
-                            if _parsed_amt_u is None or _parsed_amt_u != amt_u:
-                                return False
-                        else:
-                            _parts = spl_str.split(":")
-                            if ttype == "bns_offer" and len(_parts) >= 4:
-                                _tok = _parts[3].strip()
-                                if re.fullmatch(r"\d+(\.\d+)?", _tok) and _to_units(_tok) != amt_u:
-                                    return False
-                            elif ttype == "bns_register" and len(_parts) >= 4:
-                                _tok = _parts[3].strip()
-                                if re.fullmatch(r"\d+(\.\d+)?", _tok) and _to_units(_tok) != amt_u:
-                                    return False
-                            elif ttype == "bns_buy" and len(_parts) >= 5:
-                                if _normalize_bct_address(_parts[3]).lower() != rec:
-                                    return False
-                                _tok = _parts[4].strip()
-                                if re.fullmatch(r"\d+(\.\d+)?", _tok) and _to_units(_tok) != amt_u:
-                                    return False
-                            elif ttype == "bns_accept_offer" and len(_parts) >= 6:
-                                if _normalize_bct_address(_parts[4]).lower() != rec:
-                                    return False
-                                _tok = _parts[5].strip()
-                                if re.fullmatch(r"\d+(\.\d+)?", _tok) and _to_units(_tok) != amt_u:
-                                    return False
-                            elif ttype in ("validator_stake", "validator_unstake") and len(_parts) >= 3:
-                                if _parts[0].upper() in ("VALIDATOR_STAKE", "VALIDATOR_UNSTAKE"):
-                                    _tok = _parts[2].strip()
-                                    if re.fullmatch(r"\d+(\.\d+)?", _tok) and _to_units(_tok) != amt_u:
-                                        return False
                         if not PureSecp256k1.verify_sha256(pub_hex, spl_str, sig_hex):
                             return False
                     elif pub_hex:
@@ -3723,6 +4332,15 @@ class LockTraceNode:
                 return False
             if calc_m != raw_mr:
                 return False
+
+        # V5 Hardening: stateful BNS escrow / ownership / royalty-recipient checks for v3 blocks.
+        if is_v3 and b_idx > 0:
+            v3_st = self._v3_scan_state(b_idx)
+            for t in txs:
+                if not self._v3_check_state_tx(v3_st, t):
+                    logger.warning(f"[STATE_VERIFY] Rejected block #{b_idx}: invalid {t.get('tx_type')} state transition")
+                    return False
+                self._v3_apply_state_tx(v3_st, t)
 
         # Y3/V5 Hardening: State-transition validation matching core/blockchain.py _apply_tx_to_ledger_maps
         # Tracks both intra-block spends AND intra-block credits (A->B, B->C) and exact fee-inclusive deduction rules.
@@ -4278,7 +4896,12 @@ class LockTraceNode:
             pass
 
         ts = round(time.time(), 3)
-        msg = f"ATTEST:{self.node_id}:{tip_idx}:{tip_hash}:{ts}"
+        att_net, att_gen16 = self._attest_chain_context()
+        if att_gen16:
+            # Network/genesis-bound attestation: cannot be replayed as slashing evidence on another chain.
+            msg = f"ATTEST:{att_net}:{att_gen16}:{self.node_id}:{tip_idx}:{tip_hash}:{ts}"
+        else:
+            msg = f"ATTEST:{self.node_id}:{tip_idx}:{tip_hash}:{ts}"
         sig = self._sign_auth(msg)
         res = self.request(
             "/api/v1/nodes/attest",

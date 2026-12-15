@@ -90,7 +90,7 @@
         const followers = Array.isArray(d.followers) ? d.followers : [];
         const following = Array.isArray(d.following) ? d.following : [];
         const posts = Array.isArray(d.posts) ? d.posts : [];
-        const avUrl = d.avatar_url || (d.avatar && d.avatar.image_url) || '';
+        const avUrl = V2.safeAvatarUrl(d.avatar_url || (d.avatar && d.avatar.image_url) || '');
         const avBg = (d.avatar && d.avatar.bg_color) || 'var(--v2-surface-high)';
         const displayName = d.primary_bns || d.name || V2.shortAddr(targetAddr, 10, 8);
         const isFollowing = Boolean(myWallet && followers.some((f) => String(typeof f === 'string' ? f : (f.address || '')).toLowerCase() === myWallet.address.toLowerCase()));
@@ -265,7 +265,7 @@
                   <div class="v2-list-item">
                     <div class="v2-row" style="min-width:0;flex:1;">
                       <span class="v2-avatar" style="background:${V2.esc(a.bg_color || '#2a2a2c')};">
-                        ${a.image_url ? `<img src="${V2.esc(a.image_url)}" alt="">` : ''}
+                        ${V2.safeAvatarUrl(a.image_url) ? `<img src="${V2.esc(V2.safeAvatarUrl(a.image_url))}" alt="">` : ''}
                       </span>
                       <div style="min-width:0;flex:1;">
                         <div class="v2-truncate" style="font-weight:600;font-size:13px;">${V2.esc(a.name || a.base_id)}</div>
@@ -299,7 +299,7 @@
               ${items.map((a) => `
                 <div class="v2-list-item">
                   <div class="v2-row" style="min-width:0;flex:1;">
-                    <span class="v2-avatar v2-av-preview" style="background:${selectedColor};">${a.image_url ? `<img src="${V2.esc(a.image_url)}" alt="" loading="lazy">` : ''}</span>
+                    <span class="v2-avatar v2-av-preview" style="background:${selectedColor};">${V2.safeAvatarUrl(a.image_url) ? `<img src="${V2.esc(V2.safeAvatarUrl(a.image_url))}" alt="" loading="lazy">` : ''}</span>
                     <div style="min-width:0;flex:1;">
                       <div class="v2-truncate" style="font-weight:600;font-size:13px;">${V2.esc(a.name || a.base_id)}</div>
                       <div class="mono v2-truncate" style="font-size:11px;color:var(--v2-primary);">${V2.esc(V2.fmtBct(a.current_price ?? a.base_price ?? 0.1))}</div>
@@ -338,7 +338,7 @@
       const row = (f) => {
         const addr = typeof f === 'string' ? f : (f.address || '');
         const nm = typeof f === 'string' ? V2.shortAddr(f) : (f.primary_bns || f.bns_name || f.name || V2.shortAddr(addr));
-        const avUrl = (typeof f === 'object' && f) ? (f.avatar_url || (f.avatar && f.avatar.image_url) || '') : '';
+        const avUrl = (typeof f === 'object' && f) ? V2.safeAvatarUrl(f.avatar_url || (f.avatar && f.avatar.image_url) || '') : '';
         const avBg = (typeof f === 'object' && f && (f.avatar_bg || (f.avatar && f.avatar.bg_color))) || 'var(--v2-surface-high)';
         return `
           <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(addr)}" style="width:100%;text-align:left;">
@@ -393,7 +393,7 @@
                 </div>
                 <div class="v2-row" style="gap:6px;flex-shrink:0;">
                   ${!isOwn ? `
-                    ${isForSale ? `<button type="button" class="v2-btn v2-btn-primary xs" data-prof-bns-buy="${V2.esc(full)}" data-prof-bns-price="${salePrice}">Buy · ${V2.esc(V2.fmtBct(salePrice))}</button>` : ''}
+                    ${isForSale ? `<button type="button" class="v2-btn v2-btn-primary xs" data-prof-bns-buy="${V2.esc(full)}" data-prof-bns-price="${salePrice}" data-prof-bns-seller="${V2.esc(n.owner || n.address || '')}">Buy · ${V2.esc(V2.fmtBct(salePrice))}</button>` : ''}
                     <button type="button" class="v2-btn v2-btn-secondary xs" data-bns-offer-global="${V2.esc(full)}">
                       <span class="material-symbols-outlined" style="font-size:14px;">gavel</span>
                       <span>Make Offer</span>
@@ -475,9 +475,11 @@
         if (!myWallet) { V2.toast('Connect a wallet to buy handles.', true); return; }
         const nm = profBuyBtn.getAttribute('data-prof-bns-buy');
         const price = Number(profBuyBtn.getAttribute('data-prof-bns-price') || 0);
+        const seller = profBuyBtn.getAttribute('data-prof-bns-seller') || '';
+        if (!seller) { V2.toast('Seller address unavailable. Refresh and retry.', true); return; }
         profBuyBtn.disabled = true;
         try {
-          const auth = await V2.signAction(`BNS_BUY:${nm}:${myWallet.address}:${price}`, true);
+          const auth = await V2.signAction(`BNS_BUY:${nm}:${myWallet.address}:${seller}:${price}`, true);
           const r = await V2.apiPost('/api/v1/bns/market/buy', { name: nm, buyer: myWallet.address, ...auth });
           if (r.success === false) throw new Error(r.message || 'Purchase failed');
           V2.toast(nm + ' purchased!');

@@ -7,6 +7,8 @@ import json
 DEFAULT_KEY = os.path.join(os.path.expanduser("~"), "Downloads", "ssh-key-2026-11-02.key")
 KEY_PATH = os.environ.get("LOCKTRACE_SSH_KEY", DEFAULT_KEY if os.path.exists(DEFAULT_KEY) else "deploy/id_rsa")
 HOST = os.environ.get("LOCKTRACE_SSH_HOST", "ubuntu@129.151.205.219")
+_WORKSPACE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+KNOWN_HOSTS = os.environ.get("LOCKTRACE_KNOWN_HOSTS", "").strip() or os.path.join(_WORKSPACE, ".keys", "known_hosts")
 
 cmd = """python3 -c "
 import os, sqlite3, json
@@ -40,7 +42,7 @@ if __name__ == "__main__":
         print(f"[!] Warning: SSH Key not found at configured path. Set LOCKTRACE_SSH_KEY env var.")
         sys.exit(1)
 
-    full_cmd = ["ssh", "-i", KEY_PATH, "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", HOST, cmd]
+    full_cmd = ["ssh", "-i", KEY_PATH, "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={KNOWN_HOSTS}", "-o", "ConnectTimeout=10", HOST, cmd]
 
     try:
         res = subprocess.run(full_cmd, capture_output=True, text=True, timeout=30)

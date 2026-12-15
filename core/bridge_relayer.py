@@ -276,7 +276,8 @@ class BridgeRelayer:
         try:
             rows = conn.execute("""
                 SELECT bridge_id, direction, status, bct_address, evm_address,
-                       net_amount, tx_hash_l1, created_at, COALESCE(retry_count, 0) AS retry_count
+                       amount_bct, net_amount, tx_hash_l1, created_at,
+                       order_payload, order_signature, order_pubkey, COALESCE(retry_count, 0) AS retry_count
                 FROM bridge_transactions
                 WHERE status IN ('LOCKED', 'PENDING_CONFIRMATION')
                   AND direction = 'L1_TO_EVM'
@@ -343,7 +344,7 @@ class BridgeRelayer:
                 check_conn = sqlite3.connect(self.chain_db_path, timeout=10.0)
                 check_conn.row_factory = sqlite3.Row
                 tx_row = check_conn.execute(
-                    "SELECT block_index, recipient, amount, fee, tx_type FROM tx_lookup WHERE tx_hash = ?",
+                    "SELECT block_index, sender, recipient, amount, fee, tx_type, extra_json FROM tx_lookup WHERE tx_hash = ?",
                     (clean_l1,)
                 ).fetchone()
                 if not tx_row:
@@ -384,27 +385,13 @@ class BridgeRelayer:
                     amt_wei = int((net_amt_dec * Decimal(10 ** 18)).to_integral_value(rounding=_RD))
 
                 l1_b_idx = tx_row["block_index"]
-                # Defense-in-depth (#4): if the sealed L1 lock tx embeds an evm_address in extra_data,
-                # verify it matches the SQLite bridge order destination so DB tampering cannot redirect mints.
-                try:
-                    blk_row = check_conn.execute("SELECT transactions_json FROM blocks WHERE block_index = ?", (l1_b_idx,)).fetchone()
-                    if blk_row and blk_row["transactions_json"]:
-                        tx_list = json.loads(blk_row["transactions_json"])
-                        for btx in (tx_list if isinstance(tx_list, list) else []):
-                            if str(btx.get("tx_hash", "") or "").strip().lower() == clean_l1:
-                                b_ex = btx.get("extra_data") or {}
-                                onchain_evm = str(b_ex.get("evm_address", "") or "").strip().lower()
-                                if onchain_evm and re.fullmatch(r"0x[0-9a-f]{40}", onchain_evm):
-                                    if onchain_evm != str(evm_dest or "").strip().lower():
-                                        logger.error(
-                                            f"Bridge {bridge_id}: EVM destination mismatch! DB={evm_dest} vs on-chain={onchain_evm}. Holding order."
-                                        )
-                                        self._set_status(bridge_id, "HELD", "EVM destination mismatch against sealed L1 transaction.")
-                                        l1_b_idx = None
-                                break
-                except Exception as _evm_chk_err:
-                    logger.warning(f"Bridge {bridge_id}: on-chain extra_data evm_address check skipped: {_evm_chk_err}")
-                if l1_b_idx is None:
+                # v2.37.0 FAIL-CLOSED authorization: the order must carry the BCT owner's ECDSA signature over
+                # BRIDGE_ORDER:{dir}:{bct}:{evm}:{amount}:{chain}, and the sealed lock tx must come from that owner.
+                # Any missing/invalid proof HOLDS the order (never mints); exceptions fall to the outer defer handler.
+                auth_ok, auth_reason = self._verify_order_authorization(r, tx_row)
+                if not auth_ok:
+                    logger.error(f"Bridge {bridge_id}: order authorization failed ({auth_reason}). HELD, not minting.")
+                    self._set_status(bridge_id, "HELD", auth_reason)
                     continue
                 att_c = check_conn.execute("SELECT COUNT(*) AS c FROM block_attestations WHERE block_index = ?", (l1_b_idx,)).fetchone()["c"]
                 max_row = check_conn.execute("SELECT MAX(block_index) AS tip FROM blocks").fetchone()
@@ -557,6 +544,69 @@ class BridgeRelayer:
             logger.error(f"Error executing mint on Base: {e}")
             return None
 
+    @staticmethod
+    def _verify_order_authorization(order, tx_row) -> "tuple[bool, str]":
+        """
+        Fail-closed check that the DB bridge order was authorized by the owner of the BCT wallet.
+        Returns (ok, reason). Any missing or inconsistent data returns (False, reason).
+        """
+        from core.wallet import verify_signature, public_key_to_address, normalize_bct_address
+
+        def _g(row, key):
+            try:
+                return row[key]
+            except Exception:
+                return None
+
+        payload = str(_g(order, "order_payload") or "").strip()
+        signature = str(_g(order, "order_signature") or "").strip()
+        pubkey = str(_g(order, "order_pubkey") or "").strip()
+        if not payload or not signature or not pubkey:
+            return False, "Order has no stored owner signature (legacy or tampered order); manual review required."
+
+        parts = payload.split(":")
+        if len(parts) not in (7, 8) or parts[0] != "BRIDGE_ORDER" or parts[1] != "L1_TO_EVM":
+            return False, "Stored order payload is malformed."
+        p_bct, p_evm, p_amt = parts[2], parts[3].lower(), parts[4]
+
+        if not verify_signature(pubkey, payload, signature):
+            return False, "Stored order signature is invalid."
+
+        order_bct = normalize_bct_address(str(_g(order, "bct_address") or ""))
+        if not order_bct or normalize_bct_address(p_bct) != order_bct:
+            return False, "Order BCT address does not match the signed payload."
+        if public_key_to_address(pubkey) != order_bct:
+            return False, "Order public key does not match the order BCT address."
+
+        db_evm = str(_g(order, "evm_address") or "").strip().lower()
+        if not re.fullmatch(r"0x[0-9a-f]{40}", p_evm) or p_evm != db_evm:
+            return False, "EVM destination does not match the owner-signed order (possible tampering)."
+
+        q = Decimal("0.00000001")
+        try:
+            signed_amt = Decimal(p_amt).quantize(q)
+            db_amt = Decimal(str(_g(order, "amount_bct"))).quantize(q)
+        except Exception:
+            return False, "Order amount is not parseable."
+        if signed_amt != db_amt:
+            return False, "Order amount does not match the owner-signed order."
+
+        lock_sender = normalize_bct_address(str(_g(tx_row, "sender") or ""))
+        if not lock_sender or lock_sender != order_bct:
+            return False, "Sealed L1 lock sender does not match the order owner."
+
+        extra_raw = _g(tx_row, "extra_json")
+        extra = {}
+        if extra_raw:
+            try:
+                extra = json.loads(extra_raw) if isinstance(extra_raw, str) else dict(extra_raw)
+            except Exception:
+                return False, "Sealed L1 lock extra_data is unreadable."
+        onchain_evm = str((extra or {}).get("evm_address", "") or "").strip().lower()
+        if onchain_evm and onchain_evm != db_evm:
+            return False, "EVM destination mismatch against sealed L1 transaction."
+        return True, ""
+
     def _ensure_bridge_schema(self):
         """Ensures v2.27.0 retry/backoff & scanner tables exist on the bridge SQLite database (runs once per process)."""
         if self._schema_ensured or not os.path.exists(self.db_path):
@@ -579,6 +629,9 @@ class BridgeRelayer:
                     conn.execute("ALTER TABLE bridge_transactions ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0")
                 if "next_retry_at" not in cols:
                     conn.execute("ALTER TABLE bridge_transactions ADD COLUMN next_retry_at REAL NOT NULL DEFAULT 0.0")
+                for _c in ("order_payload", "order_signature", "order_pubkey"):
+                    if _c not in cols:
+                        conn.execute(f"ALTER TABLE bridge_transactions ADD COLUMN {_c} TEXT")
                 conn.execute("""
                     CREATE TABLE IF NOT EXISTS bridge_scanner_state (
                         chain TEXT PRIMARY KEY,

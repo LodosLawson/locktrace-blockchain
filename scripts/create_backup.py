@@ -27,6 +27,14 @@ BACKUP_ROOT = os.path.join(os.path.dirname(WORKSPACE), "BlockChainT_Backups", f"
 VPS_HOST = os.environ.get("LOCKTRACE_SSH_HOST", "ubuntu@129.151.205.219")
 VPS_KEY = os.environ.get("LOCKTRACE_SSH_KEY", os.path.join(WORKSPACE, ".keys", "vps.key"))
 
+KNOWN_HOSTS = os.environ.get("LOCKTRACE_KNOWN_HOSTS", "").strip() or os.path.join(WORKSPACE, ".keys", "known_hosts")
+
+
+def _ssh_host_opts():
+    """Pinned host key verification only (no trust-on-first-use)."""
+    return ["-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={KNOWN_HOSTS}"]
+
+
 
 def get_sha256(filepath: str) -> str:
     h = hashlib.sha256()
@@ -86,20 +94,20 @@ def main():
             "    s = sqlite3.connect(src); d = sqlite3.connect(dst); s.backup(d); d.close(); s.close(); print('OK', dst)\n"
         )
         res = subprocess.run(
-            ["ssh", "-i", VPS_KEY, "-o", "StrictHostKeyChecking=accept-new", VPS_HOST, "cd /opt/blockchaint && sudo /opt/blockchaint/venv/bin/python3 -"],
+            ["ssh", "-i", VPS_KEY, *_ssh_host_opts(), VPS_HOST, "cd /opt/blockchaint && sudo /opt/blockchaint/venv/bin/python3 -"],
             input=remote_py, capture_output=True, text=True, timeout=60
         )
         if res.returncode == 0:
             for fname in ("mainnet_ledger.db", "mainnet_bridge.db"):
                 local_db = os.path.join(BACKUP_ROOT, fname)
                 scp = subprocess.run(
-                    ["scp", "-i", VPS_KEY, "-o", "StrictHostKeyChecking=accept-new", f"{VPS_HOST}:/tmp/lt_backup/{fname}", local_db],
+                    ["scp", "-i", VPS_KEY, *_ssh_host_opts(), f"{VPS_HOST}:/tmp/lt_backup/{fname}", local_db],
                     capture_output=True, text=True, timeout=60
                 )
                 if scp.returncode == 0 and os.path.exists(local_db):
                     db_artifacts.append((fname, local_db))
             subprocess.run(
-                ["ssh", "-i", VPS_KEY, "-o", "StrictHostKeyChecking=accept-new", VPS_HOST, "sudo rm -rf /tmp/lt_backup"],
+                ["ssh", "-i", VPS_KEY, *_ssh_host_opts(), VPS_HOST, "sudo rm -rf /tmp/lt_backup"],
                 capture_output=True, text=True, timeout=30
             )
         else:

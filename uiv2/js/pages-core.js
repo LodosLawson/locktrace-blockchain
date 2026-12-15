@@ -827,7 +827,7 @@
     });
 
     container.querySelector('#v2-cw-copy').addEventListener('click', () => {
-      if (previewMnemonic) V2.copyText(previewMnemonic, '12 words copied');
+      if (previewMnemonic) V2.copyText(previewMnemonic, '12 words copied', { sensitive: true });
     });
     container.querySelector('#v2-cw-regen').addEventListener('click', genLocalWords);
 
@@ -898,8 +898,8 @@
     let currentSort = 'for_you';
     const composerTags = [];
 
-    const myAvHtml = (w && w.avatar_url)
-      ? `<img src="${V2.esc(w.avatar_url)}" alt="">`
+    const myAvHtml = (w && V2.safeAvatarUrl(w.avatar_url))
+      ? `<img src="${V2.esc(V2.safeAvatarUrl(w.avatar_url))}" alt="">`
       : `<span style="font-weight:700;font-size:12px;">${V2.esc(w ? (w.primary_bns || w.address.slice(3)).slice(0, 2).toUpperCase() : 'LT')}</span>`;
     const myAvBg = (w && w.avatar_bg) || 'var(--v2-surface-high)';
 
@@ -1051,7 +1051,7 @@
       const author = p.author_bns || p.author_name || V2.shortAddr(p.author || p.address);
       const pid = p.id || p.post_id || '';
       const authorAddr = p.author || p.address || '';
-      const avUrl = p.avatar_url || (p.author_avatar && p.author_avatar.image_url) || '';
+      const avUrl = V2.safeAvatarUrl(p.avatar_url || (p.author_avatar && p.author_avatar.image_url) || '');
       const avBg = (p.author_avatar && p.author_avatar.bg_color) || 'var(--v2-surface-high)';
       const avatarHtml = avUrl
         ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">`
@@ -1230,7 +1230,7 @@
                   <div class="v2-list-item">
                     <div class="v2-row">
                       <span class="v2-avatar" style="background:${V2.esc(a.bg_color || '#2a2a2c')};">
-                        ${a.image_url ? `<img src="${V2.esc(a.image_url)}" alt="">` : ''}
+                        ${V2.safeAvatarUrl(a.image_url) ? `<img src="${V2.esc(V2.safeAvatarUrl(a.image_url))}" alt="">` : ''}
                       </span>
                       <div>
                         <div style="font-weight:600;font-size:13px;">${V2.esc(a.name || a.base_id)}</div>
@@ -1251,7 +1251,7 @@
               ${items.slice(0, 16).map((a) => `
                 <div class="v2-list-item">
                   <div class="v2-row">
-                    <span class="v2-avatar">${a.image_url ? `<img src="${V2.esc(a.image_url)}" alt="" loading="lazy">` : ''}</span>
+                    <span class="v2-avatar">${V2.safeAvatarUrl(a.image_url) ? `<img src="${V2.esc(V2.safeAvatarUrl(a.image_url))}" alt="" loading="lazy">` : ''}</span>
                     <div>
                       <div style="font-weight:600;font-size:13px;">${V2.esc(a.name || a.base_id)}</div>
                       <div class="mono" style="font-size:11px;color:var(--v2-primary);">${V2.esc(V2.fmtBct(a.current_price ?? a.base_price ?? 0.1))}</div>
@@ -1328,7 +1328,7 @@
         const renderReelSlideHtml = (p, idx, totalCnt) => {
           const authorAddr = p.author || p.address || '';
           const author = p.author_bns || p.author_name || V2.shortAddr(authorAddr);
-          const avUrl = (p.author_avatar && p.author_avatar.image_url) || p.avatar_url || '';
+          const avUrl = V2.safeAvatarUrl((p.author_avatar && p.author_avatar.image_url) || p.avatar_url || '');
           const avBg = (p.author_avatar && p.author_avatar.bg_color) || 'var(--v2-surface-high)';
           const avHtml = avUrl
             ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">`
@@ -1795,7 +1795,7 @@
         const likers = Array.isArray(p.likers_details) ? p.likers_details : [];
         const authorAddr = p.author || p.address || '';
         const authorName = p.author_bns || V2.shortAddr(authorAddr, 10, 8);
-        const avUrl = (p.author_avatar && p.author_avatar.image_url) || '';
+        const avUrl = V2.safeAvatarUrl((p.author_avatar && p.author_avatar.image_url) || '');
         const avBg = (p.author_avatar && p.author_avatar.bg_color) || 'var(--v2-surface-high)';
         const earned = Number(p.author_earnings || 0);
         const royaltyOwner = p.royalty_owner || authorAddr;
@@ -1908,7 +1908,7 @@
                   <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(lk.address)}" style="width:100%;text-align:left;">
                     <div class="v2-row">
                       <span class="v2-avatar" style="width:30px;height:30px;background:${V2.esc((lk.avatar && lk.avatar.bg_color) || 'var(--v2-surface-high)')};">
-                        ${lk.avatar && lk.avatar.image_url ? `<img src="${V2.esc(lk.avatar.image_url)}" alt="">` : `<span class="material-symbols-outlined" style="font-size:16px;">person</span>`}
+                        ${V2.safeAvatarUrl(lk.avatar && lk.avatar.image_url) ? `<img src="${V2.esc(V2.safeAvatarUrl(lk.avatar.image_url))}" alt="">` : `<span class="material-symbols-outlined" style="font-size:16px;">person</span>`}
                       </span>
                       <div>
                         <div style="font-weight:600;font-size:13px;">${V2.esc(lk.bns_name || V2.shortAddr(lk.address))}</div>
@@ -2114,7 +2114,7 @@
           return;
         }
         wrap.innerHTML = `<div class="v2-grid-2">${rooms.map((r) => {
-          const avUrl = (r.avatar && r.avatar.image_url) || r.avatar_url || '';
+          const avUrl = V2.safeAvatarUrl((r.avatar && r.avatar.image_url) || r.avatar_url || '');
           return `
             <button type="button" class="v2-card clickable" data-room-id="${V2.esc(r.id || r.room_id)}" style="text-align:left;cursor:pointer;">
               <div class="v2-row between">
