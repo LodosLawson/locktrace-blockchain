@@ -110,6 +110,84 @@
   };
 
   // Observations are for display only. Never substitute them for spendable funds.
+  V2.mountArchive = function mountArchive(anchor, wallet, kind) {
+    if (!wallet || !anchor) return;
+    const balances = kind === 'balances';
+    const panel = document.createElement('details');
+    panel.className = 'v2-details';
+    if (balances) panel.id = 'wallet-archive';
+    panel.hidden = balances && V2.state.hideBalance;
+    const heading = document.createElement('summary');
+    heading.textContent = balances ? 'Confirmed balance by block' : 'Confirmed unlocks on LockTrace';
+    const body = document.createElement('div');
+    body.className = 'v2-details-body v2-stack';
+    body.style.overflowWrap = 'anywhere';
+    panel.append(heading,body);
+    anchor.before(panel);
+    let request = 0;
+    async function load(page = 1,tip = '') {
+      const current = ++request;
+      const base = V2.getApiBase();
+      const valid = () => current === request && panel.isConnected && panel.open &&
+        wallet === V2.state.wallet && V2.getApiBase() === base;
+      body.textContent = 'Reading confirmed blocks…';
+      try {
+        const query = new URLSearchParams({kind,page,tip});
+        const r = await V2.apiGet('/api/v1/archive/' + encodeURIComponent(wallet.address) + '?' + query,{force:true,ttl:0});
+        if (!valid()) return;
+        const d = r.data;
+        if (d?.address !== wallet.address || d.kind !== kind || !Array.isArray(d.rows) ||
+            !d.tip || (tip && d.tip !== tip) || d.page !== page) throw new Error();
+        body.textContent = (balances ? 'Closing balances at each change. ' :
+          'L1 credits only. These can include older burns without an order record. ') +
+          d.total + ' records through block #' + d.height + '. Newest first.';
+        const controls = document.createElement('div');
+        controls.className = 'v2-row wrap';
+        for (const [label,target] of [['Newer',page-1],['Refresh',1],['Older',page+1]]) {
+          if (!target || (target > page && !d.has_more)) continue;
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'v2-btn v2-btn-secondary xs';
+          button.textContent = label;
+          button.addEventListener('click',() => load(target,label === 'Refresh' ? '' : d.tip));
+          controls.append(button);
+        }
+        body.append(controls);
+        const peak = balances ? Math.max(1,...d.rows.map(row => Math.abs(Number(row.units)))) : 1;
+        for (const row of d.rows) {
+          const item = document.createElement('div');
+          item.className = 'v2-stack';
+          item.textContent = '#' + row.height + ' · ' + new Date(row.time * 1000).toLocaleString();
+          if (balances) {
+            if (!/^-?\d{1,24}$/.test(row.units)) throw new Error();
+            const value = (row.units.startsWith('-') ? '−' : '') + V2.formatSample(row.units.replace(/^-/,''));
+            item.append(' · ' + value);
+            const bar = document.createElement('meter');
+            bar.max = peak;
+            bar.value = Math.abs(Number(row.units));
+            bar.setAttribute('aria-label',value + ', magnitude relative to this page');
+            bar.style.width = '100%';
+            item.append(bar);
+          } else {
+            const tx = document.createElement('button');
+            tx.type = 'button';
+            tx.className = 'v2-btn v2-btn-soft xs';
+            tx.textContent = 'View L1 credit · ' + row.amount + ' BCT';
+            tx.addEventListener('click',() => V2.openTxModal(row.tx_hash));
+            item.append(tx,'Base · ' + (row.evm_tx_hash || 'Hash unavailable'));
+          }
+          body.append(item);
+        }
+      } catch (_) {
+        if (valid()) body.textContent = 'Archive unavailable or changed. Reopen to retry.';
+      }
+    }
+    panel.addEventListener('toggle',() => {
+      if (panel.open) void load();
+      else { ++request; body.replaceChildren(); }
+    });
+  };
+
   V2.balanceSamples = function balanceSamples(address) {
     if (!address || V2.getApiBase()) return [];
     try {
@@ -148,6 +226,11 @@
       (V2.fmtUsd(balance) || 'USD price unavailable') + (priceUsd ? ' · 1 BCT ≈ $' + V2.fmtNum(priceUsd, 8) : '');
     document.querySelectorAll('[data-active-balance]').forEach(el => { el.textContent = V2.balanceText(); });
     document.querySelectorAll('[data-balance-usd]').forEach(el => { el.textContent = usd; });
+    const archive = document.getElementById('wallet-archive');
+    if (archive) {
+      archive.hidden = hideBalance;
+      if (hideBalance) archive.open = false;
+    }
     const chart = document.getElementById('balance-observations');
     if (chart) {
       const samples = hideBalance ? [] : V2.balanceSamples(V2.state.wallet?.address);

@@ -1748,6 +1748,7 @@
     walletPanel.after(market);
     V2.marketChart(market);
     const histEl = container.querySelector('#v2-bridge-history');
+    V2.mountArchive(histEl,w,'unlocks');
     if (!w) {
       histEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">sync_alt</span><div class="v2-empty-title">Connect a wallet to view history</div></div>`;
     }
@@ -2541,12 +2542,12 @@
           </div>
         </section>
 
-        <div class="v2-row" style="gap:8px;">
-          <button type="button" class="v2-btn v2-btn-soft sm" style="flex:1;" data-action="open-network-info">
+        <div class="v2-row wrap" style="gap:8px;">
+          <button type="button" class="v2-btn v2-btn-soft sm" style="flex:1 1 144px;" data-action="open-network-info">
             <span class="material-symbols-outlined" style="font-size:17px;">hub</span>
             <span>Network Info</span>
           </button>
-          <button type="button" class="v2-btn v2-btn-soft sm" style="flex:1;" data-nav="settings">
+          <button type="button" class="v2-btn v2-btn-soft sm" style="flex:1 1 144px;" data-nav="settings">
             <span class="material-symbols-outlined" style="font-size:17px;">tune</span>
             <span>Wallet Security</span>
           </button>

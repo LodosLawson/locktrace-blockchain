@@ -6640,6 +6640,9 @@
             <section class="flex flex-col gap-3 p-4 border border-outline-variant rounded-2xl">
               <div class="flex justify-between items-center"><strong>Held bridge orders</strong>
                 <button type="button" class="text-primary" id="heldRefresh">Refresh</button></div>
+              <details id="confirmedUnlocks"><summary class="cursor-pointer">Confirmed unlocks on LockTrace</summary>
+                <div class="flex flex-col gap-3 text-sm break-all" aria-live="polite"></div>
+              </details>
               <div id="heldOrders" class="flex flex-col gap-3 text-sm break-all" aria-live="polite"></div>
             </section>
             <div id="bridgeStatusBox"
@@ -19809,6 +19812,42 @@
     }
 
     let heldRequest = 0;
+    let unlockRequest = 0;
+    async function readConfirmedUnlocks(page = 1, tip = '') {
+      const panel = document.getElementById('confirmedUnlocks');
+      const list = panel.querySelector('div');
+      const request = ++unlockRequest;
+      const address = currentAccount?.address;
+      list.textContent = '';
+      if (!panel.open) return;
+      if (!address) { list.textContent = 'Connect a wallet first.'; return; }
+      list.textContent = 'Reading confirmed blocks…';
+      try {
+        const query = new URLSearchParams({kind:'unlocks',page,tip});
+        const r = await apiFetch('/archive/' + encodeURIComponent(address) + '?' + query,{cache:'no-store'});
+        if (request !== unlockRequest || address !== currentAccount?.address) return;
+        const d = r.body?.data;
+        if (!r.ok || d?.address !== address || !Array.isArray(d.rows) || (tip && tip !== d.tip)) throw new Error();
+        list.textContent = d.total + ' confirmed L1 credits through block #' + d.height + '. Includes legacy unlocks.';
+        for (const delta of [-1,1]) {
+          if (page + delta < 1 || (delta === 1 && !d.has_more)) continue;
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = delta === 1 ? 'Older' : 'Newer';
+          button.addEventListener('click',() => readConfirmedUnlocks(page + delta,d.tip));
+          list.append(button);
+        }
+        for (const row of d.rows) {
+          const entry = document.createElement('div');
+          entry.textContent = '#' + row.height + ' · ' + row.amount + ' BCT · L1 ' + row.tx_hash +
+            ' · Base ' + (row.evm_tx_hash || 'Hash unavailable');
+          list.append(entry);
+        }
+      } catch (_) {
+        if (request === unlockRequest) list.textContent = 'Archive unavailable or changed. Reopen to retry.';
+      }
+    }
+
     async function loadHeldOrders(page = 1) {
       if (!Number.isInteger(page)) page = 1;
       const host = document.getElementById('heldOrders');
@@ -19862,7 +19901,15 @@
       } catch (error) { if (request === heldRequest) host.textContent = error.message; }
     }
 
+    function toggleConfirmedUnlocks() {
+      void readConfirmedUnlocks();
+    }
+
     async function initBridgeTab() {
+      const confirmedPanel = document.getElementById('confirmedUnlocks');
+      confirmedPanel.addEventListener('toggle', toggleConfirmedUnlocks);
+      confirmedPanel.open = false;
+      toggleConfirmedUnlocks();
       document.getElementById('heldRefresh').addEventListener('click', loadHeldOrders);
       void loadHeldOrders();
       // 1. Load active bridge parameters & supported networks (passive, no aggressive wallet popups)

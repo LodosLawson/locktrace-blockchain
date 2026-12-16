@@ -185,6 +185,38 @@ class TestServerBridgeRoutes(unittest.TestCase):
             pass
         self.tmp.cleanup()
 
+    def test_legacy_unlock_archive_is_independent_of_order_storage(self):
+        from types import SimpleNamespace
+        from core.account_archive import build_archive
+        tx = Transaction(sender="BCT_BRIDGE_VAULT", receiver=self.alice.address, amount=1,
+                         tx_type="bridge_unlock", extra_data={"evm_tx_hash": "0x" + "ab" * 32})
+        block = SimpleNamespace(index=0, timestamp=tx.timestamp, transactions=[tx])
+        data = build_archive([block])
+        row = data["unlocks"][self.alice.address][0]
+        self.assertEqual(row["tx_hash"], tx.hash())
+        self.assertEqual(row["amount"], "1.00000000")
+        self.assertEqual(row["evm_tx_hash"], tx.extra_data["evm_tx_hash"])
+        block.index = 1
+        with self.assertRaises(ValueError):
+            build_archive([block])
+
+    def test_confirmed_archive_is_paginated_and_excludes_pending(self):
+        path = "/api/v1/archive/" + self.alice.address
+        first = self.client.get(path).get_json()["data"]
+        self.assertEqual(first["rows"][0]["units"], "50000000000")
+        self.assertFalse(first["has_more"])
+        self.assertEqual(self.client.get(path + "?page=2").get_json()["data"]["rows"], [])
+        self.assertEqual(self.client.get(path + "?kind=unlocks").get_json()["data"]["rows"], [])
+        self.assertEqual(self.client.get(path + "?kind=invalid").status_code, 400)
+        self.assertEqual(self.client.get(path + "?tip=changed").status_code, 409)
+        self.bc.pending_transactions.append(Transaction(sender=TREASURY_ADDRESS, receiver=self.alice.address,
+            amount=1.0, fee=0, tx_type="reward", signature=f"test_archive_{time.time_ns()}"))
+        self.assertEqual(self.client.get(path).get_json()["data"], first)
+        self.bc.mine_pending_block()
+        second = self.client.get(path).get_json()["data"]
+        self.assertEqual(second["rows"][0]["units"], "50100000000")
+        self.assertNotEqual(first["tip"], second["tip"])
+
     def test_only_exact_archival_discrepancy_is_advisory(self):
         legacy = "BCTa3cf1fe94acd83ea39b247665ccb8fcee080cb44"
         for addresses, units, expected in (([legacy], -98_996_800_000, True),

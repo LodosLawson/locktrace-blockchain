@@ -407,6 +407,7 @@
     let historyRequest = 0;
     let readOnlyHistory = false;
     const historyStatus = container.querySelector('#v2-history-status');
+    V2.mountArchive(historyStatus,w,'balances');
     const historyKey = 'v2.history.' + V2.normalizeAddr(w.address) + ':local';
     const restoreHistory = () => {
       readOnlyHistory = true;

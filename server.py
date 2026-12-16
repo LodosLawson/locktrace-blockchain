@@ -29,6 +29,7 @@ from flask_cors import CORS
 
 sys.path.insert(0, os.path.dirname(__file__))
 from config import Config
+from core.account_archive import AccountArchive
 from core.blockchain import (
     ATOMIC_UNIT,
     Blockchain,
@@ -585,7 +586,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-DpIrCgUAJ1IOVMJ4pDlqX3NWtNp93qluaParDUs44tw=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-Q2pQRq6a//8Q7HrWJk/bVVsPlghk+a17ibqOQZliZfw=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -2443,6 +2444,25 @@ def api_latest_transactions():
         "has_next": page < total_pages,
         "has_prev": page > 1
     })
+
+
+_account_archive = AccountArchive()
+
+
+@app.route("/api/v1/archive/<address>", methods=["GET"])
+def api_account_archive(address):
+    if not check_rate_limit("account_archive", limit=30, window_seconds=60):
+        return api_response(False, message="Archive request limit exceeded.", status=429)
+    kind = request.args.get("kind", "balances")
+    if kind not in ("balances", "unlocks") or not is_valid_bct_address(address):
+        return api_response(False, message="Invalid account or archive category.", status=400)
+    page = safe_int(request.args.get("page", 1), default=1, min_val=1, max_val=100000)
+    try:
+        data = _account_archive.page(blockchain, normalize_bct_address(address), kind, page, 50,
+                                     request.args.get("tip", ""))
+    except ValueError:
+        return api_response(False, message="Full archive unavailable or changed. Reload the history.", status=409)
+    return api_response(True, data=data)
 
 
 @app.route("/api/v1/transactions/<address>", methods=["GET"])
