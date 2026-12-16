@@ -340,6 +340,7 @@
   /* ── Sync Sidebar & Mobile Top-Left Avatar Chrome ── */
   V2.syncWalletChrome = function syncWalletChrome() {
     const w = V2.state.wallet;
+    if ((document.getElementById('v2-mobile-notif-btn')?.dataset.owner || '') !== (w?.address || '')) void refreshMentions();
     const title = document.getElementById('v2-sidebar-wallet-title');
     const sub = document.getElementById('v2-sidebar-wallet-sub');
     const sideAv = document.getElementById('v2-sidebar-wallet-av');
@@ -374,6 +375,47 @@
   };
 
   /* ── Receive Modal (QR Code + Optional Request Amount) ── */
+  V2.matchesMention = function matchesMention(text, names) {
+    const handles = new Set(names.filter(Boolean).map(n => String(n).replace(/^@/,'').toLowerCase()));
+    return Array.from(String(text || '').matchAll(/(?:^|[^\p{L}\p{N}_.@-])@([\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*)/gu))
+      .some(m => handles.has(m[1].toLowerCase()));
+  };
+
+  async function recentMentions(w) {
+    const [feed, lookup] = await Promise.all([
+      V2.apiGet('/api/v1/space/feed?feed_type=latest&limit=50',{ttl:15000}),
+      V2.apiGet('/api/v1/bns/lookup/' + encodeURIComponent(w.address),{ttl:120000}).catch(() => null)
+    ]);
+    const names = [w.address,w.primary_bns,...(lookup?.data?.owned_names || [])];
+    return V2.unwrapList(feed,'posts').filter(p => (p.id || p.post_id) &&
+      p.author !== w.address && V2.matchesMention(p.content || p.text,names)).map(p => ({
+        id:'Space.mention.' + (p.id || p.post_id), group:'Space', time:Number(p.timestamp || p.created_at || 0),
+        text:'Mention · ' + String(p.content || p.text).slice(0,120),
+        go:() => V2.openPostModal(p.id || p.post_id)
+      }));
+  }
+
+  async function refreshMentions() {
+    const w = V2.state.wallet;
+    const button = document.getElementById('v2-mobile-notif-btn');
+    if (!button) return;
+    if (button.dataset.owner !== w?.address) {
+      button.dataset.owner = w?.address || '';
+      button.removeAttribute('data-unread');
+      button.setAttribute('aria-label','Notifications');
+    }
+    if (!w || document.hidden || global.navigator?.onLine === false || V2.getApiBase()) return;
+    try {
+      const mentions = await recentMentions(w);
+      if (w !== V2.state.wallet || V2.getApiBase()) return;
+      const flags = JSON.parse(localStorage.getItem('v2.alerts.' + w.address) || '{}');
+      const count = mentions.filter(m => !flags[m.id]).length;
+      if (count) button.dataset.unread = String(count);
+      else button.removeAttribute('data-unread');
+      button.setAttribute('aria-label',count ? count + ' unread mentions' : 'Notifications');
+    } catch (_) { /* Keep the last count until the next successful refresh. */ }
+  }
+
   V2.openAlerts = async function openAlerts() {
     const w = V2.state.wallet;
     if (!w) return V2.toast('Connect a wallet first.',true);
@@ -400,6 +442,7 @@
       }
     };
     const results = await Promise.allSettled([
+      recentMentions(w).then(items => rows.push(...items)),
       activity('rooms/notifications/' + w.address,'notifications', n => ({group:'Rooms',id:n.id || [n.room_id,n.topic_id,n.timestamp].join('.'),
         text:n.message || n.body || n.title || n.type, go:() => V2.navigate('rooms',{roomId:n.room_id,topicId:n.topic_id})})),
       activity('transactions/' + w.address + '?limit=60','transactions', t => {
@@ -435,6 +478,7 @@
     const save = () => {
       try { localStorage.setItem(key,JSON.stringify(Object.fromEntries(Object.entries(flags).slice(-400)))); } catch (_) {}
       paint();
+      void refreshMentions();
     };
     select.addEventListener('change',paint);
     host.querySelector('[data-read]').addEventListener('click', () => { rows.forEach(r => flags[r.id] ||= 'read'); save(); });
@@ -622,8 +666,18 @@
           `;
         }).join('');
 
-    V2.openModal('My Wallets', `
+    V2.openModal('Account Center', `
       <div class="v2-stack">
+        ${activeAddr ? `<section class="v2-card v2-stack">
+          <strong>Active account · ${V2.isVaultUnlockedInMemory(activeAddr) ? 'Unlocked in memory' : 'No key in memory'}</strong>
+          <button type="button" class="v2-btn v2-btn-soft sm" data-copy="${V2.esc(activeAddr)}">Copy ${V2.esc(V2.shortAddr(activeAddr))}</button>
+          <div class="v2-grid-2">
+            <button type="button" class="v2-btn v2-btn-secondary sm" data-nav="wallet">Balance & history</button>
+            <button type="button" class="v2-btn v2-btn-secondary sm" data-nav="profile">Profile</button>
+            <button type="button" class="v2-btn v2-btn-secondary sm" data-nav="settings">Vault & settings</button>
+            <button type="button" class="v2-btn v2-btn-secondary sm" data-nav="bns">BNS names</button>
+          </div></section>` : ''}
+        <strong>Saved on this device (${wallets.length})</strong>
         ${rows}
         <div class="v2-grid-2" style="margin-top:6px;">
           <button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">Create New</button>
@@ -1315,6 +1369,9 @@
       });
     }
 
+    void refreshMentions();
+    global.setInterval(refreshMentions,45000);
+    document.addEventListener('visibilitychange',refreshMentions);
     const mobileNotifBtn = document.getElementById('v2-mobile-notif-btn');
     if (mobileNotifBtn) {
       mobileNotifBtn.addEventListener('click', async () => {

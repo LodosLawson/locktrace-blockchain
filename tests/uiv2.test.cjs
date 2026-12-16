@@ -326,6 +326,69 @@ test('encryption and storage failures do not activate a wallet', async () => {
   assert.equal(v.state.wallet, null);
 });
 
+test('daily observations remain separate from spendable funds and other accounts', async () => {
+  const {v,store} = client();
+  const address = v.CANONICAL_BRIDGE.BRIDGE_VAULT;
+  v.state.wallet = {address};
+  v.apiGet = async () => ({data:{address,balance:0,balance_units:'0'}});
+  await v.refreshBalance(true);
+  await v.refreshBalance(true);
+  assert.equal(v.balanceSamples(address).length,1);
+  v.apiGet = async () => { throw new Error('Offline'); };
+  await v.refreshBalance(true);
+  assert.equal(v.state.balanceUnits,null);
+  assert.equal(v.formatSample(v.balanceSamples(address)[0].units),'0 BCT');
+  assert.equal(v.balanceSamples(v.CANONICAL_BRIDGE.WBCT_CONTRACT).length,0);
+  v.getApiBase = () => 'custom';
+  assert.equal(v.balanceSamples(address).length,0);
+  v.getApiBase = () => '';
+  v.removeWallet(address);
+  assert.equal(store.has('v2.samples.' + address),false);
+});
+
+test('mentions respect full handles and exclude email and prefix matches', () => {
+  const {v} = client();
+  const names = ['locktrace.bct'];
+  assert.equal(v.matchesMention('(@LockTrace.bct).',names),true);
+  assert.equal(v.matchesMention('mail@locktrace.bct @locktrace.bct.extra',names),false);
+  assert.equal(v.matchesMention('@locktrace.bct2',names),false);
+});
+
+test('link previews only link to explicit HTTPS destinations without credentials', () => {
+  const {v} = client();
+  assert.match(v.postPreview('https://locktrace.space/uiv2/'),/noopener noreferrer/);
+  assert.equal(v.postPreview('https://user@locktrace.space/'),'');
+  assert.equal(v.postPreview('javascript:alert(1)'),'');
+  assert.equal(v.postPreview('http://locktrace.space/'),'');
+});
+
+test('Base recovery filters by contract, sender, event, exact units and recipient', () => {
+  const {v} = client();
+  const address = v.CANONICAL_BRIDGE.WBCT_CONTRACT;
+  const destination = v.CANONICAL_BRIDGE.BRIDGE_VAULT;
+  const log = {address,topics:['event','sender'],transactionHash:'0x'+'ab'.repeat(32)};
+  const find = (logs,units=1n,to=destination) => v.findBurnHashes(logs,'sender','event',1n,destination,{decode:()=>[units,to]});
+  assert.equal(find([log,log]).length,1);
+  assert.equal(find([log],2n).length,0);
+  assert.equal(find([log],1n,address).length,0);
+  assert.equal(find([{...log,removed:true},{...log,address:''},{...log,topics:['event','other']}]).length,0);
+  assert.equal(find([log,{...log,transactionHash:'0x'+'cd'.repeat(32)}]).length,2);
+  const digest = require('node:crypto').createHash('sha384').update(fs.readFileSync(path.join(__dirname,'../frontend/vendor/metamask-sdk.js'))).digest('base64');
+  assert.ok(read('uiv2/js/pages-pro.js').includes('sha384-'+digest));
+});
+
+test('silent push and vibration choices are honored independently', async () => {
+  const listeners = {};
+  let options;
+  for (const prefs of [{quiet:true,vibrate:true},{quiet:false,vibrate:false},{}]) {
+    const self = {addEventListener:(key,fn)=>{listeners[key]=fn;},registration:{showNotification:(_,opts)=>{options=opts;}}};
+    vm.runInNewContext(read('uiv2/sw.js'),{self,caches:{open:async()=>({match:async()=>({json:async()=>prefs})})}});
+    await new Promise((resolve,reject)=>listeners.push({waitUntil:p=>p.then(resolve,reject)}));
+    assert.equal(options.silent,prefs.quiet || undefined);
+    assert.equal(options.vibrate?.length,prefs.vibrate === false ? 0 : undefined);
+  }
+});
+
 test('UI v2 precaches versioned scripts and styles and preserves the Classic cache', async () => {
   const listeners = {}, deleted = [];
   const active = read('uiv2/sw.js').match(/locktrace-uiv2-shell-v\d+/)[0];

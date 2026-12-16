@@ -109,10 +109,34 @@
     return low / 1e8;
   };
 
+  // Observations are for display only. Never substitute them for spendable funds.
+  V2.balanceSamples = function balanceSamples(address) {
+    if (!address || V2.getApiBase()) return [];
+    try {
+      const rows = JSON.parse(localStorage.getItem('v2.samples.' + V2.normalizeAddr(address)) || '[]');
+      return rows.filter(r => Number.isSafeInteger(r?.time) && r.time > 0 && r.time <= Date.now() &&
+        typeof r.units === 'string' && /^\d{1,21}$/.test(r.units)).slice(-90);
+    } catch (_) { return []; }
+  };
+
+  function saveObservation(address, units) {
+    if (V2.getApiBase() || units == null) return;
+    try {
+      const rows = V2.balanceSamples(address);
+      const time = Date.now();
+      if (Math.floor(rows.at(-1)?.time / 86400000) === Math.floor(time / 86400000)) rows.pop();
+      localStorage.setItem('v2.samples.' + address, JSON.stringify([...rows, {time,units}].slice(-90)));
+    } catch (_) { /* Optional display history. */ }
+  }
+
   V2.balanceText = function balanceText() {
     if (V2.state.hideBalance) return '•••••• BCT';
     const units = V2.state.balanceUnits;
     if (units == null) return V2.fmtBct(V2.state.balance);
+    return V2.formatSample(units);
+  };
+
+  V2.formatSample = function formatSample(units) {
     const digits = units.padStart(9, '0');
     const fraction = digits.slice(-8).replace(/0+$/, '');
     return BigInt(digits.slice(0, -8)).toLocaleString('en-US') + (fraction ? '.' + fraction : '') + ' BCT';
@@ -124,6 +148,33 @@
       (V2.fmtUsd(balance) || 'USD price unavailable') + (priceUsd ? ' · 1 BCT ≈ $' + V2.fmtNum(priceUsd, 8) : '');
     document.querySelectorAll('[data-active-balance]').forEach(el => { el.textContent = V2.balanceText(); });
     document.querySelectorAll('[data-balance-usd]').forEach(el => { el.textContent = usd; });
+    const chart = document.getElementById('balance-observations');
+    if (chart) {
+      const samples = hideBalance ? [] : V2.balanceSamples(V2.state.wallet?.address);
+      chart.replaceChildren();
+      chart.hidden = !samples.length;
+      if (samples.length) {
+        const last = samples.at(-1);
+        const summary = document.createElement('summary');
+        summary.textContent = (balance == null ? 'Last saved · ' + V2.formatSample(last.units) : 'Balance history') +
+          ' · ' + new Date(last.time).toLocaleString();
+        chart.append(summary);
+        const note = document.createElement('small');
+        note.textContent = 'Local observations only, one per UTC day. Missing days are omitted. Saved balances cannot be spent offline.';
+        chart.append(note);
+        const peak = Math.max(1,...samples.map(r => Number(r.units)));
+        for (const sample of samples.slice().reverse()) {
+          const label = document.createElement('div');
+          label.textContent = new Date(sample.time).toISOString().slice(0,10) + ' · ' + V2.formatSample(sample.units);
+          const bar = document.createElement('meter');
+          bar.style.width = '100%';
+          bar.max = peak;
+          bar.value = Number(sample.units);
+          bar.setAttribute('aria-label',label.textContent);
+          chart.append(label,bar);
+        }
+      }
+    }
     const badge = document.getElementById('v2-w-burn-badge');
     if (badge) badge.hidden = !V2.state.wallet?.is_burned;
     if (V2.syncWalletChrome) V2.syncWalletChrome();
@@ -1001,6 +1052,8 @@
     try {
       localStorage.removeItem('v2.recipients.' + norm);
       localStorage.removeItem('v2.alerts.' + norm);
+      localStorage.removeItem('v2.samples.' + norm);
+      localStorage.removeItem('v2.pendingBurn.' + norm);
       const prefix = 'v2.history.' + norm + ':';
       Object.keys(localStorage).filter(k => k.startsWith(prefix)).forEach(k => localStorage.removeItem(k));
     } catch (_) { /* Storage may be disabled. */ }
@@ -1140,6 +1193,7 @@
       if (d.balance_units != null && !/^\d{1,21}$/.test(d.balance_units)) throw new Error('Invalid atomic balance');
       V2.state.balanceUnits = d.balance_units == null ? null : String(d.balance_units);
       V2.state.balance = d.balance;
+      saveObservation(addr,V2.state.balanceUnits);
       wallet.is_burned = Boolean(d.is_burned);
       wallet.nonce = d.nonce;
       V2.syncBalance();

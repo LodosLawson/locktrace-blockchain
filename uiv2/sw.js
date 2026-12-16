@@ -1,5 +1,5 @@
 /* LockTrace UI v2 — Minimal PWA Service Worker (Network-only API, network-first shell) */
-const CACHE_NAME = 'locktrace-uiv2-shell-v39';
+const CACHE_NAME = 'locktrace-uiv2-shell-v40';
 const SHELL_ASSETS = [
   '/uiv2/',
   '/uiv2/index.html',
@@ -13,7 +13,7 @@ const SHELL_ASSETS = [
   '/uiv2/js/pages-profile.js',
   '/uiv2/js/pages-pro.js',
   '/uiv2/js/app.js'
-].map(path => /^\/uiv2\/(css|js)\//.test(path) ? path + '?v=39' : path);
+].map(path => /^\/uiv2\/(css|js)\//.test(path) ? path + '?v=40' : path);
 
 self.addEventListener('push', event => {
   let data;
@@ -21,9 +21,18 @@ self.addEventListener('push', event => {
   const route = String(data.url || '').split('#')[1];
   const fallback = {space:'space', rooms:'rooms', bns_offer:'bns', bridge:'bridge'}[data.category] || 'wallet';
   const page = /^(post|profile|rooms)\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)?$/.test(route) ? route : fallback;
-  event.waitUntil(self.registration.showNotification(data.title || 'LockTrace', {
-    body:String(data.body || 'New activity'), tag:data.tag, data:{page}
-  }));
+  event.waitUntil((async () => {
+    let prefs = {};
+    try {
+      const cache = await caches.open('locktrace-uiv2-preferences');
+      const saved = await cache.match('/uiv2/.notification-options');
+      if (saved) prefs = await saved.json();
+    } catch (_) { /* Use device defaults if storage is unavailable. */ }
+    const options = prefs.quiet ? {silent:true} : prefs.vibrate === false ? {vibrate:[]} : {};
+    await self.registration.showNotification(data.title || 'LockTrace', {
+    ...options, body:String(data.body || 'New activity'), tag:data.tag, data:{page}
+    });
+  })());
 });
 
 self.addEventListener('notificationclick', event => {

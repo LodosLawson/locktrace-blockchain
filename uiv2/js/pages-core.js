@@ -373,6 +373,7 @@
         <div id="wallet-market"></div>
         <input id="activity-search" class="v2-input" type="search" placeholder="Hash, address or activity type" aria-label="Filter activity">
         <div class="v2-grid-2"><label>From (UTC)<input type="date" class="v2-input" id="activity-from"></label><label>Through (UTC)<input type="date" class="v2-input" id="activity-to"></label></div>
+        <details id="balance-observations" class="v2-details" hidden></details>
         <div id="v2-history-status" role="status"></div>
         <div class="v2-stack" id="v2-w-txs">${V2.skeletonRows(3)}</div>
       </section>
@@ -1111,6 +1112,18 @@
   };
 
   /* ── 5. SPACE (Compact Header, Expandable Icon Pills, #Tag Composer + Right Publish) ── */
+  V2.postPreview = function postPreview(text) {
+    const match = String(text).match(/(?:^|\s)https:\/\/[^\s<>"']{1,2048}(?=\s|$)/i);
+    if (!match) return '';
+    try {
+      const url = new URL(match[0].trim().replace(/[.,!?;]+$/,''));
+      if (url.protocol !== 'https:' || url.username || url.password) return '';
+      return '<a class="v2-link-preview" target="_blank" rel="noopener noreferrer nofollow ugc" href="' +
+        V2.esc(url.href) + '"><strong>' + V2.esc(url.host) + ' ↗</strong><small>' +
+        V2.esc(url.pathname.slice(0,100)) + '</small></a>';
+    } catch (_) { return ''; }
+  };
+
   const postBody = text => String(text).split(/([#@$][\p{L}\p{N}_.-]+)/gu).map((token, i) =>
     i % 2 ? '<button type="button" class="v2-chip" data-filter-tag="' + V2.esc(token) + '">' + V2.esc(token) + '</button>' : V2.esc(token)).join('');
 
@@ -1300,7 +1313,10 @@
       if (fromDate) params.set('from_ts', String(Date.parse(fromDate) / 1000));
       if (toDate) params.set('to_ts', String(Date.parse(toDate) / 1000 + 86400));
       params.set('offset', String(offset || 0));
-      params.set('feed_type', currentSort === 'latest' ? 'latest' : 'for_you');
+      const rank = feedOptions.querySelector('[name=rank]').value;
+      params.set('feed_type', currentSort === 'latest' ? 'latest' : rank);
+      const author = feedOptions.querySelector('[name=author]').value.trim();
+      if (author && currentSort !== 'mine') params.set('author',author.replace(/^@/,''));
       if (tagFilter) params.set('tag', tagFilter);
       if (currentSort === 'mine' && w && w.address) params.set('author', w.address);
       const res = await V2.apiGet('/api/v1/space/feed?' + params.toString(), { force: true, ttl: 0 });
@@ -1351,7 +1367,7 @@
               </span>
             ` : ''}
           </div>
-          <div class="v2-post-body clickable" data-open-post="${V2.esc(pid)}" style="cursor:pointer;">${postBody(p.content || p.text || '')}</div>
+          <div class="v2-post-body clickable" data-open-post="${V2.esc(pid)}" style="cursor:pointer;">${postBody(p.content || p.text || '')}</div>${V2.postPreview(p.content || p.text)}
           <div class="v2-post-actions between">
             <div class="v2-row" style="gap:6px;">
               <button type="button" class="v2-btn v2-btn-ghost xs" data-open-post="${V2.esc(pid)}" title="View Post & Comments">
@@ -1395,8 +1411,8 @@
       contentEl.innerHTML = V2.skeletonRows(4);
       if (tagFilter) {
         filterBar.hidden = false;
-        filterBar.innerHTML = `<div class="v2-list-item"><span class="v2-chip ok">#${V2.esc(tagFilter.replace(/^#/, ''))}</span><button type="button" class="v2-btn v2-btn-ghost xs" id="v2-clear-tag">Clear Filter</button></div>`;
-        filterBar.querySelector('#v2-clear-tag').addEventListener('click', () => { activeTagFilter = ''; runActiveTab(); });
+        filterBar.innerHTML = `<div class="v2-list-item"><span class="v2-chip ok">${V2.esc(tagFilter)}</span><button type="button" class="v2-btn v2-btn-ghost xs" id="v2-clear-tag">Clear Filter</button></div>`;
+        filterBar.querySelector('#v2-clear-tag').addEventListener('click', () => { activeTagFilter = ''; feedOptions.firstChild.value = ''; runActiveTab(); });
       } else {
         filterBar.hidden = true;
         filterBar.innerHTML = '';
@@ -1587,8 +1603,8 @@
       contentEl.innerHTML = V2.skeletonRows(2);
       if (tagFilter) {
         filterBar.hidden = false;
-        filterBar.innerHTML = `<div class="v2-list-item"><span class="v2-chip ok">#${V2.esc(tagFilter.replace(/^#/, ''))}</span><button type="button" class="v2-btn v2-btn-ghost xs" id="v2-clear-tag">Clear Filter</button></div>`;
-        filterBar.querySelector('#v2-clear-tag').addEventListener('click', () => { activeTagFilter = ''; runActiveTab(); });
+        filterBar.innerHTML = `<div class="v2-list-item"><span class="v2-chip ok">${V2.esc(tagFilter)}</span><button type="button" class="v2-btn v2-btn-ghost xs" id="v2-clear-tag">Clear Filter</button></div>`;
+        filterBar.querySelector('#v2-clear-tag').addEventListener('click', () => { activeTagFilter = ''; feedOptions.firstChild.value = ''; runActiveTab(); });
       } else {
         filterBar.hidden = true;
         filterBar.innerHTML = '';
@@ -1846,7 +1862,7 @@
         searchBar.hidden = !searchBar.hidden;
         searchBtn.classList.toggle('active', !searchBar.hidden);
         if (!searchBar.hidden) searchInput.focus();
-        else if (searchQuery || fromDate || toDate) {
+        else if (searchQuery || fromDate || toDate || feedOptions.querySelector('[name=author]').value || feedOptions.firstChild.value || feedOptions.querySelector('[name=rank]').value !== 'for_you') {
           searchQuery = '';
           fromDate = toDate = '';
           if (feedOptions.firstChild.value) activeTagFilter = '';
@@ -2037,8 +2053,13 @@
 
     const feedOptions = document.createElement('div');
     feedOptions.className = 'v2-row wrap';
-    feedOptions.innerHTML = '<select class="v2-input" aria-label="Feed filter" style="width:auto"><option value="">All topics</option><option value="$">Financial tags</option><option value="@">Mentions</option></select><label><input type="checkbox"> Compact feed</label>';
+    feedOptions.innerHTML = '<select class="v2-input" aria-label="Feed filter" style="width:auto"><option value="">All topics</option><option value="$">Financial tags</option><option value="@">Mentions</option></select><label><input type="checkbox"> Compact feed</label><select name="rank" aria-label="For You ranking" class="v2-input" style="width:auto"><option value="for_you">For You</option><option value="trending">Popular posts</option></select><label>Author<input class="v2-input" name="author" placeholder="Address or BNS" maxlength="80"></label>';
     searchBar.append(feedOptions);
+    feedOptions.querySelector('[name=rank]').addEventListener('change', () => {
+      currentSort = activeTab = 'for_you';
+      container.querySelectorAll('[data-sp-tab]').forEach(b => b.classList.toggle('active',b.dataset.spTab === activeTab));
+      runActiveTab();
+    });
     feedOptions.firstChild.addEventListener('change', e => { activeTagFilter = e.target.value; runActiveTab(); });
     feedOptions.querySelector('input').addEventListener('change', e => contentEl.classList.toggle('compact-feed', e.target.checked));
     const composeForm = container.querySelector('#v2-space-compose');
@@ -2179,7 +2200,7 @@
               </span>
             </div>
 
-            <div class="v2-post-body" style="font-size:15.5px;line-height:1.6;">${postBody(p.content || p.text || '')}</div>
+            <div class="v2-post-body" style="font-size:15.5px;line-height:1.6;">${postBody(p.content || p.text || '')}</div>${V2.postPreview(p.content || p.text)}
             <details class="v2-details"><summary>Royalty history · ${V2.esc(String(remTransfers))} transfers left</summary>
               ${V2.recordView(p.royalty_transfers || [])}</details>
             ${w ? '<button type="button" class="v2-btn v2-btn-secondary sm" id="quote-post">Quote post</button>' : ''}

@@ -2396,3 +2396,10 @@ body.v2-guest-shared .v2-main {
   background: rgba(239, 68, 68, 0.14);
   color: #dc2626;
 }
+/* Keep external previews local until explicitly opened. */
+.v2-link-preview { display:grid; gap:4px; padding:12px; margin-block:8px; border:1px solid var(--v2-border); border-radius:14px; color:var(--v2-primary); overflow-wrap:anywhere; }
+.v2-link-preview small { color:var(--v2-text-muted); }
+#v2-mobile-notif-btn[data-unread] { position:relative; }
+#v2-mobile-notif-btn[data-unread]::after { content:attr(data-unread); position:absolute; top:0; right:0; padding:2px 4px; border-radius:10px; font:600 11px/1.1 system-ui; color:white; background:#b42340; }
+#balance-observations { overflow-wrap:anywhere; }
+#delivery-options { min-width:0; border:1px solid var(--v2-border); border-radius:12px; }

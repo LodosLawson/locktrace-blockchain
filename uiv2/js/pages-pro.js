@@ -9,6 +9,53 @@
   const V2 = global.LTv2;
   const P = (V2.pages = V2.pages || {});
 
+  let mobileSDK, sdkLoad, bridgeSession;
+  async function connectMobile() {
+    if (!global.MetaMaskSDK) {
+      if (!sdkLoad) sdkLoad = new Promise((resolve,reject) => {
+        const script = document.createElement('script');
+        script.src = '/vendor/metamask-sdk.js';
+        script.integrity = 'sha384-APyW4MCJ2G4Cnacr4Q/43rc+q6obrWBzL7wuGrEG/46+6jlE22jqhZYlOYTbUv0a';
+        script.crossOrigin = 'anonymous';
+        script.addEventListener('load',resolve,{once:true});
+        script.addEventListener('error',() => {
+          sdkLoad = null;
+          reject(new Error('MetaMask SDK unavailable. Try the wallet browser.'));
+        },{once:true});
+        document.head.append(script);
+      });
+      await sdkLoad;
+    }
+    const SDK = global.MetaMaskSDK?.MetaMaskSDK || global.MetaMaskSDK?.default || global.MetaMaskSDK;
+    mobileSDK ||= new SDK({
+      dappMetadata:{name:'LockTrace Bridge',url:global.location.origin},
+      defaultReadOnlyChainId:'0x2105', readonlyRPCMap:{'0x2105':'https://mainnet.base.org'},
+      preferDesktop:false, useDeeplink:true, injectProvider:false, shouldShimWeb3:false,
+      enableAnalytics:false, checkInstallationImmediately:false
+    });
+    let timer;
+    try {
+      const accounts = await Promise.race([mobileSDK.connect(),new Promise((_,reject) => {
+        timer = setTimeout(() => reject(new Error('MetaMask connection timed out.')),120000);
+      })]);
+      return [mobileSDK.getProvider(),accounts[0]];
+    } finally { clearTimeout(timer); }
+  }
+
+  V2.findBurnHashes = function findBurnHashes(logs, senderTopic, eventTopic, amount, to, coder) {
+    const matches = new Set();
+    for (const log of logs) {
+      if (log?.removed || log?.address?.toLowerCase() !== CANONICAL_WBCT_CONTRACT.toLowerCase() ||
+          log.topics?.[0]?.toLowerCase() !== eventTopic || log.topics?.[1]?.toLowerCase() !== senderTopic ||
+          !/^0x[0-9a-f]{64}$/i.test(log.transactionHash)) continue;
+      try {
+        const [units,recipient] = coder.decode(['uint256','string'],log.data);
+        if (units === amount && V2.normalizeAddr(recipient) === to) matches.add(log.transactionHash.toLowerCase());
+      } catch (_) { /* Ignore incomplete log responses. */ }
+    }
+    return [...matches];
+  };
+
   /* Immutable canonical protocol endpoints/contracts (never trust mutated API bridge targets) */
   const CANONICAL_BRIDGE_VAULT = 'BCT_BRIDGE_VAULT_000000000000000000000000000000000';
   const CANONICAL_WBCT_CONTRACT = '0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28';
@@ -1264,8 +1311,11 @@
       const amt = Number(container.querySelector('#v2-br-amt').value || 0);
       const netEl = container.querySelector('#v2-br-net');
       if (!amt || amt <= 0) { netEl.textContent = '— wBCT'; return; }
-      const fee = amt * Number(bridgeCfg.fee_rate || 0);
+      if (!Number.isFinite(bridgeCfg?.fee_rate)) { netEl.textContent = 'Fee unavailable'; return; }
+      const fee = Number((amt * bridgeCfg.fee_rate).toFixed(8));
       netEl.textContent = V2.fmtNum(Math.max(0, amt - fee), 8) + ' wBCT (Fee: ' + V2.fmtNum(fee, 8) + ' BCT)';
+      if (Number((amt - fee).toFixed(8)) < Number(bridgeCfg.min_amount))
+        netEl.textContent += ' · Below the minimum for a return burn on its own.';
     });
 
     container.querySelectorAll('[data-br-dir]').forEach((btn) => {
@@ -1331,6 +1381,7 @@
         <button type="button" class="v2-btn v2-btn-secondary xs" id="evm-refresh">Refresh wallets</button>
       </div>
       <div class="v2-row wrap" id="providers"></div>
+      <button type="button" class="v2-btn v2-btn-secondary sm" id="evm-sdk">Connect or resume MetaMask Mobile</button>
       <small id="evm-info" role="status" style="overflow-wrap:anywhere">Connect a browser wallet to view ETH and wBCT.</small>
       <div class="v2-row wrap" id="evm-actions" hidden>
         <button type="button" class="v2-btn v2-btn-secondary xs" id="evm-use">Use address</button>
@@ -1349,7 +1400,10 @@
     burn.disabled = true;
     container.querySelector('#v2-br-claim-btn').before(burn);
     let provider, account;
-    const disconnect = () => {
+    let connectionId = 0;
+    const disconnect = (forget = true) => {
+      ++connectionId;
+      if (forget) bridgeSession = null;
       provider?.removeListener?.('chainChanged', disconnect);
       provider?.removeListener?.('accountsChanged', disconnect);
       provider = account = null;
@@ -1370,6 +1424,32 @@
       ]);
       return {amount:BigInt(balance), gas:BigInt(gas)};
     };
+    async function connect(button, injected, restore) {
+      disconnect();
+      const request = connectionId;
+      button.disabled = true;
+      try {
+        const [wallet,addr] = restore ? [restore.wallet,restore.addr] : injected ?
+          [injected,(await injected.request({method:'eth_requestAccounts'}))[0]] : await connectMobile();
+        if (request !== connectionId || !walletPanel.isConnected) return;
+        if (!restore && Number(await wallet.request({method:'eth_chainId'})) !== 8453)
+          await wallet.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x2105'}]});
+        const state = await readBase(wallet,addr);
+        if (request !== connectionId || !walletPanel.isConnected) return;
+        provider = wallet;
+        account = addr;
+        bridgeSession = {wallet,addr,owner:w?.address};
+        wallet.on?.('chainChanged',disconnect);
+        wallet.on?.('accountsChanged',disconnect);
+        info.textContent = addr + ' · Base · ' + global.ethers.formatEther(state.amount) + ' wBCT · ' +
+          global.ethers.formatEther(state.gas) + ' ETH';
+        actions.hidden = false;
+        burn.disabled = bridgeSecurityBlocked || submitBtn.disabled;
+      } catch (e) { if (request === connectionId) info.textContent = e.message; }
+      finally { button.disabled = false; }
+    }
+    const sdkButton = walletPanel.querySelector('#evm-sdk');
+    sdkButton.addEventListener('click',() => connect(sdkButton));
     const discover = () => {
       providers.replaceChildren();
       const seen = new Set();
@@ -1380,26 +1460,7 @@
         b.className = 'v2-btn v2-btn-primary sm';
         b.type = 'button';
         b.textContent = 'Connect ' + label;
-        b.addEventListener('click', async () => {
-          disconnect();
-          b.disabled = true;
-          try {
-            const [addr] = await wallet.request({method:'eth_requestAccounts'});
-            if (Number(await wallet.request({method:'eth_chainId'})) !== 8453)
-              await wallet.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x2105'}]});
-            const state = await readBase(wallet, addr);
-            disconnect();
-            provider = wallet;
-            account = addr;
-            wallet.on?.('chainChanged', disconnect);
-            wallet.on?.('accountsChanged', disconnect);
-            info.textContent = addr + ' · Base · ' + global.ethers.formatEther(state.amount) + ' wBCT · ' +
-              global.ethers.formatEther(state.gas) + ' ETH';
-            actions.hidden = false;
-            burn.disabled = bridgeSecurityBlocked || submitBtn.disabled;
-          } catch (e) { info.textContent = e.message; }
-          finally { b.disabled = false; }
-        });
+        b.addEventListener('click', () => connect(b,wallet));
         providers.append(b);
       };
       const announce = ev => add(ev.detail?.provider, ev.detail?.info?.name || 'wallet');
@@ -1423,11 +1484,65 @@
     });
     if (global.MutationObserver) {
       const detached = new MutationObserver(() => {
-        if (!walletPanel.isConnected) { disconnect(); detached.disconnect(); }
+        if (!walletPanel.isConnected) { disconnect(false); detached.disconnect(); }
       });
       detached.observe(container, {childList:true});
     }
-    if (abi) discover();
+    if (abi) {
+      discover();
+      if (bridgeSession && bridgeSession.owner === w?.address) void connect(sdkButton,null,bridgeSession);
+      else bridgeSession = null;
+    } else sdkButton.disabled = true;
+    const pendingKey = 'v2.pendingBurn.' + w?.address;
+    const burnHash = claimForm.querySelector('#v2-br-burn-tx');
+    const burnAmount = claimForm.querySelector('#v2-br-burn-amount');
+    const burnDest = claimForm.querySelector('#v2-br-bct-dest');
+    const recover = document.createElement('button');
+    recover.type = 'button';
+    recover.className = 'v2-btn v2-btn-secondary sm';
+    recover.textContent = 'Find matching burn in the last 500 Base blocks';
+    burn.before(recover);
+    try {
+      const saved = w && JSON.parse(localStorage.getItem(pendingKey));
+      if (saved && /^0x[0-9a-f]{64}$/i.test(saved.id) && /^BCT[0-9a-f]{40}$/i.test(saved.to) &&
+          Number(saved.amount) >= 15 && Number(saved.amount) <= 50) {
+        burnHash.value = saved.id;
+        burnDest.value = saved.to;
+        burnAmount.value = saved.amount;
+        recover.textContent = 'Saved burn restored · verify before claiming';
+        recover.disabled = true;
+        burnHash.addEventListener('input',() => {
+          recover.disabled = false;
+          recover.textContent = 'Find matching burn in the last 500 Base blocks';
+        },{once:true});
+      }
+    } catch (_) { /* Manual claim remains available. */ }
+    recover.addEventListener('click',async () => {
+      const wallet = provider, addr = account;
+      const to = V2.normalizeAddr(burnDest.value), raw = burnAmount.value;
+      if (!wallet || !addr || !/^BCT[0-9a-f]{40}$/i.test(to) || !burnAmount.checkValidity() || burnHash.value.trim())
+        return V2.toast('Connect the sender on Base, enter amount and destination, and leave the hash empty.',true);
+      recover.disabled = true;
+      try {
+        const eth = global.ethers;
+        const amount = eth.parseUnits(raw,18);
+        await readBase(wallet,addr);
+        const topic = eth.id('BurnedToBridge(address,uint256,string)');
+        const sender = eth.zeroPadValue(addr,32).toLowerCase();
+        const tip = Number(await wallet.request({method:'eth_blockNumber'}));
+        if (!Number.isSafeInteger(tip) || tip < 0) throw new Error('Invalid Base height.');
+        const logs = await wallet.request({method:'eth_getLogs',params:[{address:CANONICAL_WBCT_CONTRACT,
+          topics:[topic,sender],fromBlock:eth.toQuantity(Math.max(0,tip-499)),toBlock:eth.toQuantity(tip)}]});
+        const ids = V2.findBurnHashes(logs,sender,topic,amount,to,eth.AbiCoder.defaultAbiCoder());
+        if (!ids.length) throw new Error('No matching burn found. Check Base wallet history before retrying.');
+        if (ids.length > 1) throw new Error('Multiple matches. Copy the intended hash from your Base wallet.');
+        if (wallet !== provider || account !== addr || !burn.isConnected || raw !== burnAmount.value ||
+            to !== V2.normalizeAddr(burnDest.value) || burnHash.value.trim()) return;
+        burnHash.value = ids[0];
+        V2.toast('Matching burn found. Review the hash before claiming.');
+      } catch (e) { V2.toast(e.message,true); }
+      finally { recover.disabled = false; }
+    });
     burn.addEventListener('click', async () => {
       const wallet = provider, addr = account;
       const hash = claimForm.querySelector('#v2-br-burn-tx');
@@ -1444,15 +1559,20 @@
           ['Destination',to],['Irreversible burn',input.value + ' wBCT'],['Gas','Paid in ETH']], 'Review in wallet')) return;
         await checkBridge();
         const state = await readBase(wallet,addr);
+        if (amount % 10000000000n !== 0n) throw new Error('Use up to eight decimal places.');
         if (state.amount < amount || !state.gas) throw new Error('Insufficient wBCT or ETH for gas.');
         if (provider !== wallet || account !== addr || !burn.isConnected || hash.value.trim() ||
             amount !== global.ethers.parseUnits(input.value,18) || V2.normalizeAddr(claimForm.querySelector('#v2-br-bct-dest').value) !== to)
           throw new Error('Request changed. Review again.');
+        if (global.navigator?.onLine === false || w !== V2.state.wallet) throw new Error('Reconnect and review again.');
         const data = abi.encodeFunctionData('burnToBridge',[amount,to]);
         submitted = true;
         const id = await wallet.request({method:'eth_sendTransaction',params:[{from:addr,to:CANONICAL_WBCT_CONTRACT,data,chainId:'0x2105'}]});
         if (!/^0x[0-9a-f]{64}$/i.test(id)) throw new Error('Check wallet activity before retrying.');
         hash.value = id;
+        try {
+          if (w) localStorage.setItem(pendingKey,JSON.stringify({id,to,amount:global.ethers.formatUnits(amount,18)}));
+        } catch (_) { V2.toast('Save the burn hash before leaving this page.',true); }
         info.textContent = 'Burn submitted. Save this hash: ' + id;
         for (let i=0; i<24 && burn.isConnected && provider === wallet; i++) {
           const receipt = await wallet.request({method:'eth_getTransactionReceipt',params:[id]});
@@ -1614,7 +1734,12 @@
         V2.toast(r.data?.already_unlocked ? 'This burn was already claimed.' : 'Base burn verified. BCT unlocked to the destination.');
         if (V2.state.wallet?.address === V2.normalizeAddr(bctDest)) void V2.refreshBalance(true);
         if (w) void loadBridgeHistory();
+        try {
+          if (w && JSON.parse(localStorage.getItem(pendingKey))?.id?.toLowerCase() === evmTx) localStorage.removeItem(pendingKey);
+        } catch (_) {}
         container.querySelector('#v2-br-form-evm').reset();
+        burnHash.dispatchEvent(new Event('input'));
+        burn.disabled = !provider || bridgeSecurityBlocked;
       } catch (err) { V2.toast(err.message || 'Claim failed', true); }
       finally { btn.disabled = false; }
     });
@@ -2045,6 +2170,12 @@
 
       <section class="v2-card v2-stack">
         <div class="v2-card-title">Network Health &amp; Integrity</div>
+        <fieldset id="delivery-options" class="v2-stack" disabled>
+          <legend>Push on this device</legend>
+          <label><input type="checkbox" name="quiet"> Silent delivery (no sound or vibration)</label>
+          <label><input type="checkbox" name="vibrate" checked> Allow device vibration</label>
+          <small role="status">Device and browser settings may override these preferences.</small>
+        </fieldset>
         <div class="v2-row wrap" id="alert-tools">
           <button type="button" class="v2-btn v2-btn-secondary sm" data-alert="list">Notifications</button>
           <button type="button" class="v2-btn v2-btn-secondary sm" data-alert="subscribe">Enable push</button>
@@ -2150,6 +2281,30 @@
       });
     }
 
+    const delivery = container.querySelector('#delivery-options');
+    void (async () => {
+      const status = delivery.querySelector('small');
+      const quiet = delivery.querySelector('[name=quiet]');
+      const vibrate = delivery.querySelector('[name=vibrate]');
+      try {
+        const cache = await global.caches.open('locktrace-uiv2-preferences');
+        const key = '/uiv2/.notification-options';
+        const response = await cache.match(key);
+        const prefs = response ? await response.json() : {};
+        quiet.checked = vibrate.disabled = !!prefs.quiet;
+        vibrate.checked = prefs.vibrate !== false;
+        delivery.disabled = false;
+        delivery.addEventListener('change',async () => {
+          vibrate.disabled = quiet.checked;
+          delivery.disabled = true;
+          try {
+            await cache.put(key,new Response(JSON.stringify({quiet:quiet.checked,vibrate:vibrate.checked})));
+            status.textContent = 'Saved. Device settings still apply.';
+          } catch (_) { status.textContent = 'Preferences were not saved.'; }
+          finally { delivery.disabled = false; }
+        });
+      } catch (_) { status.textContent = 'Device preferences unavailable in this browser.'; }
+    })();
     container.querySelector('#alert-tools').addEventListener('click', async ev => {
       const button = ev.target.closest('[data-alert]');
       if (!button) return;
