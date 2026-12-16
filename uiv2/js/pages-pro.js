@@ -2629,7 +2629,8 @@
       const cspClean = inlineScripts === 0 && inlineHandlers === 0;
       const swActive = Boolean(navigator.serviceWorker && navigator.serviceWorker.controller);
       const backendVerified = h.frontend_verified === true && integ.verified === true && !integ.dev_mode;
-      const chainValid = Boolean(h.chain_valid && h.status === 'healthy');
+      const historical = V2.isHistoricalOnly(h);
+      const chainValid = historical || (h.chain_valid === true && h.status === 'healthy' && h.solvency_ok === true);
       const nonCustodial = Boolean(h.non_custodial_signing === true && global.ethers);
 
       const checks = [
@@ -2678,8 +2679,9 @@
           warn: !chainValid && Boolean(s.total_blocks),
           icon: 'verified',
           title: 'MainNet Consensus & Chain Validity',
-          detail: chainValid
-            ? `${(h.network || 'mainnet').toUpperCase()} · Block #${s.total_blocks != null ? V2.fmtNum(s.total_blocks, 0) : '—'} · Merkle Active`
+          detail: historical
+            ? 'Chain verified. The node reports a documented historical balance discrepancy (−989.968 BCT). Solvency remains degraded.'
+            : chainValid ? `${(h.network || 'mainnet').toUpperCase()} · Block #${s.total_blocks != null ? V2.fmtNum(s.total_blocks, 0) : '—'} · Merkle Active`
             : 'Unable to confirm MainNet consensus'
         },
         {
@@ -2687,7 +2689,7 @@
           warn: !swActive,
           icon: 'install_mobile',
           title: 'PWA Secure Context & Service Worker',
-          detail: `${global.isSecureContext ? 'Secure Context' : 'Insecure Context'} · ${swActive ? 'SW Active (v29)' : 'SW Standby'} · ${isPwa ? 'Installed PWA' : 'Web Browser'}`
+          detail: `${global.isSecureContext ? 'Secure Context' : 'Insecure Context'} · ${swActive ? 'SW Active' : 'SW Standby'} · ${isPwa ? 'Installed PWA' : 'Web Browser'}`
         }
       ];
 

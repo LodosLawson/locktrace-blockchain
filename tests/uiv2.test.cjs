@@ -45,6 +45,35 @@ test('only a verified historical ledger discrepancy permits degraded MainNet wri
   await assert.rejects(v.requireLiveChain(), /Read-only/);
 });
 
+test('historical-only badge preserves the version without hiding other failures', () => {
+  const {v,sandbox} = client();
+  const elements = {};
+  sandbox.document.getElementById = id => elements[id] ||= {classList:{toggle(name,on){ this[name]=on; }}};
+  sandbox.window.isSecureContext = true;
+  v.state.netOnline = true;
+  const h = v.state.health = {version:'2.37.0', network:'mainnet', status:'degraded', chain_valid:true,
+    historical_solvency_only:true,solvency_ok:false,frontend_verified:true,uiv2_verified:true};
+  const check = (label,verified) => {
+    v.syncNetworkBadge();
+    for (const mode of ['mobile','desktop']) {
+      assert.equal(elements['v2-'+mode+'-ver-text'].textContent,label);
+      assert.equal(elements['v2-'+mode+'-sec-btn'].classList.verified,verified);
+    }
+  };
+  check('v2.37.0',true);
+  assert.match(elements['v2-mobile-sec-btn'].title,/Historical/);
+  for (const key of ['frontend_verified','uiv2_verified']) {
+    h[key]=false; check('v2.37.0',false); h[key]=true;
+  }
+  h.chain_valid=false; check('Degraded',false); h.chain_valid=true;
+  h.network='other'; check('Degraded',false); h.network='mainnet';
+  delete h.historical_solvency_only;
+  check('Degraded',false);
+  h.status='healthy'; h.solvency_ok=true;
+  check('v2.37.0',true);
+  v.state.netOnline=false; check('v2.37.0',false);
+});
+
 test('activity shows royalty shares and preserves zero and net transfer amounts', () => {
   const {v} = client();
   const row = {tx_type:'space_follow', amount:1, sender:'a', extra_data:{target:'b', creator_cut:0.5}};

@@ -393,6 +393,9 @@
     return reqPromise;
   };
 
+  V2.isHistoricalOnly = h => h?.status === 'degraded' && h.network === 'mainnet' &&
+    h.chain_valid === true && h.solvency_ok === false && h.historical_solvency_only === true;
+
   V2.requireLiveChain = async function requireLiveChain() {
     const base = V2.getApiBase();
     const message = 'Read-only mode. Connect to a healthy blockchain node to continue.';
@@ -402,8 +405,7 @@
     if (global.navigator?.onLine === false || base !== V2.getApiBase() ||
         h?.chain_valid !== true ||
           !((h.status === 'healthy' && h.solvency_ok === true) ||
-            (h.status === 'degraded' && h.network === 'mainnet' && h.solvency_ok === false &&
-             h.historical_solvency_only === true))) {
+            V2.isHistoricalOnly(h))) {
       throw new Error(message);
     }
     return base;
@@ -1160,12 +1162,13 @@
     const online = V2.state.netOnline;
     const h = V2.state.netHeight;
     const health = V2.state.health || {};
-    const ver = health.version || V2.state.protocolVersion || '2.37.0';
+    const ver = String(health.version || V2.state.protocolVersion || '2.37.0');
+    const historical = V2.isHistoricalOnly(health);
     const verLabel = ver.startsWith('v') ? ver : ('v' + ver);
     const verified = Boolean(online && global.isSecureContext && health.frontend_verified === true && health.uiv2_verified === true && !health.frontend_dev_mode &&
-      health.chain_valid === true && health.solvency_ok === true && health.status === 'healthy');
+      health.chain_valid === true && ((health.solvency_ok === true && health.status === 'healthy') || historical));
 
-    const degraded = online && health.status === 'degraded';
+    const degraded = online && health.status === 'degraded' && !historical;
     if (mobVer) mobVer.textContent = degraded ? 'Degraded' : verLabel;
     if (deskVer) deskVer.textContent = degraded ? 'Degraded' : verLabel;
     if (pill) {
@@ -1181,7 +1184,7 @@
       if (!btn) return;
       btn.classList.toggle('verified', verified);
       btn.title = verified
-        ? ('Classic integrity and chain verified · MainNet #' + (h != null ? h : '—') + ' — Tap to inspect')
+        ? ((historical ? 'Historical ledger exception · ' : '') + 'Classic, UI v2 and chain verified · MainNet #' + (h != null ? h : '—') + ' — Tap to inspect')
         : (online ? ('MainNet #' + (h != null ? h : '—') + ' — Tap to verify security') : 'Connecting — Tap to inspect security');
     });
   };
