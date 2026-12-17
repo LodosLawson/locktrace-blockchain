@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "build:css": "npx -y tailwindcss@3.4.17 -c tailwind.config.js -i frontend/src/tailwind.input.css -o frontend/vendor/tailwind.min.css --minify",
-    "test": "node --test tests/uiv2.test.cjs"
+    "test": "node --test tests/uiv2.test.cjs tests/simple-mode.test.cjs"
   },
   "keywords": [],
   "author": "",

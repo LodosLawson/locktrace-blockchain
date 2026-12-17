@@ -37,7 +37,8 @@ class TestWave3FrontendUxAndBnsUi(unittest.TestCase):
         self.assertIn("BlocTagSimpleMode.refresh = function (force = false)", js)
         self.assertIn("Object.keys(_simpleProfileCache).forEach", js)
         self.assertIn("amount: '3.00'", js)
-        self.assertIn("#${esc(post.block_index || 'L1')}", js)
+        self.assertNotIn("#${esc(post.block_index || 'L1')}", js)
+        self.assertIn("window.formatTimeAgo(post.timestamp)", js)
 
         css = (ROOT / "frontend" / "simple-mode" / "simple-mode.css").read_text(encoding="utf-8")
         self.assertIn("html.bloctag-simple-mode.bloctag-guest-shared-lock #bloctag-simple-bottom-nav-portal", css)
@@ -67,7 +68,7 @@ class TestWave3FrontendUxAndBnsUi(unittest.TestCase):
         self.assertIn(f'm.add("__version__", "{ver}")?;', librs)
 
         sw = (ROOT / "frontend" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("locktrace-pwa-v142", sw)
+        self.assertIn("locktrace-pwa-v143", sw)
         self.assertIn("url.pathname.startsWith('/uiv2/')", sw)
 
         for doc in ("README.md", "docs/WHITEPAPER.md", "frontend/docs/WHITEPAPER.md", "docs/LOCKTRACE_NOTION_WORKSPACE.md"):

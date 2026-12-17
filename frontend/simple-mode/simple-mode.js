@@ -367,6 +367,8 @@
     profileTarget: '',          // '' means current user
     activePostId: null,
     seedSavedConfirmed: false,
+    seedVisible: false,
+    creating: false,
     seedMnemonic: '',
     importModeOpen: false,
     searchBarOpen: false,
@@ -2359,6 +2361,10 @@
     if (opts.followTargetAddr !== undefined) {
       simpleState.followTargetAddr = opts.followTargetAddr;
     }
+    if (target === 'SCR-WLT-SEND') {
+      simpleState.sendPrefillRecipient = '';
+      simpleState.sendPrefillAmount = '';
+    }
     if (opts.recipient !== undefined) {
       simpleState.sendPrefillRecipient = opts.recipient;
     }
@@ -2378,6 +2384,10 @@
       }
     }
 
+    if (target !== 'SCR-WLT-02') {
+      simpleState.seedVisible = false;
+      simpleState.seedSavedConfirmed = false;
+    }
     simpleState.activeScreen = target;
     renderSimpleMode();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2617,11 +2627,11 @@
         <!-- Editorial Headline Section -->
         <div class="flex flex-col items-center text-center px-2 mb-4">
           <h1 class="text-[30px] leading-[36px] font-bold text-on-surface tracking-tight mb-1.5">
-            ${t('onb_title_1', 'Crypto & Community')} <br/>
-            <span class="text-primary">${t('onb_title_2', 'All in One Place.')}</span>
+            ${t('onb_title_1', 'Your wallet')} <br/>
+            <span class="text-primary">${t('onb_title_2', 'and your community.')}</span>
           </h1>
           <p class="text-sm text-on-surface-variant max-w-sm leading-relaxed">
-            ${t('onb_sub', 'No complex jargon. Create a non-custodial wallet in one click, manage your assets, and connect with Web3 communities on Space.')}
+            ${t('onb_sub', 'Send and receive BCT, follow people and share posts on Space.')}
           </p>
         </div>
 
@@ -2634,7 +2644,7 @@
             <div class="flex flex-col min-w-0">
               <h3 class="text-xs font-semibold text-on-surface">${t('onb_feat1_title', 'Easy & Secure')}</h3>
               <p class="text-xs text-on-surface-variant mt-0.5 leading-relaxed">
-                ${t('onb_feat1_desc', 'Your keys, your complete control. Stored directly on your device with no intermediaries or custody risk.')}
+                ${t('onb_feat1_desc', 'Keep your 12 recovery words safe. You need them to restore your wallet on another device.')}
               </p>
             </div>
           </div>
@@ -2650,7 +2660,7 @@
                 <span class="px-1.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[10px] font-bold">${t('onb_feat2_badge', 'New')}</span>
               </div>
               <p class="text-xs text-on-surface-variant mt-0.5 leading-relaxed">
-                ${t('onb_feat2_desc', 'Use a clean username instead of raw hex addresses (e.g. @user.bct).')}
+                ${t('onb_feat2_desc', 'Choose a name so others can find you and send you BCT.')}
               </p>
             </div>
           </div>
@@ -2663,7 +2673,7 @@
             <div class="flex flex-col min-w-0">
               <h3 class="text-xs font-semibold text-on-surface">${t('onb_feat3_title', 'Space Community')}</h3>
               <p class="text-xs text-on-surface-variant mt-0.5 leading-relaxed">
-                ${t('onb_feat3_desc', 'Share on-chain thoughts with peers, explore decentralized projects, and tip creators in one click.')}
+                ${t('onb_feat3_desc', 'Posts are public and permanent. Posting and interactions cost BCT.')}
               </p>
             </div>
           </div>
@@ -2691,7 +2701,7 @@
           <div class="inline-flex items-center gap-2 py-1.5 px-3.5 rounded-full bg-surface-container-low text-on-surface-variant text-xs border border-outline-variant/15 shadow-sm">
             <span class="text-primary font-semibold font-mono">${myHandle ? '@' + esc(myHandle) : '@yourname.bct'}</span>
             <span class="opacity-40">•</span>
-            <span class="text-on-surface">${myHandle ? (t('onb_active_id', 'active on-chain identity')) : (acc ? t('onb_connected_active', 'wallet connected & active') : t('onb_bonus_ready', '+1.00 BCT welcome bonus ready'))}</span>
+            <span class="text-on-surface">${myHandle ? (t('onb_active_id', 'your username')) : (acc ? t('onb_connected_active', 'wallet connected & active') : t('onb_bonus_ready', '+1.00 BCT welcome bonus ready'))}</span>
           </div>
         </div>
 
@@ -2722,7 +2732,7 @@
         <div class="flex flex-col gap-2.5 w-full mt-auto">
           <button type="button" data-lt-click="sm_click_14008fea79"
             class="w-full h-[50px] rounded-full bg-primary-container text-on-primary-container text-sm font-semibold flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all cursor-pointer">
-            <span>${t('onb_create_btn', 'Create Wallet (+1.00 BCT Bonus)')}</span>
+            <span>Create wallet</span>
             <span class="material-symbols-outlined notranslate text-[18px]" translate="no">arrow_forward</span>
           </button>
 
@@ -2736,7 +2746,7 @@
         <!-- Bottom Trust & Security Footnote -->
         <div class="flex items-center justify-center gap-1.5 pt-3 text-on-surface-variant/70 mt-2">
           <span class="material-symbols-outlined notranslate text-[14px] text-primary" translate="no">verified_user</span>
-          <span class="text-[11px] tracking-wide">${t('onb_footer', 'End-to-End Encrypted • Non-Custodial Security')}</span>
+          <span class="text-[11px] tracking-wide">${t('onb_footer', 'Never share your recovery words.')}</span>
         </div>
       </main>
     `;
@@ -2748,7 +2758,8 @@
       generateSimpleSeedPreview();
     }
     const words = String(simpleState.seedMnemonic || '').trim().split(/\s+/).filter(Boolean);
-    const isSaved = Boolean(simpleState.seedSavedConfirmed);
+    const revealed = simpleState.seedVisible && words.length === 12;
+    const isSaved = revealed && simpleState.seedSavedConfirmed && !simpleState.creating;
 
     return `
       ${renderTopBar(t('top_recovery', 'Recovery Key'), true)}
@@ -2763,9 +2774,9 @@
               </div>
             </div>
             <div class="flex flex-col">
-              <h2 class="text-base font-semibold text-on-surface">${t('seed_hero_title', 'Your Wallet Keys')}</h2>
+              <h2 class="text-base font-semibold text-on-surface">${t('seed_hero_title', 'Your recovery words')}</h2>
               <p class="text-xs text-on-surface-variant leading-snug">
-                ${t('seed_hero_sub', 'These 12 words are the sole password to your wallet. Write them down securely and never share them.')}
+                ${t('seed_hero_sub', 'Write these 12 words down in order. Anyone with them can access your wallet. Never share them.')}
               </p>
             </div>
           </div>
@@ -2781,8 +2792,12 @@
 
           <!-- 12-Word Grid Container (2 Symmetrical Columns) -->
           <div class="relative rounded-2xl bg-surface-container-low p-3.5 shadow-md border border-outline-variant/15 flex flex-col gap-3">
+            <button type="button" class="sm-pin" data-lt-click="sm_click_seed_reveal" aria-expanded="${revealed}" aria-controls="simple-seed-grid" ${simpleState.creating ? 'disabled' : ''}>
+              <span class="material-symbols-outlined" aria-hidden="true">${revealed ? 'visibility_off' : 'visibility'}</span>
+              ${revealed ? 'Hide words' : 'Show my 12 words'}
+            </button>
             <div class="grid grid-cols-2 gap-2" id="simple-seed-grid">
-              ${words.map((w, idx) => `
+              ${(revealed ? words : []).map((w, idx) => `
                 <div class="flex items-center gap-2 px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high transition-colors">
                   <span class="font-mono text-[11px] text-on-surface-variant/60 w-5">${String(idx + 1).padStart(2, '0')}</span>
                   <span class="font-mono text-sm text-on-surface font-medium select-all">${esc(w)}</span>
@@ -2793,19 +2808,19 @@
             <!-- Quick Copy & Refresh Action Bar -->
             <div class="flex items-center justify-between pt-1">
               <div class="flex items-center gap-1.5">
-                <button type="button" data-lt-click="sm_click_e6e3d63a23"
+                <button type="button" data-lt-click="sm_click_e6e3d63a23" ${revealed && !simpleState.creating ? '' : 'disabled'}
                   class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-surface-container-highest hover:bg-surface-bright text-on-surface active:scale-95 transition-all cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[16px] text-primary" id="simple-copy-seed-icon" translate="no">content_copy</span>
                   <span class="text-xs font-medium" id="simple-copy-seed-text">${t('seed_copy_btn', 'Copy Words')}</span>
                 </button>
-                <button type="button" data-lt-click="sm_click_3f784e7068" title="${t('seed_refresh_title', 'Generate New Words')}"
+                <button type="button" data-lt-click="sm_click_3f784e7068" ${simpleState.creating ? 'disabled' : ''} title="${t('seed_refresh_title', 'Generate New Words')}"
                   class="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface flex items-center justify-center active:scale-95 transition-all cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[16px]" translate="no">refresh</span>
                 </button>
               </div>
               <span class="text-[11px] font-mono text-on-surface-variant/70 flex items-center gap-1">
                 <span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-                <span>128-bit BIP39</span>
+                <span>Keep private</span>
               </span>
             </div>
           </div>
@@ -2821,19 +2836,10 @@
             </div>
           </div>
 
-          <!-- Custom Animated Switch Confirmation -->
-          <div class="flex items-center justify-between p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/15 select-none cursor-pointer"
-               data-lt-click="sm_click_b5c0ec201e">
-            <div class="flex flex-col pr-3">
-              <span class="text-xs font-semibold text-on-surface">${t('seed_saved_label', 'I have safely saved my recovery words')}</span>
-              <span class="text-[11px] text-on-surface-variant/80">${t('seed_saved_sub', 'Without recovery words I cannot access my wallet')}</span>
-            </div>
-            <div class="relative w-12 h-7 rounded-full transition-colors duration-200 shrink-0 ${isSaved ? 'bg-primary-container' : 'bg-surface-container-highest'}">
-              <div class="absolute top-1 left-1 w-5 h-5 rounded-full transition-transform duration-200 flex items-center justify-center ${isSaved ? 'translate-x-5 bg-on-primary-container' : 'bg-outline'}">
-                <span class="material-symbols-outlined notranslate text-[14px] text-primary transition-opacity ${isSaved ? 'opacity-100' : 'opacity-0'}" translate="no">check</span>
-              </div>
-            </div>
-          </div>
+          <button type="button" class="sm-pin" role="checkbox" aria-checked="${isSaved}" data-lt-click="sm_click_b5c0ec201e" ${revealed && !simpleState.creating ? '' : 'disabled'}>
+            <span class="material-symbols-outlined" aria-hidden="true">${isSaved ? 'check_box' : 'check_box_outline_blank'}</span>
+            ${t('seed_saved_label', 'I have safely saved my recovery words')}
+          </button>
 
           <!-- Primary CTA Button -->
           <div class="pt-1 flex flex-col gap-2">
@@ -2841,11 +2847,11 @@
               ${isSaved ? '' : 'disabled'}
               data-lt-click="sm_click_1fcd8ead1b"
               class="w-full h-[52px] rounded-full text-sm font-semibold flex items-center justify-center gap-2 transition-all duration-200 ${isSaved ? 'bg-primary text-on-primary shadow-md active:scale-[0.98] hover:brightness-95 cursor-pointer' : 'bg-surface-container-highest text-on-surface/40 cursor-not-allowed'}">
-              <span>${t('seed_launch_btn', "Launch Wallet & Go to Space (+1.00 BCT)")}</span>
+              <span>Create wallet</span>
               <span class="material-symbols-outlined notranslate text-[20px]" translate="no">arrow_forward</span>
             </button>
             <p class="text-center text-[11px] text-on-surface-variant/60">
-              ${t('seed_footer', 'Decentralized and sovereign ownership protocol')}
+              ${t('seed_footer', 'Keep your recovery words offline.')}
             </p>
           </div>
         </div>
@@ -2854,302 +2860,122 @@
   }
 
   // ── SCR-WLT-HOME: Cüzdanım ve Geçmiş (Mobil) ───────────────────────────────
-  function renderScreenWalletHome() {
-    const acc = getActiveWallet();
-    if (!acc) {
-      return renderScreenOnboardingWelcome();
-    }
-
-    const myHandle = getMyPrimaryHandle();
-    const bal = Number(acc.balance || 0);
-    const price = (typeof window.currentWbctPriceUsd === 'number' && window.currentWbctPriceUsd > 0)
-      ? window.currentWbctPriceUsd
-      : 0.01;
-    const usdVal = bal * price;
-    const hidden = typeof isBalanceHidden !== 'undefined' && isBalanceHidden;
-    const balFormatted = hidden ? '••••••' : (typeof window.formatBct === 'function' ? window.formatBct(bal, 4) : bal.toFixed(4));
-    const usdFormatted = hidden ? '••••' : (typeof window.formatUsdValue === 'function' ? window.formatUsdValue(usdVal) : ('$' + usdVal.toFixed(2)));
-    const shortAddress = typeof window.shortAddr === 'function' ? window.shortAddr(acc.address) : (acc.address.slice(0, 6) + '...' + acc.address.slice(-4));
-
-    const allTxs = (typeof personalTxCache !== 'undefined' && Array.isArray(personalTxCache)) ? personalTxCache : [];
-    const filteredTxs = allTxs.filter(tx => {
-      if (typeof window.classifyPersonalTx !== 'function') return true;
-      const meta = window.classifyPersonalTx(tx, acc.address);
-      if (simpleState.txFilter === 'incoming') return meta.isIncoming;
-      if (simpleState.txFilter === 'outgoing') return !meta.isIncoming;
-      return true;
-    });
-
-    const addressPillHtml = `
-      <button type="button" data-lt-click="sm_click_cfb882a614"
-        class="flex items-center gap-1 bg-surface-container px-2.5 py-1 rounded-full text-on-surface hover:bg-surface-container-high transition-colors text-xs font-mono cursor-pointer max-w-[132px]">
-        <span class="truncate">${esc(myHandle ? '@' + myHandle : shortAddress)}</span>
-        <span class="material-symbols-outlined notranslate text-[14px] text-on-surface-variant shrink-0" translate="no">content_copy</span>
-      </button>
-    `;
-
-    return `
-      ${renderTopBar(t('top_wallet', 'My Wallet'), false, addressPillHtml)}
-      <main class="flex-1 flex flex-col w-full px-5 pt-3 pb-24 simple-screen-animate">
-        <!-- Net Portfolio Hero (Exact Stitch Cüzdanım ve Geçmiş Mobil) -->
-        <div class="flex flex-col items-center justify-center pt-4 pb-5 text-center">
-          <div class="flex items-center gap-1.5 mb-1">
-            <span class="text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider">${t('wlt_net_worth', 'Net Portfolio Value')}</span>
-            <button type="button" data-lt-click="sm_click_0c78cecb28"
-              class="text-on-surface-variant hover:text-on-surface flex items-center cursor-pointer">
-              <span class="material-symbols-outlined notranslate text-[15px]" translate="no">${hidden ? 'visibility_off' : 'visibility'}</span>
-            </button>
-          </div>
-          <div class="flex items-baseline justify-center gap-1.5">
-            <span id="simple-wallet-balance-val" class="text-[36px] leading-[42px] text-on-surface tracking-tight font-bold font-mono">${esc(balFormatted)}</span>
-            <span class="text-lg font-bold text-primary">BCT</span>
-          </div>
-          <div class="inline-flex items-center gap-1.5 mt-2 px-3 py-1 rounded-full bg-surface-container text-primary text-xs font-mono">
-            <span class="material-symbols-outlined notranslate text-[14px]" translate="no">trending_up</span>
-            <span id="simple-wallet-usd-val" class="font-semibold">≈ ${esc(usdFormatted)}</span>
-            <span id="simple-wallet-nonce-val" class="text-on-surface-variant ml-0.5">• Nonce #${Number(acc.nonce || 0)}</span>
-          </div>
-        </div>
-
-        <!-- Primary 2-Button Action Row (Gönder & Al) -->
-        <div class="grid grid-cols-2 gap-2.5 mb-6">
-          <button type="button" data-lt-click="sm_click_9d4290cda5"
-            class="flex items-center justify-center gap-2 h-[50px] bg-primary-container text-on-primary-container rounded-full text-sm font-semibold active:scale-[0.98] transition-all shadow-sm cursor-pointer">
-            <span class="material-symbols-outlined notranslate text-[20px]" translate="no">arrow_upward</span>
-            <span>${t('wlt_send_btn', 'Send')}</span>
-          </button>
-          <button type="button" data-lt-click="sm_click_1fe16ea0d6"
-            class="flex items-center justify-center gap-2 h-[50px] bg-surface-container-high hover:bg-surface-bright text-on-surface rounded-full text-sm font-semibold active:scale-[0.98] transition-all cursor-pointer">
-            <span class="material-symbols-outlined notranslate text-[20px]" translate="no">arrow_downward</span>
-            <span>${t('wlt_receive_btn', 'Receive (QR)')}</span>
-          </button>
-        </div>
-
-        <!-- Quick Utility Chips (PIN Vault, Yeni Cüzdan, BNS) -->
-        <div class="grid grid-cols-3 gap-2 mb-5">
-          <button type="button" data-lt-click="sm_click_5f41412450"
-            class="p-2.5 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 flex flex-col items-center gap-1 text-center transition-colors cursor-pointer">
-            <span class="material-symbols-outlined notranslate text-primary text-[18px]" translate="no">shield_lock</span>
-            <span class="text-[11px] font-medium text-on-surface">${t('wlt_vault_btn', 'PIN Vault')}</span>
-          </button>
-          <button type="button" data-lt-click="sm_click_ffed5ff1e8"
-            class="p-2.5 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 flex flex-col items-center gap-1 text-center transition-colors cursor-pointer">
-            <span class="material-symbols-outlined notranslate text-secondary text-[18px]" translate="no">add_circle</span>
-            <span class="text-[11px] font-medium text-on-surface">${t('wlt_switch_wallet', 'Switch Wallet')}</span>
-          </button>
-          <button type="button" data-lt-click="sm_click_091d1a11b1"
-            class="p-2.5 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 flex flex-col items-center gap-1 text-center transition-colors cursor-pointer">
-            <span class="material-symbols-outlined notranslate text-emerald-400 text-[18px]" translate="no">verified_user</span>
-            <span class="text-[11px] font-medium text-on-surface">${t('wlt_audit_btn', 'Network Security')}</span>
-          </button>
-        </div>
-
-        <!-- On-Chain Soulbound Avatars Announcement Banner (Simple Mode) -->
-        ${renderSimpleAvatarShowcaseBanner()}
-
-        <!-- İşlem Geçmişi Section -->
-        <div class="flex flex-col w-full">
-          <div class="flex items-center justify-between mb-3">
-            <h2 class="text-base font-semibold text-on-surface">${t('wlt_txs_title', 'Transaction History')}</h2>
-            <button type="button" data-lt-click="sm_click_f5cad1995b"
-              class="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors cursor-pointer" title="Refresh">
-              <span class="material-symbols-outlined notranslate text-[18px]" translate="no">sync</span>
-            </button>
-          </div>
-
-          <!-- Filter Pills (All, Incoming, Outgoing) -->
-          <div class="flex items-center gap-1 p-1 bg-surface-container-low rounded-full mb-3.5">
-            <button type="button" data-lt-click="sm_click_eae959a064"
-              class="flex-1 py-1.5 px-3 rounded-full text-center text-xs transition-all cursor-pointer ${simpleState.txFilter === 'all' ? 'bg-surface-container-high text-on-surface font-semibold shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
-              ${t('wlt_filter_all', 'All')}
-            </button>
-            <button type="button" data-lt-click="sm_click_8a1a4e61ca"
-              class="flex-1 py-1.5 px-3 rounded-full text-center text-xs transition-all cursor-pointer ${simpleState.txFilter === 'incoming' ? 'bg-surface-container-high text-on-surface font-semibold shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
-              ${t('wlt_filter_in', 'Incoming')}
-            </button>
-            <button type="button" data-lt-click="sm_click_fe6188b3c0"
-              class="flex-1 py-1.5 px-3 rounded-full text-center text-xs transition-all cursor-pointer ${simpleState.txFilter === 'outgoing' ? 'bg-surface-container-high text-on-surface font-semibold shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
-              ${t('wlt_filter_out', 'Outgoing')}
-            </button>
-          </div>
-
-          <!-- Transactions Stream -->
-          <div class="flex flex-col gap-2 w-full">
-            ${filteredTxs.length === 0 ? `
-              <div class="p-6 rounded-2xl bg-surface-container-low text-center text-xs text-on-surface-variant">
-                ${t('wlt_empty_txs', 'No transactions found in this filter.')}
-              </div>
-            ` : filteredTxs.slice(0, 25).map((tx) => {
-      const meta = typeof window.classifyPersonalTx === 'function'
-        ? window.classifyPersonalTx(tx, acc.address)
-        : { title: 'BCT Transfer', icon: 'swap_horiz', iconColor: 'text-primary', isIncoming: true, sign: '+', displayAmount: Number(tx.amount || 0), counterparty: tx.receiver || '--' };
-      const amtStr = typeof window.formatBct === 'function' ? window.formatBct(Math.abs(meta.displayAmount), 4) : Number(meta.displayAmount || 0).toFixed(4);
-      const timeStr = typeof window.formatTimeAgo === 'function' ? window.formatTimeAgo(tx.timestamp) : '';
-      const cpShort = typeof window.shortAddr === 'function' ? window.shortAddr(meta.counterparty) : String(meta.counterparty || '');
-      const txHashAttr = escAttr(tx.tx_hash || tx.hash || '');
-
-      return `
-                <div data-lt-click="sm_click_1417a5df0e" data-lt-a0="${txHashAttr}"
-                  class="flex items-center justify-between p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer">
-                  <div class="flex items-center gap-3 min-w-0">
-                    <div class="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center shrink-0 ${esc(meta.iconColor)}">
-                      <span class="material-symbols-outlined notranslate text-[20px]" translate="no">${esc(meta.icon)}</span>
-                    </div>
-                    <div class="flex flex-col min-w-0">
-                      <span class="text-xs font-semibold text-on-surface truncate">${esc(meta.title)}</span>
-                      <div class="flex items-center gap-1.5 text-[11px] text-on-surface-variant truncate font-mono">
-                        <span>${esc(cpShort)}</span>
-                        <span class="opacity-40">•</span>
-                        <span class="font-sans">${esc(timeStr)}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="flex flex-col items-end shrink-0 pl-2">
-                    <span class="text-xs font-mono font-semibold ${meta.isIncoming ? 'text-primary' : 'text-on-surface'}">${meta.displayAmount > 0 ? esc(meta.sign) : ''}${esc(amtStr)} BCT</span>
-                    ${Number(meta.fee || tx.fee || 0) > 0 ? `<span class="text-[10px] font-mono text-on-surface-variant/80">Fee: ${esc(typeof window.formatBct === 'function' ? window.formatBct(Number(meta.fee || tx.fee || 0), 4) : Number(meta.fee || tx.fee || 0).toFixed(4))} BCT</span>` : ''}
-                    <div class="flex items-center gap-1">
-                      <span class="text-[10px] text-on-surface-variant">${tx.status === 'mempool' ? t('wlt_tx_pending', 'Pending') : t('wlt_tx_confirmed', 'Confirmed')}</span>
-                      <span class="w-1.5 h-1.5 rounded-full ${tx.status === 'mempool' ? 'bg-secondary animate-pulse' : 'bg-primary'}"></span>
-                    </div>
-                  </div>
-                </div>
-              `;
-    }).join('')}
-          </div>
-        </div>
-      </main>
-    `;
+  function simpleBct(value) {
+    return Number(value).toFixed(8).replace(/\.?0+$/, '');
   }
 
-  // ── SCR-WLT-SEND: Para Gönder (Mobil) ──────────────────────────────────────
+  function simpleBalanceLabel(acc) {
+    if (!acc) return 'Create a wallet';
+    if (typeof isBalanceHidden !== 'undefined' && isBalanceHidden) return '••••••';
+    return acc.balance != null && Number.isFinite(Number(acc.balance)) ? simpleBct(acc.balance) + ' BCT' : '—';
+  }
+
+  function simpleActivity(tx, address) {
+    const meta = typeof window.classifyPersonalTx === 'function'
+      ? window.classifyPersonalTx(tx, address) : {};
+    const units = tx.balance_delta_units;
+    const exact = typeof units === 'string' && /^-?\d+$/.test(units);
+    const delta = exact ? Number(units) / 1e8 : null;
+    const incoming = exact ? delta > 0 : (meta.isIncoming ?? tx.sender !== address);
+    const amount = exact ? Math.abs(delta) : Number(meta.displayAmount ?? tx.amount);
+    const peer = tx.sender === address ? (tx.receiver || tx.recipient) : tx.sender;
+    const label = {
+      transfer: incoming ? 'Received' : 'Sent', room_topic: 'Room topic',
+      room_reply: 'Room reply', room_upvote: 'Room vote', room_create: 'Room created',
+      space_post: 'Post', space_comment: 'Comment', space_like: 'Like', space_follow: 'Follow',
+      bns_register: 'Username registration', bns_transfer: 'Username transfer',
+      avatar_mint: 'New avatar', avatar_equip: 'Avatar change', space_royalty_transfer: 'Post rights transfer'
+    }[tx.tx_type] || meta.title || 'Wallet activity';
+    return {tx, incoming, amount, peer, label: incoming && tx.royalty_amount > 0 ? label + ' earnings' : label};
+  }
+
+  function renderScreenWalletHome() {
+    const acc = getActiveWallet();
+    if (!acc) return renderScreenOnboardingWelcome();
+    const hidden = typeof isBalanceHidden !== 'undefined' && isBalanceHidden;
+    const short = a => typeof window.shortAddr === 'function' ? window.shortAddr(a) : a.slice(0, 7) + '...' + a.slice(-5);
+    const all = typeof personalTxCache !== 'undefined' && Array.isArray(personalTxCache) ? personalTxCache : [];
+    const items = all.map(tx => simpleActivity(tx, acc.address)).filter(item =>
+      simpleState.txFilter === 'incoming' ? item.incoming && item.amount > 0 :
+      simpleState.txFilter === 'outgoing' ? !item.incoming && item.amount > 0 : true);
+    const mask = '••••••';
+    const balance = acc.balance != null && Number.isFinite(Number(acc.balance)) ? simpleBct(acc.balance) : '—';
+    const filters = [['all','sm_click_eae959a064',t('wlt_filter_all','All')],
+      ['incoming','sm_click_8a1a4e61ca',t('wlt_filter_in','Received')],
+      ['outgoing','sm_click_fe6188b3c0',t('wlt_filter_out','Spent')]];
+    return `
+      ${renderTopBar(t('top_wallet','My Wallet'))}
+      <main class="sm-easy simple-screen-animate">
+        <section class="sm-pocket">
+          <div class="sm-line"><span>Available balance</span>
+            <button type="button" class="sm-icon" data-lt-click="sm_click_0c78cecb28" aria-label="${hidden ? 'Show amounts' : 'Hide amounts'}">
+              <span class="material-symbols-outlined" aria-hidden="true">${hidden ? 'visibility_off' : 'visibility'}</span>
+            </button>
+          </div>
+          <div class="sm-balance"><strong id="simple-wallet-balance-val">${hidden ? mask : balance}</strong> BCT</div>
+          <button type="button" class="sm-address" data-lt-click="sm_click_cfb882a614" aria-label="Copy wallet address">
+            ${esc(short(acc.address))} <span class="material-symbols-outlined" aria-hidden="true">content_copy</span>
+          </button>
+          <div class="sm-actions">
+            <button type="button" data-lt-click="sm_click_9d4290cda5"><span class="material-symbols-outlined" aria-hidden="true">north_east</span>${t('wlt_send_btn','Send')}</button>
+            <button type="button" data-lt-click="sm_click_1fe16ea0d6"><span class="material-symbols-outlined" aria-hidden="true">south_west</span>${t('wlt_receive_btn','Receive')}</button>
+          </div>
+        </section>
+        <div class="sm-line"><h2>${t('wlt_txs_title','Activity')}</h2>
+          <button type="button" class="sm-icon" data-lt-click="sm_click_f5cad1995b" aria-label="Refresh activity"><span class="material-symbols-outlined" aria-hidden="true">refresh</span></button>
+        </div>
+        <div class="sm-choices">${filters.map(([id,action,text]) => `<button type="button" data-lt-click="${action}" aria-pressed="${(simpleState.txFilter || 'all') === id}">${text}</button>`).join('')}</div>
+        <div class="sm-entries">${items.length ? items.map(({tx,incoming,amount,peer,label}) => {
+          const status = tx.status === 'confirmed' ? t('wlt_tx_confirmed','Confirmed') : t('wlt_tx_pending','Pending');
+          const when = typeof window.formatTimeAgo === 'function' ? window.formatTimeAgo(tx.timestamp) : '';
+          const from = /^BCT[\da-f]{40}$/i.test(peer || '') ? short(peer) : '';
+          const hash = tx.tx_hash || tx.hash;
+          return `<button type="button" class="sm-entry" data-lt-click="sm_click_1417a5df0e" data-lt-a0="${escAttr(hash || '')}" ${hash ? '' : 'disabled'}>
+            <span class="material-symbols-outlined" aria-hidden="true">${incoming ? 'south_west' : 'north_east'}</span>
+            <span>${esc(label)}<small>${esc([from,when].filter(Boolean).join(' · '))}</small></span>
+            <span class="${incoming ? 'sm-credit' : ''}">${hidden ? mask : !Number.isFinite(amount) ? '—' : (amount ? incoming ? '+' : '−' : '') + simpleBct(amount)} BCT<small>${status}</small></span>
+          </button>`;
+        }).join('') : `<p class="sm-blank">${t('wlt_empty_txs','No activity to show yet.')}</p>`}</div>
+        <button type="button" class="sm-address" data-lt-click="sm_click_79ed2e8fb2"><span class="material-symbols-outlined" aria-hidden="true">shield</span>Wallet security &amp; backup</button>
+      </main>`;
+  }
+
   function renderScreenWalletSend() {
     const acc = getActiveWallet();
     if (!acc) return renderScreenOnboardingWelcome();
-
-    const bal = Number(acc.balance || 0);
-    const balStr = typeof window.formatBct === 'function' ? window.formatBct(bal, 4) : bal.toFixed(4);
-    const preAmt = simpleState.sendPrefillAmount || '';
-    const preRec = simpleState.sendPrefillRecipient || '';
-
     return `
-      ${renderTopBar(t('top_send', 'Send Crypto'), true)}
-      <main class="flex-1 flex flex-col w-full px-5 pt-2 pb-24 simple-screen-animate">
-        <div class="flex items-center justify-between py-2">
-          <div class="flex flex-col">
-            <span class="text-[10px] text-outline uppercase tracking-wider font-mono">${t('send_badge', 'Transaction')}</span>
-            <h1 class="text-xl font-semibold text-on-surface">${t('send_title', 'Send BCT')}</h1>
+      ${renderTopBar(t('wlt_send_btn','Send'), true)}
+      <main class="sm-easy simple-screen-animate">
+        <section class="sm-form" data-wallet="${esc(acc.address)}">
+          <label for="simple-send-recipient">${t('send_recipient_label','Recipient address or @name.bct')}</label>
+          <div class="sm-field">
+            <input id="simple-send-recipient" autocomplete="off" autocapitalize="off" spellcheck="false"
+              data-lt-input="sm_input_4cd52853c6" placeholder="BCT… or @name.bct" value="${esc(simpleState.sendPrefillRecipient || '')}">
+            <button type="button" class="sm-icon" data-lt-click="sm_click_9be8e8358d" aria-label="Paste address"><span class="material-symbols-outlined" aria-hidden="true">content_paste</span></button>
+            <button type="button" class="sm-icon" data-lt-click="sm_click_ad06aae649" aria-label="Scan QR code"><span class="material-symbols-outlined" aria-hidden="true">qr_code_scanner</span></button>
           </div>
-          <div class="flex items-center gap-1.5 bg-surface-container-high px-2.5 py-1 rounded-full text-on-surface-variant text-[11px]">
-            <span class="w-1.5 h-1.5 rounded-full bg-primary animate-ping"></span>
-            <span>${t('send_fast_mode', 'Fast Mode')}</span>
+          <div class="sm-line"><label for="simple-send-amount">Amount</label><small id="sm-available"></small></div>
+          <div class="sm-field">
+            <input id="simple-send-amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-describedby="sm-limit sm-warning"
+              data-lt-input="sm_input_4cd52853c6" value="${esc(simpleState.sendPrefillAmount || '')}"><strong>BCT</strong>
           </div>
-        </div>
-
-        <!-- Asset Selector Chip -->
-        <section class="flex flex-col gap-1.5 mt-1">
-          <div class="flex items-center justify-between px-1">
-            <span class="text-xs text-on-surface-variant font-medium">${t('send_active_asset', 'Active Asset')}</span>
-            <span class="text-xs text-primary font-mono">${t('send_available', 'Available:')} ${esc(balStr)} BCT</span>
+          <div class="sm-choices">
+            <button type="button" data-lt-click="sm_click_d6393da4f7">25%</button>
+            <button type="button" data-lt-click="sm_click_dd8013e66f">50%</button>
+            <button type="button" data-lt-click="sm_click_6f12d02ee2">75%</button>
+            <button type="button" data-lt-click="sm_click_4549f9ba24">${t('send_pct_all','All')}</button>
           </div>
-          <div class="flex gap-2 py-1">
-            <div class="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-surface-container-high text-on-surface border border-primary/25">
-              <div class="w-8 h-8 rounded-full bg-primary-container/20 flex items-center justify-center shrink-0">
-                <span class="material-symbols-outlined notranslate text-primary text-[20px]" translate="no">currency_exchange</span>
-              </div>
-              <div class="flex flex-col text-left">
-                <span class="text-xs font-semibold text-on-surface leading-tight">BCT (BlocTag L1)</span>
-                <span class="text-[11px] font-mono text-on-surface-variant leading-tight">${esc(balStr)} BCT</span>
-              </div>
-            </div>
-          </div>
+          <small id="sm-limit">Minimum 3 BCT. The 1% fee is added to your amount.</small>
         </section>
-
-        <!-- Hero Amount Card (Exact Stitch Para Gönder Mobil) -->
-        <section class="flex flex-col items-center justify-center my-4 bg-surface-container-low/70 rounded-2xl py-6 px-4 shadow-sm relative overflow-hidden border border-outline-variant/15">
-          <div class="absolute -right-8 -top-8 w-28 h-28 rounded-full bg-primary/5 blur-2xl pointer-events-none"></div>
-          <div class="flex items-baseline justify-center gap-1.5 w-full">
-            <span class="text-2xl font-bold text-outline">BCT</span>
-            <input id="simple-send-amount" type="text" inputmode="decimal" placeholder="0"
-              value="${esc(preAmt)}"
-              data-lt-input="sm_input_4cd52853c6"
-              class="bg-transparent text-[38px] leading-[42px] font-bold text-on-surface text-center focus:outline-none w-52 caret-primary tracking-tight font-mono" />
-          </div>
-          <div class="flex items-center gap-1 mt-1.5 text-on-surface-variant text-xs font-mono">
-            <span>${t('send_net_received', 'Net Received by Recipient:')}</span>
-            <strong class="text-primary" id="simple-send-net-preview">0.00 BCT</strong>
-          </div>
-          <div class="mt-2.5 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/25 text-[10.5px] text-amber-300/95 text-center leading-snug">
-            ${t('send_min_limit_notice', 'Minimum Layer-1 transfer is 3.00 BCT (temporary anti-spam limit; will be adjusted in the future).')}
-          </div>
-          <div class="grid grid-cols-4 gap-2 w-full max-w-xs mt-5">
-            <button type="button" data-lt-click="sm_click_d6393da4f7"
-              class="py-2 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-medium active:scale-95 transition-all cursor-pointer">%25</button>
-            <button type="button" data-lt-click="sm_click_dd8013e66f"
-              class="py-2 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-medium active:scale-95 transition-all cursor-pointer">%50</button>
-            <button type="button" data-lt-click="sm_click_6f12d02ee2"
-              class="py-2 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-medium active:scale-95 transition-all cursor-pointer">%75</button>
-            <button type="button" data-lt-click="sm_click_4549f9ba24"
-              class="py-2 rounded-full bg-surface-container-highest text-primary text-xs font-semibold active:scale-95 transition-all cursor-pointer">${t('send_pct_all', 'All')}</button>
-          </div>
+        <section class="sm-summary" aria-label="Transfer breakdown">
+          <div class="sm-line">Recipient gets <strong id="simple-send-net-preview"></strong></div>
+          <div class="sm-line">Transfer fee <strong id="simple-send-fee-preview"></strong></div>
+          <div class="sm-line">You pay <strong id="sm-total"></strong></div>
         </section>
-
-        <!-- Recipient Input -->
-        <section class="flex flex-col gap-1.5 mb-3">
-          <label class="text-xs text-on-surface-variant font-medium px-1" for="simple-send-recipient">${t('send_recipient_label', 'Recipient Address or @name.bct')}</label>
-          <div class="flex items-center bg-surface-container-low rounded-2xl px-3.5 py-3 border border-outline-variant/15 focus-within:border-primary transition-colors">
-            <span class="material-symbols-outlined notranslate text-outline text-[20px] mr-2" translate="no">alternate_email</span>
-            <input id="simple-send-recipient" type="text" autocomplete="off" spellcheck="false"
-              value="${esc(preRec)}"
-              placeholder="${t('send_recipient_ph', 'BCT... or user.bct')}"
-              class="bg-transparent flex-1 text-xs font-mono text-on-surface placeholder:text-outline/60 focus:outline-none min-w-0" />
-            <div class="flex items-center gap-1.5 shrink-0 ml-2">
-              <button type="button" data-lt-click="sm_click_9be8e8358d"
-                class="flex items-center gap-1 bg-surface-container-highest px-2.5 py-1 rounded-full text-on-surface text-[11px] font-medium hover:brightness-110 active:scale-95 transition-all cursor-pointer">
-                <span class="material-symbols-outlined notranslate text-[13px]" translate="no">content_paste</span>
-                <span>${t('send_paste', 'Paste')}</span>
-              </button>
-              <button type="button" data-lt-click="sm_click_ad06aae649"
-                class="w-8 h-8 rounded-full bg-surface-container-highest flex items-center justify-center text-on-surface hover:brightness-110 active:scale-95 transition-all cursor-pointer" title="Scan QR">
-                <span class="material-symbols-outlined notranslate text-[17px]" translate="no">qr_code_scanner</span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <!-- Fee Info -->
-        <div class="flex items-center justify-between bg-surface-container-low/50 px-4 py-2.5 rounded-2xl mb-5 text-on-surface-variant text-xs">
-          <div class="flex items-center gap-2">
-            <span class="material-symbols-outlined notranslate text-[17px] text-primary" translate="no">local_gas_station</span>
-            <span>${t('send_network_fee', 'Network Fee (1% Protocol):')}</span>
-            <span class="text-on-surface font-mono font-medium" id="simple-send-fee-preview">0.00 BCT</span>
-          </div>
-          <div class="flex items-center gap-1">
-            <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
-            <span class="text-[11px]">${t('send_instant_conf', 'Instant Confirmation')}</span>
-          </div>
-        </div>
-
-        <!-- Submit Button -->
-        <div class="flex flex-col gap-2 mt-auto">
-          <button type="button" id="simple-send-submit-btn" data-lt-click="sm_click_fb1b2cad3f"
-            class="w-full h-[52px] rounded-full bg-primary text-on-primary text-base font-semibold flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition-transform cursor-pointer">
-            <span>${t('send_submit_btn', 'Continue and Sign')}</span>
-            <span class="material-symbols-outlined notranslate text-[20px]" translate="no">arrow_forward</span>
-          </button>
-          <div class="flex items-center justify-center gap-3 py-1 text-outline text-[11px]">
-            <span class="flex items-center gap-1">
-              <span class="material-symbols-outlined notranslate text-[14px] text-primary" translate="no">verified_user</span>
-              <span>${t('send_ecdsa_signed', 'End-to-End ECDSA Signed')}</span>
-            </span>
-            <span>•</span>
-            <span class="flex items-center gap-1">
-              <span class="material-symbols-outlined notranslate text-[14px] text-primary" translate="no">timer</span>
-              <span>${t('send_instant_block', 'Instant On-Chain Seal')}</span>
-            </span>
-          </div>
-        </div>
-      </main>
-    `;
+        <p id="sm-warning" role="status"></p>
+        <button type="button" id="simple-send-submit-btn" data-lt-click="sm_click_fb1b2cad3f" disabled>Review transfer <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
+        <small>Check the recipient carefully. Completed transfers cannot be reversed.</small>
+      </main>`;
   }
 
   // ── ON-CHAIN AVATAR RENDER & LIGHTBOX REGISTRY (Zero-Escaping Fragility) ──
@@ -3349,9 +3175,9 @@
             <div class="flex items-center gap-2">
               <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary/10 text-primary text-[11px] font-mono font-semibold">
                 <span class="material-symbols-outlined notranslate text-[13px]" translate="no">monetization_on</span>
-                <span>+0.004 BCT</span>
+                <span>Comment · 0.02 BCT</span>
               </span>
-              <span class="text-[10px] text-outline font-mono">#${esc(post.block_index || 'L1')}</span>
+              <span class="text-[10px] text-outline font-mono">${esc(typeof window.formatTimeAgo === 'function' ? window.formatTimeAgo(post.timestamp) : '')}</span>
             </div>
 
             <!-- Right Interactive Actions (TikTok / Instagram style) -->
@@ -3472,7 +3298,7 @@
                   ${esc(displayTag)}
                 </span>
                 <span id="simple-space-bal-subtitle" class="text-[10.5px] text-on-surface-variant truncate">
-                  ${acc ? (typeof window.formatBct === 'function' ? window.formatBct(acc.balance || 0, 2) + ' BCT • ' + t('space_active_l1', 'Active L1') : t('space_active_l1', 'Active L1')) : t('space_create_wallet_hint', 'Create wallet (+1.00 BCT bonus)')}
+                  ${simpleBalanceLabel(acc)}
                 </span>
               </div>
             </div>
@@ -3565,7 +3391,7 @@
                 </span>
               </div>
               <span id="simple-space-bal-subtitle" class="text-[11px] text-on-surface-variant truncate mt-0.5">
-                ${acc ? (typeof window.formatBct === 'function' ? window.formatBct(acc.balance || 0, 2) + ' BCT • ' + t('space_active_l1', 'Active L1') : t('space_active_l1', 'Active L1')) : t('space_create_wallet_hint', 'Create wallet (+1.00 BCT bonus)')}
+                ${simpleBalanceLabel(acc)}
               </span>
             </div>
           </div>
@@ -3608,7 +3434,7 @@
             </div>
             <div class="flex-1 min-w-0">
               <textarea id="simple-composer-input" rows="2" maxlength="280"
-                placeholder="${t('space_composer_ph', 'Share something on-chain... (0.10 BCT)')}"
+                placeholder="${t('space_composer_ph', 'Share a public post (0.10 BCT)')}"
                 class="w-full bg-transparent text-sm text-on-surface placeholder:text-outline resize-none focus:outline-none leading-relaxed"></textarea>
               <div class="flex items-center justify-between pt-1.5 border-t border-outline-variant/10">
                 <div class="flex items-center gap-1 text-on-surface-variant">
@@ -3838,7 +3664,7 @@
             <span class="text-on-surface-variant">${esc(fullDate)}</span>
             <div class="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-container-high">
               <span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-              <span class="text-[11px] text-on-surface-variant font-medium">${t('post_block_label', 'Block')} #${esc(post.block_index ?? '--')}</span>
+              <span class="text-[11px] text-on-surface-variant font-medium">Public post</span>
             </div>
           </div>
 
@@ -3916,7 +3742,7 @@
         <section class="flex flex-col gap-2">
           ${comments.length === 0 ? `
             <div class="p-6 rounded-2xl bg-surface-container-low text-center text-xs text-on-surface-variant">
-              ${t('post_be_first_comment', 'Be the first to leave an on-chain comment below!')}
+              ${t('post_be_first_comment', 'Be the first to comment.')}
             </div>
           ` : comments.slice().reverse().map(c => {
         const cAddr = String(c.commenter || '');
@@ -4162,7 +3988,7 @@
               ` : ''}
               <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container text-primary text-[10.5px] font-medium">
                 <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
-                <span>${t('space_active_l1', 'Active L1')}</span>
+                <span>Space profile</span>
               </span>
               ${totalRoyalties > 0 ? `
                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10.5px] font-mono font-semibold">
@@ -4225,10 +4051,7 @@
               </div>
             ` : ''}
 
-            <!-- Bio Statement -->
-            <p class="text-xs text-on-surface/90 leading-relaxed mt-2.5">
-              ${t('profile_bio', 'Verified BlocTag Space creator ✦ Publishing content on censorship-resistant Layer-1 blockchain with instant royalties.')}
-            </p>
+
 
             <!-- Metrics 4-Col Grid (Posts, Likes, Followers, Following) -->
             <div class="grid grid-cols-4 gap-2 mt-3.5">
@@ -4290,7 +4113,7 @@
         <div class="px-5 flex flex-col mt-3 gap-2.5">
           ${userPosts.length === 0 ? `
             <div class="p-6 rounded-2xl bg-surface-container-low text-center text-xs text-on-surface-variant">
-              ${t('profile_empty_posts', 'No on-chain posts published yet.')}
+              ${t('profile_empty_posts', 'No posts yet.')}
             </div>
           ` : (simpleState.profileTab === 'likes'
         ? [...userPosts].sort((a, b) => Number(b.likes_count || 0) - Number(a.likes_count || 0))
@@ -4469,7 +4292,7 @@
             <div class="flex flex-col items-center justify-center py-16 px-4 text-center">
               <div class="w-9 h-9 rounded-full border-2 border-primary border-t-transparent animate-spin mb-3"></div>
               <span class="font-headline-sm text-xs font-semibold text-on-surface">
-                ${t('loading_connections', 'Loading on-chain connections...')}
+                ${t('loading_connections', 'Loading connections...')}
               </span>
               <p class="text-[11px] text-on-surface-variant mt-1.5 max-w-xs leading-relaxed">
                 ${t('querying_ledger', 'Querying cryptographic ledger & decentralized network...')}
@@ -4694,8 +4517,8 @@
     const acc = getActiveWallet();
     const myHandle = getMyPrimaryHandle();
     const displayTag = getDisplayHandleOrAddr(acc ? acc.address : '', myHandle);
-    const balanceStr = acc ? (typeof window.formatBct === 'function' ? window.formatBct(acc.balance || 0, 2) + ' BCT' : '0.00 BCT') : '0.00 BCT';
-    const isValidator = acc && Array.isArray(window.knownValidators) && window.knownValidators.includes(acc.address);
+    const balanceStr = acc ? simpleBalanceLabel(acc) : '';
+
     const activeLangCode = getActiveLanguageCode();
     const activeLangObj = SIMPLE_LANGUAGES.find(l => l.code === activeLangCode) || SIMPLE_LANGUAGES[0];
     const myMenuProf = acc ? getSimpleProfileData(acc.address) : null;
@@ -4721,7 +4544,6 @@
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-1.5">
                 <span class="font-bold text-on-surface text-sm truncate">${esc(displayTag)}</span>
-                ${isValidator ? '<span class="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-mono text-[9px] font-bold">VALIDATOR</span>' : ''}
               </div>
               <span class="text-xs font-mono text-primary font-semibold">${balanceStr}</span>
               <p class="text-[10.5px] text-on-surface-variant font-mono truncate mt-0.5">${acc ? esc(acc.address) : t('menu_not_connected', 'Wallet not connected')}</p>
@@ -4741,28 +4563,6 @@
           </div>
         </div>
 
-        <!-- On-Chain Avatars Showcase Banner -->
-        ${renderSimpleAvatarShowcaseBanner()}
-
-        <!-- Mode Switch Banner (Pro Mode Switch) -->
-        <div class="bg-gradient-to-r from-primary/15 via-surface-container-low to-secondary/15 rounded-2xl p-4 border border-primary/25 shadow-sm mb-3.5">
-          <div class="flex items-center justify-between gap-3">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <div class="w-9 h-9 rounded-xl bg-primary/20 text-primary flex items-center justify-center shrink-0">
-                <span class="material-symbols-outlined notranslate text-[20px]" translate="no">bolt</span>
-              </div>
-              <div class="flex flex-col min-w-0">
-                <span class="text-xs font-bold text-on-surface">${t('menu_pro_title', 'Pro Mode (Full View)')}</span>
-                <span class="text-[10px] text-on-surface-variant">${t('menu_pro_desc', 'Network Explorer, Nodes, and Developer Tools')}</span>
-              </div>
-            </div>
-            <button type="button" data-lt-click="sm_click_db52b1379f"
-              class="px-3 py-1.5 rounded-full bg-primary text-on-primary text-[11px] font-bold hover:brightness-95 active:scale-95 transition-all shadow-sm shrink-0 cursor-pointer">
-              ${t('menu_pro_switch', 'Switch Mode')}
-            </button>
-          </div>
-        </div>
-
         <!-- Quick Simple Features List -->
         <div class="flex flex-col gap-2">
           <span class="text-[11px] font-mono uppercase font-bold text-on-surface-variant/70 px-1">${t('menu_services', 'Operations & Services')}</span>
@@ -4775,8 +4575,8 @@
                 <span class="material-symbols-outlined notranslate text-[18px]" translate="no">send</span>
               </div>
               <div class="flex flex-col">
-                <span class="text-xs font-bold text-on-surface">${t('menu_send', 'Send Crypto')}</span>
-                <span class="text-[10px] text-on-surface-variant">${t('menu_send_desc', 'Zero-commission instant BCT transfers')}</span>
+                <span class="text-xs font-bold text-on-surface">${t('wlt_send_btn', 'Send')} BCT</span>
+                <span class="text-[10px] text-on-surface-variant">Review the fee before you send</span>
               </div>
             </div>
             <span class="material-symbols-outlined notranslate text-[18px] text-on-surface-variant" translate="no">chevron_right</span>
@@ -4790,8 +4590,8 @@
                 <span class="material-symbols-outlined notranslate text-[18px]" translate="no">badge</span>
               </div>
               <div class="flex flex-col">
-                <span class="text-xs font-bold text-on-surface">${t('menu_bns', 'BNS Username (.bct)')}</span>
-                <span class="text-[10px] text-on-surface-variant">${t('menu_bns_desc', 'Manage your Web3 identity and profile')}</span>
+                <span class="text-xs font-bold text-on-surface">Username</span>
+                <span class="text-[10px] text-on-surface-variant">Manage your name and profile</span>
               </div>
             </div>
             <span class="material-symbols-outlined notranslate text-[18px] text-on-surface-variant" translate="no">chevron_right</span>
@@ -4812,21 +4612,12 @@
             <span class="material-symbols-outlined notranslate text-[18px] text-on-surface-variant" translate="no">chevron_right</span>
           </button>
 
-          <!-- Permanent Wallet Burn / Self-Destruct -->
-          <button type="button" data-lt-click="sm_click_91859fb635"
-            class="w-full p-3 rounded-2xl bg-error/10 hover:bg-error/15 border border-error/30 flex items-center justify-between text-left transition-all active:scale-[0.99] cursor-pointer">
-            <div class="flex items-center gap-3">
-              <div class="w-8 h-8 rounded-xl bg-error/20 text-error flex items-center justify-center shrink-0">
-                <span class="material-symbols-outlined notranslate text-[18px]" translate="no">local_fire_department</span>
-              </div>
-              <div class="flex flex-col">
-                <span class="text-xs font-bold text-error">Permanently Burn / Close Wallet</span>
-                <span class="text-[10px] text-on-surface-variant">Irreversible on-chain wallet destruction</span>
-              </div>
-            </div>
-            <span class="material-symbols-outlined notranslate text-[18px] text-error" translate="no">chevron_right</span>
+          <button type="button" class="sm-pin" data-lt-click="sm_click_5f41412450">
+            <span class="material-symbols-outlined" aria-hidden="true">shield_lock</span> Wallet PIN
           </button>
-
+          <button type="button" class="sm-pin" data-lt-click="sm_click_d6f644ea11">
+            <span class="material-symbols-outlined" aria-hidden="true">switch_account</span> Switch wallet
+          </button>
           <!-- Notifications -->
           <button type="button" data-lt-click="sm_click_47b8bded29"
             class="w-full p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 flex items-center justify-between text-left transition-all active:scale-[0.99] cursor-pointer">
@@ -4892,30 +4683,27 @@
             </div>
           </button>
 
-          <!-- Whitepaper Link -->
-          <a href="/docs/WHITEPAPER.md" target="_blank" rel="noopener noreferrer"
-            class="w-full p-3 rounded-2xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/15 flex items-center justify-between text-left transition-all active:scale-[0.99] cursor-pointer">
-            <div class="flex items-center gap-3">
-              <div class="w-8 h-8 rounded-xl bg-surface-container text-on-surface flex items-center justify-center shrink-0">
-                <span class="material-symbols-outlined notranslate text-[18px]" translate="no">description</span>
-              </div>
-              <div class="flex flex-col">
-                <span class="text-xs font-bold text-on-surface">${t('menu_wp', 'LockTrace Whitepaper')}</span>
-                <span class="text-[10px] text-on-surface-variant">${t('menu_wp_desc', 'Protocol architecture and technical documentation')}</span>
-              </div>
-            </div>
-            <span class="material-symbols-outlined notranslate text-[18px] text-on-surface-variant" translate="no">open_in_new</span>
-          </a>
         </div>
 
-        <!-- Network Info Pill Footer -->
-        <div class="mt-4 p-3 rounded-2xl bg-surface-container-low/60 border border-outline-variant/10 flex items-center justify-between text-[11px] text-on-surface-variant">
-          <div class="flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span class="font-mono">LockTrace Mainnet v2.37.1</span>
+        <!-- Mode Switch Banner (Pro Mode Switch) -->
+        <div class="bg-gradient-to-r from-primary/15 via-surface-container-low to-secondary/15 rounded-2xl p-4 border border-primary/25 shadow-sm mb-3.5">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-primary/20 text-primary flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined notranslate text-[20px]" translate="no">bolt</span>
+              </div>
+              <div class="flex flex-col min-w-0">
+                <span class="text-xs font-bold text-on-surface">${t('menu_pro_title', 'Pro Mode')}</span>
+                <span class="text-[10px] text-on-surface-variant">${t('menu_pro_desc', 'Advanced tools and network details')}</span>
+              </div>
+            </div>
+            <button type="button" data-lt-click="sm_click_db52b1379f"
+              class="px-3 py-1.5 rounded-full bg-primary text-on-primary text-[11px] font-bold hover:brightness-95 active:scale-95 transition-all shadow-sm shrink-0 cursor-pointer">
+              ${t('menu_pro_switch', 'Switch Mode')}
+            </button>
           </div>
-          <span class="font-mono text-[10px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-bold">Simple Mode</span>
         </div>
+
       </main>
     `;
   }
@@ -4940,7 +4728,7 @@
   function computeSimpleScreenFingerprint() {
     const acc = getActiveWallet();
     const addr = acc ? String(acc.address || '') : '';
-    const bal = acc ? Number(acc.balance || 0).toFixed(6) : '0';
+    const bal = acc ? Number(acc.balance || 0).toFixed(8) : '0';
     const nonce = acc ? Number(acc.nonce || 0) : 0;
     const hidden = typeof isBalanceHidden !== 'undefined' && isBalanceHidden ? '1' : '0';
     const unread = getUnreadNotificationsCount();
@@ -4954,7 +4742,7 @@
 
     if (simpleState.activeScreen === 'SCR-SPC-03') {
       const feedSig = posts.slice(0, 35).map(p => `${p.post_id || p.id}:${p.likes_count || (p.likes ? p.likes.length : 0)}:${p.comments_count || (p.comments ? p.comments.length : 0)}:${p.author_avatar ? p.author_avatar.variant_id : ''}`).join(',');
-      return `SPC03|${addr}|${myAvVid}|${bal}|${unread}|${simpleState.feedFilter}|${simpleState.feedLayout}|${simpleState.searchBarOpen}|${simpleState.searchQuery}|${feedSig}`;
+      return `SPC03|${addr}|${myAvVid}|${bal}|${hidden}|${unread}|${simpleState.feedFilter}|${simpleState.feedLayout}|${simpleState.searchBarOpen}|${simpleState.searchQuery}|${feedSig}`;
     }
     if (simpleState.activeScreen === 'SCR-SPC-04') {
       const post = posts.find(p => String(p.post_id || p.id) === String(simpleState.activePostId)) || posts[0];
@@ -4963,7 +4751,7 @@
       return `SPC04|${addr}|${simpleState.activePostId}|${post ? (post.likes_count || 0) : 0}|${cmts.length}|${cmtSig}|${unread}`;
     }
     if (simpleState.activeScreen === 'SCR-WLT-HOME') {
-      const txSig = txs.slice(0, 20).map(t => `${t.tx_hash || t.hash}:${t.status || ''}`).join(',');
+      const txSig = txs.map(t => `${t.tx_hash || t.hash}:${t.status || ''}`).join(',');
       return `WLTHOME|${addr}|${bal}|${nonce}|${hidden}|${simpleState.txFilter}|${txSig}|${unread}`;
     }
     if (simpleState.activeScreen === 'SCR-ROOMS') {
@@ -4978,29 +4766,14 @@
   function patchSimpleLiveValuesInPlace() {
     if (!simpleState.enabled) return;
     const acc = getActiveWallet();
-    const bal = acc ? Number(acc.balance || 0) : 0;
-    const price = (typeof window.currentWbctPriceUsd === 'number' && window.currentWbctPriceUsd > 0)
-      ? window.currentWbctPriceUsd
-      : 0.01;
     const hidden = typeof isBalanceHidden !== 'undefined' && isBalanceHidden;
-    const balFormatted = hidden ? '••••••' : (typeof window.formatBct === 'function' ? window.formatBct(bal, 4) : bal.toFixed(4));
-    const usdFormatted = hidden ? '••••' : (typeof window.formatUsdValue === 'function' ? window.formatUsdValue(bal * price) : ('$' + (bal * price).toFixed(2)));
-
     const balEl = document.getElementById('simple-wallet-balance-val');
-    if (balEl && balEl.textContent !== balFormatted) balEl.textContent = balFormatted;
-
-    const usdEl = document.getElementById('simple-wallet-usd-val');
-    if (usdEl && usdEl.textContent !== ('≈ ' + usdFormatted)) usdEl.textContent = '≈ ' + usdFormatted;
-
-    const nonceEl = document.getElementById('simple-wallet-nonce-val');
-    const nonceTxt = '• Nonce #' + Number(acc ? (acc.nonce || 0) : 0);
-    if (nonceEl && nonceEl.textContent !== nonceTxt) nonceEl.textContent = nonceTxt;
+    if (balEl) balEl.textContent = hidden ? '••••••' : acc?.balance == null ? '—' : simpleBct(acc.balance);
+    updateSimpleSendPreview();
 
     const spaceSubEl = document.getElementById('simple-space-bal-subtitle');
     if (spaceSubEl) {
-      const nextSub = acc
-        ? (typeof window.formatBct === 'function' ? window.formatBct(bal, 2) + ' BCT • Active On-Chain' : 'Active On-Chain')
-        : 'Create a wallet (+1.00 BCT bonus)';
+      const nextSub = simpleBalanceLabel(acc);
       if (spaceSubEl.textContent.trim() !== nextSub) spaceSubEl.textContent = nextSub;
     }
 
@@ -5020,6 +4793,11 @@
     const isSameScreen = (_lastRenderedScreen === simpleState.activeScreen);
     const shouldAnimate = Boolean(animate && !isSameScreen);
     const currentFp = computeSimpleScreenFingerprint();
+    if (!animate && isSameScreen && simpleState.activeScreen === 'SCR-WLT-SEND' &&
+        document.querySelector('.sm-form[data-wallet]')?.dataset.wallet === getActiveWallet()?.address && getActiveWallet()) {
+      updateSimpleSendPreview();
+      return;
+    }
 
     // Background sync optimization: if nothing changed, do ZERO DOM work (no flicker!)
     if (!animate && isSameScreen && currentFp === _lastRenderedFingerprint) {
@@ -5178,22 +4956,45 @@
   // ==========================================================================
   // 5. NON-CUSTODIAL ACTIONS & EVENT HANDLERS
   // ==========================================================================
+  let simpleSending = false;
+  function simpleTransferQuote(raw, recipient, account) {
+    const text = String(raw).trim().replace(',', '.');
+    const valid = /^\d+(?:\.\d{1,8})?$/.test(text);
+    const amount = valid ? Number(text) : 0;
+    const fee = amount ? Math.max(0.001, Number((amount * 0.01).toFixed(8))) : 0;
+    const total = Number((amount + fee).toFixed(8));
+    const rec = recipient.trim();
+    let message = '';
+    if (navigator.onLine === false) message = 'Connect to the internet to send BCT.';
+    else if (/^BCT_/i.test(rec)) message = 'Use Pro Mode for special transfers.';
+    else if (account && rec.toLowerCase() === account.address.toLowerCase()) message = 'Choose a different wallet.';
+    else if (text && (!valid || !Number.isSafeInteger(Math.round(total * 1e8)))) message = 'Enter a number with up to 8 decimal places.';
+    else if (text && amount < 3) message = 'The minimum is 3 BCT.';
+    else if (account?.balance == null || !Number.isFinite(Number(account.balance))) message = 'Refresh your wallet balance first.';
+    else if (total > Number(account.balance)) message = 'Your balance does not cover the amount and fee.';
+    return {text, amount, fee, total, rec, message, ready: Boolean(!message && text && rec)};
+  }
+
   function updateSimpleSendPreview() {
     const inp = document.getElementById('simple-send-amount');
-    const netEl = document.getElementById('simple-send-net-preview');
-    const feeEl = document.getElementById('simple-send-fee-preview');
     if (!inp) return;
-    const raw = String(inp.value || '').replace(',', '.').replace(/[^0-9.]/g, '');
-    const amt = parseFloat(raw) || 0;
-    const recEl = document.getElementById('simple-send-recipient');
-    const isBridgeVault = String(recEl?.value || '').trim().startsWith('BCT_BRIDGE_VAULT');
-    const fee = (amt > 0 && !isBridgeVault) ? Math.max(0.001, Number((amt * 0.01).toFixed(8))) : 0;
-    const net = Math.max(0, Number(amt.toFixed(8)));
-    const total = Number((amt + fee).toFixed(8));
-    const fmt = (val) => (typeof window.formatBct === 'function' ? window.formatBct(val, 4) : val.toFixed(4));
-    if (netEl) netEl.textContent = fmt(net) + ' BCT';
-    if (feeEl) feeEl.textContent = isBridgeVault ? '0.0000 BCT' : `${fmt(fee)} BCT (Total: ${fmt(total)} BCT)`;
+    const account = getActiveWallet();
+    if (!account || inp.closest('.sm-form')?.dataset.wallet !== account.address) return;
+    const recipient = document.getElementById('simple-send-recipient');
+    const q = simpleTransferQuote(inp.value, recipient.value, account);
+    const display = n => Number.isFinite(n) ? simpleBct(n) + ' BCT' : '—';
+    const hidden = typeof isBalanceHidden !== 'undefined' && isBalanceHidden;
+    document.getElementById('sm-available').textContent = hidden || account?.balance == null ? '' : 'Available ' + display(Number(account.balance));
+    document.getElementById('simple-send-net-preview').textContent = display(q.amount);
+    document.getElementById('simple-send-fee-preview').textContent = display(q.fee);
+    document.getElementById('sm-total').textContent = display(q.total);
+    document.getElementById('sm-warning').textContent = q.message;
+    document.getElementById('simple-send-submit-btn').disabled = simpleSending || !q.ready;
+    return q;
   }
+
+  window.addEventListener('online', updateSimpleSendPreview);
+  window.addEventListener('offline', updateSimpleSendPreview);
 
   const BlocTagSimpleMode = {
     go: (screen, opts) => navigateToSimpleScreen(screen, opts),
@@ -5250,11 +5051,14 @@
     },
 
     startCreateWallet: () => {
+      simpleState.seedVisible = false;
       generateSimpleSeedPreview();
       navigateToSimpleScreen('SCR-WLT-02');
     },
 
     refreshSeed: () => {
+      if (simpleState.creating) return;
+      simpleState.seedVisible = false;
       try {
         if (typeof LockTraceCrypto !== 'undefined' && typeof LockTraceCrypto.generateMnemonic12 === 'function') {
           simpleState.seedMnemonic = LockTraceCrypto.generateMnemonic12();
@@ -5266,6 +5070,7 @@
     },
 
     copySeed: () => {
+      if (!simpleState.seedVisible || simpleState.creating) return;
       const phrase = simpleState.seedMnemonic;
       if (!phrase) return;
       if (typeof window.copyText === 'function') {
@@ -5280,12 +5085,18 @@
     },
 
     toggleSeedSaved: () => {
+      if (!simpleState.seedVisible || simpleState.creating) return;
       simpleState.seedSavedConfirmed = !simpleState.seedSavedConfirmed;
       renderSimpleMode();
     },
 
     finalizeCreateWallet: async () => {
-      if (!simpleState.seedSavedConfirmed || !simpleState.seedMnemonic) return;
+      if (!simpleState.seedVisible || !simpleState.seedSavedConfirmed || !simpleState.seedMnemonic || simpleState.creating) return;
+      if (navigator.onLine === false) {
+        window.showToast?.('Connect to the internet to create your wallet.', 'warning', true);
+        return;
+      }
+      simpleState.creating = true;
       const btn = document.getElementById('simple-finalize-wallet-btn');
       if (btn) {
         btn.disabled = true;
@@ -5298,7 +5109,8 @@
         } catch (_e) { }
 
         if (typeof window.requestNewWallet === 'function') {
-          await window.requestNewWallet();
+          const created = await window.requestNewWallet({ requireRegistration: true });
+          if (created !== true) return;
           // Scrub plaintext 12-word recovery phrase from JS memory immediately after creation
           simpleState.seedMnemonic = '';
           simpleState.seedSavedConfirmed = false;
@@ -5309,7 +5121,9 @@
         if (typeof window.showToast === 'function') {
           window.showToast(err.message || t('wallet_create_failed', 'Could not create wallet'), 'error', true);
         }
-        renderSimpleMode();
+      } finally {
+        simpleState.creating = false;
+        if (simpleState.activeScreen === 'SCR-WLT-02') renderSimpleMode();
       }
     },
 
@@ -5384,38 +5198,44 @@
         if (navigator.clipboard && navigator.clipboard.readText) {
           const text = (await navigator.clipboard.readText() || '').trim();
           const inp = document.getElementById('simple-send-recipient');
-          if (inp && text) inp.value = text;
+          if (inp && text) {
+            inp.value = text.replace(/^locktrace:/i, '');
+            updateSimpleSendPreview();
+          }
         }
       } catch (_e) { }
     },
 
     executeSend: async () => {
-      const amtInp = document.getElementById('simple-send-amount');
-      const recInp = document.getElementById('simple-send-recipient');
-      const rawAmt = String(amtInp ? amtInp.value : '').trim().replace(',', '.').replace(/[^0-9.]/g, '');
-      const rec = String(recInp ? recInp.value : '').trim();
-      if (!rawAmt || !rec) {
-        if (typeof window.showToast === 'function') window.showToast(t('send_fields_required', 'Please enter amount and recipient address'), 'warning', true);
-        return;
-      }
-      const numAmt = Number(rawAmt);
-      if (!Number.isFinite(numAmt) || numAmt < 3.0) {
-        if (typeof window.showToast === 'function') window.showToast(t('send_min_limit_notice', 'Minimum Layer-1 transfer is 3.00 BCT (temporary anti-spam limit; will be adjusted in the future).'), 'warning', true);
-        return;
-      }
+      if (simpleSending) return;
+      const quote = updateSimpleSendPreview();
+      if (!quote?.ready) return;
       const proAmt = document.getElementById('sendAmountInput');
       const proRec = document.getElementById('sendRecipientInput');
-      if (proAmt && proRec && typeof window.executeSendTransaction === 'function') {
-        proAmt.value = rawAmt;
-        proRec.value = rec;
-        if (typeof window.sanitizeAndPreviewSendAmount === 'function') window.sanitizeAndPreviewSendAmount(proAmt);
-        if (typeof window.validateRecipientInput === 'function') window.validateRecipientInput();
+      if (!proAmt || !proRec || typeof window.executeSendTransaction !== 'function') {
+        document.getElementById('sm-warning').textContent = 'Transfer unavailable. Reload the page and try again.';
+        return;
+      }
+      const form = document.getElementById('simple-send-submit-btn');
+      const controls = form.closest('.sm-easy').querySelectorAll('input, button:not(#simple-send-submit-btn)');
+      controls.forEach(el => { el.disabled = true; });
+      simpleSending = true;
+      form.disabled = true;
+      try {
+        proAmt.value = quote.text;
+        proRec.value = quote.rec;
+        window.sanitizeAndPreviewSendAmount?.(proAmt);
+        window.validateRecipientInput?.();
         const sentOk = await window.executeSendTransaction();
-        if (sentOk !== false) {
+        if (sentOk === true && form.isConnected) {
           simpleState.sendPrefillAmount = '';
           simpleState.sendPrefillRecipient = '';
           navigateToSimpleScreen('SCR-WLT-HOME');
         }
+      } finally {
+        simpleSending = false;
+        controls.forEach(el => { el.disabled = false; });
+        updateSimpleSendPreview();
       }
     },
 
@@ -5826,7 +5646,7 @@
             </div>
           </div>
           <div class="px-3 py-2 rounded-xl bg-surface-container text-[10.5px] text-on-surface-variant flex items-center justify-between">
-            <span>${isTr ? 'On-Chain İşlem Ücreti:' : 'On-Chain Tx Fee:'}</span>
+            <span>${isTr ? 'On-Chain İşlem Ücreti:' : 'Fee:'}</span>
             <span class="font-mono font-bold text-primary">${feeLabel}</span>
           </div>
           <div class="flex items-center gap-2 pt-1">
@@ -5940,7 +5760,7 @@
                 <span class="material-symbols-outlined notranslate text-[20px]" translate="no">palette</span>
               </div>
               <div class="min-w-0">
-                <h3 class="text-sm font-bold text-on-surface truncate">${isTr ? 'On-Chain Avatar Stüdyosu' : 'On-Chain Avatar Studio'}</h3>
+                <h3 class="text-sm font-bold text-on-surface truncate">${isTr ? 'On-Chain Avatar Stüdyosu' : 'Avatar studio'}</h3>
                 <p class="text-[11px] text-on-surface-variant truncate">${isTr ? 'Soulbound (Satılamaz / Gönderilemez) • Hayvanlar Koleksiyonu' : 'Soulbound (Non-transferable) • Animals Collection'}</p>
               </div>
             </div>
@@ -5967,7 +5787,7 @@
             ${isInitialLoading ? `
               <div class="py-12 flex flex-col items-center justify-center gap-2 text-on-surface-variant">
                 <span class="material-symbols-outlined notranslate text-[32px] text-primary animate-spin" translate="no">progress_activity</span>
-                <span class="text-xs font-medium">${isTr ? 'Koleksiyon yükleniyor...' : 'Loading on-chain collection...'}</span>
+                <span class="text-xs font-medium">${isTr ? 'Koleksiyon yükleniyor...' : 'Loading avatars...'}</span>
               </div>
             ` : (st.tab === 'owned' ? `
               <!-- MY OWNED AVATARS TAB -->
@@ -6129,7 +5949,7 @@
                       <span class="font-mono text-amber-400">${nextPriceDisplay} BCT</span>
                     </div>
                     <div class="flex items-center justify-between">
-                      <span>${isTr ? 'Takma / Çıkarma (On-Chain):' : 'Equip / Remove (On-Chain):'}</span>
+                      <span>${isTr ? 'Takma / Çıkarma (On-Chain):' : 'Use or remove:'}</span>
                       <span class="font-mono text-on-surface">${isTr ? '0.20 BCT (Değişim: 0.40 BCT)' : '0.20 BCT (Swap: 0.40 BCT)'}</span>
                     </div>
                   </div>
@@ -7865,6 +7685,8 @@
   BlocTagSimpleMode.onWalletSwitched = function () {
     try {
       simpleState.profileTarget = '';
+      simpleState.sendPrefillRecipient = '';
+      simpleState.sendPrefillAmount = '';
       simpleState.importModeOpen = false;
       if (typeof _simpleProfileCache !== 'undefined' && _simpleProfileCache && typeof _simpleProfileCache === 'object') {
         Object.keys(_simpleProfileCache).forEach(k => { delete _simpleProfileCache[k]; });
@@ -8289,7 +8111,6 @@
     'sm_click_8a7f5ee5fb': function(event) { window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: '' }) },
     'sm_click_8fe5b97ed7': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.selectLanguage(_a0) },
     'sm_click_905c3cec97': function(event) { if(typeof window.pollNotifications==='function'){window.pollNotifications().then(()=>{window.BlocTagSimpleMode.refresh(true);});}else{window.BlocTagSimpleMode.refresh(true);} },
-    'sm_click_91859fb635': function(event) { if(typeof openWalletBurnModal==='function') openWalletBurnModal(); },
     'sm_click_92519508dc': function(event) { window.BlocTagSimpleMode.toggleFeedLayout() },
     'sm_click_92fb11d1b8': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.closeAvatarFeeConfirm(); window.BlocTagSimpleMode.equipAvatarVariant(_a0); },
     'sm_click_9945e04f5f': function(event) { window.BlocTagSimpleMode.triggerMandatoryPwaInstall() },
@@ -8309,6 +8130,12 @@
     'sm_click_b191f9cd7b': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.openFollowersList(_a0, 'followers') },
     'sm_click_b19bb80ec8': function(event) { window.BlocTagSimpleMode.setProfileTab('posts') },
     'sm_click_b23dd2492f': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.selectAvatarColor(_a0) },
+    'sm_click_seed_reveal': function() {
+      if (simpleState.creating) return;
+      simpleState.seedVisible = !simpleState.seedVisible;
+      simpleState.seedSavedConfirmed = false;
+      renderSimpleMode();
+    },
     'sm_click_b5c0ec201e': function(event) { window.BlocTagSimpleMode.toggleSeedSaved() },
     'sm_click_b5d175a577': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); window.BlocTagSimpleMode.go('SCR-PRF-05', { profileTarget: _a0 }) },
     'sm_click_baca43ba23': function(event) { window.BlocTagSimpleMode.go('SCR-SPC-03') },
