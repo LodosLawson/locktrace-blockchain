@@ -448,3 +448,51 @@ test('net movement uses signed ledger units including partial room rebates', () 
   assert.equal(v.activityUnits({tx_type:'transfer',extra_data:{fee_mode:'sender_pays'}},
     {out:true, value:3, fee:0.03}), -303000000);
 });
+
+function mobileRouter() {
+  const {v, sandbox} = client();
+  sandbox.document.body = {classList:{contains:()=>false}};
+  sandbox.window.location = {hash:''};
+  sandbox.window.history = {replaceState(_state, _title, hash) { sandbox.window.location.hash = hash; }};
+  return {v, location:sandbox.window.location};
+}
+
+test('Room and topic routes preserve parent history and clear it at root', async () => {
+  const {v, location} = mobileRouter();
+  await v.navigate('rooms');
+  await v.navigate('rooms', {roomId:'RM-44E8F6CC'});
+  await v.navigate('rooms', {roomId:'RM-44E8F6CC', topicId:'top_68eb6159a1a4'});
+  assert.equal(location.hash, '#rooms/RM-44E8F6CC/top_68eb6159a1a4');
+  assert.equal(v.state.navHistory.length, 2);
+  assert.equal(v.state.navHistory[0].opts.roomState, v.state.navHistory[1].opts.roomState);
+  v.goBack();
+  assert.equal(location.hash, '#rooms/RM-44E8F6CC');
+  v.goBack();
+  assert.equal(location.hash, '#rooms');
+  await v.navigate('wallet');
+  assert.equal(v.state.navHistory.length, 0);
+});
+
+test('Post details retain distinct back entries without duplicating a repeated link', async () => {
+  const {v, location} = mobileRouter();
+  await v.navigate('space');
+  await v.navigate('post', {postId:'a'});
+  await v.navigate('post', {postId:'b'});
+  await v.navigate('post', {postId:'b'});
+  assert.equal(v.state.navHistory.length, 2);
+  v.goBack();
+  assert.equal(location.hash, '#post/a');
+  v.goBack();
+  assert.equal(location.hash, '#space');
+});
+
+test('Payment QR only populates an explicit positive finite amount', () => {
+  const {v} = client();
+  const address = 'ltqa1474.bct';
+  for (const raw of [address, 'locktrace:' + address, 'locktrace:' + address + '?amount=-1',
+    'locktrace:' + address + '?amount=Infinity']) {
+    assert.equal(v.readPaymentQr(raw).address, address);
+    assert.equal(v.readPaymentQr(raw).amount, '');
+  }
+  assert.equal(v.readPaymentQr('locktrace:' + address + '?amount=3.01').amount, '3.01');
+});

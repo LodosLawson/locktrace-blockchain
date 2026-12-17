@@ -1937,7 +1937,8 @@ body.v2-guest-shared .v2-main {
   }
 
   .v2-page-title {
-    display: none; /* Mobile top bar already displays the active page title */
+    display: block;
+    overflow-wrap: anywhere;
   }
 
   .v2-page-sub {
@@ -2501,4 +2502,99 @@ details > summary > .material-symbols-outlined:last-child { transition: transfor
   .v2-wallet-page > .v2-wallet-side > .v2-balance-hero { order: 1; }
   .v2-wallet-page > .v2-wallet-activity { order: 2; }
   .v2-wallet-page > .v2-wallet-side > details { order: 3; }
+}
+
+
+@media (max-width: 960px) {
+  /* Keep the scrollable content inside the visible keyboard and safe-area bounds. */
+  .v2-backdrop {
+    top: var(--v2-kbd-top, 0px);
+    bottom: var(--v2-kbd-bottom, 0px);
+    padding-top: var(--v2-safe-top);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  .v2-modal {
+    max-height: min(94dvh, 100%);
+    padding: 0 16px calc(18px + var(--v2-safe-bottom));
+    overflow-wrap: anywhere;
+  }
+
+  .v2-modal-head {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    padding: 10px 0;
+    flex: none;
+    background: var(--v2-surface-low);
+    border-bottom: 1px solid var(--v2-border);
+  }
+
+  #v2-modal-close { flex: 0 0 44px; height: 44px; }
+  #v2-modal-body { flex: none; min-width: 0; }
+  .v2-modal :is(input, textarea, select, button) { scroll-margin-block: 74px 12px; }
+  .v2-main :is(input, textarea, select) { scroll-margin-block: 80px; }
+  body.v2-kbd-open .v2-main { padding-bottom: calc(var(--v2-kbd-bottom, 0px) + 32px); }
+  body.v2-kbd-open .v2-toast-wrap { bottom: calc(var(--v2-kbd-bottom, 0px) + 8px); }
+  .v2-toast { flex: none; pointer-events: none; overflow-wrap: anywhere; max-width: min(340px, 100%); }
+  .v2-toast-wrap { max-height: 28dvh; overflow: hidden; justify-content: flex-end; }
+  #v2-send-form .v2-field > .between { flex-wrap: wrap; gap: 6px; }
+  #v2-send-form .v2-field > .between > .v2-row { margin-inline-start: auto; }
+  #v2-send-form .v2-btn.xs { min-height: 40px; }
+  #v2-send-form [data-pct] { flex: 1; padding-inline: 5px; }
+  #v2-send-form .v2-list-item { flex-wrap: wrap; overflow-wrap: anywhere; }
+  #v2-send-fee-preview { margin-inline-start: auto; }
+  #v2-send-submit { height: auto; min-height: 46px; white-space: normal; }
+  #v2-send-resolved { overflow-wrap: anywhere; }
+  .v2-balance-amount { overflow-wrap: anywhere; }
+  .v2-main, .v2-bottom-nav, .v2-mobile-header {
+    padding-inline-start: max(16px, env(safe-area-inset-left, 0px));
+    padding-inline-end: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .v2-mobile-header-inner { padding-inline: 0; }
+  .v2-bottom-nav-inner { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .v2-bottom-btn { min-width: 0; }
+  .v2-bottom-btn > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .v2-reel-stage { align-items: safe center; min-height: 0; }
+  .v2-reel-body { overflow-wrap: anywhere; min-width: 0; }
+  .v2-reel-swipe-hint { flex-shrink: 0; max-width: 43%; }
+  .v2-reel-bottom [data-open-profile] { flex: 1; }
+
+  @media (max-width: 480px) {
+    .v2-main, .v2-mobile-header { padding-inline: 12px; }
+    .v2-bottom-nav { padding-inline: 4px; }
+    .v2-list-item:is([data-open-tx], [data-open-block]) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 6px;
+      overflow-wrap: anywhere;
+    }
+    .v2-list-item:is([data-open-tx], [data-open-block]) > :last-child {
+      justify-self: end;
+      max-width: 100%;
+      white-space: normal !important;
+    }
+    .v2-list-item[data-open-block] .v2-row > div { min-width: 0; }
+  }
+
+  @media (max-height: 720px) {
+    .v2-reels-viewport {
+      height: calc(100dvh - var(--v2-header-h) - var(--v2-bottom-nav-h) - var(--v2-safe-top) - var(--v2-safe-bottom) - 36px);
+      min-height: 234px;
+      overscroll-behavior-y: auto;
+    }
+    .v2-reel-slide { padding: 10px 12px; gap: 6px; }
+    .v2-reel-rail {
+      position: static;
+      flex-direction: row;
+      justify-content: space-evenly;
+      gap: 4px;
+    }
+    .v2-reel-stage { padding: 6px 4px; }
+    .v2-reel-act { min-width: 44px; }
+    .v2-reel-act-ico { width: 36px; height: 36px; }
+    .v2-reel-body { font-size: 16px; }
+    .v2-reel-bottom [data-open-profile] .v2-row { flex-wrap: wrap; }
+  }
 }

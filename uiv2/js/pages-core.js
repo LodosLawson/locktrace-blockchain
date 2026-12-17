@@ -728,6 +728,17 @@
   };
 
   /* ── 3. SEND (Non-Custodial Signed TX + Camera QR Scanner + Live 1% Fee) ── */
+  V2.readPaymentQr = function readPaymentQr(decoded) {
+    const raw = String(decoded || '').trim();
+    if (!/^locktrace:/i.test(raw)) return {address:raw, amount:''};
+    const [address, query] = raw.slice('locktrace:'.length).split('?');
+    const amount = new URLSearchParams(query).get('amount') || '';
+    return {
+      address: address.trim(),
+      amount: Number.isFinite(Number(amount)) && Number(amount) > 0 ? amount : ''
+    };
+  };
+
   P.send = async function renderSend(container, opts = {}) {
     container.className = 'v2-container narrow';
     const w = V2.state.wallet;
@@ -775,7 +786,7 @@
               <label class="v2-label" for="v2-send-amt">Amount (BCT · Min 3)</label>
               <span class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">Available: <span data-active-balance>${V2.esc(V2.balanceText())}</span></span>
             </div>
-            <input class="v2-input lg mono" id="v2-send-amt" type="number" step="0.00000001" max="10000000" min="3" placeholder="0.00" required aria-describedby="v2-send-hint">
+            <input class="v2-input lg mono" id="v2-send-amt" inputmode="decimal" type="number" step="0.00000001" max="10000000" min="3" placeholder="0.00" required aria-describedby="v2-send-hint">
             <div class="v2-row wrap" style="margin-top:4px;">
               <button type="button" class="v2-btn v2-btn-secondary xs" data-pct="0.25">25%</button>
               <button type="button" class="v2-btn v2-btn-secondary xs" data-pct="0.50">50%</button>
@@ -819,15 +830,23 @@
     }
     let lookupId = 0;
     let qrScanner = null;
+    const setRecipient = value => {
+      toInput.value = value;
+      toInput.dispatchEvent(new Event('input'));
+      resolveTarget().catch(() => {});
+    };
 
     const stopQr = async () => {
       const box = container.querySelector('#v2-qr-box');
-      if (qrScanner) {
-        try { await qrScanner.stop(); } catch (_e) {}
-        try { qrScanner.clear(); } catch (_e) {}
-        qrScanner = null;
-      }
+      const scanner = qrScanner;
+      qrScanner = null;
       if (box) box.hidden = true;
+      if (scanner) {
+        scanBtn.disabled = true;
+        try { await scanner.stop(); } catch (_e) {}
+        try { scanner.clear(); } catch (_e) {}
+        if (!startingCamera) scanBtn.disabled = false;
+      }
     };
 
     const resolveTarget = async () => {
@@ -852,51 +871,46 @@
     V2.cleanupPage = stopQr;
     const scanBtn = container.querySelector('#v2-qr-scan-btn');
     const stopBtn = container.querySelector('#v2-qr-stop-btn');
+    let startingCamera = false;
     if (stopBtn) stopBtn.addEventListener('click', stopQr);
     if (scanBtn) {
       scanBtn.addEventListener('click', async () => {
         const box = container.querySelector('#v2-qr-box');
         if (!box.hidden) { await stopQr(); return; }
+        box.hidden = false;
+        startingCamera = true;
         scanBtn.disabled = true;
         try {
           const Html5QrcodeCls = await V2.ensureHtml5Qrcode();
-          if (!box.isConnected) return;
-          box.hidden = false;
+          if (!box.isConnected || box.hidden) return;
           qrScanner = new Html5QrcodeCls('v2-qr-reader');
           const scanner = qrScanner;
           await scanner.start(
             { facingMode: 'environment' },
-            { fps: 10, qrbox: { width: 210, height: 210 } },
+            { fps: 10, qrbox: (width, height) => {
+              const side = Math.min(210, Math.floor(Math.min(width, height) * 0.85));
+              return { width: side, height: side };
+            } },
             async (decoded) => {
-              const raw = String(decoded || '').trim();
-              let addr = raw;
-              let reqAmt = '';
-              if (/^locktrace:/i.test(raw)) {
-                const body = raw.replace(/^locktrace:/i, '');
-                const parts = body.split('?');
-                addr = parts[0].trim();
-                if (parts[1]) {
-                  const sp = new URLSearchParams(parts[1]);
-                  reqAmt = sp.get('amount') || '';
-                }
-              }
-              toInput.value = addr;
-              if (reqAmt && Number(reqAmt) > 0) amtInput.value = reqAmt;
+              if (scanner !== qrScanner || !box.isConnected) return;
+              const payment = V2.readPaymentQr(decoded);
+              // An address-only QR must never inherit a previous payment amount.
+              amtInput.value = payment.amount;
+              setRecipient(payment.address);
               await stopQr();
-              updateFee();
-              V2.toast('QR code scanned!');
-              resolveTarget().catch(() => {});
+              if (box.isConnected) V2.toast('QR code scanned!');
             },
             () => {}
           );
-          if (!box.isConnected) {
+          if (!box.isConnected || scanner !== qrScanner) {
             await scanner.stop();
             scanner.clear();
           }
         } catch (err) {
-          V2.toast(err.message || 'Unable to start camera', true);
+          if (box.isConnected && !box.hidden) V2.toast(err.message || 'Unable to start camera', true);
           await stopQr();
         } finally {
+          startingCamera = false;
           scanBtn.disabled = false;
         }
       });
@@ -958,8 +972,9 @@
     if (pasteBtn) {
       pasteBtn.addEventListener('click', async () => {
         try {
+          const before = toInput.value;
           const txt = await navigator.clipboard.readText();
-          if (txt) { toInput.value = txt.trim(); updateFee(); syncLimits(); resolveTarget().catch(() => {}); }
+          if (txt && toInput.isConnected && toInput.value === before) setRecipient(txt.trim());
         } catch (_e) { V2.toast('Clipboard permission denied', true); }
       });
     }
@@ -1873,7 +1888,11 @@
           const bNav = document.querySelector('.v2-bottom-nav');
           const bNavH = (bNav && getComputedStyle(bNav).display !== 'none') ? bNav.getBoundingClientRect().height : 0;
           const avail = Math.floor(window.innerHeight - rect.top - bNavH - 14);
-          if (avail >= 280) {
+          if (avail < 280) {
+            // Rotation can leave a portrait-sized inline height on a short screen.
+            vp.style.removeProperty('height');
+            vp.style.removeProperty('min-height');
+          } else {
             vp.style.height = Math.min(avail, 760) + 'px';
             vp.style.minHeight = '0px';
           }
@@ -2527,7 +2546,14 @@
     container.innerHTML = `<div id="v2-rooms-body" class="v2-stack">${V2.skeletonRows(4)}</div>`;
 
     const body = container.querySelector('#v2-rooms-body');
-    const likedTopics = new Set();
+    const roomState = opts.roomState || { query: '', sort: 'active', liked: new Set() };
+    const likedTopics = roomState.liked;
+    const openParent = (roomId = '') => {
+      const previous = V2.state.navHistory.at(-1);
+      if (previous?.page === 'rooms' && !previous.opts.topicId &&
+          (previous.opts.roomId || '') === roomId) return V2.goBack();
+      return V2.navigate('rooms', {roomId, roomState, _isBack:true});
+    };
 
     const avatarFields = '<label>Room avatar<select name="art" class="v2-input"><option value="">No avatar</option></select></label>' +
       '<label>Background <input type="color" name="color" value="#10b981"></label>';
@@ -2619,7 +2645,7 @@
       }
     };
 
-    let roomQuery = '', roomSort = 'active';
+    let roomQuery = roomState.query, roomSort = roomState.sort;
     const loadRoomList = async () => {
       body.innerHTML = `
         <div class="v2-room-bar">
@@ -2646,6 +2672,7 @@
         ev.preventDefault();
         roomQuery = filter.elements.query.value.trim();
         roomSort = filter.elements.sort.value;
+        Object.assign(roomState, {query:roomQuery, sort:roomSort});
         loadRoomList();
       });
       const wrap = body.querySelector('#v2-rooms-list-wrap');
@@ -2796,7 +2823,7 @@
             })()}
           </section>
         `;
-        body.querySelector('#v2-topic-back').addEventListener('click', () => loadRoomDetail(roomId));
+        body.querySelector('#v2-topic-back').addEventListener('click', () => openParent(roomId));
         body.querySelector('#v2-topic-upvote').addEventListener('click', (ev) => {
           upvoteTopic(tid, ev.currentTarget);
         });
@@ -2985,7 +3012,7 @@
             } catch (e) { V2.toast(e.message,true); }
           });
         }
-        body.querySelector('#v2-room-back').addEventListener('click', loadRoomList);
+        body.querySelector('#v2-room-back').addEventListener('click', () => openParent());
         const toggleBtn = body.querySelector('#v2-toggle-topic-btn');
         const closeBtn = body.querySelector('#v2-close-topic-form');
         const tf = body.querySelector('#v2-new-topic-form');
@@ -3036,9 +3063,9 @@
         return;
       }
       const topicBtn = ev.target.closest('[data-open-topic]');
-      if (topicBtn) { loadTopicDetail(topicBtn.getAttribute('data-topic-room'), topicBtn.getAttribute('data-open-topic')); return; }
+      if (topicBtn) { V2.navigate('rooms', {roomId:topicBtn.dataset.topicRoom, topicId:topicBtn.dataset.openTopic}); return; }
       const card = ev.target.closest('[data-room-id]');
-      if (card) loadRoomDetail(card.getAttribute('data-room-id'));
+      if (card) V2.navigate('rooms', {roomId:card.dataset.roomId});
     });
 
     if (opts && opts.roomId && opts.topicId) {

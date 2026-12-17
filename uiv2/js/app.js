@@ -209,6 +209,7 @@
     modalBody().innerHTML = html;
     backdrop().hidden = false;
     _lockBgScroll();
+    backdrop().querySelector('.v2-modal').scrollTop = 0;
     document.getElementById('v2-modal-close')?.focus({ preventScroll: true });
   };
 
@@ -985,6 +986,8 @@
       button.querySelector('.material-symbols-outlined').textContent = icon;
       button.setAttribute('aria-label',label);
       button.classList.toggle('active', V2.state.page === id);
+      if (V2.state.page === id) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
     }
     document.body.classList.toggle('v2-hide-mobile-back',!!prefs.noBack);
     document.querySelectorAll('.v2-bottom-btn').forEach(b => {
@@ -1038,19 +1041,26 @@
     const prevPage = V2.state.page;
     const prevAddr = (_currentOpts && _currentOpts.address) || '';
     const nextAddr = (opts && opts.address) || '';
-    const isRootSwitch = ROOT_TABS.has(target) && !(opts && opts.prefillTo);
+    const detailChanged = ['postId', 'roomId', 'topicId'].some(key =>
+      (_currentOpts[key] || '') !== (opts[key] || ''));
+    const isRootSwitch = ROOT_TABS.has(target) && !opts.prefillTo && !opts.roomId;
 
     if (!opts._isBack) {
       if (isRootSwitch) {
         V2.state.navHistory = [];
-      } else if (prevPage && (prevPage !== target || prevAddr !== nextAddr)) {
+      } else if (prevPage && (prevPage !== target || prevAddr !== nextAddr || detailChanged)) {
         V2.state.navHistory.push({ page: prevPage, opts: { ..._currentOpts } });
         if (V2.state.navHistory.length > 30) V2.state.navHistory.shift();
       }
     }
 
     V2.state.page = target;
+    const roomState = _currentOpts.roomState;
     _currentOpts = { ...opts };
+    if (target === 'rooms') {
+      _currentOpts.roomState = opts.roomState || (prevPage === 'rooms' && opts.roomId && roomState) ||
+        { query: '', sort: 'active', liked: new Set() };
+    }
     delete _currentOpts._isBack;
     _syncBackButtons();
 
@@ -1074,8 +1084,7 @@
       }
     });
 
-    const mobileTitle = document.getElementById('v2-mobile-page-title');
-    if (mobileTitle) mobileTitle.textContent = PAGE_TITLES[target] || 'LockTrace';
+    document.title = (PAGE_TITLES[target] || 'Wallet') + ' | LockTrace UI v2';
 
     const previous = document.getElementById('v2-view');
     if (!previous) return;
@@ -1088,7 +1097,7 @@
     const mainEl = document.getElementById('v2-main');
     if (mainEl) mainEl.scrollTop = 0;
     try {
-      await V2.pages[target](view, opts);
+      await V2.pages[target](view, { ..._currentOpts });
     } catch (err) {
       if (view.isConnected) V2.toast(err.message || 'Unable to load page.', true);
     }
@@ -1405,40 +1414,49 @@
     }, { passive: false });
     let lastTouchEnd = 0;
     document.addEventListener('touchend', (ev) => {
-      const tag = ev.target && ev.target.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      // Preserve native activation when moving quickly between controls.
+      if (ev.target.closest?.('button, a, label, input, textarea, select, [role="button"], [contenteditable]')) {
+        lastTouchEnd = 0;
+        return;
+      }
       const now = Date.now();
       if (now - lastTouchEnd <= 300) ev.preventDefault();
       lastTouchEnd = now;
     }, { passive: false });
 
     /* ── Bottom-Nav Keyboard Lock (Prevents Floating Above Soft Keyboard) ── */
-    let kbdTimer = null;
-    const isEditable = (el) => Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable));
-    const setKbdOpen = (open) => {
-      if (kbdTimer) { clearTimeout(kbdTimer); kbdTimer = null; }
-      if (open) {
-        document.body.classList.add('v2-kbd-open');
-      } else {
-        kbdTimer = setTimeout(() => {
-          if (!isEditable(document.activeElement)) {
-            document.body.classList.remove('v2-kbd-open');
+    const viewport = global.visualViewport;
+    const keyboard = global.navigator.virtualKeyboard;
+    const root = document.documentElement;
+    let keyboardFrame;
+    const updateKeyboard = () => {
+      cancelAnimationFrame(keyboardFrame);
+      keyboardFrame = requestAnimationFrame(() => {
+        const active = document.activeElement;
+        const editing = active?.matches('textarea, input:not([readonly]), [contenteditable="true"]');
+        const visibleTop = viewport?.offsetTop || 0;
+        const visibleHeight = viewport?.height || global.innerHeight;
+        const inset = Math.max(0, global.innerHeight - visibleHeight - visibleTop,
+          keyboard?.boundingRect?.height || 0);
+        const open = inset > 80 || global.innerHeight - visibleHeight > 100;
+        document.body.classList.toggle('v2-kbd-open', open);
+        root.style.setProperty('--v2-kbd-bottom', (open ? inset : 0) + 'px');
+        root.style.setProperty('--v2-kbd-top', (open ? visibleTop : 0) + 'px');
+        if (open && editing) {
+          const rect = active.getBoundingClientRect();
+          if (rect.bottom > global.innerHeight - inset - 8 || rect.top < visibleTop + 8) {
+            active.scrollIntoView({block:'center', behavior:'instant'});
           }
-        }, 120);
-      }
-    };
-    document.addEventListener('focusin', (ev) => {
-      if (isEditable(ev.target)) setKbdOpen(true);
-    });
-    document.addEventListener('focusout', () => {
-      setKbdOpen(false);
-    });
-    if (global.visualViewport) {
-      global.visualViewport.addEventListener('resize', () => {
-        const shrunk = global.visualViewport.height < global.innerHeight * 0.78;
-        setKbdOpen(shrunk || isEditable(document.activeElement));
+        }
       });
-    }
+    };
+    document.addEventListener('focusin', updateKeyboard);
+    document.addEventListener('focusout', updateKeyboard);
+    global.addEventListener('resize', updateKeyboard);
+    viewport?.addEventListener('resize', updateKeyboard);
+    viewport?.addEventListener('scroll', updateKeyboard);
+    keyboard?.addEventListener('geometrychange', updateKeyboard);
+    updateKeyboard();
 
     const modalClose = document.getElementById('v2-modal-close');
     if (modalClose) modalClose.addEventListener('click', V2.closeModal);
@@ -1503,7 +1521,8 @@
 
     global.addEventListener('hashchange', () => {
       const r = parseHashRoute(global.location.hash);
-      if (r.page !== V2.state.page || r.opts.postId || r.opts.address || r.opts.roomId) {
+      if (r.page !== V2.state.page || ['postId', 'address', 'roomId', 'topicId'].some(key =>
+          (r.opts[key] || '') !== (_currentOpts[key] || ''))) {
         V2.navigate(r.page, r.opts);
       }
     });
