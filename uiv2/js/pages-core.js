@@ -89,21 +89,74 @@
     const meta = txVisualMeta(tx, isOut);
     const pending = tx.status && tx.status !== 'confirmed' ? ' · ' + V2.esc(tx.status) : '';
     return `
-          <button type="button" class="v2-list-item clickable" ${opts.disabled ? 'disabled' : ''} data-open-tx="${V2.esc(tx.tx_hash || tx.hash || '')}" style="width:100%;text-align:left;">
-            <div class="v2-row" style="min-width:0;flex:1;">
-              <span class="v2-avatar"><span class="material-symbols-outlined" style="color:${meta.color};">${meta.icon}</span></span>
-              <div style="min-width:0;flex:1;">
-                <div class="v2-truncate" style="font-weight:600;font-size:13.5px;">${V2.esc(activity.label)}</div>
-                <div class="mono v2-truncate" style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(peer))} · ${V2.esc(V2.timeAgo(tx.timestamp))}${pending}</div>
-              </div>
-            </div>
-            <div class="mono" style="font-weight:600;color:${amtColor};white-space:nowrap;">${Number.isFinite(value) ? sign + V2.esc(V2.fmtBct(value)) : '—'}</div>
-          </button>
-        `;
+      <button type="button" class="v2-ledger-row" ${opts.disabled ? 'disabled' : ''} data-open-tx="${V2.esc(tx.tx_hash || tx.hash || '')}">
+        <span class="material-symbols-outlined v2-ledger-icon" aria-hidden="true" style="color:${meta.color}">${meta.icon}</span>
+        <span class="v2-ledger-label">${V2.esc(activity.label)}</span>
+        <span class="v2-ledger-value" style="color:${amtColor}">${Number.isFinite(value) ? sign + V2.esc(V2.fmtBct(value)) : '—'}</span>
+        <span class="v2-ledger-meta">${V2.esc(V2.shortAddr(peer))} · ${V2.esc(V2.timeAgo(tx.timestamp))}${pending}</span>
+      </button>
+    `;
+  };
+
+  V2.activityChoices = () => `<div class="v2-directions" role="group" aria-label="Activity type">
+    ${[['all','All'],['in','Received'],['out','Sent'],['space','Space']].map(([key,label]) =>
+      `<button type="button" data-w-filter="${key}" aria-pressed="${key === 'all'}">${label}</button>`).join('')}
+  </div>`;
+
+  V2.filterActivity = (rows, address, kind, query, from, through) => {
+    const term = query.trim().toLowerCase();
+    return rows.filter(tx => {
+      const ms = tx.timestamp == null ? NaN : Number(tx.timestamp) * 1000;
+      if ((Number.isFinite(from) || Number.isFinite(through)) && !Number.isFinite(ms)) return false;
+      if ((Number.isFinite(from) && ms < from) || (Number.isFinite(through) && ms >= through + 86400000)) return false;
+      const a = V2.activity(tx, address);
+      if (term && ![tx.tx_hash, tx.hash, tx.sender, tx.receiver, tx.tx_type, a.label]
+          .join(' ').toLowerCase().includes(term)) return false;
+      if (kind === 'space') return /space|room|avatar|like|comment|follow|post|reply|topic|upvote/i.test(tx.tx_type || tx.type);
+      if (kind === 'all') return true;
+      const units = V2.activityUnits(tx, a);
+      return units == null ? a.out === (kind === 'out') : kind === 'in' ? units > 0 : units < 0;
+    });
+  };
+
+  V2.summarizeActivity = (rows, address) => {
+    const totals = new Map(), netByDay = new Map();
+    const add = (key, units) => totals.set(key, (totals.get(key) || 0) + units);
+    let confirmed = 0, incomplete = false;
+    for (const tx of rows) {
+      if (tx.status !== 'confirmed') continue;
+      confirmed++;
+      const a = V2.activity(tx, address);
+      const delta = V2.activityUnits(tx, a);
+      const date = new Date(Number(tx.timestamp) * 1000);
+      if (!Number.isSafeInteger(delta) || !Number.isFinite(date.getTime()) || tx.timestamp == null) {
+        incomplete = true;
+        continue;
+      }
+      const day = date.toISOString().slice(0, 10);
+      netByDay.set(day, (netByDay.get(day) || 0) + delta);
+      if (!delta) continue;
+      // Split only explicit sender-paid fees. Other costs are included in the ledger delta.
+      const fee = a.out && (tx.extra_data?.fee_mode ?? tx.fee_mode) === 'sender_pays'
+        ? Math.round(a.fee * 1e8) : 0;
+      const split = fee > 0 && fee <= -delta ? fee : 0;
+      if (split) add('Sender fees', -split);
+      const key = a.royalty ? 'Creator income' : tx.tx_type === 'transfer' ? 'Transfers' :
+        tx.tx_type?.startsWith('bns_') ? 'BNS' : tx.tx_type?.startsWith('room_') ? 'Rooms' :
+        tx.tx_type?.startsWith('space_') ? 'Space' : 'Other';
+      if (delta + split) add(key === 'Creator income' ? key : key + (delta < 0 ? ' out' : ' in'), delta + split);
+    }
+    return { totals, netByDay, incomplete, confirmed };
   };
 
   function txVisualMeta(tx, isOut) {
     const t = String(tx.tx_type || tx.type || 'transfer').toLowerCase();
+    if (t === 'space_royalty_transfer') return { icon: 'swap_horiz', label: 'Rights transfer', color: '#818cf8' };
+    if (t === 'bns_transfer') return { icon: 'alternate_email', label: 'BNS transfer', color: '#38bdf8' };
+    if (t === 'bns_register') return { icon: 'alternate_email', label: 'BNS registration', color: '#38bdf8' };
+    if (t === 'room_upvote') return { icon: 'arrow_upward', label: 'Upvote', color: '#818cf8' };
+    if (t === 'room_reply') return { icon: 'chat_bubble', label: 'Room reply', color: '#60a5fa' };
+    if (t === 'room_create') return { icon: 'forum', label: 'Room creation', color: '#818cf8' };
     if (t.includes('like')) return { icon: 'favorite', label: 'Like', color: '#f43f5e' };
     if (t.includes('comment') || t.includes('reply')) return { icon: 'chat_bubble', label: 'Comment', color: '#60a5fa' };
     if (t.includes('space_post') || t.includes('post')) return { icon: 'edit_note', label: 'Space Post', color: 'var(--v2-primary)' };
@@ -381,7 +434,7 @@
 
 
       <details class="v2-details">
-        <summary><span>Backup &amp; Reveal Signing Key</span><span class="material-symbols-outlined">expand_more</span></summary>
+        <summary><span>Wallet backup</span><span class="material-symbols-outlined">expand_more</span></summary>
         <div class="v2-details-body v2-stack">
           <p class="v2-page-sub" style="margin:0;">Unlock your vault to reveal your private key for offline backup. Never share it with anyone.</p>
           <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-w-reveal-btn">Reveal Private Key</button>
@@ -390,7 +443,7 @@
       </details>
 
       <details class="v2-details">
-        <summary><span style="color:var(--v2-error);">Advanced: Permanently Burn Wallet</span><span class="material-symbols-outlined">expand_more</span></summary>
+        <summary><span style="color:var(--v2-error);">Advanced · Burn wallet</span><span class="material-symbols-outlined">expand_more</span></summary>
         <div class="v2-details-body v2-stack">
           <p class="v2-page-sub" style="margin:0;">This action is irreversible. The wallet is permanently closed on-chain and its remaining balance returns to the protocol treasury.</p>
           <button type="button" class="v2-btn v2-btn-danger sm" id="v2-w-burn-btn">Permanently Burn Wallet</button>
@@ -398,44 +451,41 @@
       </details>
       </div>
       <section class="v2-card v2-wallet-activity">
-        <div class="v2-card-head">
-          <h2 class="v2-card-title">Recent Activity</h2>
-          <div class="v2-row">
-            <div class="v2-pills v2-morph-tabs" role="tablist">
-              <button type="button" class="v2-icon-pill active" data-w-filter="all" aria-label="All" title="All">
-                <span class="material-symbols-outlined">list</span>
-                <span class="v2-ip-lbl">All</span>
-              </button>
-              <button type="button" class="v2-icon-pill" data-w-filter="in" aria-label="Received" title="Received">
-                <span class="material-symbols-outlined">south_west</span>
-                <span class="v2-ip-lbl">In</span>
-              </button>
-              <button type="button" class="v2-icon-pill" data-w-filter="out" aria-label="Sent" title="Sent">
-                <span class="material-symbols-outlined">north_east</span>
-                <span class="v2-ip-lbl">Out</span>
-              </button>
-              <button type="button" class="v2-icon-pill" data-w-filter="space" aria-label="Space" title="Space">
-                <span class="material-symbols-outlined">forum</span>
-                <span class="v2-ip-lbl">Space</span>
-              </button>
-            </div>
-            <button type="button" class="v2-icon-btn" id="v2-w-refresh" style="width:32px;height:32px;" aria-label="Refresh">
-              <span class="material-symbols-outlined" style="font-size:16px;">refresh</span>
+        <div class="v2-ledger-head">
+          <div class="v2-ledger-nav" role="group" aria-label="Wallet view">
+            <button type="button" data-ledger="activity" aria-pressed="true">Activity</button>
+            <button type="button" data-ledger="analytics" aria-pressed="false">Analytics</button>
+            <button type="button" data-ledger="balances" aria-pressed="false">Balances</button>
+          </div>
+          <button type="button" class="v2-icon-btn" id="v2-w-refresh" aria-label="Refresh wallet"><span class="material-symbols-outlined">refresh</span></button>
+        </div>
+        <div id="activity-tools">
+          <div class="v2-ledger-head">
+            ${V2.activityChoices()}
+            <button type="button" class="v2-icon-btn" id="activity-toggle" aria-label="Search and date filters" aria-controls="activity-filters" aria-expanded="false">
+              <span class="material-symbols-outlined">tune</span>
             </button>
           </div>
-        </div>
-        <details class="v2-details v2-wallet-tools">
-          <summary><span>Filters, analytics &amp; balance history</span><span class="material-symbols-outlined">expand_more</span></summary>
-          <div class="v2-details-body v2-stack">
-            <input id="activity-search" class="v2-input" type="search" placeholder="Hash, address or activity type" aria-label="Filter activity">
-            <div class="v2-grid-2"><label class="v2-label">From (UTC)<input type="date" class="v2-input" id="activity-from"></label><label class="v2-label">Through (UTC)<input type="date" class="v2-input" id="activity-to"></label></div>
-            <details class="v2-card compact"><summary>Activity analytics</summary><div id="activity-summary" class="v2-stack"></div></details>
-            <details id="balance-observations" class="v2-details" hidden></details>
-            <div id="wallet-market"></div>
+          <div id="activity-filters" hidden>
+            <input id="activity-search" class="v2-input" type="search" placeholder="Address, type or hash" aria-label="Filter activity">
+            <div class="v2-date-pair">
+              <label>From (UTC)<input type="date" class="v2-input" id="activity-from"></label>
+              <label>To (UTC)<input type="date" class="v2-input" id="activity-to"></label>
+            </div>
           </div>
-        </details>
+          <div class="v2-ledger-head" id="filter-info" hidden>
+            <span id="filter-count" role="status"></span>
+            <button type="button" id="activity-reset">Clear filters</button>
+          </div>
+        </div>
+        <div id="activity-summary" hidden></div>
+        <div id="wallet-balances" hidden>
+          <div id="balance-observations" hidden></div>
+          <p class="v2-page-sub" id="balance-empty"></p>
+        </div>
         <div id="v2-history-status" role="status"></div>
-        <div class="v2-stack" id="v2-w-txs">${V2.skeletonRows(3)}</div>
+        <div id="v2-w-txs">${V2.skeletonRows(3)}</div>
+        <div id="wallet-market" hidden></div>
       </section>
     `;
 
@@ -450,7 +500,7 @@
     let historyRequest = 0;
     let readOnlyHistory = false;
     const historyStatus = container.querySelector('#v2-history-status');
-    V2.mountArchive(historyStatus,w,'balances');
+    V2.mountArchive(container.querySelector('#balance-observations'), w, 'balances');
     const historyKey = 'v2.history.' + V2.normalizeAddr(w.address) + ':local';
     const restoreHistory = () => {
       readOnlyHistory = true;
@@ -477,48 +527,37 @@
     const paintTxs = () => {
       const txEl = container.querySelector('#v2-w-txs');
       if (!txEl) return;
-      const filtered = cachedTxs.filter((tx) => {
-        if (startDate.value && tx.timestamp * 1000 < startDate.valueAsNumber) return false;
-        if (endDate.value && tx.timestamp * 1000 >= endDate.valueAsNumber + 86400000) return false;
-        if (search.value && ![tx.tx_hash, tx.hash, tx.sender, tx.receiver, tx.tx_type, V2.activity(tx, w.address).label]
-            .join(' ').toLowerCase().includes(search.value.trim().toLowerCase())) return false;
-        const isOut = String(tx.sender || tx.from || '').toLowerCase() === w.address.toLowerCase();
-        const tType = String(tx.tx_type || tx.type || 'transfer').toLowerCase();
-        if (txFilter === 'in') return !isOut;
-        if (txFilter === 'out') return isOut;
-        if (txFilter === 'space') return /space|room|avatar|like|comment|follow|post|reply|topic|upvote/.test(tType);
-        return true;
-      });
-      const totals = new Map();
-      const netByDay = new Map();
-      let incomplete = false;
-      for (const tx of filtered) {
-        const a = V2.activity(tx, w.address);
-        if (!Number.isFinite(a.value) || tx.status !== 'confirmed') continue;
-        const key = a.royalty ? 'Royalties' : tx.tx_type === 'transfer' ? (a.out ? 'Transfers sent' : 'Transfers received') : '';
-        const units = V2.activityUnits(tx, a);
-        if (!Number.isSafeInteger(units) || !Number.isFinite(tx.timestamp)) {
-          incomplete = true;
-        } else {
-          const day = new Date(tx.timestamp * 1000).toISOString().slice(0,10);
-          netByDay.set(day, (netByDay.get(day) || 0) + units);
-        }
-        if (key) totals.set(key, (totals.get(key) || 0) + Math.round(a.value * 1e8));
-        if (a.out && (tx.extra_data?.fee_mode ?? tx.fee_mode) === 'sender_pays') totals.set('Sender fees', (totals.get('Sender fees') || 0) + Math.round(a.fee * 1e8));
+      const from = startDate.valueAsNumber, through = endDate.valueAsNumber;
+      const invalid = through < from;
+      const filtered = V2.filterActivity(cachedTxs, w.address, txFilter, search.value, from, through);
+      const advanced = Boolean(search.value.trim() || startDate.value || endDate.value);
+      toggle.classList.toggle('active', advanced || !filters.hidden);
+      container.querySelector('#filter-info').hidden = !advanced && txFilter === 'all';
+      container.querySelector('#filter-count').textContent = invalid ? 'End date must be on or after start date.' :
+        filtered.length + ' of ' + cachedTxs.length + ' records';
+      endDate.setAttribute('aria-invalid', String(invalid));
+      const empty = invalid ? 'Check the date range' : advanced || txFilter !== 'all' ? 'No matching activity' : 'No activity yet';
+      const summary = container.querySelector('#activity-summary');
+      if (view === 'balances') return;
+      if (view === 'analytics') {
+        const { totals, netByDay, incomplete, confirmed } = V2.summarizeActivity(filtered, w.address);
+        const peak = Math.max(1, ...Array.from(totals.values(), Math.abs));
+        const flows = Array.from(netByDay).sort(([a],[b]) => a.localeCompare(b));
+        const net = flows.reduce((sum,[,amount]) => sum + amount,0);
+        summary.innerHTML = !confirmed ? `<p class="v2-ledger-empty">${filtered.length ? 'No confirmed activity' : empty}</p>` :
+          `<div class="v2-net">
+            <span>Net change · ${confirmed} confirmed ${confirmed === 1 ? 'record' : 'records'}</span>
+            <strong>${incomplete ? 'Unavailable' : (net > 0 ? '+' : '') + V2.esc(V2.fmtBct(net / 1e8))}</strong>
+            ${incomplete ? '<small>Some records lack balance changes. Refresh online.</small>' : ''}
+          </div>
+          ${[...totals].sort((a,b) => b[1] - a[1]).map(([key,units]) => `<div class="v2-breakdown" data-flow="${units < 0 ? 'out' : 'in'}">
+            <span>${V2.esc(key)}</span><b>${units > 0 ? '+' : ''}${V2.esc(V2.fmtBct(units / 1e8))}</b>
+            <progress aria-label="${V2.esc(key)}" max="${peak}" value="${Math.abs(units)}"></progress></div>`).join('')}
+          ${incomplete ? '' : V2.trend(flows.map(([date,amount]) => ({label:date,price:amount / 1e8})), 'Daily net movement (UTC)')}`;
+        return;
       }
-      const peak = Math.max(1, ...totals.values());
-      container.querySelector('#activity-summary').innerHTML = '<small>Confirmed transfers and rewards in the filtered records · ' + cachedTxs.length + ' records loaded</small>' +
-        [...totals].map(([key, units]) => '<label>' + key + ' · ' + V2.esc(V2.fmtBct(units / 1e8)) +
-          '<progress style="width:100%" max="' + peak + '" value="' + units + '"></progress></label>').join('');
-      const flows = Array.from(netByDay).sort(([a],[b]) => a.localeCompare(b));
-      const net = flows.reduce((sum,[,amount]) => sum + amount,0);
-      if (incomplete) container.querySelector('#activity-summary').insertAdjacentHTML('beforeend',
-        '<small>Refresh online for net movement across all loaded records.</small>');
-      else if (flows.length) container.querySelector('#activity-summary').insertAdjacentHTML('beforeend',
-        '<strong>Net change in filtered records · ' + V2.esc(V2.fmtBct(net / 1e8)) + '</strong>' +
-        V2.trend(flows.map(([date,amount]) => ({label:date,price:amount / 1e8})), 'Daily net movement (UTC)'));
       if (!filtered.length) {
-        txEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">history</span><div class="v2-empty-title">No matching transactions</div></div>`;
+        txEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">history</span><div class="v2-empty-title">${empty}</div></div>`;
         return;
       }
       txEl.innerHTML = filtered.slice(0, visibleRows).map((tx) => {
@@ -532,7 +571,36 @@
         txEl.append(more);
       }
     };
-    [search, startDate, endDate].forEach(el => el.addEventListener('input', () => { visibleRows = 25; paintTxs(); }));
+    let view = 'activity';
+    const toggle = container.querySelector('#activity-toggle');
+    const filters = container.querySelector('#activity-filters');
+    toggle.addEventListener('click', () => {
+      filters.hidden = !filters.hidden;
+      toggle.setAttribute('aria-expanded', String(!filters.hidden));
+      paintTxs();
+    });
+    container.querySelectorAll('[data-ledger]').forEach(btn => btn.addEventListener('click', () => {
+      view = btn.dataset.ledger;
+      container.querySelectorAll('[data-ledger]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+      container.querySelector('#activity-tools').hidden = view === 'balances';
+      container.querySelector('#v2-w-txs').hidden = view !== 'activity';
+      container.querySelector('#activity-summary').hidden = view !== 'analytics';
+      container.querySelector('#wallet-balances').hidden = view !== 'balances';
+      container.querySelector('#wallet-market').hidden = view !== 'analytics';
+      paintTxs();
+    }));
+    const filterChanged = () => {
+      visibleRows = 25;
+      container.querySelectorAll('[data-w-filter]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.wFilter === txFilter)));
+      paintTxs();
+    };
+    [search, startDate, endDate].forEach(el => el.addEventListener('input', filterChanged));
+    container.querySelector('#activity-reset').addEventListener('click', () => {
+      search.value = startDate.value = endDate.value = '';
+      txFilter = 'all';
+      filterChanged();
+      toggle.focus({preventScroll:true});
+    });
 
     historyStatus.addEventListener('offline', () => {
       ++historyRequest;
@@ -565,11 +633,11 @@
         historyStatus.textContent = '';
         if (!base) {
           try {
-            const fields = ['sender', 'receiver', 'tx_type', 'amount', 'timestamp', 'fee', 'status'];
+            const fields = ['sender', 'receiver', 'tx_type', 'amount', 'timestamp', 'fee', 'status', 'balance_delta_units'];
             const summary = rows.slice(0, 20).map(tx => {
               const a = V2.activity(tx, w.address);
               return { ...Object.fromEntries(fields.filter(k => ['string', 'number'].includes(typeof tx[k])).map(k => [k, tx[k]])),
-                fee_mode: tx.extra_data?.fee_mode === 'sender_pays' ? 'sender_pays' : '',
+                fee_mode: (tx.extra_data?.fee_mode ?? tx.fee_mode) === 'sender_pays' ? 'sender_pays' : '',
                 is_author_royalty: Boolean(a.royalty), is_creator_follow_reward: Boolean(tx.is_creator_follow_reward),
                 royalty_amount: a.royalty ? a.value : null };
             });
@@ -590,8 +658,7 @@
     container.querySelectorAll('[data-w-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         txFilter = btn.getAttribute('data-w-filter');
-        container.querySelectorAll('[data-w-filter]').forEach((b) => b.classList.toggle('active', b === btn));
-        paintTxs();
+        filterChanged();
       });
     });
 

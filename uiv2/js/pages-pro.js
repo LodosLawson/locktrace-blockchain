@@ -229,7 +229,7 @@
           <div class="v2-stat"><span class="v2-stat-lbl">5+ Characters (General)</span><span class="v2-stat-val mono" style="color:var(--v2-primary);font-size:17px;">10 BCT</span></div>
         </div>
         <form class="v2-card v2-row wrap" id="v2-bns-search-form">
-          <input class="v2-input mono" id="v2-bns-query" type="text" placeholder="Search handle: e.g. satoshi (3–24 chars)" style="flex:1;min-width:190px;" autocomplete="off">
+          <input class="v2-input mono" id="v2-bns-query" type="text" aria-label="Search a BNS handle of 3 to 24 characters" placeholder="Find a handle" style="flex:1;min-width:0;" autocomplete="off">
           <button type="submit" class="v2-btn v2-btn-primary">
             <span class="material-symbols-outlined">search</span>
             <span>Check</span>
@@ -693,8 +693,8 @@
       </div>
 
       <form class="v2-card v2-row wrap" id="v2-ex-search-form">
-        <input class="v2-input mono" id="v2-ex-query" type="text" placeholder="Block #, Tx Hash, BCT Address or name.bct" style="flex:1;min-width:220px;" autocomplete="off">
-        <button type="submit" class="v2-btn v2-btn-primary">
+        <input class="v2-input mono" id="v2-ex-query" type="text" aria-label="Block, transaction, address or BNS name" placeholder="Block, hash or address" style="flex:1;min-width:0;" autocomplete="off">
+        <button type="submit" aria-label="Search network" class="v2-btn v2-btn-primary">
           <span class="material-symbols-outlined">search</span>
           <span>Search</span>
         </button>

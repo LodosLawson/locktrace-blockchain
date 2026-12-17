@@ -154,8 +154,8 @@
         const d = r.data;
         if (d?.address !== wallet.address || d.kind !== kind || !Array.isArray(d.rows) ||
             !d.tip || (tip && d.tip !== tip) || d.page !== page) throw new Error();
-        body.textContent = (balances ? 'Closing balances at each change. ' :
-          'L1 credits only. These can include older burns without an order record. ') +
+        body.textContent = balances ? d.total + ' balance changes through block #' + d.height + '.' :
+          'L1 credits only. These can include older burns without an order record. ' +
           d.total + ' records through block #' + d.height + '. Newest first.';
         const controls = document.createElement('div');
         controls.className = 'v2-row wrap';
@@ -169,7 +169,7 @@
           controls.append(button);
         }
         body.append(controls);
-        const peak = balances ? Math.max(1,...d.rows.map(row => Math.abs(Number(row.units)))) : 1;
+
         for (const row of d.rows) {
           const item = document.createElement('div');
           item.className = 'v2-stack';
@@ -177,13 +177,14 @@
           if (balances) {
             if (!/^-?\d{1,24}$/.test(row.units)) throw new Error();
             const value = (row.units.startsWith('-') ? '−' : '') + V2.formatSample(row.units.replace(/^-/,''));
-            item.append(' · ' + value);
-            const bar = document.createElement('meter');
-            bar.max = peak;
-            bar.value = Math.abs(Number(row.units));
-            bar.setAttribute('aria-label',value + ', magnitude relative to this page');
-            bar.style.width = '100%';
-            item.append(bar);
+            item.className = 'v2-block-balance';
+            const height = document.createElement('span');
+            height.textContent = 'Block #' + row.height;
+            const amount = document.createElement('strong');
+            amount.textContent = value;
+            const stamp = document.createElement('small');
+            stamp.textContent = new Date(row.time * 1000).toLocaleString();
+            item.replaceChildren(height, amount, stamp);
           } else {
             const tx = document.createElement('button');
             tx.type = 'button';
@@ -252,25 +253,26 @@
       const samples = hideBalance ? [] : V2.balanceSamples(V2.state.wallet?.address);
       chart.replaceChildren();
       chart.hidden = !samples.length;
+      const empty = document.getElementById('balance-empty');
+      if (empty) {
+        empty.hidden = Boolean(samples.length);
+        empty.textContent = hideBalance ? 'Show your balance to view its history.' : 'No daily balances saved on this device.';
+      }
       if (samples.length) {
-        const last = samples.at(-1);
-        const summary = document.createElement('summary');
-        summary.textContent = (balance == null ? 'Last saved · ' + V2.formatSample(last.units) : 'Balance history') +
-          ' · ' + new Date(last.time).toLocaleString();
-        chart.append(summary);
+        const heading = document.createElement('h3');
+        heading.textContent = 'Daily balances';
         const note = document.createElement('small');
-        note.textContent = 'Local observations only, one per UTC day. Missing days are omitted. Saved balances cannot be spent offline.';
-        chart.append(note);
-        const peak = Math.max(1,...samples.map(r => Number(r.units)));
+        note.textContent = 'Saved on this device · UTC days with data only. Saved balances cannot be spent offline.';
+        chart.append(heading, note);
         for (const sample of samples.slice().reverse()) {
-          const label = document.createElement('div');
-          label.textContent = new Date(sample.time).toISOString().slice(0,10) + ' · ' + V2.formatSample(sample.units);
-          const bar = document.createElement('meter');
-          bar.style.width = '100%';
-          bar.max = peak;
-          bar.value = Number(sample.units);
-          bar.setAttribute('aria-label',label.textContent);
-          chart.append(label,bar);
+          const row = document.createElement('div');
+          row.className = 'v2-ledger-head';
+          const date = document.createElement('span');
+          date.textContent = new Date(sample.time).toISOString().slice(0,10);
+          const amount = document.createElement('b');
+          amount.textContent = V2.formatSample(sample.units);
+          row.append(date, amount);
+          chart.append(row);
         }
       }
     }

@@ -496,3 +496,33 @@ test('Payment QR only populates an explicit positive finite amount', () => {
   }
   assert.equal(v.readPaymentQr('locktrace:' + address + '?amount=3.01').amount, '3.01');
 });
+
+test('Activity filters use signed movement, UTC boundaries and search together', () => {
+  const {v} = client();
+  const day = Date.UTC(2026, 11, 17);
+  const a = {tx_type:'space_royalty_transfer', balance_delta_units:'-50000000', timestamp:day/1000};
+  const b = {tx_type:'room_topic', balance_delta_units:'7500000', timestamp:day/1000+86399};
+  const rows = [a,b,{...b,timestamp:b.timestamp+1}];
+  assert.deepEqual(v.filterActivity(rows,'','space','',day,day),[a,b]);
+  assert.deepEqual(v.filterActivity(rows,'','in','',day,day),[b]);
+  assert.deepEqual(v.filterActivity(rows,'','out',' Rights ',day,day),[a]);
+  assert.deepEqual(v.filterActivity(rows,'','all','',day+86400000,day),[]);
+});
+
+test('Analytics splits sender fees once and includes confirmed non-transfer changes', () => {
+  const {v} = client();
+  const address = 'BCT9cd50f71714243788fdfc8ad016ad73bed4a5860';
+  const base = {status:'confirmed',sender:address,timestamp:Date.UTC(2026,11,17)/1000};
+  const rows = [
+    {...base,tx_type:'room_create',balance_delta_units:'-1000000000'},
+    {...base,tx_type:'transfer',fee:0.03,fee_mode:'sender_pays',balance_delta_units:'-303000000'},
+    {...base,tx_type:'room_upvote',status:'pending',balance_delta_units:'-1000000'}
+  ];
+  const result = v.summarizeActivity(rows,address);
+  assert.equal(result.confirmed,2);
+  assert.equal(result.totals.get('Sender fees'),-3000000);
+  assert.equal(result.totals.get('Transfers out'),-300000000);
+  assert.equal(result.totals.get('Rooms out'),-1000000000);
+  assert.equal([...result.totals.values()].reduce((a,b)=>a+b), result.netByDay.get('2026-12-17'));
+  assert.equal(v.summarizeActivity([{...base,tx_type:'room_create'}],address).incomplete,true);
+});

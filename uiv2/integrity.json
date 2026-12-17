@@ -1,18 +1,18 @@
 {
   "version": "2.37.1",
   "files": {
-    "uiv2/index.html": "64e989978a9cf28f3c83f5fb532423c11921416c54b8660de6500ccf464abb51",
-    "uiv2/sw.js": "5b976d07e261d3b41e9cd7d7d2b3a5f6e5e01fff7f6d81685b72c7a893ca3876",
+    "uiv2/index.html": "5832b9912cd87118d1522e74490ab952f4b22043e859179fa9a1789410a358cd",
+    "uiv2/sw.js": "fb18067d086e8329e58d3f05162930d5e63d28c3360e65f5b0fe4e822e6d5605",
     "uiv2/manifest.json": "345f531605460f0c66696bb135352e6407461c426e72f2b60aef00c60fb392a5",
-    "uiv2/css/v2-app.css": "76ce8b30b61f36804f74b7d07340aa050bf88a45c5aea1295f4e476e70264156",
+    "uiv2/css/v2-app.css": "bdc34bd925517872ba08f4566c15288fb48e20ed2dfa2434bc550a39176a78b3",
     "uiv2/css/v2-tokens.css": "4cc9e2b6b4f982f51b4b757cb63e44533183d429fa04b76924201a426b981a5a",
-    "uiv2/js/api.js": "b27ba06ffac7cb413d6bb52e508ee8522343259de85788b83b87e15751f8335a",
+    "uiv2/js/api.js": "b5f0b593224cb19115a548fe79b44388b5a4a129b5127e5f802b092dc3b81de5",
     "uiv2/js/app.js": "8302a24956fd2011320a2bea18cf4ce1c8afa856c8065a78efa6bf80ebca93de",
-    "uiv2/js/pages-core.js": "3a5bdf0c50357dd57cba664cf73a127759cc86bc6dd92cce529ca2e0d7beea42",
-    "uiv2/js/pages-profile.js": "6f0faeca83a7904480cf6ffd7f630f5e29ea327d3350e4a059112bae8e8b00a4",
-    "uiv2/js/pages-pro.js": "9ab9752da251c7175ead0cb8e17bc1eca8c8e0ae76ec63e883667f612a3911b6",
+    "uiv2/js/pages-core.js": "f17b32c785b520c361e086b6d3e07f49be34bdac6c09064bdaf0d571dd2c7ff5",
+    "uiv2/js/pages-profile.js": "587c8440362f9007e27bf5fdb5a61ef6bf402e17cf92473f7dff2d9c1fb2578a",
+    "uiv2/js/pages-pro.js": "50832bb69ed28b8d8cb283ec7b92a03e247db9103cbe24bbb5c632bff78674bc",
     "frontend/vendor/ethers.umd.min.js": "c8550f9644492f2d1278467b301c615c768a0d61d5c22d5bcd107ec7c9cbd329",
     "frontend/vendor/html5-qrcode.min.js": "660b12437b1d747e3e68b8be0685c08cb728140110ad213f167b14b66f8b1d8e"
   },
-  "signature": "f73b0cd18ebec052a7847eafbfb8d4c264b08fbef8ffaf4e81034292dc2aeca05737269e608163fe43b85507d739af45aff46f5a2f3ed23bc99abd9ac24b2b17"
+  "signature": "8029119ca519f832807e38b1e9349426f9a94d4ff63fc5312dbc3e8c0654660433c66936b782deb207ae94b460197a71f5073693131624c5d67f75c9904d108e"
 }

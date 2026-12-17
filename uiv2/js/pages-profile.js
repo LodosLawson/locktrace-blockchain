@@ -73,40 +73,17 @@
 
       <section class="v2-card hero v2-stack" id="v2-prof-header">${V2.skeletonRows(2)}</section>
 
-      <div style="display:flex;max-width:100%;">
-        <div class="v2-pills v2-morph-tabs" role="tablist">
-          <button type="button" class="v2-icon-pill active" data-pr-tab="posts" aria-label="Posts" title="Posts">
-            <span class="material-symbols-outlined">article</span>
-            <span class="v2-ip-lbl">Posts</span>
-          </button>
-          <button type="button" class="v2-icon-pill" data-pr-tab="followers" aria-label="Followers" title="Followers">
-            <span class="material-symbols-outlined">group</span>
-            <span class="v2-ip-lbl">Followers</span>
-          </button>
-          <button type="button" class="v2-icon-pill" data-pr-tab="following" aria-label="Following" title="Following">
-            <span class="material-symbols-outlined">person_check</span>
-            <span class="v2-ip-lbl">Following</span>
-          </button>
-          ${isOwn ? `
-            <button type="button" class="v2-icon-pill" data-pr-tab="avatars" aria-label="Avatar Studio" title="Avatar Studio">
-              <span class="material-symbols-outlined">face_retouching_natural</span>
-              <span class="v2-ip-lbl">Avatars</span>
-            </button>
-          ` : ''}
-          <button type="button" class="v2-icon-pill" data-pr-tab="txs" aria-label="Transactions" title="Transactions">
-            <span class="material-symbols-outlined">receipt_long</span><span class="v2-ip-lbl">Activity</span>
-          </button>
-          <button type="button" class="v2-icon-pill" data-pr-tab="handles" aria-label="Handles" title="Handles">
-            <span class="material-symbols-outlined">badge</span>
-            <span class="v2-ip-lbl">Handles</span>
-          </button>
-        </div>
+      <div class="v2-profile-nav" role="group" aria-label="Profile sections">
+        ${[['posts','Posts','article'], ['followers','Followers','group'], ['following','Following','person_check'],
+          ['txs','Activity','receipt_long'], ['handles','Handles','badge'],
+          ...(isOwn ? [['avatars','Avatars','face_retouching_natural']] : [])].map(([key,label,icon]) =>
+          `<button type="button" data-pr-tab="${key}" aria-pressed="${key === 'posts'}">
+            <span class="material-symbols-outlined" aria-hidden="true">${icon}</span>${label}</button>`).join('')}
       </div>
-
-      <div class="v2-row wrap">
-        <input class="v2-input" style="flex:1;min-width:140px" type="search" id="profile-search" aria-label="Search current profile tab" placeholder="Search this tab">
-        <button type="button" class="v2-btn v2-btn-secondary sm" id="inspect-profile">Explorer</button>
-        <button type="button" class="v2-btn v2-btn-secondary sm" data-share-hash="profile/${V2.esc(targetAddr)}" data-share-title="LockTrace profile">Share</button>
+      <div class="v2-profile-tools">
+        <input class="v2-input" type="search" id="profile-search" aria-label="Search current profile tab" placeholder="Search posts">
+        <button type="button" class="v2-icon-btn" id="inspect-profile" aria-label="View in Explorer" title="View in Explorer"><span class="material-symbols-outlined">travel_explore</span></button>
+        <button type="button" class="v2-icon-btn" data-share-hash="profile/${V2.esc(targetAddr)}" data-share-title="LockTrace profile" title="Share profile" aria-label="Share profile"><span class="material-symbols-outlined">share</span></button>
       </div>
       <div class="v2-stack" id="v2-prof-body">${V2.skeletonRows(3)}</div>
     `;
@@ -240,14 +217,14 @@
     container.querySelector('#inspect-profile').addEventListener('click', () => V2.navigate('explorer', {query:targetAddr}));
     const matches = text => String(text).toLowerCase().includes(search.value.trim().toLowerCase());
     // Activity tab: four headline figures in the app's stat cards, then the shared activity rows.
-    let activityLimit = 10;
+    let activityLimit = 10, direction = 'all';
     const renderActivity = () => {
       if (!profData) {
         bodyEl.innerHTML = '<div class="v2-empty"><span class="material-symbols-outlined">query_stats</span><div class="v2-empty-title">Activity unavailable</div></div>';
         return;
       }
       const social = profData.social_stats || {};
-      const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+      const num = (v) => (v != null && Number.isFinite(Number(v)) ? Number(v) : null);
       const stat = (label, value, hint) => `
         <div class="v2-stat" title="${V2.esc(hint)}">
           <span class="v2-stat-lbl">${V2.esc(label)}</span>
@@ -257,26 +234,40 @@
       const royalties = num(social.total_royalties_earned);
       const likes = num(social.total_likes_received);
       const staked = num(profData.staked_amount);
-      const rows = (profData.recent_transactions || []).filter(tx => matches([tx.tx_type, tx.hash, tx.tx_hash, tx.sender, tx.receiver, V2.activity(tx, targetAddr).label].join(' ')));
+      const rows = V2.filterActivity(profData.recent_transactions || [], targetAddr, direction, search.value);
       const shown = rows.slice(0, activityLimit);
+      const expanded = bodyEl.querySelector('#profile-totals')?.open;
       bodyEl.innerHTML = `
-        <div class="v2-grid-4 v2-compact-stats">
+        <details class="v2-details" id="profile-totals" ${expanded ? 'open' : ''}>
+          <summary>Profile totals</summary>
+          <div class="v2-grid-4 v2-compact-stats">
           ${stat('Transactions', txCount == null ? '—' : V2.fmtNum(txCount, 0), 'All confirmed on-chain transactions')}
-          ${stat('Royalties earned', royalties == null ? '—' : V2.fmtNum(royalties, 4) + ' BCT', 'Creator royalties from likes, comments and follows')}
+          ${stat('Post royalties', royalties == null ? '—' : V2.fmtNum(royalties, 4) + ' BCT', 'Author earnings on this profile’s Space posts')}
           ${stat('Likes received', likes == null ? '—' : V2.fmtNum(likes, 0), 'Likes on this wallet\'s Space posts')}
           ${stat('Staked', staked == null ? '—' : V2.fmtNum(staked, 2) + ' BCT', 'Validator / observer collateral')}
         </div>
-        <section class="v2-card">
-          <div class="v2-card-head">
+        </details>
+        <section class="v2-card v2-profile-activity">
+          <div class="v2-ledger-head">
             <h2 class="v2-card-title">Recent activity</h2>
-            <span class="v2-chip">Showing ${V2.esc(String(shown.length))} of ${V2.esc(txCount == null ? String(rows.length) : V2.fmtNum(txCount, 0))}</span>
+            <small role="status">${shown.length} of ${rows.length}</small>
           </div>
-          <div class="v2-stack" id="v2-prof-activity-rows">
+          ${V2.activityChoices()}
+          <div id="v2-prof-activity-rows">
             ${shown.map(tx => V2.txRowHtml(tx, targetAddr)).join('') ||
               '<div class="v2-empty"><span class="material-symbols-outlined">history</span><div class="v2-empty-title">No matching activity</div></div>'}
           </div>
           ${rows.length > shown.length ? '<button type="button" class="v2-btn v2-btn-secondary block" id="v2-prof-activity-more" style="margin-top:12px;">Show more activity</button>' : ''}
         </section>`;
+      bodyEl.querySelectorAll('[data-w-filter]').forEach(btn => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.wFilter === direction));
+        btn.addEventListener('click', () => {
+          direction = btn.dataset.wFilter;
+          activityLimit = 10;
+          renderActivity();
+          bodyEl.querySelector('[data-w-filter][aria-pressed=true]').focus({preventScroll:true});
+        });
+      });
       const more = bodyEl.querySelector('#v2-prof-activity-more');
       if (more) more.addEventListener('click', () => { activityLimit += 15; renderActivity(); });
     };
@@ -287,11 +278,15 @@
         return;
       }
       const posts = profData.posts.filter(p => matches(p.content || p.text));
+      if (!posts.length && search.value.trim()) {
+        bodyEl.innerHTML = '<p class="v2-ledger-empty">No matching posts</p>';
+        return;
+      }
       if (!posts.length) {
         bodyEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts yet</div>${isOwn ? `<p class="v2-page-sub" style="margin:0;">Share your first thought on Space. Likes and comments earn you 20% creator royalties.</p><button type="button" class="v2-btn v2-btn-primary sm" data-nav="space"><span class="material-symbols-outlined">edit</span><span>Write your first post</span></button>` : ''}</div>`;
         return;
       }
-      const summary = profData.totalPosts > posts.length
+      const summary = !search.value.trim() && profData.totalPosts > posts.length
         ? '<div class="v2-page-sub">Showing the latest ' + posts.length + ' of ' + profData.totalPosts + ' posts</div>' : '';
       bodyEl.innerHTML = summary + posts.map((p) => {
         const pid = p.id || p.post_id || '';
@@ -456,15 +451,12 @@
           </button>
         `;
       };
+      const results = list.filter(f => matches(typeof f === 'string' ? f : [f.address, f.primary_bns, f.bns_name, f.name].join(' ')));
       bodyEl.innerHTML = `
         <section class="v2-card v2-stack">
-          <div class="v2-row between">
-            <span class="v2-card-title">${title} (${list.length})</span>
-            <span class="v2-chip">Tap user to view profile</span>
-          </div>
-          ${!list.length
-            ? `<div class="v2-empty"><span class="material-symbols-outlined">${mode === 'followers' ? 'group' : 'person_check'}</span><div class="v2-empty-desc">${emptyMsg}</div></div>`
-            : list.filter(f => matches(typeof f === "string" ? f : [f.address, f.primary_bns, f.bns_name, f.name].join(" "))).map(row).join('')}
+          <span class="v2-card-title">${title} (${results.length})</span>
+          ${results.length ? results.map(row).join('') :
+            `<div class="v2-ledger-empty">${search.value.trim() ? 'No matching accounts' : emptyMsg}</div>`}
         </section>
       `;
     };
@@ -543,9 +535,12 @@
     });
     container.querySelectorAll('[data-pr-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        container.querySelectorAll('[data-pr-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+        container.querySelectorAll('[data-pr-tab]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
         const t = btn.getAttribute('data-pr-tab');
         activeTab = t;
+        direction = 'all';
+        activityLimit = 10;
+        search.placeholder = t === 'txs' ? 'Search activity' : t === 'posts' ? 'Search posts' : 'Search accounts';
         search.value = '';
         search.hidden = ['avatars','handles'].includes(t);
         if (t === 'txs') return renderActivity();
