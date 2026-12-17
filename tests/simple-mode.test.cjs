@@ -46,3 +46,35 @@ test('Simple history uses net ledger amounts including room rebates', () => {
   assert.equal(sandbox.simpleActivity({sender: to, tx_type:'room_topic',
     balance_delta_units:'7500000'}, account.address).amount, 0.075);
 });
+
+load('simplePostById', 'simpleFeedPosts');
+load('simpleFeedPosts', 'simpleFeedEmpty');
+load('simpleNoticeTime', 'simpleNoticeGroup');
+load('simpleNoticeGroup', 'renderScreenNotifications');
+
+test('unavailable posts never fall back to another post', () => {
+  const post = {post_id:'post_4a168d921973cf1a', author:to};
+  assert.equal(sandbox.simplePostById([post], ''), null);
+  assert.equal(sandbox.simplePostById([post], 'missing'), null);
+  assert.equal(sandbox.simplePostById([null, post], post.post_id), post);
+});
+
+test('following filters use the address even when a handle changes owners', () => {
+  const p = {author:to, author_bns:'ltqa1474.bct'};
+  const following = {following:[{address:account.address, bns_name:p.author_bns}]};
+  const filter = (who, owner) => sandbox.simpleFeedPosts([p],who,owner,'','following');
+  assert.equal(filter(account,following).length,0);
+  assert.equal(filter(null,following).length,0);
+  assert.equal(filter(account,{following:[{address:to}]}).length,1);
+  assert.equal(sandbox.simpleFeedPosts([p],account,null,'@ltqa1474','all').length,1);
+});
+
+test('notification times in seconds and milliseconds represent the same instant', () => {
+  const seconds = 1797468870;
+  assert.equal(sandbox.simpleNoticeTime({time:seconds}),seconds);
+  assert.equal(sandbox.simpleNoticeTime({time:seconds * 1000}),seconds);
+  assert.equal(sandbox.simpleNoticeTime({}),0);
+  assert.equal(sandbox.simpleNoticeGroup({category:'space'}),'mentions');
+  assert.equal(sandbox.simpleNoticeGroup({category:'transfer'}),'tips');
+  assert.equal(sandbox.simpleNoticeGroup({category:'bns_offer'}),'system');
+});

@@ -522,18 +522,21 @@
     try {
       const rawV2 = localStorage.getItem('locktrace_notifications_v2');
       const rawV1 = localStorage.getItem('locktrace_notifications_v1');
-      const listV2 = rawV2 ? JSON.parse(rawV2) : [];
-      const listV1 = rawV1 ? JSON.parse(rawV1) : [];
+      const parseList = raw => {
+        try { return raw ? JSON.parse(raw) : []; } catch (_) { return []; }
+      };
+      const listV2 = parseList(rawV2);
+      const listV1 = parseList(rawV1);
       const combined = [];
       const seen = new Set();
       [...(Array.isArray(listV2) ? listV2 : []), ...(Array.isArray(listV1) ? listV1 : [])].forEach(n => {
         if (!n) return;
-        const key = String(n.id || (String(n.title || '') + ':' + String(n.time || '')));
+        const key = String(n.id || [n.title,n.time].join(':'));
         if (seen.has(key)) return;
         seen.add(key);
         if (isNotifAllowedByPrefs(n)) combined.push(n);
       });
-      combined.sort((a, b) => Number(b.time || 0) - Number(a.time || 0));
+      combined.sort((a, b) => simpleNoticeTime(b) - simpleNoticeTime(a));
       return combined;
     } catch (_e) {
       return [];
@@ -2058,7 +2061,7 @@
   }
 
   function setLanguagePreference(code) {
-    if (!code) return;
+    if (!SIMPLE_LANGUAGES.some(lang => lang.code === code)) return;
     try {
       localStorage.setItem('bloctag_lang', code);
       localStorage.setItem(GATE_LANG_STORAGE_KEY, code);
@@ -2071,7 +2074,7 @@
     document.documentElement.dir = (code === 'ar') ? 'rtl' : 'ltr';
 
     closeSimpleLanguageModal();
-    renderSimpleMode(false);
+    renderSimpleMode(true);
 
     const langObj = SIMPLE_LANGUAGES.find(l => l.code === code);
     const langLabel = langObj ? `${langObj.flag} ${langObj.name}` : code.toUpperCase();
@@ -2264,6 +2267,7 @@
         } catch (_e) { }
 
         if (simpleState.enabled) {
+          _lastRenderedFingerprint = '';
           const act = simpleState.activeScreen;
           if (act === 'SCR-PRF-05' || act === 'SCR-PRF-FOLLOW' || act === 'SCR-PRF-FOLLOWERS' || act === 'SCR-PRF-FOLLOWING' || act === 'SCR-MNU-07' || act === 'SCR-SPC-03') {
             renderSimpleMode(false);
@@ -2907,7 +2911,7 @@
       ${renderTopBar(t('top_wallet','My Wallet'))}
       <main class="sm-easy simple-screen-animate">
         <section class="sm-pocket">
-          <div class="sm-line"><span>Available balance</span>
+          <div class="sm-line"><span>${t('wlt_balance_title','Available balance')}</span>
             <button type="button" class="sm-icon" data-lt-click="sm_click_0c78cecb28" aria-label="${hidden ? 'Show amounts' : 'Hide amounts'}">
               <span class="material-symbols-outlined" aria-hidden="true">${hidden ? 'visibility_off' : 'visibility'}</span>
             </button>
@@ -2951,10 +2955,10 @@
           <div class="sm-field">
             <input id="simple-send-recipient" autocomplete="off" autocapitalize="off" spellcheck="false"
               data-lt-input="sm_input_4cd52853c6" placeholder="BCT… or @name.bct" value="${esc(simpleState.sendPrefillRecipient || '')}">
-            <button type="button" class="sm-icon" data-lt-click="sm_click_9be8e8358d" aria-label="Paste address"><span class="material-symbols-outlined" aria-hidden="true">content_paste</span></button>
-            <button type="button" class="sm-icon" data-lt-click="sm_click_ad06aae649" aria-label="Scan QR code"><span class="material-symbols-outlined" aria-hidden="true">qr_code_scanner</span></button>
+            <button type="button" class="sm-icon" data-lt-click="sm_click_9be8e8358d" aria-label="${t('send_paste','Paste address')}"><span class="material-symbols-outlined" aria-hidden="true">content_paste</span></button>
+            <button type="button" class="sm-icon" data-lt-click="sm_click_ad06aae649" aria-label="${t('send_qr_scan','Scan QR code')}"><span class="material-symbols-outlined" aria-hidden="true">qr_code_scanner</span></button>
           </div>
-          <div class="sm-line"><label for="simple-send-amount">Amount</label><small id="sm-available"></small></div>
+          <div class="sm-line"><label for="simple-send-amount">${t('send_amount','Amount')}</label><small id="sm-available"></small></div>
           <div class="sm-field">
             <input id="simple-send-amount" inputmode="decimal" autocomplete="off" placeholder="0" aria-describedby="sm-limit sm-warning"
               data-lt-input="sm_input_4cd52853c6" value="${esc(simpleState.sendPrefillAmount || '')}"><strong>BCT</strong>
@@ -3114,19 +3118,19 @@
     const authorAddr = String(post.author || '');
     const authorBns = (post.author_bns && post.author_bns !== 'anonymous') ? String(post.author_bns).replace(/^@/, '') : '';
     const displayName = authorBns ? ('@' + authorBns) : (typeof window.shortAddr === 'function' ? window.shortAddr(authorAddr) : authorAddr.slice(0, 10));
-    const subHandle = authorBns ? (typeof window.shortAddr === 'function' ? window.shortAddr(authorAddr) : '') : '@onchain';
+    const subHandle = authorBns && typeof window.shortAddr === 'function' ? window.shortAddr(authorAddr) : t('nav_space', 'Space');
     const timeAgo = typeof window.formatTimeAgo === 'function' ? window.formatTimeAgo(post.timestamp) : '';
     const myAddr = acc ? String(acc.address || '').toLowerCase() : '';
     const isLiked = Boolean(myAddr && Array.isArray(post.likes) && post.likes.some(a => String(a || '').toLowerCase() === myAddr));
     const likesCount = Number(post.likes_count || (Array.isArray(post.likes) ? post.likes.length : 0));
     const commentsCount = Number(post.comments_count || (Array.isArray(post.comments) ? post.comments.length : 0));
     const bodyHtml = safeFormatSimpleBody(post.content || '');
-    const profileTargetAttr = escAttr(authorBns || authorAddr);
+    const profileTargetAttr = escAttr(authorAddr || authorBns);
     const avatarChar = (authorBns || authorAddr || 'B').replace(/^@/, '')[0].toUpperCase();
     const authorAvatarHtml = renderAvatarCircleHtml(post.author_avatar, avatarChar);
 
     return `
-      <section class="simple-reel-slide w-full h-full min-h-full max-h-full snap-start snap-always flex flex-col items-center justify-center px-3 pt-2.5 pb-[76px] relative shrink-0 select-none" data-post-index="${index}">
+      <section class="simple-reel-slide w-full h-full min-h-full max-h-full snap-start snap-always flex flex-col items-center justify-center px-3 pt-2.5 pb-[76px] relative shrink-0 select-none" data-post-index="${index}" data-reel-id="${pid}">
         <!-- Centered Card (Fixed Viewport • Safe Clearance Above Floating Compose Button) -->
         <article class="w-full max-w-[430px] flex-1 max-h-[500px] rounded-3xl bg-surface-container-low border border-outline-variant/15 shadow-2xl p-5 flex flex-col justify-between relative overflow-hidden"
                  data-lt-click="sm_click_f9de8287d0" data-lt-a0="${pid}">
@@ -3151,11 +3155,7 @@
               </div>
             </div>
 
-            <!-- Slide Counter Badge & Options -->
             <div class="flex items-center gap-1 shrink-0">
-              <span class="px-2 py-0.5 rounded-full bg-surface-container text-primary text-[10.5px] font-mono font-bold">
-                ${index + 1}/${total}
-              </span>
               <button type="button" aria-label="${t('space_share_btn', 'Share')}"
                 data-lt-click="sm_click_c3de2f07a4" data-lt-a0="${pid}"
                 class="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface cursor-pointer">
@@ -3171,20 +3171,16 @@
 
           <!-- Bottom Action Bar & Status Strip -->
           <div class="shrink-0 pt-3 border-t border-outline-variant/10 flex items-center justify-between text-on-surface-variant">
-            <!-- Left Meta Stats -->
-            <div class="flex items-center gap-2">
-              <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary/10 text-primary text-[11px] font-mono font-semibold">
-                <span class="material-symbols-outlined notranslate text-[13px]" translate="no">monetization_on</span>
-                <span>Comment · 0.02 BCT</span>
-              </span>
-              <span class="text-[10px] text-outline font-mono">${esc(typeof window.formatTimeAgo === 'function' ? window.formatTimeAgo(post.timestamp) : '')}</span>
+            <div class="sm-costs">
+              <small>${t('space_like', 'Like')} · 0.01 BCT</small>
+              <small>${t('space_reply', 'Comment')} · 0.02 BCT</small>
             </div>
 
             <!-- Right Interactive Actions (TikTok / Instagram style) -->
             <div class="flex items-center gap-1.5">
               <!-- Like Button -->
               <button type="button"
-                data-simple-like-btn="${pid}"
+                data-simple-like-btn="${pid}" aria-pressed="${isLiked}" aria-label="${t('space_like','Like')} · 0.01 BCT · ${likesCount}" ${isLiked ? 'disabled' : ''}
                 data-lt-click="sm_click_7ec0b282da" data-lt-a0="${pid}"
                 class="flex items-center gap-1 min-h-[36px] py-1.5 px-2.5 rounded-full hover:bg-surface-container active:scale-90 transition-all group cursor-pointer ${isLiked ? 'text-rose-500 font-bold bg-rose-500/10' : 'text-on-surface-variant hover:text-rose-400'}">
                 <span class="material-symbols-outlined notranslate text-[20px] group-hover:scale-125 transition-transform"
@@ -3194,7 +3190,7 @@
 
               <!-- Comment Button -->
               <button type="button"
-                data-lt-click="sm_click_3f2327996b" data-lt-a0="${pid}"
+                aria-label="${t('space_reply','Comment')} · 0.02 BCT · ${commentsCount}" data-lt-click="sm_click_3f2327996b" data-lt-a0="${pid}"
                 class="flex items-center gap-1 min-h-[36px] py-1.5 px-2.5 rounded-full hover:bg-surface-container active:scale-90 text-on-surface-variant hover:text-primary transition-all group cursor-pointer">
                 <span class="material-symbols-outlined notranslate text-[20px] group-hover:scale-110 transition-transform" translate="no">chat_bubble</span>
                 <span class="text-xs font-mono tabular-nums">${commentsCount}</span>
@@ -3211,17 +3207,77 @@
           </div>
         </article>
 
-        <!-- Subtle Animated Swipe-Up Indicator (TikTok style) -->
-        <div class="flex items-center justify-center gap-1 text-[11px] text-outline/80 font-medium animate-pulse mt-2 cursor-pointer"
-             data-lt-click="sm_click_23b8c4cd8e">
-          <span class="material-symbols-outlined notranslate text-[16px]" translate="no">keyboard_arrow_up</span>
-          <span>${index < total - 1 ? t('swipe_up_hint', 'Swipe up for next') : t('feed_reached_end', 'You are all caught up')}</span>
+        <div class="sm-reel-tools">
+          <button type="button" aria-label="Previous post" data-lt-click="sm_click_prev_reel" ${index ? '' : 'disabled'}>
+            <span class="material-symbols-outlined" aria-hidden="true">keyboard_arrow_up</span>
+          </button>
+          <span>${index + 1} / ${total}</span>
+          <button type="button" aria-label="Next post" data-lt-click="sm_click_23b8c4cd8e" ${index + 1 < total ? '' : 'disabled'}>
+            <span class="material-symbols-outlined" aria-hidden="true">keyboard_arrow_down</span>
+          </button>
         </div>
       </section>
     `;
   }
 
   // ── SCR-SPC-03: Space - Sade Sosyal Akış (Default Simple Screen) ───────────
+  function simplePostById(posts, id) {
+    if (!id) return null;
+    return posts.find(p => p && String(p.post_id || p.id) === String(id)) || null;
+  }
+
+  function simpleFeedPosts(posts, acc, myProfileForHeader, q, filter) {
+    const myAddrLower = (acc && acc.address) ? acc.address.toLowerCase() : '';
+    const followingSet = new Set();
+    if (myProfileForHeader && Array.isArray(myProfileForHeader.following)) {
+      myProfileForHeader.following.forEach(f => {
+        if (!f) return;
+        if (typeof f === 'string') {
+          followingSet.add(f.toLowerCase().replace(/^@/, ''));
+        } else {
+          if (f.address) {
+            followingSet.add(String(f.address).toLowerCase());
+            return;
+          }
+          if (f.primary_handle) followingSet.add(String(f.primary_handle).toLowerCase().replace(/^@/, ''));
+          if (f.bns_name) followingSet.add(String(f.bns_name).toLowerCase().replace(/^@/, ''));
+        }
+      });
+    }
+
+    return posts.filter(p => {
+      if (!p) return false;
+      const authorLower = String(p.author || '').toLowerCase();
+      const authorBnsLower = String(p.author_bns || '').toLowerCase().replace(/^@/, '');
+      const isMine = Boolean(myAddrLower && authorLower === myAddrLower);
+
+      // In Simple Mode feed (both All & Following), exclude user's own posts unless explicitly searching
+      if (!q && isMine) return false;
+
+      if (filter === 'following') {
+        if (!myAddrLower || p.is_anonymous) return false;
+        if (followingSet.size === 0) return false;
+        const isFollowed = followingSet.has(authorLower) || (authorBnsLower && followingSet.has(authorBnsLower));
+        if (!isFollowed) return false;
+      }
+      if (q) {
+        const content = String(p.content || '').toLowerCase();
+        const author = authorLower;
+        const bns = authorBnsLower;
+        return content.includes(q) || author.includes(q) || (q.startsWith('@') ? bns.startsWith(q.slice(1)) && Boolean(bns) : bns.includes(q));
+      }
+      return true;
+    }).sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+  }
+
+  function simpleFeedEmpty(q, acc) {
+    if (q) return t('feed_no_match', 'No matches in the loaded posts. Try another name or topic.');
+    if (simpleState.feedFilter === 'following') {
+      return acc ? t('following_empty_desc', 'Follow people to see their posts here.') : t('menu_not_connected', 'Connect a wallet to see who you follow.');
+    }
+    return t('profile_empty_posts', 'No posts yet.');
+  }
+
   function renderScreenSpaceFeed() {
     const acc = getActiveWallet();
     const myHandle = getMyPrimaryHandle();
@@ -3235,43 +3291,7 @@
       fetchSimpleProfile(acc.address);
     }
 
-    const myAddrLower = (acc && acc.address) ? acc.address.toLowerCase() : '';
-    const followingSet = new Set();
-    if (myProfileForHeader && Array.isArray(myProfileForHeader.following)) {
-      myProfileForHeader.following.forEach(f => {
-        if (!f) return;
-        if (typeof f === 'string') {
-          followingSet.add(f.toLowerCase().replace(/^@/, ''));
-        } else {
-          if (f.address) followingSet.add(String(f.address).toLowerCase());
-          if (f.primary_handle) followingSet.add(String(f.primary_handle).toLowerCase().replace(/^@/, ''));
-          if (f.bns_name) followingSet.add(String(f.bns_name).toLowerCase().replace(/^@/, ''));
-        }
-      });
-    }
-
-    const filteredPosts = posts.filter(p => {
-      if (!p) return false;
-      const authorLower = String(p.author || '').toLowerCase();
-      const authorBnsLower = String(p.author_bns || '').toLowerCase().replace(/^@/, '');
-      const isMine = Boolean(myAddrLower && authorLower === myAddrLower);
-
-      // In Simple Mode feed (both All & Following), exclude user's own posts unless explicitly searching
-      if (!q && isMine) return false;
-
-      if (simpleState.feedFilter === 'following' && myAddrLower) {
-        if (followingSet.size === 0) return false;
-        const isFollowed = followingSet.has(authorLower) || (authorBnsLower && followingSet.has(authorBnsLower));
-        if (!isFollowed) return false;
-      }
-      if (q) {
-        const content = String(p.content || '').toLowerCase();
-        const author = authorLower;
-        const bns = authorBnsLower;
-        return content.includes(q) || author.includes(q) || bns.includes(q);
-      }
-      return true;
-    }).sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+    const filteredPosts = simpleFeedPosts(posts, acc, myProfileForHeader, q, simpleState.feedFilter);
     const myMiniAvatarHtml = renderAvatarCircleHtml(
       myProfileForHeader?.avatar,
       '<span class="material-symbols-outlined notranslate text-primary text-[20px]" translate="no">account_circle</span>'
@@ -3310,7 +3330,7 @@
                 data-lt-click="sm_click_5b2b1750fd" data-lt-a0="${simpleState.feedFilter === 'following' ? 'all' : 'following'}"
                 class="px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer flex items-center gap-1 ${simpleState.feedFilter === 'following' ? 'bg-primary text-on-primary' : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface'}">
                 <span class="material-symbols-outlined notranslate text-[13px]" translate="no">${simpleState.feedFilter === 'following' ? 'verified' : 'public'}</span>
-                <span>${simpleState.feedFilter === 'following' ? t('space_filter_following', 'Following') : t('space_filter_all', 'All')}</span>
+                <span>${simpleState.feedFilter === 'following' ? t('profile_stat_following', 'Following') : t('space_filter_all', 'All')}</span>
               </button>
 
               <!-- Protocol Rooms (Icon Only) -->
@@ -3322,8 +3342,8 @@
               </button>
 
               <!-- Toggle between TikTok/Reels Snap and Classic List View -->
-              <button type="button" aria-label="${t('feed_layout_list', 'Switch to List View')}"
-                title="${t('feed_layout_list', 'Switch to List View')}"
+              <button type="button" aria-label="${t('feed_layout_list', 'Show list')}"
+                title="${t('feed_layout_list', 'Show list')}"
                 data-lt-click="sm_click_92519508dc"
                 class="w-9 h-9 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors active:scale-95 cursor-pointer">
                 <span class="material-symbols-outlined notranslate text-[20px]" translate="no">view_agenda</span>
@@ -3341,7 +3361,7 @@
             <div class="px-4 py-2 bg-surface shrink-0 border-b border-outline-variant/10 z-10">
               <div class="flex items-center bg-surface-container-low rounded-full px-3.5 py-1.5 border border-outline-variant/25">
                 <span class="material-symbols-outlined notranslate text-[17px] text-outline mr-2" translate="no">search</span>
-                <input id="simple-space-search-input" type="search" value="${esc(simpleState.searchQuery)}"
+                <input id="simple-space-search-input" aria-label="Search posts and people" type="search" value="${esc(simpleState.searchQuery)}"
                   data-lt-input="sm_input_e9cb18675a"
                   placeholder="${t('space_search_ph', 'Search posts, #tags or @users...')}"
                   class="w-full bg-transparent text-xs text-on-surface placeholder:text-outline focus:outline-none" />
@@ -3350,11 +3370,11 @@
           ` : ''}
 
           <!-- Vertical Snap Reel (TikTok / Reels Immersion Container) -->
-          <div id="simple-reel-container" class="simple-reel-viewport flex-1 w-full overflow-y-scroll snap-y snap-mandatory no-scrollbar">
+          <div id="simple-reel-container" tabindex="0" role="region" aria-label="Space reels" class="simple-reel-viewport flex-1 w-full overflow-y-scroll snap-y snap-mandatory no-scrollbar">
             ${filteredPosts.length === 0 ? `
               <div class="h-full flex flex-col items-center justify-center p-8 text-center text-on-surface-variant">
                 <span class="material-symbols-outlined notranslate text-[36px] text-primary mb-2" translate="no">forum</span>
-                <span class="text-xs font-semibold">${t('space_empty_posts', 'Posts are loading or none found in this filter...')}</span>
+                <span class="text-xs font-semibold">${simpleFeedEmpty(q, acc)}</span>
               </div>
             ` : filteredPosts.map((post, idx) => renderSimpleReelCard(post, acc, idx, filteredPosts.length)).join('')}
           </div>
@@ -3403,8 +3423,8 @@
               class="w-9 h-9 rounded-full bg-surface-container-low flex items-center justify-center text-primary hover:bg-primary/15 transition-colors active:scale-95 cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[20px]" translate="no">forum</span>
             </button>
-            <button type="button" aria-label="${t('feed_layout_snap', 'Switch to TikTok / Reels View')}"
-              title="${t('feed_layout_snap', 'Switch to TikTok / Reels View')}"
+            <button type="button" aria-label="${t('feed_layout_snap', 'Show reels')}"
+              title="${t('feed_layout_snap', 'Show reels')}"
               data-lt-click="sm_click_92519508dc"
               class="w-9 h-9 rounded-full bg-surface-container-low flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors active:scale-95 cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[20px]" translate="no">movie</span>
@@ -3419,7 +3439,7 @@
         ${simpleState.searchBarOpen ? `
           <div class="mb-2.5 flex items-center bg-surface-container-low rounded-full px-3.5 py-2 border border-outline-variant/25">
             <span class="material-symbols-outlined notranslate text-[17px] text-outline mr-2" translate="no">search</span>
-            <input id="simple-space-search-input" type="search" value="${esc(simpleState.searchQuery)}"
+            <input id="simple-space-search-input" aria-label="Search posts and people" type="search" value="${esc(simpleState.searchQuery)}"
               data-lt-input="sm_input_e9cb18675a"
               placeholder="${t('space_search_ph', 'Search posts, #tags or @users...')}"
               class="w-full bg-transparent text-xs text-on-surface placeholder:text-outline focus:outline-none" />
@@ -3433,7 +3453,8 @@
               <span class="material-symbols-outlined notranslate text-[20px]" translate="no">person</span>
             </div>
             <div class="flex-1 min-w-0">
-              <textarea id="simple-composer-input" rows="2" maxlength="280"
+              <small class="sm-costs">${t('public_post_cost', 'Public and permanent')} · 0.10 BCT</small>
+            <textarea aria-label="New post" id="simple-composer-input" rows="2" maxlength="280"
                 placeholder="${t('space_composer_ph', 'Share a public post (0.10 BCT)')}"
                 class="w-full bg-transparent text-sm text-on-surface placeholder:text-outline resize-none focus:outline-none leading-relaxed"></textarea>
               <div class="flex items-center justify-between pt-1.5 border-t border-outline-variant/10">
@@ -3460,7 +3481,7 @@
           </div>
         </div>
 
-        <!-- Segmented Feed Switcher (All / Verified & Following) -->
+        <!-- Segmented Feed Switcher (All / Following) -->
         <div class="flex p-1 bg-surface-container-low rounded-full mt-3 border border-outline-variant/10">
           <button type="button" data-lt-click="sm_click_30f8ec97ea"
             class="flex-1 text-center rounded-full text-xs font-medium transition-all py-1.5 cursor-pointer ${simpleState.feedFilter === 'all' ? 'bg-surface-container text-on-surface font-semibold shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
@@ -3468,7 +3489,7 @@
           </button>
           <button type="button" data-lt-click="sm_click_26f793f824"
             class="flex-1 text-center rounded-full text-xs font-medium transition-all py-1.5 cursor-pointer ${simpleState.feedFilter === 'following' ? 'bg-surface-container text-on-surface font-semibold shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
-            ${t('space_filter_following', 'Verified & Following')}
+            ${t('profile_stat_following', 'Following')}
           </button>
         </div>
 
@@ -3477,7 +3498,7 @@
           ${filteredPosts.length === 0 ? `
             <div class="p-8 rounded-2xl bg-surface-container-low text-center flex flex-col items-center gap-2 text-on-surface-variant">
               <span class="material-symbols-outlined notranslate text-[28px] text-primary" translate="no">forum</span>
-              <span class="text-xs">${t('space_empty_posts', 'Posts are loading or none found in this filter...')}</span>
+              <span class="text-xs">${simpleFeedEmpty(q, acc)}</span>
             </div>
           ` : filteredPosts.slice(0, 35).map(post => renderSimplePostCard(post, acc)).join('')}
         </div>
@@ -3514,14 +3535,14 @@
     const authorAddr = String(post.author || '');
     const authorBns = (post.author_bns && post.author_bns !== 'anonymous') ? String(post.author_bns).replace(/^@/, '') : '';
     const displayName = authorBns ? ('@' + authorBns) : (typeof window.shortAddr === 'function' ? window.shortAddr(authorAddr) : authorAddr.slice(0, 10));
-    const subHandle = authorBns ? (typeof window.shortAddr === 'function' ? window.shortAddr(authorAddr) : '') : '@onchain';
+    const subHandle = authorBns && typeof window.shortAddr === 'function' ? window.shortAddr(authorAddr) : t('nav_space', 'Space');
     const timeAgo = typeof window.formatTimeAgo === 'function' ? window.formatTimeAgo(post.timestamp) : '';
     const myAddr = acc ? String(acc.address || '').toLowerCase() : '';
     const isLiked = Boolean(myAddr && Array.isArray(post.likes) && post.likes.some(a => String(a || '').toLowerCase() === myAddr));
     const likesCount = Number(post.likes_count || (Array.isArray(post.likes) ? post.likes.length : 0));
     const commentsCount = Number(post.comments_count || (Array.isArray(post.comments) ? post.comments.length : 0));
     const bodyHtml = safeFormatSimpleBody(post.content || '');
-    const profileTargetAttr = escAttr(authorBns || authorAddr);
+    const profileTargetAttr = escAttr(authorAddr || authorBns);
     const postAvatarHtml = renderAvatarCircleHtml(
       post.author_avatar,
       '<span class="material-symbols-outlined notranslate text-[21px]" translate="no">person</span>'
@@ -3562,10 +3583,14 @@
           ${bodyHtml}
         </div>
 
+        <div class="sm-costs sm-costs-inline">
+          <small>${t('space_like','Like')} · 0.01 BCT</small>
+          <small>${t('space_reply','Comment')} · 0.02 BCT</small>
+        </div>
         <div class="mt-3.5 flex items-center justify-between pt-2 border-t border-outline-variant/10 text-on-surface-variant">
           <div class="flex items-center gap-2">
             <button type="button"
-              data-simple-like-btn="${pid}"
+              data-simple-like-btn="${pid}" aria-pressed="${isLiked}" aria-label="${t('space_like','Like')} · 0.01 BCT · ${likesCount}" ${isLiked ? 'disabled' : ''}
               data-lt-click="sm_click_7ec0b282da" data-lt-a0="${pid}"
               class="flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-full hover:bg-surface-container active:scale-90 transition-all group cursor-pointer ${isLiked ? 'text-rose-500 font-semibold bg-rose-500/10' : 'hover:text-rose-400'}">
               <span class="material-symbols-outlined notranslate text-[19px] group-hover:scale-110 transition-transform"
@@ -3573,7 +3598,7 @@
               <span class="text-xs font-mono tabular-nums" data-like-count="${pid}">${likesCount}</span>
             </button>
             <button type="button"
-              data-lt-click="sm_click_3f2327996b" data-lt-a0="${pid}"
+              aria-label="${t('space_reply','Comment')} · 0.02 BCT · ${commentsCount}" data-lt-click="sm_click_3f2327996b" data-lt-a0="${pid}"
               class="flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-full hover:bg-surface-container hover:text-primary active:scale-90 transition-all cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[19px]" translate="no">chat_bubble</span>
               <span class="text-xs font-mono tabular-nums">${commentsCount}</span>
@@ -3594,7 +3619,7 @@
   function renderScreenPostDetail() {
     const acc = getActiveWallet();
     const posts = (typeof spacePostsCache !== 'undefined' && Array.isArray(spacePostsCache)) ? spacePostsCache : [];
-    const post = posts.find(p => String(p.post_id || p.id) === String(simpleState.activePostId)) || posts[0];
+    const post = simplePostById(posts, simpleState.activePostId);
 
     if (!post) {
       return `
@@ -3620,7 +3645,7 @@
     const earned = Number(post.author_earnings || 0);
     const fullDate = typeof window.formatFullDate === 'function' ? window.formatFullDate(post.timestamp) : '';
     const bodyHtml = safeFormatSimpleBody(post.content || '');
-    const profileTargetAttr = escAttr(authorBns || authorAddr);
+    const profileTargetAttr = escAttr(authorAddr || authorBns);
 
     return `
       ${renderTopBar(t('top_post_detail', 'Post Details'), true)}
@@ -3689,16 +3714,17 @@
         const rOwner = String(post.royalty_owner || authorAddr || '').trim();
         const isRoyaltyMine = accR && accR.address && rOwner.toLowerCase() === String(accR.address).toLowerCase();
         const isRedirected = Boolean(post.royalty_redirected_to_treasury);
-        const isTransferred = rOwner && authorAddr && rOwner.toLowerCase() !== String(authorAddr).toLowerCase();
+        const original = !post.is_anonymous && post.original_author !== 'anonymous' && post.original_author;
+        const isTransferred = rOwner && original && rOwner.toLowerCase() !== String(original).toLowerCase();
         const remY = Number(post.royalty_transfers_remaining_year ?? 3);
         let html = '';
         if (isRedirected) {
           html += `<div class="px-3 py-2 rounded-xl bg-amber-500/12 border border-amber-500/30 text-[11px] text-amber-300 flex items-center gap-1.5"><span class="material-symbols-outlined notranslate text-[15px]" translate="no">account_balance</span><span>Because the wallet is permanently closed, royalties for this post are automatically redirected to the <strong>Protocol Treasury</strong>.</span></div>`;
         } else if (isTransferred) {
           const rLbl = post.royalty_owner_bns ? ('@' + String(post.royalty_owner_bns).replace(/^@/, '')) : (typeof window.shortAddr === 'function' ? window.shortAddr(rOwner) : rOwner);
-          html += `<div class="px-3 py-1.5 rounded-xl bg-sky-500/10 border border-sky-500/25 text-[11px] text-sky-300 font-mono flex items-center gap-1.5"><span class="material-symbols-outlined notranslate text-[15px]" translate="no">currency_exchange</span><span>Royalty Holder: ${esc(rLbl)}</span></div>`;
+          html += `<div class="px-3 py-1.5 rounded-xl bg-sky-500/10 border border-sky-500/25 text-[11px] text-sky-300 font-mono flex items-center gap-1.5"><span class="material-symbols-outlined notranslate text-[15px]" translate="no">currency_exchange</span><span>Original author · ${esc(window.shortAddr?.(original) || original)}<br>Post earnings · ${esc(rLbl)}</span></div>`;
         }
-        if (isRoyaltyMine) {
+        if (isRoyaltyMine && remY > 0) {
           html += `<button type="button" data-lt-click="sm_click_25adefbbdc" data-lt-a0="${pid}" class="w-full py-2 px-3 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"><span class="material-symbols-outlined notranslate text-[16px]" translate="no">currency_exchange</span><span>Transfer Royalty Rights (${remY}/3 left · 0.50 BCT)</span></button>`;
         }
         return html;
@@ -3706,10 +3732,10 @@
 
           <!-- 4-Action Cluster -->
           <div class="grid grid-cols-4 gap-1.5 pt-1">
-            <button type="button" data-simple-like-btn="${pid}" data-lt-click="sm_click_13cbb99aa2" data-lt-a0="${pid}"
+            <button type="button" data-simple-like-btn="${pid}" aria-pressed="${isLiked}" aria-label="${t('space_like','Like')} · 0.01 BCT · ${likesCount}" ${isLiked ? 'disabled' : ''} data-lt-click="sm_click_13cbb99aa2" data-lt-a0="${pid}"
               class="flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest transition-all active:scale-95 cursor-pointer ${isLiked ? 'text-rose-500 font-semibold ring-1 ring-rose-500/30' : 'text-on-surface-variant hover:text-rose-400'}">
               <span class="material-symbols-outlined notranslate text-[19px]" ${isLiked ? 'style="font-variation-settings: \'FILL\' 1;"' : ''} translate="no">favorite</span>
-              <span class="text-[10.5px]">${t('space_like', 'Like')}</span>
+              <span class="text-[10.5px]">${t('space_like', 'Like')} · 0.01 BCT</span>
             </button>
             <button type="button" data-lt-click="sm_click_e01f742395"
               class="flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface-variant hover:text-primary transition-all active:scale-95 cursor-pointer">
@@ -3735,7 +3761,7 @@
             <h2 class="text-sm font-semibold text-on-surface">${t('post_comments_title', 'Comments')}</h2>
             <span class="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-xs font-semibold">${comments.length}</span>
           </div>
-          <span class="text-[11px] text-primary">${t('post_author_royalty_hint', '+0.004 BCT Author Royalty')}</span>
+          <span class="text-[11px] text-primary">${t('space_reply','Comment')} · 0.02 BCT</span>
         </div>
 
         <!-- Comments List -->
@@ -3782,7 +3808,7 @@
             <div class="w-8 h-8 rounded-full bg-surface-container-high ml-1 flex items-center justify-center text-primary shrink-0">
               <span class="material-symbols-outlined notranslate text-[17px]" translate="no">person</span>
             </div>
-            <input id="simple-comment-input" type="text" maxlength="140" autocomplete="off"
+            <input aria-label="Write a comment" id="simple-comment-input" type="text" maxlength="140" autocomplete="off"
               placeholder="${t('post_comment_ph', 'Write your comment... (0.02 BCT)')}"
               class="flex-1 bg-transparent text-xs text-on-surface placeholder:text-outline focus:outline-none px-1.5 min-w-0" />
             <button type="submit" id="simple-comment-submit-btn"
@@ -3799,7 +3825,7 @@
   // ── SCR-PRF-05: Space - Kullanıcı Profili ──────────────────────────────────
   function renderScreenProfile() {
     const acc = getActiveWallet();
-    const myHandle = getMyPrimaryHandle();
+    const myHandle = acc ? (getSimpleProfileData(acc.address)?.primary_handle ?? getMyPrimaryHandle()) : '';
     const targetRaw = String(simpleState.profileTarget || '').trim();
     const isMyProfile = !targetRaw ||
       (acc && targetRaw.toLowerCase() === acc.address.toLowerCase()) ||
@@ -3821,15 +3847,19 @@
     }
 
     const targetAddr = isMyProfile ? (acc ? acc.address : '') : (pData?.address || targetRaw);
-    const userPosts = posts.filter(p => {
+    const byId = new Map();
+    for (const p of [...(Array.isArray(pData?.recent_posts) ? pData.recent_posts : []), ...posts]) {
+      if (p && (p.post_id || p.id)) byId.set(p.post_id || p.id, p);
+    }
+    const userPosts = Array.from(byId.values()).filter(p => {
       if (!p) return false;
       const pAddr = String(p.author || '').toLowerCase();
       const pBns = String(p.author_bns || '').toLowerCase().replace(/^@/, '');
       const tLow = targetAddr.toLowerCase().replace(/^@/, '');
       if (isMyProfile && acc) {
-        return pAddr === acc.address.toLowerCase() || (myHandle && pBns === myHandle.toLowerCase());
+        return pAddr === acc.address.toLowerCase();
       }
-      return pAddr === tLow || pBns === tLow;
+      return pAddr === tLow || (!pData && pBns === tLow);
     });
 
     const resolvedBns = isMyProfile
@@ -3841,13 +3871,14 @@
 
     const resolvedTitleHandle = resolvedBns ? ('@' + resolvedBns.replace(/^@/, '')) : (typeof window.shortAddr === 'function' ? window.shortAddr(resolvedAddress) : resolvedAddress);
     const displayTitle = resolvedTitleHandle;
-    const shortWallet = typeof window.shortAddr === 'function' ? window.shortAddr(resolvedAddress) : resolvedAddress;
-    const totalLikesReceived = userPosts.reduce((accSum, p) => accSum + Number(p.likes_count || (p.likes ? p.likes.length : 0)), 0);
-    const totalRoyalties = userPosts.reduce((accSum, p) => accSum + Number(p.author_earnings || 0), 0);
+    const shortWallet = typeof window.shortAddr === 'function' ? window.shortAddr(resolvedAddress) :
+      (resolvedAddress.length > 18 ? resolvedAddress.slice(0, 8) + '…' + resolvedAddress.slice(-6) : resolvedAddress);
+    const totalLikesReceived = pData?.social_stats?.total_likes_received ?? userPosts.reduce((accSum, p) => accSum + Number(p.likes_count || (p.likes ? p.likes.length : 0)), 0);
+    const totalRoyalties = pData?.social_stats?.total_royalties_earned ?? userPosts.reduce((accSum, p) => accSum + Number(p.author_earnings || 0), 0);
 
     // Follower & Following metrics strictly from live on-chain profile data
-    let followersCount = 0;
-    let followingCount = 0;
+    let followersCount = '—';
+    let followingCount = '—';
     if (pData) {
       followersCount = Number(pData.followers_count ?? (Array.isArray(pData.followers) ? pData.followers.length : 0));
       followingCount = Number(pData.following_count ?? (Array.isArray(pData.following) ? pData.following.length : 0));
@@ -3923,7 +3954,7 @@
       })()}
 
             <!-- Profile Action Buttons -->
-            <div class="flex items-center gap-1.5 pb-1 flex-wrap justify-end">
+            <div class="sm-profile-actions flex items-center gap-1.5 pb-1 flex-wrap justify-end">
               <button type="button" data-lt-click="sm_click_bcaa898498" data-lt-a0="${escAttr(resolvedBns || resolvedAddress)}"
                 title="${t('space_share_btn', 'Share')}"
                 class="w-8.5 h-8.5 rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface hover:text-primary text-xs font-medium transition-all active:scale-95 flex items-center justify-center cursor-pointer">
@@ -3943,7 +3974,7 @@
               ` : `
                 <!-- Follow Button (For Other Profiles) -->
                 ${amIFollowing ? `
-                  <button type="button" id="simple-profile-follow-btn"
+                  <button type="button" disabled id="simple-profile-follow-btn"
                     data-lt-click="sm_click_27ec823057" data-lt-a0="${escAttr(resolvedAddress)}" data-lt-a1="${escAttr(resolvedBns)}"
                     class="h-8.5 px-3 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface text-xs font-medium flex items-center gap-1 transition-all active:scale-95 shadow-sm cursor-pointer">
                     <span class="material-symbols-outlined notranslate text-[15px] text-primary" translate="no">check</span>
@@ -3954,7 +3985,7 @@
                     data-lt-click="sm_click_27ec823057" data-lt-a0="${escAttr(resolvedAddress)}" data-lt-a1="${escAttr(resolvedBns)}"
                     class="h-8.5 px-3 rounded-full bg-primary text-on-primary text-xs font-bold transition-all active:scale-95 flex items-center gap-1 shadow-sm cursor-pointer hover:brightness-95">
                     <span class="material-symbols-outlined notranslate text-[15px]" translate="no">person_add</span>
-                    <span>${t('profile_follow_btn', 'Follow')}</span>
+                    <span>${t('profile_follow_btn', 'Follow')} · 1 BCT</span>
                   </button>
                 `}
 
@@ -4014,14 +4045,14 @@
                 <div class="flex items-center justify-between mb-2">
                   <div class="flex items-center gap-1.5">
                     <span class="material-symbols-outlined notranslate text-primary text-[17px]" translate="no">badge</span>
-                    <span class="text-xs font-bold text-on-surface">${t('profile_bns_title', 'Your Registered BNS Names (.bct)')}</span>
+                    <span class="text-xs font-bold text-on-surface">${t('profile_bns_title', 'Your usernames')}</span>
                   </div>
                   <span class="text-[10px] text-on-surface-variant font-mono">${myOwnedHandles.length} ${t('profile_bns_count', 'names')}</span>
                 </div>
 
                 ${myOwnedHandles.length > 0 ? `
                   <p class="text-[11px] text-on-surface-variant mb-2 leading-relaxed">
-                    ${t('profile_bns_hint', 'Select your active identity to display across your profile and Space posts:')}
+                    ${t('profile_bns_hint', 'Choose the name shown on your profile and posts.')}
                   </p>
                   <div class="flex flex-wrap gap-1.5">
                     ${myOwnedHandles.map(h => {
@@ -4040,7 +4071,7 @@
                 ` : `
                   <div class="flex items-center justify-between gap-3 pt-0.5">
                     <p class="text-[11px] text-on-surface-variant leading-relaxed">
-                      ${t('profile_bns_none', "You haven't claimed a .bct domain yet. Use a memorable name instead of your wallet address.")}
+                      ${t('profile_bns_none', "A username helps people find your wallet.")}
                     </p>
                     <button type="button" data-lt-click="sm_click_bf534c5cbd"
                       class="px-3 py-1 rounded-full bg-primary/15 hover:bg-primary/25 border border-primary/30 text-primary text-[11px] font-semibold shrink-0 cursor-pointer active:scale-95 transition-all">
@@ -4054,9 +4085,9 @@
 
 
             <!-- Metrics 4-Col Grid (Posts, Likes, Followers, Following) -->
-            <div class="grid grid-cols-4 gap-2 mt-3.5">
+            <div class="grid sm-profile-stats mt-3.5">
               <div class="flex flex-col items-center justify-center py-2 px-1 rounded-xl bg-surface-container-low border border-outline-variant/10 text-center">
-                <span class="font-bold text-on-surface font-mono text-sm">${userPosts.length}</span>
+                <span class="font-bold text-on-surface font-mono text-sm">${Number(pData?.social_stats?.total_posts ?? userPosts.length)}</span>
                 <span class="text-[10.5px] text-on-surface-variant mt-0.5">${t('profile_stat_posts', 'Posts')}</span>
               </div>
               <div class="flex flex-col items-center justify-center py-2 px-1 rounded-xl bg-surface-container-low border border-outline-variant/10 text-center">
@@ -4127,7 +4158,7 @@
   // ── SCR-PRF-FOLLOW: Space - Takipçiler & Takip Edilenler (Stitch Modern Crypto Wallet App) ──
   function renderScreenFollowList() {
     const acc = getActiveWallet();
-    const myHandle = getMyPrimaryHandle();
+    const myHandle = acc ? (getSimpleProfileData(acc.address)?.primary_handle ?? getMyPrimaryHandle()) : '';
     const targetRaw = String(simpleState.followTargetAddr || simpleState.profileTarget || '').trim();
     const isMyList = !targetRaw ||
       (acc && targetRaw.toLowerCase() === acc.address.toLowerCase()) ||
@@ -4136,7 +4167,7 @@
     const targetAddr = isMyList ? (acc ? acc.address : '') : targetRaw;
     const currentTab = (simpleState.followTab === 'following') ? 'following' : 'followers';
     const currentFilter = simpleState.followFilter || 'all';
-    const searchQuery = String(simpleState.followSearch || '').trim().toLowerCase();
+    const searchQuery = String(simpleState.followSearch || '').trim().toLowerCase().replace(/^@/, '');
 
     // 1. Get Live Profile Data strictly from on-chain state (NO mock/curated data)
     let pData = getSimpleProfileData(targetAddr);
@@ -4187,7 +4218,7 @@
         address: addr,
         bns_name: bns,
         display_name: dName,
-        bio: (typeof item === 'object' && item.bio) ? item.bio : ((typeof item === 'object' && item.is_validator) ? 'Verified Validator Node' : 'BlocTag On-Chain Account'),
+        bio: (typeof item === 'object' && item.bio) ? item.bio : '',
         is_verified: Boolean(typeof item === 'object' && (item.is_verified || item.is_validator)),
         is_validator: Boolean(typeof item === 'object' && item.is_validator),
         is_self: isSelf,
@@ -4197,8 +4228,8 @@
       };
     }
 
-    const followersList = liveFollowers.map(u => normalizeUser(u, 'followers'));
-    const followingList = liveFollowing.map(u => normalizeUser(u, 'following'));
+    const followersList = liveFollowers.filter(Boolean).map(u => normalizeUser(u, 'followers'));
+    const followingList = liveFollowing.filter(Boolean).map(u => normalizeUser(u, 'following'));
 
     const activeList = currentTab === 'followers' ? followersList : followingList;
     const mutualCount = activeList.filter(u => u.is_mutual).length;
@@ -4224,7 +4255,7 @@
           <div class="flex items-center gap-1.5">
             <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-[11px]">
               <span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-              <span>${t('live_network_community', 'Live Network • Community')}</span>
+              <span>${t('live_network_community', 'Community')}</span>
             </span>
             <span class="px-2 py-0.5 rounded-full bg-primary/10 text-primary font-label-md text-[11px] font-mono">
               ${activeList.length} ${pageTitle}
@@ -4254,7 +4285,7 @@
           </div>
           <input type="text"
             value="${esc(simpleState.followSearch || '')}"
-            data-lt-input="sm_input_490ad87eaa"
+            id="sm-people-search" aria-label="Search people" data-lt-input="sm_input_490ad87eaa"
             placeholder="${t('search_users_placeholder', 'Search username or address...')}"
             class="w-full h-11 pl-10 pr-9 rounded-xl bg-surface-container text-on-surface placeholder:text-outline text-xs focus:outline-none focus:bg-surface-container-high transition-colors shadow-inner" />
           ${(simpleState.followSearch || '').length > 0 ? `
@@ -4295,7 +4326,7 @@
                 ${t('loading_connections', 'Loading connections...')}
               </span>
               <p class="text-[11px] text-on-surface-variant mt-1.5 max-w-xs leading-relaxed">
-                ${t('querying_ledger', 'Querying cryptographic ledger & decentralized network...')}
+                ${t('querying_ledger', 'Checking for updates...')}
               </p>
             </div>
           ` : (filteredList.length === 0 ? `
@@ -4351,7 +4382,7 @@
               ${u.is_self ? `
                 <span class="shrink-0 px-3 py-1 rounded-full bg-surface-container-high text-on-surface-variant text-[11px] font-semibold">${t('user_self_tag', 'You')}</span>
               ` : (u.is_following ? `
-                <button type="button" data-lt-click="sm_click_27ec823057" data-lt-a0="${escAttr(u.address)}" data-lt-a1="${escAttr(u.bns_name)}"
+                <button type="button" disabled data-lt-click="sm_click_27ec823057" data-lt-a0="${escAttr(u.address)}" data-lt-a1="${escAttr(u.bns_name)}"
                   class="shrink-0 h-8.5 px-3 rounded-full bg-surface-container-high hover:bg-surface-variant text-on-surface text-xs font-medium flex items-center gap-1 transition-all active:scale-95 shadow-sm cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[15px] text-primary" translate="no">check</span>
                   <span>${t('btn_following', 'Following')}</span>
@@ -4360,13 +4391,13 @@
                 <button type="button" data-lt-click="sm_click_27ec823057" data-lt-a0="${escAttr(u.address)}" data-lt-a1="${escAttr(u.bns_name)}"
                   class="shrink-0 h-8.5 px-3 rounded-full bg-primary hover:bg-primary-fixed text-on-primary text-xs font-semibold flex items-center gap-1 transition-all active:scale-95 shadow-sm cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[15px]" translate="no">add</span>
-                  <span>${t('follow_back', 'Follow Back')}</span>
+                  <span>${t('follow_back', 'Follow Back')} · 1 BCT</span>
                 </button>
               ` : `
                 <button type="button" data-lt-click="sm_click_27ec823057" data-lt-a0="${escAttr(u.address)}" data-lt-a1="${escAttr(u.bns_name)}"
                   class="shrink-0 h-8.5 px-3 rounded-full bg-primary hover:bg-primary-fixed text-on-primary text-xs font-semibold flex items-center gap-1 transition-all active:scale-95 shadow-sm cursor-pointer">
                   <span class="material-symbols-outlined notranslate text-[15px]" translate="no">add</span>
-                  <span>${t('btn_follow', 'Follow')}</span>
+                  <span>${t('btn_follow', 'Follow')} · 1 BCT</span>
                 </button>
               `))}
             </div>
@@ -4377,142 +4408,92 @@
   }
 
   // ── SCR-NTF-06: Space - Bildirimler ────────────────────────────────────────
-  function renderScreenNotifications() {
-    const stored = getStoredNotifications();
-    const unreadCount = stored.filter(n => n && !n.read).length;
-
-    const filtered = stored.filter(n => {
-      if (!n) return false;
-      const cat = String(n.category || 'system').toLowerCase();
-      if (simpleState.notifFilter === 'tips') return cat === 'transfer' || cat === 'tips';
-      if (simpleState.notifFilter === 'mentions') return cat === 'space' || cat === 'mentions';
-      if (simpleState.notifFilter === 'system') return cat === 'system' || cat === 'bns_offer';
-      return true;
-    });
-
-    const prefs = getNotifCategoryPrefs();
-    const prefPills = [
-      { key: 'likes', label: 'Likes', icon: 'favorite', on: prefs.likes },
-      { key: 'comments', label: 'Comments', icon: 'chat_bubble', on: prefs.comments },
-      { key: 'follows', label: 'Follows/Requests', icon: 'person_add', on: prefs.follows },
-      { key: 'staking', label: 'Staking Rewards', icon: 'verified_user', on: prefs.staking },
-      { key: 'transfers', label: 'Transfers', icon: 'arrow_downward', on: prefs.transfers },
-      { key: 'system', label: 'Rooms/System', icon: 'tune', on: prefs.system }
-    ].map(p => `
-      <button type="button" data-lt-click="sm_click_528a9a2750" data-lt-a0="${p.key}"
-        class="px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-all active:scale-95 ${p.on ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-surface-container border-outline-variant/20 text-on-surface-variant opacity-75'}">
-        <span class="material-symbols-outlined notranslate text-[14px]" translate="no">${p.icon}</span>
-        <span>${p.label}</span>
-        <span class="text-[9.5px] font-mono opacity-80">${p.on ? 'On' : 'Off'}</span>
-      </button>
-    `).join('');
-
-    return `
-      ${renderTopBar(t('top_notifications', 'Notifications'), false)}
-      <main class="flex-1 flex flex-col w-full px-5 pt-2 pb-24 simple-screen-animate">
-        <!-- Header & Actions (Exact Stitch SCR-NTF-06) -->
-        <div class="flex items-center justify-between pt-1 pb-3">
-          <div class="flex items-center gap-2">
-            <h1 class="text-xl font-bold text-on-surface">${t('top_notifications', 'Notifications')}</h1>
-            <span class="px-2 py-0.5 rounded-full bg-primary-container/20 text-primary text-[11px] font-semibold">
-              ${unreadCount} ${t('notif_new_badge', 'new')}
-            </span>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <button type="button" data-lt-click="sm_click_905c3cec97"
-              title="Refresh"
-              class="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-primary flex items-center justify-center active:scale-95 transition-all cursor-pointer">
-              <span class="material-symbols-outlined notranslate text-[17px]" translate="no">refresh</span>
-            </button>
-            <button type="button" data-lt-click="sm_click_357cab4a73"
-              title="Notification Settings"
-              class="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-primary flex items-center justify-center active:scale-95 transition-all cursor-pointer">
-              <span class="material-symbols-outlined notranslate text-[17px]" translate="no">tune</span>
-            </button>
-            <button type="button" data-lt-click="sm_click_0200bc0933"
-              class="flex items-center gap-1 px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface text-xs active:scale-95 transition-all cursor-pointer">
-              <span class="material-symbols-outlined notranslate text-[16px]" translate="no">done_all</span>
-              <span>${t('notif_mark_all', 'Mark All Read')}</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Granular Notification Category Toggles (Default: Likes/Comments/Follows ON; Staking/Transfers/System OFF) -->
-        <div class="mb-3 p-2.5 rounded-2xl bg-surface-container-low border border-outline-variant/15">
-          <div class="flex items-center justify-between mb-2 px-0.5">
-            <span class="text-[11px] font-bold text-on-surface flex items-center gap-1.5">
-              <span class="material-symbols-outlined notranslate text-[15px] text-primary" translate="no">notifications_active</span>
-              <span>Notification Preferences</span>
-            </span>
-            <span class="text-[9.5px] font-mono text-on-surface-variant">Toggle On / Off</span>
-          </div>
-          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            ${prefPills}
-          </div>
-        </div>
-
-        <!-- Filter Chips -->
-        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 mb-3">
-          <button type="button" data-lt-click="sm_click_a6424d0ee2"
-            class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap transition-colors cursor-pointer ${simpleState.notifFilter === 'all' ? 'bg-surface-container-high text-on-surface font-semibold' : 'bg-surface-container text-on-surface-variant'}">
-            <span>${t('notif_all', 'All')}</span>
-            <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
-          </button>
-          <button type="button" data-lt-click="sm_click_471331981f"
-            class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap transition-colors cursor-pointer ${simpleState.notifFilter === 'tips' ? 'bg-surface-container-high text-on-surface font-semibold' : 'bg-surface-container text-on-surface-variant'}">
-            <span class="material-symbols-outlined notranslate text-[15px] text-primary" translate="no">volunteer_activism</span>
-            <span>${t('notif_tips', 'Transfers & Tips')}</span>
-          </button>
-          <button type="button" data-lt-click="sm_click_28e5cf3200"
-            class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap transition-colors cursor-pointer ${simpleState.notifFilter === 'mentions' ? 'bg-surface-container-high text-on-surface font-semibold' : 'bg-surface-container text-on-surface-variant'}">
-            <span class="material-symbols-outlined notranslate text-[15px]" translate="no">chat_bubble</span>
-            <span>${t('notif_mentions', 'Space & Replies')}</span>
-          </button>
-          <button type="button" data-lt-click="sm_click_6d5c1671b2"
-            class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs whitespace-nowrap transition-colors cursor-pointer ${simpleState.notifFilter === 'system' ? 'bg-surface-container-high text-on-surface font-semibold' : 'bg-surface-container text-on-surface-variant'}">
-            <span class="material-symbols-outlined notranslate text-[15px] text-secondary" translate="no">verified_user</span>
-            <span>${t('notif_system', 'System')}</span>
-          </button>
-        </div>
-
-        <!-- Notifications List -->
-        <div class="flex flex-col gap-2.5">
-          ${filtered.length === 0 ? `
-            <div class="flex flex-col items-center justify-center text-center py-12 px-4 rounded-2xl bg-surface-container-low">
-              <div class="w-14 h-14 rounded-full bg-surface-container flex items-center justify-center text-primary mb-3">
-                <span class="material-symbols-outlined notranslate text-[28px]" translate="no">mark_chat_read</span>
-              </div>
-              <h3 class="text-sm font-semibold text-on-surface mb-1">${t('notif_empty_title', 'No notifications yet')}</h3>
-              <p class="text-xs text-on-surface-variant max-w-xs">
-                ${t('notif_empty_desc', 'Incoming transfers, Space likes, comments and tips will appear here in real time.')}
-              </p>
-            </div>
-          ` : filtered.slice(0, 30).map(item => {
-      const timeSec = Number(item.time || Date.now()) / 1000;
-      const timeStr = typeof window.formatTimeAgo === 'function' ? window.formatTimeAgo(timeSec) : '';
-      const icon = item.icon || (item.category === 'transfer' ? 'payments' : (item.category === 'space' ? 'forum' : 'verified_user'));
-      return `
-              <div class="relative flex items-start gap-3 p-3.5 rounded-2xl bg-surface-container hover:bg-surface-container-high transition-all">
-                ${!item.read ? '<span class="absolute left-2 top-5 w-1.5 h-1.5 rounded-full bg-primary ring-4 ring-primary/10"></span>' : ''}
-                <div class="shrink-0 w-10 h-10 rounded-full bg-primary/15 flex items-center justify-center text-primary ml-1">
-                  <span class="material-symbols-outlined notranslate text-[20px]" translate="no">${esc(icon)}</span>
-                </div>
-                <div class="flex-1 min-w-0">
-                  <div class="flex items-center justify-between gap-2 mb-0.5">
-                    <span class="text-xs font-semibold text-on-surface truncate">${esc(item.title || 'BlocTag Notification')}</span>
-                    <span class="shrink-0 text-[10.5px] text-on-surface-variant/80">${esc(timeStr)}</span>
-                  </div>
-                  <p class="text-xs text-on-surface-variant leading-relaxed break-words">${esc(item.body || '')}</p>
-                </div>
-              </div>
-            `;
-    }).join('')}
-        </div>
-      </main>
-    `;
+  function simpleNoticeTime(item) {
+    const ts = Number(item?.time);
+    return Number.isFinite(ts) && ts > 0 ? (ts >= 1e12 ? ts / 1000 : ts) : 0;
   }
 
-  // ── SCR-MNU-07: Simple Mode Menu & Settings Screen ─────────────────────────
+  function simpleNoticeGroup(item) {
+    const category = String(item.category || '').toLowerCase();
+    if (['transfer','transfers','tips'].includes(category)) return 'tips';
+    if (['space','mentions','likes','comments','follows'].includes(category)) return 'mentions';
+    return 'system';
+  }
+
+  function renderScreenNotifications() {
+    const stored = getStoredNotifications();
+    const unread = stored.filter(item => !item.read).length;
+    const mode = simpleState.notifFilter;
+    const filtered = stored.filter(item => mode === 'all' || (mode === 'unread' ? !item.read : simpleNoticeGroup(item) === mode));
+    const filters = [
+      ['all','sm_click_a6424d0ee2',t('notif_all','All')],
+      ['unread','sm_click_unread',t('notif_unread','Unread')],
+      ['tips','sm_click_471331981f',t('nav_wallet','Wallet')],
+      ['mentions','sm_click_28e5cf3200',t('nav_space','Space')],
+      ['system','sm_click_6d5c1671b2',t('notif_system','System')]
+    ];
+    const prefs = getNotifCategoryPrefs();
+    const topics = [
+      ['likes',t('profile_stat_likes','Likes')], ['comments',t('post_comments_title','Comments')],
+      ['follows',t('profile_stat_followers','Followers')], ['transfers',t('notif_tips','Transfers & tips')],
+      ['staking','Staking rewards'], ['system','Rooms & system']
+    ];
+    return `
+      ${renderTopBar(t('top_notifications','Notifications'),true)}
+      <main class="sm-easy sm-inbox simple-screen-animate">
+        <div class="sm-line">
+          <strong role="status">${unread} ${t('notif_new_badge','new')}</strong>
+          <button type="button" class="sm-address" data-lt-click="sm_click_0200bc0933" ${unread ? '' : 'disabled'}>${t('notif_mark_all','Mark all read')}</button>
+          <button type="button" class="sm-icon" aria-label="Refresh notifications" data-lt-click="sm_click_905c3cec97"><span class="material-symbols-outlined" aria-hidden="true">refresh</span></button>
+        </div>
+        <details class="sm-topics" ${simpleState.topicsOpen ? 'open' : ''}>
+          <summary>${t('notif_preferences','Choose notifications')}</summary>
+          ${topics.map(([key,label]) => `<button type="button" role="switch" aria-checked="${Boolean(prefs[key])}" data-lt-click="sm_click_528a9a2750" data-lt-a0="${key}">
+            ${label}<span class="material-symbols-outlined" aria-hidden="true">${prefs[key] ? 'toggle_on' : 'toggle_off'}</span>
+          </button>`).join('')}
+        </details>
+        <div class="sm-filters">${filters.map(([id,action,label]) => `<button type="button" aria-pressed="${mode === id}" data-lt-click="${action}">${label}</button>`).join('')}</div>
+        <div class="sm-messages">${filtered.length ? filtered.map(item => {
+          const ts = simpleNoticeTime(item);
+          const time = ts && window.formatTimeAgo ? window.formatTimeAgo(ts) : '';
+          const icon = item.icon || (simpleNoticeGroup(item) === 'tips' ? 'payments' : 'notifications');
+          const key = String(item.id || [item.title,item.time].join(':'));
+          return `<button class="sm-notice" type="button" data-lt-click="sm_click_notice" data-lt-a0="${esc(key)}" data-unread="${!item.read}">
+            <span class="material-symbols-outlined" aria-hidden="true">${esc(icon)}</span>
+            <span><strong>${esc(item.title || 'LockTrace')}</strong>
+              <span dir="auto">${esc(item.body || '')}</span>
+              <small>${!item.read ? t('notif_unread','Unread') + ' · ' : ''}${esc(time)}</small>
+            </span>
+          </button>`;
+        }).join('') : `<p class="sm-blank" role="status">${mode === 'unread' ? t('feed_reached_end','You are all caught up') : t('notif_empty_title','No notifications here yet.')}</p>`}</div>
+      </main>`;
+  }
+
+  function readSimpleNotice(key) {
+    const item = getStoredNotifications().find(n => String(n.id || [n.title,n.time].join(':')) === key);
+    if (!item) return;
+    if (typeof notificationsCache !== 'undefined') {
+      const current = notificationsCache.find(n => String(n.id || [n.title,n.time].join(':')) === key);
+      if (current) current.read = true;
+    }
+    for (const storageKey of ['locktrace_notifications_v2','locktrace_notifications_v1']) {
+      try {
+        const list = JSON.parse(localStorage.getItem(storageKey) || '[]');
+        if (!Array.isArray(list)) continue;
+        const entry = list.find(n => n && String(n.id || [n.title,n.time].join(':')) === key);
+        if (entry) {
+          entry.read = true;
+          localStorage.setItem(storageKey, JSON.stringify(list));
+        }
+      } catch (_) { /* Preserve unreadable storage for recovery. */ }
+    }
+    window.updateNotificationBadges?.();
+    const route = String(item.actionUrl || '').replace(/^#/, '');
+    if (/^post-[A-Za-z0-9_-]+$/.test(route)) navigateToSimpleScreen('SCR-SPC-04', {postId:route.slice(5)});
+    else if (simpleNoticeGroup(item) === 'tips') navigateToSimpleScreen('SCR-WLT-HOME');
+    else renderSimpleMode();
+  }
+
   function renderScreenMenu() {
     const acc = getActiveWallet();
     const myHandle = getMyPrimaryHandle();
@@ -4616,7 +4597,7 @@
             <span class="material-symbols-outlined" aria-hidden="true">shield_lock</span> Wallet PIN
           </button>
           <button type="button" class="sm-pin" data-lt-click="sm_click_d6f644ea11">
-            <span class="material-symbols-outlined" aria-hidden="true">switch_account</span> Switch wallet
+            <span class="material-symbols-outlined" aria-hidden="true">switch_account</span> ${t('wlt_switch_wallet','Switch wallet')}
           </button>
           <!-- Notifications -->
           <button type="button" data-lt-click="sm_click_47b8bded29"
@@ -4650,12 +4631,12 @@
                   </div>
                 </div>
                 <div class="flex items-center p-0.5 rounded-full bg-surface-container border border-outline-variant/25 shrink-0">
-                  <button type="button" data-lt-click="sm_click_6f1251918f"
+                  <button type="button" aria-pressed="${getSimpleTheme() === 'dark'}" data-lt-click="sm_click_6f1251918f"
                     class="h-7 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${!isLight ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
                     <span class="material-symbols-outlined notranslate text-[14px]" translate="no">dark_mode</span>
                     <span>${isTr ? 'Gece' : 'Night'}</span>
                   </button>
-                  <button type="button" data-lt-click="sm_click_3897036c85"
+                  <button type="button" aria-pressed="${getSimpleTheme() === 'light'}" data-lt-click="sm_click_3897036c85"
                     class="h-7 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${isLight ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}">
                     <span class="material-symbols-outlined notranslate text-[14px]" translate="no">light_mode</span>
                     <span>${isTr ? 'Gündüz' : 'Day'}</span>
@@ -4741,18 +4722,21 @@
     const targetAvVid = (targetProfSnap && targetProfSnap.avatar && targetProfSnap.avatar.variant_id) ? targetProfSnap.avatar.variant_id : '';
 
     if (simpleState.activeScreen === 'SCR-SPC-03') {
-      const feedSig = posts.slice(0, 35).map(p => `${p.post_id || p.id}:${p.likes_count || (p.likes ? p.likes.length : 0)}:${p.comments_count || (p.comments ? p.comments.length : 0)}:${p.author_avatar ? p.author_avatar.variant_id : ''}`).join(',');
+      const feedSig = posts.filter(Boolean).map(p => `${p.post_id || p.id}:${p.likes_count || (p.likes ? p.likes.length : 0)}:${p.comments_count || (p.comments ? p.comments.length : 0)}:${p.author_avatar ? p.author_avatar.variant_id : ''}`).join(',');
       return `SPC03|${addr}|${myAvVid}|${bal}|${hidden}|${unread}|${simpleState.feedFilter}|${simpleState.feedLayout}|${simpleState.searchBarOpen}|${simpleState.searchQuery}|${feedSig}`;
     }
     if (simpleState.activeScreen === 'SCR-SPC-04') {
-      const post = posts.find(p => String(p.post_id || p.id) === String(simpleState.activePostId)) || posts[0];
+      const post = simplePostById(posts, simpleState.activePostId);
       const cmts = post && Array.isArray(post.comments) ? post.comments : [];
       const cmtSig = cmts.map(c => c.comment_id || c.tx_hash || c.timestamp).join(',');
-      return `SPC04|${addr}|${simpleState.activePostId}|${post ? (post.likes_count || 0) : 0}|${cmts.length}|${cmtSig}|${unread}`;
+      return `SPC04|${addr}|${simpleState.activePostId}|${post ? 'loaded' : 'missing'}|${post ? (post.likes_count || 0) : 0}|${cmts.length}|${cmtSig}|${unread}`;
     }
     if (simpleState.activeScreen === 'SCR-WLT-HOME') {
       const txSig = txs.map(t => `${t.tx_hash || t.hash}:${t.status || ''}`).join(',');
       return `WLTHOME|${addr}|${bal}|${nonce}|${hidden}|${simpleState.txFilter}|${txSig}|${unread}`;
+    }
+    if (simpleState.activeScreen === 'SCR-NTF-06') {
+      return JSON.stringify([addr, simpleState.notifFilter, getNotifCategoryPrefs(), getStoredNotifications().map(n => [n.id,n.time,n.read])]);
     }
     if (simpleState.activeScreen === 'SCR-ROOMS') {
       return `ROOMS|${addr}`;
@@ -4787,12 +4771,26 @@
     }
   }
 
+  function enableSimpleKeyboard(root) {
+    root.querySelectorAll('div[data-lt-click], article[data-lt-click] .simple-post-body').forEach(el => {
+      el.tabIndex = 0;
+      el.setAttribute('role','link');
+      el.addEventListener('keydown', event => {
+        if (event.target !== el || !['Enter',' '].includes(event.key)) return;
+        event.preventDefault();
+        el.click();
+      });
+    });
+  }
+
   function renderSimpleMode(animate = true) {
     if (!simpleState.enabled) return;
     const shell = ensureSimpleModeShell();
     const isSameScreen = (_lastRenderedScreen === simpleState.activeScreen);
     const shouldAnimate = Boolean(animate && !isSameScreen);
     const currentFp = computeSimpleScreenFingerprint();
+    const topics = shell.querySelector('.sm-topics');
+    if (topics) simpleState.topicsOpen = topics.open;
     if (!animate && isSameScreen && simpleState.activeScreen === 'SCR-WLT-SEND' &&
         document.querySelector('.sm-form[data-wallet]')?.dataset.wallet === getActiveWallet()?.address && getActiveWallet()) {
       updateSimpleSendPreview();
@@ -4818,36 +4816,27 @@
         const acc = getActiveWallet();
         const posts = (typeof spacePostsCache !== 'undefined' && Array.isArray(spacePostsCache)) ? spacePostsCache : [];
         const q = String(simpleState.searchQuery || '').trim().toLowerCase();
-        const filteredPosts = posts.filter(p => {
-          if (!p) return false;
-          if (simpleState.feedFilter === 'following' && acc && acc.address) {
-            const isMine = String(p.author || '').toLowerCase() === acc.address.toLowerCase();
-            const hasBns = Boolean(p.author_bns && p.author_bns !== 'anonymous');
-            if (!isMine && !hasBns) return false;
-          }
-          if (q) {
-            const content = String(p.content || '').toLowerCase();
-            const author = String(p.author || '').toLowerCase();
-            const bns = String(p.author_bns || '').toLowerCase();
-            return content.includes(q) || author.includes(q) || bns.includes(q);
-          }
-          return true;
-        }).sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+        const filteredPosts = simpleFeedPosts(posts, acc, acc && getSimpleProfileData(acc.address), q, simpleState.feedFilter);
         if (reelContainer) {
+          const position = Math.round(reelContainer.scrollTop / Math.max(1, reelContainer.clientHeight));
+          const activeId = reelContainer.children[position]?.dataset.reelId;
           reelContainer.innerHTML = filteredPosts.length === 0 ? `
             <div class="h-full flex flex-col items-center justify-center p-8 text-center text-on-surface-variant">
               <span class="material-symbols-outlined notranslate text-[36px] text-primary mb-2" translate="no">forum</span>
-              <span class="text-xs font-semibold">${t('space_empty_posts', 'Posts are loading or none found in this filter...')}</span>
+              <span class="text-xs font-semibold">${simpleFeedEmpty(q, acc)}</span>
             </div>
           ` : filteredPosts.map((post, idx) => renderSimpleReelCard(post, acc, idx, filteredPosts.length)).join('');
+          const next = Array.from(reelContainer.children).findIndex(el => el.dataset.reelId === activeId);
+          if (next >= 0) reelContainer.scrollTop = next * reelContainer.clientHeight;
         } else if (feedContainer) {
           feedContainer.innerHTML = filteredPosts.length === 0 ? `
             <div class="p-8 rounded-2xl bg-surface-container-low text-center flex flex-col items-center gap-2 text-on-surface-variant">
               <span class="material-symbols-outlined notranslate text-[28px] text-primary" translate="no">forum</span>
-              <span class="text-xs">${t('space_empty_posts', 'Posts are loading or none found in this filter...')}</span>
+              <span class="text-xs">${simpleFeedEmpty(q, acc)}</span>
             </div>
           ` : filteredPosts.slice(0, 35).map(post => renderSimplePostCard(post, acc)).join('');
         }
+        enableSimpleKeyboard(reelContainer || feedContainer);
         patchSimpleLiveValuesInPlace();
         _lastRenderedFingerprint = currentFp;
         return;
@@ -4917,13 +4906,28 @@
       screenHtml = screenHtml.replace(/\bsimple-screen-animate\b/g, '');
     }
 
+    const activePref = shell.querySelector('.sm-topics button:focus')?.dataset.ltA0;
+    const draftId = simpleState.activeScreen === 'SCR-SPC-03' ? 'simple-composer-input' :
+      simpleState.activeScreen === 'SCR-SPC-04' ? 'simple-comment-input' : '';
+    const composer = document.getElementById('simple-composer-input');
+    if (_lastKnownWalletAddr !== (getActiveWallet()?.address || '')) simpleState.spaceDraft = '';
+    else if (composer) simpleState.spaceDraft = composer.value;
+    const draft = isSameScreen && draftId && _lastKnownWalletAddr === (getActiveWallet()?.address || '') &&
+      (draftId !== 'simple-comment-input' || shell.dataset.postId === String(simpleState.activePostId))
+      ? document.getElementById(draftId)?.value : '';
+    shell.dataset.postId = String(simpleState.activePostId || '');
     shell.innerHTML = `
-      <div class="simple-app-frame">
+      <div class="simple-app-frame" lang="${getActiveLanguageCode()}" dir="${getActiveLanguageCode() === 'ar' ? 'rtl' : 'ltr'}" data-screen="${escAttr(simpleState.activeScreen)}">
         ${screenHtml}
         ${renderGuestBottomJoinBar()}
       </div>
     `;
 
+    enableSimpleKeyboard(shell);
+    if (activePref) shell.querySelector('.sm-topics button[data-lt-a0="' + CSS.escape(activePref) + '"]')?.focus({preventScroll:true});
+    if (draftId === 'simple-composer-input' && draft) simpleState.spaceDraft = draft;
+    const restore = draftId === 'simple-composer-input' ? simpleState.spaceDraft : draft;
+    if (restore && document.getElementById(draftId)) document.getElementById(draftId).value = restore;
     if (simpleState.activeScreen === 'SCR-ROOMS' && window.ProtocolRoomsUI && typeof window.ProtocolRoomsUI.mountPage === 'function') {
       window.ProtocolRoomsUI.mountPage();
     }
@@ -4984,7 +4988,7 @@
     const q = simpleTransferQuote(inp.value, recipient.value, account);
     const display = n => Number.isFinite(n) ? simpleBct(n) + ' BCT' : '—';
     const hidden = typeof isBalanceHidden !== 'undefined' && isBalanceHidden;
-    document.getElementById('sm-available').textContent = hidden || account?.balance == null ? '' : 'Available ' + display(Number(account.balance));
+    document.getElementById('sm-available').textContent = hidden || account?.balance == null ? '' : t('send_available','Available') + ' ' + display(Number(account.balance));
     document.getElementById('simple-send-net-preview').textContent = display(q.amount);
     document.getElementById('simple-send-fee-preview').textContent = display(q.fee);
     document.getElementById('sm-total').textContent = display(q.total);
@@ -4995,6 +4999,47 @@
 
   window.addEventListener('online', updateSimpleSendPreview);
   window.addEventListener('offline', updateSimpleSendPreview);
+
+  let publishingSimpleDraft = false;
+  async function publishSimpleDraft(id) {
+    if (publishingSimpleDraft) return;
+    const acc = getActiveWallet();
+    const modal = id === 'simple-modal-composer-input';
+    if (!acc) {
+      if (modal) BlocTagSimpleMode.closeComposerModal();
+      navigateToSimpleScreen('SCR-ONB-01');
+      return;
+    }
+    const input = document.getElementById(id);
+    const text = input?.value.trim();
+    if (!text) return input?.focus();
+    const proInput = document.getElementById('spacePostInput');
+    if (!proInput || typeof window.publishSpacePost !== 'function') return;
+    const btn = document.querySelector(modal ? '[data-lt-click="sm_click_6e451563de"]' : '#simple-post-submit-btn');
+    publishingSimpleDraft = true;
+    input.disabled = true;
+    if (btn) btn.disabled = true;
+    try {
+      await window.requireLiveChain();
+      if (getActiveWallet() !== acc || !input.isConnected) return;
+      proInput.value = text;
+      window.updateSpaceCharCount?.();
+      if (await window.publishSpacePost() !== true || getActiveWallet() !== acc) return;
+      const current = document.getElementById(id);
+      if (current?.value.trim() === text) {
+        current.value = '';
+        if (!modal) simpleState.spaceDraft = '';
+        if (modal) BlocTagSimpleMode.closeComposerModal();
+      }
+      renderSimpleMode(false);
+    } catch (error) {
+      window.showToast?.(error.message, 'warning', true);
+    } finally {
+      publishingSimpleDraft = false;
+      input.disabled = false;
+      if (btn) btn.disabled = false;
+    }
+  }
 
   const BlocTagSimpleMode = {
     go: (screen, opts) => navigateToSimpleScreen(screen, opts),
@@ -5024,7 +5069,7 @@
       if (typeof window.showToast === 'function') {
         window.showToast(
           simpleState.feedLayout === 'snap'
-            ? t('feed_layout_snap', 'Reels / TikTok View active')
+            ? t('feed_layout_snap', 'Reels')
             : t('feed_layout_list', 'List View active'),
           'auto_awesome'
         );
@@ -5034,14 +5079,14 @@
     reelNext: () => {
       const container = document.getElementById('simple-reel-container');
       if (container) {
-        container.scrollBy({ top: container.clientHeight || 450, behavior: 'smooth' });
+        container.scrollBy({ top: container.clientHeight || 450, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
       }
     },
 
     reelPrev: () => {
       const container = document.getElementById('simple-reel-container');
       if (container) {
-        container.scrollBy({ top: -(container.clientHeight || 450), behavior: 'smooth' });
+        container.scrollBy({ top: -(container.clientHeight || 450), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
       }
     },
 
@@ -5280,6 +5325,22 @@
         modal.id = 'simple-composer-modal';
         document.body.appendChild(modal);
       }
+      const origin = document.activeElement;
+      modal.setAttribute('role','dialog');
+      modal.setAttribute('aria-modal','true');
+      modal.setAttribute('aria-label',t('space_compose_title','New post'));
+      modal.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !publishingSimpleDraft) {
+          BlocTagSimpleMode.closeComposerModal();
+          origin?.focus?.({preventScroll:true});
+        }
+        if (event.key === 'Tab') {
+          const controls = modal.querySelectorAll('button:not(:disabled), textarea:not(:disabled)');
+          const first = controls[0], last = controls[controls.length - 1];
+          if (event.shiftKey && event.target === first) { event.preventDefault(); last.focus(); }
+          else if (!event.shiftKey && event.target === last) { event.preventDefault(); first.focus(); }
+        }
+      });
       modal.className = 'fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 transition-all duration-200';
       modal.innerHTML = `
         <div class="w-full sm:max-w-lg bg-surface-container-high rounded-t-2xl sm:rounded-2xl border border-outline-variant/30 shadow-2xl p-5 flex flex-col gap-3">
@@ -5292,7 +5353,8 @@
               <span class="material-symbols-outlined notranslate text-[18px]" translate="no">close</span>
             </button>
           </div>
-          <textarea id="simple-modal-composer-input" rows="4" placeholder="${t('space_whats_happening', "What's happening on LockTrace?")}"
+          <small class="sm-costs">${t('public_post_cost', 'Public and permanent')} · 0.10 BCT</small>
+          <textarea id="simple-modal-composer-input" maxlength="280" aria-label="New post" rows="4" placeholder="${t('space_whats_happening', "What's happening on LockTrace?")}"
             class="w-full bg-surface-container-lowest rounded-xl p-3 text-sm text-on-surface placeholder:text-outline border border-outline-variant/20 focus:outline-none focus:border-primary resize-none"></textarea>
           <div class="flex items-center justify-between pt-1">
             <div class="flex items-center gap-1.5 flex-wrap">
@@ -6015,28 +6077,7 @@
       inp.focus();
     },
 
-    submitModalPost: async () => {
-      const acc = getActiveWallet();
-      if (!acc) {
-        window.BlocTagSimpleMode.closeComposerModal();
-        navigateToSimpleScreen('SCR-ONB-01');
-        return;
-      }
-      const inp = document.getElementById('simple-modal-composer-input');
-      const text = String(inp ? inp.value : '').trim();
-      if (!text) {
-        if (inp) inp.focus();
-        return;
-      }
-      const proInput = document.getElementById('spacePostInput');
-      if (proInput && typeof window.publishSpacePost === 'function') {
-        proInput.value = text;
-        if (typeof window.updateSpaceCharCount === 'function') window.updateSpaceCharCount();
-        window.BlocTagSimpleMode.closeComposerModal();
-        await window.publishSpacePost();
-        renderSimpleMode();
-      }
-    },
+    submitModalPost: () => publishSimpleDraft('simple-modal-composer-input'),
 
     insertComposerTag: (tag) => {
       const inp = document.getElementById('simple-composer-input');
@@ -6045,26 +6086,7 @@
       inp.focus();
     },
 
-    submitPost: async () => {
-      const acc = getActiveWallet();
-      if (!acc) {
-        navigateToSimpleScreen('SCR-ONB-01');
-        return;
-      }
-      const inp = document.getElementById('simple-composer-input');
-      const text = String(inp ? inp.value : '').trim();
-      if (!text) {
-        if (inp) inp.focus();
-        return;
-      }
-      const proInput = document.getElementById('spacePostInput');
-      if (proInput && typeof window.publishSpacePost === 'function') {
-        proInput.value = text;
-        if (typeof window.updateSpaceCharCount === 'function') window.updateSpaceCharCount();
-        await window.publishSpacePost();
-        renderSimpleMode();
-      }
-    },
+    submitPost: () => publishSimpleDraft('simple-composer-input'),
 
     _inFlightSimpleLikes: new Set(),
     _inFlightSimpleComment: false,
@@ -6079,35 +6101,25 @@
       const key = String(postId || '');
       if (!key || window.BlocTagSimpleMode._inFlightSimpleLikes.has(key)) return;
 
-      // Instant 0ms optimistic visual feedback on tapped heart button
+      // Leave the displayed count to the shared transaction handler.
       // (Avoid ev.currentTarget which is `document` under centralized event delegation!)
       const btn = (btnEl && btnEl.nodeType === 1 && btnEl.classList)
         ? btnEl
         : (ev && ev.target && typeof ev.target.closest === 'function' ? ev.target.closest('button') : null)
           || document.querySelector(`[data-simple-like-btn="${CSS.escape(key)}"]`);
-      const iconEl = btn ? btn.querySelector('.material-symbols-outlined') : null;
-      const cntEl = btn ? btn.querySelector('[data-like-count]') : null;
-      const alreadyLiked = Boolean(btn && btn.classList && btn.classList.contains('text-rose-500'));
-      if (!alreadyLiked && btn) {
-        btn.classList.add('text-rose-500', 'font-bold', 'bg-rose-500/10');
-        btn.classList.remove('text-on-surface-variant');
-        if (iconEl) {
-          iconEl.style.fontVariationSettings = "'FILL' 1";
-          iconEl.classList.add('scale-125');
-          setTimeout(() => iconEl.classList.remove('scale-125'), 220);
-        }
-        if (cntEl) cntEl.textContent = String((parseInt(cntEl.textContent || '0', 10) || 0) + 1);
-      }
-
-      window.BlocTagSimpleMode._inFlightSimpleLikes.add(key);
-      if (btn) btn.style.opacity = '0.75';
+      if (btn?.disabled || btn?.getAttribute('aria-pressed') === 'true') return;
+      BlocTagSimpleMode._inFlightSimpleLikes.add(key);
+      if (btn) btn.disabled = true;
       try {
-        if (typeof window.likeSpacePost === 'function') {
-          await window.likeSpacePost(postId, ev);
-        }
+        await window.requireLiveChain();
+        if (getActiveWallet() !== acc || (btn && !btn.isConnected)) return;
+        await window.likeSpacePost(postId, ev);
+      } catch (error) {
+        window.showToast?.(error.message, 'warning', true);
       } finally {
-        window.BlocTagSimpleMode._inFlightSimpleLikes.delete(key);
-        if (btn) btn.style.opacity = '';
+        BlocTagSimpleMode._inFlightSimpleLikes.delete(key);
+        if (btn) btn.disabled = false;
+        _lastRenderedFingerprint = '';
         renderSimpleMode(false);
       }
     },
@@ -6136,14 +6148,19 @@
       }
 
       try {
+        await window.requireLiveChain();
+        if (getActiveWallet() !== acc || !inp.isConnected || simpleState.activePostId !== postId) return;
         try { activeDetailPostId = postId; } catch (_e) { }
         const proCommentInput = document.getElementById('detailCommentInput');
         if (proCommentInput && typeof window.submitDetailSpaceComment === 'function') {
           proCommentInput.value = text;
           await window.submitDetailSpaceComment();
-          // Clear Simple Mode input if Pro Mode cleared its input (meaning comment succeeded)
-          if (!proCommentInput.value && inp) inp.value = '';
+          const currentInput = document.getElementById('simple-comment-input');
+          if (!proCommentInput.value && simpleState.activePostId === postId &&
+              currentInput?.value.trim() === text) currentInput.value = '';
         }
+      } catch (error) {
+        window.showToast?.(error.message, 'warning', true);
       } finally {
         window.BlocTagSimpleMode._inFlightSimpleComment = false;
         if (inp) inp.disabled = false;
@@ -6278,7 +6295,11 @@
 
     onFollowSearchInput: (val) => {
       simpleState.followSearch = val || '';
-      renderSimpleMode(false);
+      const cursor = document.activeElement?.selectionStart;
+      renderSimpleMode(true);
+      const input = document.getElementById('sm-people-search');
+      input?.focus({preventScroll:true});
+      if (cursor != null) input?.setSelectionRange(cursor, cursor);
     },
 
     clearFollowSearch: () => {
@@ -6293,6 +6314,13 @@
     },
 
     markAllNotifsRead: () => {
+      try {
+        const legacy = JSON.parse(localStorage.getItem('locktrace_notifications_v1') || 'null');
+        if (Array.isArray(legacy)) {
+          legacy.forEach(item => { if (item && typeof item === 'object') item.read = true; });
+          localStorage.setItem('locktrace_notifications_v1', JSON.stringify(legacy));
+        }
+      } catch (_) { /* The current inbox remains usable without legacy storage. */ }
       if (typeof window.markAllNotificationsRead === 'function') {
         window.markAllNotificationsRead();
       }
@@ -7684,6 +7712,8 @@
 
   BlocTagSimpleMode.onWalletSwitched = function () {
     try {
+      simpleState.spaceDraft = '';
+      BlocTagSimpleMode.closeComposerModal();
       simpleState.profileTarget = '';
       simpleState.sendPrefillRecipient = '';
       simpleState.sendPrefillAmount = '';
@@ -7785,7 +7815,6 @@
         if (simpleState.enabled) {
           const nextAddr = acc ? String(acc.address || '') : '';
           if (nextAddr !== _lastKnownWalletAddr) {
-            _lastKnownWalletAddr = nextAddr;
             renderSimpleMode(false);
           } else {
             patchSimpleLiveValuesInPlace();
@@ -8053,6 +8082,7 @@
     'sm_click_1fe16ea0d6': function(event) { if(typeof openReceiveModal==='function') openReceiveModal(); },
     'sm_click_2073ad758f': function(event) { window.BlocTagSimpleMode.returnToMobilePwaGate(false) },
     'sm_click_2376ddf990': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); if(typeof window.openPostJourneyModal==='function') window.openPostJourneyModal(_a0, event); },
+    'sm_click_prev_reel': function() { BlocTagSimpleMode.reelPrev(); },
     'sm_click_23b8c4cd8e': function(event) { window.BlocTagSimpleMode.reelNext() },
     'sm_click_25adefbbdc': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); if(typeof window.openPostRoyaltyTransferModal==='function') window.openPostRoyaltyTransferModal(_a0, event); },
     'sm_click_26f793f824': function(event) { window.BlocTagSimpleMode.setFeedFilter('following') },
@@ -8081,6 +8111,8 @@
     'sm_click_471331981f': function(event) { window.BlocTagSimpleMode.setNotifFilter('tips') },
     'sm_click_47b8bded29': function(event) { window.BlocTagSimpleMode.go('SCR-NTF-06') },
     'sm_click_5191c94d98': function(event) { window.BlocTagSimpleMode.confirmEquipAvatar('') },
+    'sm_click_notice': function() { readSimpleNotice(this.dataset.ltA0); },
+    'sm_click_unread': function() { BlocTagSimpleMode.setNotifFilter('unread'); },
     'sm_click_528a9a2750': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); if(typeof window.toggleNotificationCategoryPref==='function'){window.toggleNotificationCategoryPref(_a0);} },
     'sm_click_54c3bf0f3e': function(event) { window.BlocTagSimpleMode.openIosInstallSheet() },
     'sm_click_563a78647a': function(event) { window.BlocTagSimpleMode.exitMobilePublicPage() },

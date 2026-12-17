@@ -118,8 +118,8 @@
   <!-- Heavy Web3/QR vendor libs (html5-qrcode, ethers, metamask-sdk) are SRI-verified & lazy-loaded on demand (-2.37 MB initial payload) -->
 
   <!-- Stitch Simplified Mobile UI Module (Modular Pro / Simple Mode) -->
-  <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=143" integrity="sha256-U/+0h+yJHRvU3KCfAo/iibJDQwBhnIWi974/+279g1M=" crossorigin="anonymous" />
-  <script src="/simple-mode/simple-mode.js?v=143" integrity="sha256-UhTlrHKikTeUOkCEm8bpBVskUyk4PJG91tVXs6i9hgo=" crossorigin="anonymous" defer></script>
+  <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=144" integrity="sha256-NhnRfndLrRJA4erlRSLw4q/lOVa5ZHsMILTVqWqlJuU=" crossorigin="anonymous" />
+  <script src="/simple-mode/simple-mode.js?v=144" integrity="sha256-LheMAQkwT9JKlbj8/BVpowKI5uhU6z1C2vKa2mHwRSI=" crossorigin="anonymous" defer></script>
 
   <!-- Self-hosted Precompiled Tailwind CSS (Exact Stitch Design Tokens, SRI Verified) -->
   <link rel="stylesheet" href="/vendor/tailwind.min.css?v=2.37.1" integrity="sha256-Psabu4JTsjvuxSQ4DwycNDY0diVgJmnW5V/WxipAdZc=" crossorigin="anonymous" />
@@ -18839,12 +18839,12 @@
           }, authFields))
         });
 
-        if (ok) {
+        if (ok && body?.success === true) {
           if (input) input.value = '';
           updateSpaceCharCount();
           showToast('Your thought has been sealed on-chain!', 'verified');
-          await refreshCurrentAccountBalance();
-          await loadSpaceFeed();
+          await Promise.allSettled([refreshCurrentAccountBalance(), loadSpaceFeed()]);
+          return true;
         } else {
           showToast(body.message || 'Post publication failed', 'error', true);
         }
