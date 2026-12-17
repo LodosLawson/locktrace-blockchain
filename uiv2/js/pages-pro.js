@@ -970,12 +970,22 @@
             <span class="v2-chip" id="v2-my-stake-tier">—</span>
           </div>
           <div class="v2-page-sub" id="v2-stake-lock" aria-live="polite"></div>
-          <div class="v2-grid-2">
+          <div class="v2-pills v2-morph-tabs v2-stake-switch" role="tablist" aria-label="Staking action">
+            <button type="button" class="v2-icon-pill active" data-stake-mode="stake" role="tab" aria-selected="true" aria-label="Stake" title="Stake">
+              <span class="material-symbols-outlined">lock</span>
+              <span class="v2-ip-lbl">Stake</span>
+            </button>
+            <button type="button" class="v2-icon-pill" data-stake-mode="unstake" role="tab" aria-selected="false" aria-label="Unstake" title="Unstake">
+              <span class="material-symbols-outlined">lock_open</span>
+              <span class="v2-ip-lbl">Unstake</span>
+            </button>
+          </div>
+          <div class="v2-stake-forms">
             <form class="v2-row" id="v2-stake-form">
               <input class="v2-input mono" id="v2-stake-amt" type="number" step="any" min="1" placeholder="Stake BCT (First: 100+)" required style="flex:1;">
               <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-stake-btn">Stake</button>
             </form>
-            <form class="v2-row" id="v2-unstake-form">
+            <form class="v2-row" id="v2-unstake-form" hidden>
               <input class="v2-input mono" id="v2-unstake-amt" type="number" step="any" min="1" placeholder="Unstake BCT" required style="flex:1;">
               <button type="submit" class="v2-btn v2-btn-secondary sm" id="v2-unstake-btn">Unstake</button>
             </form>
@@ -1101,6 +1111,19 @@
         });
         input.after(max);
       }
+      // One staking action at a time: opposite actions side by side invite the wrong click.
+      container.querySelectorAll('[data-stake-mode]').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const mode = tab.getAttribute('data-stake-mode');
+          container.querySelectorAll('[data-stake-mode]').forEach((t) => {
+            const on = t === tab;
+            t.classList.toggle('active', on);
+            t.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          container.querySelector('#v2-stake-form').hidden = mode !== 'stake';
+          container.querySelector('#v2-unstake-form').hidden = mode !== 'unstake';
+        });
+      });
       container.querySelector('#v2-stake-form').addEventListener('submit', async (ev) => {
         ev.preventDefault();
         const amt = Number(container.querySelector('#v2-stake-amt').value);
@@ -2709,7 +2732,7 @@
         scoreChip.textContent = `${passed} / ${total} Passed`;
       }
       if (metaEl) {
-        const ver = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.37.0';
+        const ver = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.37.1';
         metaEl.innerHTML = `
           <span class="v2-chip ok">${V2.esc(host || 'locktrace.space')}</span>
           <span class="v2-chip">${isPwa ? 'PWA Standalone' : 'Web App'}</span>

@@ -259,7 +259,7 @@ curl -s "https://locktrace.space/api/v1/health"
   "data": {
     "status": "healthy",
     "network": "mainnet",
-    "version": "2.37.0",
+    "version": "2.37.1",
     "chain_valid": true,
     "consensus": "pow-v2-merkle-quorum",
     "storage_engine": "sqlite-wal",
@@ -332,7 +332,7 @@ curl -s "https://locktrace.space/api/v1/validator/telemetry/BCT3fec00e39c728050c
       "last_seen_seconds_ago": 0,
       "is_online": true,
       "hashrate_hs": 59369.73,
-      "version": "2.37.0"
+      "version": "2.37.1"
     },
     "blocks_produced": 139,
     "rewards_earned": 157.6394503
@@ -675,7 +675,11 @@ MIT License. Built for decentralization, transparency, and sovereign peer-to-pee
   - **Stitch Night/Day Theme across Web, Pro Mobile & Simple Mode:** Full Day/Light & Night/Dark Stitch theme engine with desktop top-bar toggle, Pro Mode Preferences & PWA settings toggle, Simple Mode frame/header/glass-solid bottom nav contrast overrides, and Day/Night adaptation for toast popups, notification drawer, and modals.
   - Replaced inline `onclick` `esc()`/`escapeHtml()` sinks with `sanitizeJsAttr()`, validated `basescan_tx_url` (`https://basescan.org/tx/0x...`), `/avatars/` image paths, and `#RRGGBB` hex colors, added `server_tokens off` + HSTS `preload` in `nginx_ssl.conf`, synced pinned CSP/SRI hashes, and verified **58/58 automated local security & consensus tests passing**.
 
-### v2.37.0 Release candidate
+### v2.37.1 Release candidate
+
+Wallet history uses ledger movements for filtered daily totals and room rewards. Space search supports the production Python runtime. UI v2 v44 adds recovery phrase confirmation and clearer network status.
+
+### v2.37.0
 
 UI v2 displays available BCT with up to eight decimal places, distinguishes unavailable balances from zero, and includes sender fees in transfer previews and maximum amounts. Bridge claims include the burned amount. Classic and UI v2 maintain independent offline caches.
 

@@ -3227,7 +3227,7 @@ class Blockchain:
                 feed = [p for p in feed if start <= float(p.get("timestamp") or 0) < end]
             if query:
                 term = query.casefold()
-                handle = term.removeprefix("@")
+                handle = term[1:] if term.startswith("@") else term
 
                 def matches(post):
                     if term in str(post.get("content", "")).casefold():
@@ -3516,14 +3516,17 @@ class Blockchain:
     def bns_lookup(self, query: str) -> Optional[dict]:
         with self.lock:
             self._load_state()
+            def describe(record):
+                return dict(record, tier=record.get("tier") or self.get_bns_pricing(record["name"])["tier"])
+
             clean_raw = (query or "").strip().lstrip("#").lstrip("@").strip()
             clean = clean_raw.lower()
             if clean.endswith(".bct"):
                 rec = self.bns_records.get(clean)
                 if rec:
-                    return dict(rec)
+                    return describe(rec)
                 norm = self._normalize_bns_name(clean)
-                return dict(self.bns_records.get(norm)) if norm in self.bns_records else None
+                return describe(self.bns_records.get(norm)) if norm in self.bns_records else None
 
             if is_valid_bct_address(clean_raw):
                 addr = normalize_bct_address(clean_raw)
@@ -3541,7 +3544,7 @@ class Blockchain:
 
             norm = self._normalize_bns_name(clean)
             if norm in self.bns_records:
-                return dict(self.bns_records[norm])
+                return describe(self.bns_records[norm])
             return None
 
     def bns_register(self, name: str, owner: str, signature: str = "",
@@ -4538,7 +4541,10 @@ class Blockchain:
             block = self.chain[position]
             for tx in block.transactions:
                 extra = tx.extra_data if isinstance(tx.extra_data, dict) else {}
-                parties = (tx.sender, tx.receiver, extra.get("author"), extra.get("target"))
+                parties = (tx.sender, tx.receiver, extra.get("royalty_recipient") or extra.get("author"),
+                           extra.get("royalty_recipient") or extra.get("target"),
+                           extra.get("room_creator_royalty_recipient") or extra.get("room_creator"),
+                           extra.get("topic_author_royalty_recipient") or extra.get("topic_author"))
                 for addr in {a for a in parties if isinstance(a, str) and a}:
                     if addr not in self._profile_activity:
                         self._profile_activity[addr] = [0, deque(maxlen=30)]
@@ -4647,7 +4653,7 @@ class Blockchain:
                 r = self.bns_records[name]
                 owned_handles.append({
                         "name": name,
-                        "tier": r.get("tier", "standard"),
+                        "tier": r.get("tier") or self.get_bns_pricing(name)["tier"],
                         "sale_price": float(r.get("sale_price", 0.0) or 0.0),
                         "registered_at": r.get("registered_at", 0),
                         "is_primary": (name == primary_handle)
@@ -4684,10 +4690,7 @@ class Blockchain:
             total_tx_count = 0
 
             for tx in reversed(self.pending_transactions):
-                is_extra_rec = bool(tx.extra_data) and (
-                    tx.extra_data.get("author") == target_address or tx.extra_data.get("target") == target_address
-                )
-                if tx.sender == target_address or tx.receiver == target_address or is_extra_rec:
+                if self._activity_candidate(tx, target_address):
                     total_tx_count += 1
                     th = tx.hash()
                     if th not in seen_hashes and len(recent_txs) < 30:
@@ -4721,6 +4724,8 @@ class Blockchain:
                     "block_index": block_index, "extra_data": tx.extra_data
                 })
 
+            projected = (self._wallet_activity(row, target_address) for row in recent_txs)
+            recent_txs = [row for row in projected if row is not None]
             followers_addrs = list(self.follows.get(target_address, []))
             following_addrs = list(self.following.get(target_address, []))
 
@@ -7560,7 +7565,7 @@ class Blockchain:
             target = tx_hash.strip().lower()
             for tx in self.pending_transactions:
                 if tx.hash().lower() == target:
-                    d = tx.to_dict()
+                    d = self._display_transaction(tx.to_dict())
                     d["block_index"] = None
                     d["block_hash"] = "MEMPOOL"
                     d["status"] = "mempool"
@@ -7577,7 +7582,7 @@ class Blockchain:
                             blk = self.chain[b_idx]
                             for tx in blk.transactions:
                                 if tx.hash().lower() == target:
-                                    d = tx.to_dict()
+                                    d = self._display_transaction(tx.to_dict())
                                     d["block_index"] = blk.index
                                     d["block_hash"] = blk.hash
                                     d["status"] = "confirmed"
@@ -7588,7 +7593,7 @@ class Blockchain:
             for b in self.chain:
                 for tx in b.transactions:
                     if tx.hash().lower() == target:
-                        d = tx.to_dict()
+                        d = self._display_transaction(tx.to_dict())
                         d["block_index"] = b.index
                         d["block_hash"] = b.hash
                         d["status"] = "confirmed"
@@ -7682,6 +7687,31 @@ class Blockchain:
         """Thread-safe mining entrypoint; strictly requires pending transactions."""
         return self._mine_block(miner_address=miner_address, require_pending=True)
 
+    @staticmethod
+    def _display_transaction(row):
+        # Keep consensus serialization and historical block hashes unchanged.
+        if row.get("tx_type") == "transfer" and (row.get("extra_data") or {}).get("fee_mode") == "sender_pays":
+            row["net_amount"] = row["amount"]
+        return row
+
+    @staticmethod
+    def _wallet_activity(row, address):
+        """Project the transaction through the ledger without mutating chain state."""
+        tx = Transaction(row["sender"], row["receiver"], row["amount"], row.get("fee", 0),
+                         tx_type=row["tx_type"], extra_data=row.get("extra_data") or {})
+        units = {}
+        Blockchain._apply_tx_to_ledger_maps(tx, units, {}, {}, set(), set())
+        delta = units.get(address, 0)
+        if address not in (tx.sender, tx.receiver) and not delta:
+            return None
+        row["balance_delta_units"] = str(delta)
+        if tx.tx_type in ("space_like", "space_comment", "space_follow", "room_topic", "room_reply", "room_upvote"):
+            earned = delta + (round(tx.amount * 100000000) if tx.sender == address else 0)
+            if earned > 0 and address != TREASURY_ADDRESS:
+                row["royalty_amount"] = earned / 100000000
+                row["is_creator_follow_reward" if tx.tx_type == "space_follow" else "is_author_royalty"] = True
+        return Blockchain._display_transaction(row)
+
     def get_wallet_transactions(self, address: str) -> list:
         with self.lock:
             self._load_state()
@@ -7701,13 +7731,6 @@ class Blockchain:
                             ctx["receiver"] = ctx["recipient"]
                         elif "recipient" not in ctx and "receiver" in ctx:
                             ctx["recipient"] = ctx["receiver"]
-                        extra = ctx.get("extra_data") or {}
-                        if extra.get("author") == clean_addr and ctx.get("sender") != clean_addr:
-                            ctx["is_author_royalty"] = True
-                            ctx["royalty_amount"] = extra.get("author_cut", 0.0)
-                        elif extra.get("target") == clean_addr and ctx.get("sender") != clean_addr:
-                            ctx["is_creator_follow_reward"] = True
-                            ctx["royalty_amount"] = extra.get("creator_cut", 0.50)
                 except Exception:
                     confirmed_txs = []
                     used_indexed = False
@@ -7716,33 +7739,11 @@ class Blockchain:
                 # Fallback ONLY if SQLite storage query failed
                 for block in reversed(self.chain):
                     for tx in block.transactions:
-                        is_author_royalty = (
-                            tx.tx_type in ("space_like", "space_comment")
-                            and bool(tx.extra_data)
-                            and tx.extra_data.get("author") == clean_addr
-                            and tx.sender != clean_addr
-                        )
-                        is_creator_reward = (
-                            tx.tx_type == "space_follow"
-                            and bool(tx.extra_data)
-                            and tx.extra_data.get("target") == clean_addr
-                            and tx.sender != clean_addr
-                        )
-                        if tx.sender == clean_addr or tx.receiver == clean_addr or is_author_royalty or is_creator_reward:
-                            tx_dict = tx.to_dict()
-                            tx_dict["recipient"] = tx.receiver
-                            tx_dict["block_index"] = block.index
-                            tx_dict["block_hash"] = block.hash
-                            tx_dict["status"] = "confirmed"
-                            if is_author_royalty:
-                                tx_dict["is_author_royalty"] = True
-                                tx_dict["royalty_amount"] = tx.extra_data.get("author_cut", 0.0)
-                            elif is_creator_reward:
-                                tx_dict["is_creator_follow_reward"] = True
-                                tx_dict["royalty_amount"] = tx.extra_data.get("creator_cut", 0.50)
-                            confirmed_txs.append(tx_dict)
+                        if not self._activity_candidate(tx, clean_addr):
+                            continue
+                        confirmed_txs.append(dict(tx.to_dict(), recipient=tx.receiver, block_index=block.index,
+                                                  block_hash=block.hash, status="confirmed"))
 
-            # Mempool pending transactions (exclude any already confirmed on-chain)
             confirmed_sigs = {
                 (ctx.get("signature") or "").strip()
                 for ctx in confirmed_txs
@@ -7759,32 +7760,20 @@ class Blockchain:
                 tx_h = (tx.hash() or "").strip()
                 if (tx_sig and tx_sig in confirmed_sigs) or (tx_h and tx_h in confirmed_hashes):
                     continue  # Already present in confirmed list
-                is_author_royalty = (
-                    tx.tx_type in ("space_like", "space_comment")
-                    and bool(tx.extra_data)
-                    and tx.extra_data.get("author") == clean_addr
-                    and tx.sender != clean_addr
-                )
-                is_creator_reward = (
-                    tx.tx_type == "space_follow"
-                    and bool(tx.extra_data)
-                    and tx.extra_data.get("target") == clean_addr
-                    and tx.sender != clean_addr
-                )
-                if tx.sender == clean_addr or tx.receiver == clean_addr or is_author_royalty or is_creator_reward:
-                    tx_dict = tx.to_dict()
-                    tx_dict["block_index"] = None
-                    tx_dict["block_hash"] = "MEMPOOL"
-                    tx_dict["status"] = "mempool"
-                    if is_author_royalty:
-                        tx_dict["is_author_royalty"] = True
-                        tx_dict["royalty_amount"] = tx.extra_data.get("author_cut", 0.0)
-                    elif is_creator_reward:
-                        tx_dict["is_creator_follow_reward"] = True
-                        tx_dict["royalty_amount"] = tx.extra_data.get("creator_cut", 0.50)
-                    pending_txs.append(tx_dict)
+                if self._activity_candidate(tx, clean_addr):
+                    pending_txs.append(dict(tx.to_dict(), block_index=None, block_hash="MEMPOOL", status="mempool"))
 
-            return pending_txs + confirmed_txs
+            rows = (self._wallet_activity(row, clean_addr) for row in pending_txs + confirmed_txs)
+            return [row for row in rows if row is not None]
+
+    @staticmethod
+    def _activity_candidate(tx, address):
+        extra = tx.extra_data or {}
+        return address in (tx.sender, tx.receiver) or any(
+            extra.get(key) == address for key in ("author", "target", "royalty_recipient", "room_creator",
+                                                 "room_creator_royalty_recipient", "topic_author",
+                                                 "topic_author_royalty_recipient")
+        )
 
     def get_account_nonce(self, address: str) -> int:
         """Compute exact sequential outgoing transaction nonce for an address from on-chain + pending history."""
@@ -8923,7 +8912,7 @@ class Blockchain:
             if not name or name in bns_records:
                 return
             owner = normalize_bct_address(tx.extra_data.get("owner", tx.sender))
-            tier = tx.extra_data.get("tier", "")
+            tier = tx.extra_data.get("tier") or Blockchain.get_bns_pricing(name)["tier"]
             cost = float(tx.extra_data.get("cost", tx.amount))
             bns_records[name] = {
                 "name": name,

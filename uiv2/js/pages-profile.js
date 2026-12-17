@@ -127,11 +127,17 @@
         profData = d;
         const b = balRes && (balRes.data || balRes);
         const balance = isOwn ? V2.balanceText() : V2.fmtBct(b?.balance ?? d.balance);
+        const rawBal = Number(b?.balance ?? d.balance);
+        // Large balances are shortened in the stat card (full value in the tooltip) instead of being cut off.
+        const balanceShort = isOwn ? balance
+          : Number.isFinite(rawBal) ? V2.fmtNum(rawBal, rawBal >= 1000 ? 2 : 6) + ' BCT' : balance;
         const followers = Array.isArray(d.followers) ? d.followers : [];
         const following = Array.isArray(d.following) ? d.following : [];
         const avUrl = V2.safeAvatarUrl(d.avatar_url || (d.avatar && d.avatar.image_url) || '');
         const avBg = (d.avatar && d.avatar.bg_color) || 'var(--v2-surface-high)';
-        const displayName = d.primary_bns || d.name || V2.shortAddr(targetAddr, 10, 8);
+        const hasName = Boolean(d.primary_bns || d.name);
+        // Without a name the address chip below already identifies the wallet; don't print it twice.
+        const displayName = d.primary_bns || d.name || (isOwn ? 'Unnamed wallet' : 'LockTrace user');
         const isFollowing = Boolean(myWallet && followers.some((f) => String(typeof f === 'string' ? f : (f.address || '')).toLowerCase() === myWallet.address.toLowerCase()));
 
         headerEl.innerHTML = `
@@ -154,6 +160,7 @@
                   <span style="font-weight:700;font-size:17px;">${V2.esc(displayName)}</span>
                   ${d.is_validator ? `<span class="v2-chip ok">Validator</span>` : ''}
                   ${d.primary_bns ? `<span class="v2-chip info">BNS</span>` : ''}
+                  ${isOwn && !hasName ? `<button type="button" class="v2-chip ok v2-chip-btn" data-nav="bns"><span class="material-symbols-outlined" style="font-size:14px;">alternate_email</span><span>Claim a .bct name</span></button>` : ''}
                 </div>
                 <button type="button" class="v2-chip" data-copy="${V2.esc(targetAddr)}" style="border:none;cursor:pointer;margin-top:4px;">
                   <span class="mono">${V2.esc(V2.shortAddr(targetAddr, 10, 8))}</span>
@@ -183,7 +190,7 @@
           </div>
 
           <div class="v2-grid-4">
-            <div class="v2-stat"><span class="v2-stat-lbl">Balance</span><span class="v2-stat-val mono" style="font-size:15px;overflow-wrap:anywhere;" ${isOwn ? 'data-active-balance' : ''}>${V2.esc(balance)}</span></div>
+            <div class="v2-stat" title="${V2.esc(balance)}"><span class="v2-stat-lbl">Balance</span><span class="v2-stat-val mono v2-truncate" style="font-size:15px;" ${isOwn ? 'data-active-balance' : ''}>${V2.esc(balanceShort)}</span></div>
             <button type="button" class="v2-stat clickable" data-jump-tab="followers" title="View Followers"><span class="v2-stat-lbl">Followers</span><span class="v2-stat-val mono" style="font-size:15px;">${followers.length}</span></button>
             <button type="button" class="v2-stat clickable" data-jump-tab="following" title="View Following"><span class="v2-stat-lbl">Following</span><span class="v2-stat-val mono" style="font-size:15px;">${following.length}</span></button>
             <button type="button" class="v2-stat clickable" data-jump-tab="posts" title="View Posts"><span class="v2-stat-lbl">Posts</span><span class="v2-stat-val mono" style="font-size:15px;">${V2.esc(d.totalPosts)}</span></button>
@@ -232,17 +239,46 @@
     const search = container.querySelector('#profile-search');
     container.querySelector('#inspect-profile').addEventListener('click', () => V2.navigate('explorer', {query:targetAddr}));
     const matches = text => String(text).toLowerCase().includes(search.value.trim().toLowerCase());
+    // Activity tab: four headline figures in the app's stat cards, then the shared activity rows.
+    let activityLimit = 10;
     const renderActivity = () => {
-      if (!profData) { bodyEl.textContent = 'Activity unavailable.'; return; }
-      const rows = (profData.recent_transactions || []).filter(tx => matches([tx.tx_type, tx.hash, tx.sender, tx.receiver].join(' ')));
-      bodyEl.innerHTML = '<div class="v2-card">Transactions · ' + V2.esc(String(profData.total_tx_count ?? '—')) +
-        ' · Staked ' + V2.esc(V2.fmtBct(profData.staked_amount)) + ' · Handles ' + (profData.owned_handles?.length || 0) +
-        '</div><small>Recent activity</small>' + (rows.map(tx => {
-          const a = V2.activity(tx, targetAddr);
-          return `<button type="button" class="v2-list-item clickable" data-open-tx="${V2.esc(tx.hash)}">
-            <span>${V2.esc(a.label)}<br><small>${V2.esc(tx.status)} · ${V2.esc(V2.timeAgo(tx.timestamp))}</small></span>
-            <strong>${Number.isFinite(a.value) ? (a.out ? '−' : '+') + V2.esc(V2.fmtBct(a.value)) : '—'}</strong></button>`;
-        }).join('') || '<small>No matching activity</small>');
+      if (!profData) {
+        bodyEl.innerHTML = '<div class="v2-empty"><span class="material-symbols-outlined">query_stats</span><div class="v2-empty-title">Activity unavailable</div></div>';
+        return;
+      }
+      const social = profData.social_stats || {};
+      const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+      const stat = (label, value, hint) => `
+        <div class="v2-stat" title="${V2.esc(hint)}">
+          <span class="v2-stat-lbl">${V2.esc(label)}</span>
+          <span class="v2-stat-val mono">${V2.esc(value)}</span>
+        </div>`;
+      const txCount = num(profData.total_tx_count);
+      const royalties = num(social.total_royalties_earned);
+      const likes = num(social.total_likes_received);
+      const staked = num(profData.staked_amount);
+      const rows = (profData.recent_transactions || []).filter(tx => matches([tx.tx_type, tx.hash, tx.tx_hash, tx.sender, tx.receiver, V2.activity(tx, targetAddr).label].join(' ')));
+      const shown = rows.slice(0, activityLimit);
+      bodyEl.innerHTML = `
+        <div class="v2-grid-4 v2-compact-stats">
+          ${stat('Transactions', txCount == null ? '—' : V2.fmtNum(txCount, 0), 'All confirmed on-chain transactions')}
+          ${stat('Royalties earned', royalties == null ? '—' : V2.fmtNum(royalties, 4) + ' BCT', 'Creator royalties from likes, comments and follows')}
+          ${stat('Likes received', likes == null ? '—' : V2.fmtNum(likes, 0), 'Likes on this wallet\'s Space posts')}
+          ${stat('Staked', staked == null ? '—' : V2.fmtNum(staked, 2) + ' BCT', 'Validator / observer collateral')}
+        </div>
+        <section class="v2-card">
+          <div class="v2-card-head">
+            <h2 class="v2-card-title">Recent activity</h2>
+            <span class="v2-chip">Showing ${V2.esc(String(shown.length))} of ${V2.esc(txCount == null ? String(rows.length) : V2.fmtNum(txCount, 0))}</span>
+          </div>
+          <div class="v2-stack" id="v2-prof-activity-rows">
+            ${shown.map(tx => V2.txRowHtml(tx, targetAddr)).join('') ||
+              '<div class="v2-empty"><span class="material-symbols-outlined">history</span><div class="v2-empty-title">No matching activity</div></div>'}
+          </div>
+          ${rows.length > shown.length ? '<button type="button" class="v2-btn v2-btn-secondary block" id="v2-prof-activity-more" style="margin-top:12px;">Show more activity</button>' : ''}
+        </section>`;
+      const more = bodyEl.querySelector('#v2-prof-activity-more');
+      if (more) more.addEventListener('click', () => { activityLimit += 15; renderActivity(); });
     };
 
     const renderPostsTab = () => {
@@ -252,7 +288,7 @@
       }
       const posts = profData.posts.filter(p => matches(p.content || p.text));
       if (!posts.length) {
-        bodyEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts yet</div></div>`;
+        bodyEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts yet</div>${isOwn ? `<p class="v2-page-sub" style="margin:0;">Share your first thought on Space. Likes and comments earn you 20% creator royalties.</p><button type="button" class="v2-btn v2-btn-primary sm" data-nav="space"><span class="material-symbols-outlined">edit</span><span>Write your first post</span></button>` : ''}</div>`;
         return;
       }
       const summary = profData.totalPosts > posts.length
@@ -500,6 +536,7 @@
     };
 
     search.addEventListener('input', () => {
+      activityLimit = 10;
       if (activeTab === 'posts') renderPostsTab();
       else if (activeTab === 'txs') renderActivity();
       else if (['followers','following'].includes(activeTab)) renderFollowListTab(activeTab);

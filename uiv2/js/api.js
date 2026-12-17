@@ -73,9 +73,25 @@
     return [];
   };
 
+  // Protocol vaults are shown by name: "BCT_HAZI…000000" is unreadable for people.
+  const SYSTEM_ADDRESS_LABELS = [
+    ['BCT_HAZINE_', 'Treasury'],
+    ['BCT_TREASURY_', 'Treasury'],
+    ['BCT_BRIDGE_VAULT_', 'Bridge Vault'],
+    ['BCT_STAKE_VAULT_', 'Stake Vault'],
+    ['BCT_BNS_ESCROW_', 'BNS Escrow'],
+  ];
+  V2.systemAddrLabel = function systemAddrLabel(addr) {
+    const up = String(addr || '').trim().toUpperCase();
+    const hit = SYSTEM_ADDRESS_LABELS.find(([prefix]) => up.startsWith(prefix));
+    return hit ? hit[1] : '';
+  };
+
   V2.shortAddr = function shortAddr(addr, left = 8, right = 6) {
     const s = String(addr || '').trim();
     if (!s) return '—';
+    const sysLabel = V2.systemAddrLabel(s);
+    if (sysLabel) return sysLabel;
     if (s.length <= left + right + 3) return s;
     return s.slice(0, left) + '…' + s.slice(-right);
   };
@@ -223,7 +239,7 @@
   V2.syncBalance = function syncBalance() {
     const { balance, hideBalance, priceUsd } = V2.state;
     const usd = hideBalance ? 'Balance hidden' : balance == null ? 'Balance unavailable' :
-      (V2.fmtUsd(balance) || 'USD price unavailable') + (priceUsd ? ' · 1 BCT ≈ $' + V2.fmtNum(priceUsd, 8) : '');
+      (V2.fmtUsd(balance) ? '≈ ' + V2.fmtUsd(balance) : 'USD price unavailable') + (priceUsd ? ' · BCT price $' + V2.fmtNum(priceUsd, 6) : '');
     document.querySelectorAll('[data-active-balance]').forEach(el => { el.textContent = V2.balanceText(); });
     document.querySelectorAll('[data-balance-usd]').forEach(el => { el.textContent = usd; });
     const archive = document.getElementById('wallet-archive');
@@ -1162,7 +1178,7 @@
     const online = V2.state.netOnline;
     const h = V2.state.netHeight;
     const health = V2.state.health || {};
-    const ver = String(health.version || V2.state.protocolVersion || '2.37.0');
+    const ver = String(health.version || V2.state.protocolVersion || '2.37.1');
     const historical = V2.isHistoricalOnly(health);
     const verLabel = ver.startsWith('v') ? ver : ('v' + ver);
     const verified = Boolean(online && global.isSecureContext && health.frontend_verified === true && health.uiv2_verified === true && !health.frontend_dev_mode &&
@@ -1178,8 +1194,9 @@
     }
     [mobDot, deskDot].forEach((dot) => {
       if (!dot) return;
-      dot.className = 'v2-wallet-dot ' + (online ? '' : 'offline');
+      dot.className = 'v2-wallet-dot ' + (!online ? 'offline' : degraded ? 'degraded' : '');
     });
+    V2.syncReadOnlyBanner(online, health, historical);
     [mobSecBtn, deskSecBtn].forEach((btn) => {
       if (!btn) return;
       btn.classList.toggle('verified', verified);
@@ -1187,6 +1204,41 @@
         ? ((historical ? 'Historical ledger exception · ' : '') + 'Classic, UI v2 and chain verified · MainNet #' + (h != null ? h : '—') + ' — Tap to inspect')
         : (online ? ('MainNet #' + (h != null ? h : '—') + ' — Tap to verify security') : 'Connecting — Tap to inspect security');
     });
+  };
+
+  /* Persistent read-only notice: writes are blocked by requireLiveChain(), so say so up front
+     instead of letting users fill forms that fail with a one-second toast. */
+  V2.syncReadOnlyBanner = function syncReadOnlyBanner(online, health, historical) {
+    const h = health || {};
+    const healthKnown = Boolean(h.status);
+    const writable = online === true && h.chain_valid === true &&
+      ((h.status === 'healthy' && h.solvency_ok === true) || historical);
+    const offline = online === false;
+    const readOnly = offline || (healthKnown && !writable);
+    if (!document.documentElement) return;
+    document.documentElement.classList.toggle('v2-readonly', readOnly);
+    let banner = document.getElementById('v2-readonly-banner');
+    if (!readOnly) {
+      if (banner) banner.remove();
+      return;
+    }
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'v2-readonly-banner';
+      banner.className = 'v2-callout warn v2-readonly-banner';
+      banner.setAttribute('role', 'status');
+      const ic = document.createElement('span');
+      ic.className = 'material-symbols-outlined';
+      const txt = document.createElement('div');
+      banner.append(ic, txt);
+      const main = document.getElementById('v2-main');
+      const view = document.getElementById('v2-view');
+      if (main && view?.parentNode === main) main.insertBefore(banner, view);
+    }
+    banner.querySelector('.material-symbols-outlined').textContent = offline ? 'wifi_off' : 'cloud_off';
+    banner.querySelector('div').innerHTML = offline
+      ? '<strong>You are offline.</strong> Balances may be out of date and signing is paused until the connection returns.'
+      : '<strong>Read-only mode.</strong> The network is reporting a degraded state, so sending, posting and wallet creation are paused. Actions resume when the network checks pass.';
   };
 
   let networkGeneration = 0;

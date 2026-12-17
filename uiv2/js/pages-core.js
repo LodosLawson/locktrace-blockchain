@@ -67,6 +67,41 @@
     return {out, value, royalty, fee, label: follow ? 'Follower reward' : royalty ? 'Creator royalty' : txVisualMeta(tx, out).label};
   };
 
+  /* Shared activity row (wallet + profile): category icon, label, counterparty · time, signed mono amount. */
+  V2.activityUnits = (tx, activity) => {
+    const raw = tx.balance_delta_units;
+    if (typeof raw === 'string' && /^-?\d+$/.test(raw)) return Number(raw);
+    // Older cached rows only support transfer and royalty accounting.
+    if (!activity.royalty && tx.tx_type !== 'transfer') return null;
+    const fee = (tx.extra_data?.fee_mode ?? tx.fee_mode) === 'sender_pays' ? activity.fee : 0;
+    return Math.round((activity.out ? -activity.value - fee : activity.value) * 1e8);
+  };
+
+  V2.txRowHtml = function txRowHtml(tx, address, opts = {}) {
+    const isOut = String(tx.sender || tx.from || '').toLowerCase() === String(address || '').toLowerCase();
+    const peer = isOut ? (tx.receiver || tx.recipient || tx.to) : (tx.sender || tx.from);
+    const activity = V2.activity(tx, address);
+    const delta = V2.activityUnits(tx, activity);
+    const value = delta == null ? activity.value : Math.abs(delta) / 1e8;
+    const debit = delta == null ? isOut : delta < 0;
+    const sign = delta === 0 ? '' : debit ? '-' : '+';
+    const amtColor = debit ? 'var(--v2-text)' : 'var(--v2-primary)';
+    const meta = txVisualMeta(tx, isOut);
+    const pending = tx.status && tx.status !== 'confirmed' ? ' · ' + V2.esc(tx.status) : '';
+    return `
+          <button type="button" class="v2-list-item clickable" ${opts.disabled ? 'disabled' : ''} data-open-tx="${V2.esc(tx.tx_hash || tx.hash || '')}" style="width:100%;text-align:left;">
+            <div class="v2-row" style="min-width:0;flex:1;">
+              <span class="v2-avatar"><span class="material-symbols-outlined" style="color:${meta.color};">${meta.icon}</span></span>
+              <div style="min-width:0;flex:1;">
+                <div class="v2-truncate" style="font-weight:600;font-size:13.5px;">${V2.esc(activity.label)}</div>
+                <div class="mono v2-truncate" style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(peer))} · ${V2.esc(V2.timeAgo(tx.timestamp))}${pending}</div>
+              </div>
+            </div>
+            <div class="mono" style="font-weight:600;color:${amtColor};white-space:nowrap;">${Number.isFinite(value) ? sign + V2.esc(V2.fmtBct(value)) : '—'}</div>
+          </button>
+        `;
+  };
+
   function txVisualMeta(tx, isOut) {
     const t = String(tx.tx_type || tx.type || 'transfer').toLowerCase();
     if (t.includes('like')) return { icon: 'favorite', label: 'Like', color: '#f43f5e' };
@@ -98,7 +133,7 @@
         <div class="v2-stat"><span class="v2-stat-lbl">Transactions</span><span class="v2-stat-val mono">—</span></div>
       </div>
 
-      <div class="v2-grid-4" style="gap:10px;">
+      <div class="v2-grid-4 v2-home-shortcuts" style="gap:10px;">
         <button type="button" class="v2-list-item clickable" data-nav="bns" style="width:100%;text-align:left;">
           <div class="v2-row" style="min-width:0;">
             <span class="v2-avatar"><span class="material-symbols-outlined">alternate_email</span></span>
@@ -145,7 +180,7 @@
         </div>
       </div>
 
-      <div class="v2-grid-2" style="gap:10px;">
+      <div class="v2-grid-2 v2-home-shortcuts" style="gap:10px;">
         <button type="button" class="v2-hub-tile" data-nav="system-wallets">
           <span class="material-symbols-outlined">account_balance</span>
           <span>System Wallets</span>
@@ -249,7 +284,7 @@
       const priceText = V2.state.priceUsd ? ('$' + Number(V2.state.priceUsd).toFixed(4)) : '—';
       statsEl.innerHTML = `
         <div class="v2-stat"><span class="v2-stat-lbl">Block Height</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.total_blocks ?? 0, 0))}</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">BCT Price</span><span class="v2-stat-val mono" style="color:var(--v2-primary);">${V2.esc(priceText)}</span></div>
+        <div class="v2-stat"><span class="v2-stat-lbl">BCT Price</span><span class="v2-stat-val mono">${V2.esc(priceText)}</span></div>
         <div class="v2-stat"><span class="v2-stat-lbl">Total Wallets</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.total_wallets ?? 0, 0))}</span></div>
         <div class="v2-stat"><span class="v2-stat-lbl">Transactions</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.total_transactions ?? 0, 0))}</span></div>
       `;
@@ -304,7 +339,9 @@
       return;
     }
 
+    container.classList.add('v2-wallet-page');
     container.innerHTML = `
+      <div class="v2-wallet-side">
       <section class="v2-card hero v2-balance-hero">
         <div class="v2-row" style="gap:6px;">
           <span class="v2-card-label">Available Balance</span>
@@ -342,7 +379,25 @@
         </div>
       </section>
 
-      <section class="v2-card">
+
+      <details class="v2-details">
+        <summary><span>Backup &amp; Reveal Signing Key</span><span class="material-symbols-outlined">expand_more</span></summary>
+        <div class="v2-details-body v2-stack">
+          <p class="v2-page-sub" style="margin:0;">Unlock your vault to reveal your private key for offline backup. Never share it with anyone.</p>
+          <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-w-reveal-btn">Reveal Private Key</button>
+          <div id="v2-w-reveal-box" class="v2-list-item" hidden></div>
+        </div>
+      </details>
+
+      <details class="v2-details">
+        <summary><span style="color:var(--v2-error);">Advanced: Permanently Burn Wallet</span><span class="material-symbols-outlined">expand_more</span></summary>
+        <div class="v2-details-body v2-stack">
+          <p class="v2-page-sub" style="margin:0;">This action is irreversible. The wallet is permanently closed on-chain and its remaining balance returns to the protocol treasury.</p>
+          <button type="button" class="v2-btn v2-btn-danger sm" id="v2-w-burn-btn">Permanently Burn Wallet</button>
+        </div>
+      </details>
+      </div>
+      <section class="v2-card v2-wallet-activity">
         <div class="v2-card-head">
           <h2 class="v2-card-title">Recent Activity</h2>
           <div class="v2-row">
@@ -369,31 +424,19 @@
             </button>
           </div>
         </div>
-        <details class="v2-card compact"><summary>Activity analytics</summary><div id="activity-summary" class="v2-stack"></div></details>
-        <div id="wallet-market"></div>
-        <input id="activity-search" class="v2-input" type="search" placeholder="Hash, address or activity type" aria-label="Filter activity">
-        <div class="v2-grid-2"><label>From (UTC)<input type="date" class="v2-input" id="activity-from"></label><label>Through (UTC)<input type="date" class="v2-input" id="activity-to"></label></div>
-        <details id="balance-observations" class="v2-details" hidden></details>
+        <details class="v2-details v2-wallet-tools">
+          <summary><span>Filters, analytics &amp; balance history</span><span class="material-symbols-outlined">expand_more</span></summary>
+          <div class="v2-details-body v2-stack">
+            <input id="activity-search" class="v2-input" type="search" placeholder="Hash, address or activity type" aria-label="Filter activity">
+            <div class="v2-grid-2"><label class="v2-label">From (UTC)<input type="date" class="v2-input" id="activity-from"></label><label class="v2-label">Through (UTC)<input type="date" class="v2-input" id="activity-to"></label></div>
+            <details class="v2-card compact"><summary>Activity analytics</summary><div id="activity-summary" class="v2-stack"></div></details>
+            <details id="balance-observations" class="v2-details" hidden></details>
+            <div id="wallet-market"></div>
+          </div>
+        </details>
         <div id="v2-history-status" role="status"></div>
         <div class="v2-stack" id="v2-w-txs">${V2.skeletonRows(3)}</div>
       </section>
-
-      <details class="v2-details">
-        <summary><span>Backup &amp; Reveal Signing Key</span><span class="material-symbols-outlined">expand_more</span></summary>
-        <div class="v2-details-body v2-stack">
-          <p class="v2-page-sub" style="margin:0;">Unlock your vault to reveal your private key for offline backup. Never share it with anyone.</p>
-          <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-w-reveal-btn">Reveal Private Key</button>
-          <div id="v2-w-reveal-box" class="v2-list-item" hidden></div>
-        </div>
-      </details>
-
-      <details class="v2-details">
-        <summary><span style="color:var(--v2-error);">Advanced: Permanently Burn Wallet</span><span class="material-symbols-outlined">expand_more</span></summary>
-        <div class="v2-details-body v2-stack">
-          <p class="v2-page-sub" style="margin:0;">This action is irreversible. The wallet is permanently closed on-chain and its remaining balance returns to the protocol treasury.</p>
-          <button type="button" class="v2-btn v2-btn-danger sm" id="v2-w-burn-btn">Permanently Burn Wallet</button>
-        </div>
-      </details>
     `;
 
 
@@ -448,15 +491,17 @@
       });
       const totals = new Map();
       const netByDay = new Map();
+      let incomplete = false;
       for (const tx of filtered) {
         const a = V2.activity(tx, w.address);
         if (!Number.isFinite(a.value) || tx.status !== 'confirmed') continue;
         const key = a.royalty ? 'Royalties' : tx.tx_type === 'transfer' ? (a.out ? 'Transfers sent' : 'Transfers received') : '';
-        if (key && Number.isFinite(tx.timestamp)) {
+        const units = V2.activityUnits(tx, a);
+        if (!Number.isSafeInteger(units) || !Number.isFinite(tx.timestamp)) {
+          incomplete = true;
+        } else {
           const day = new Date(tx.timestamp * 1000).toISOString().slice(0,10);
-          const senderFee = a.out && (tx.extra_data?.fee_mode ?? tx.fee_mode) === 'sender_pays' ? a.fee : 0;
-          const movement = a.out ? -a.value - senderFee : a.value;
-          netByDay.set(day,(netByDay.get(day) || 0) + Math.round(movement * 1e8));
+          netByDay.set(day, (netByDay.get(day) || 0) + units);
         }
         if (key) totals.set(key, (totals.get(key) || 0) + Math.round(a.value * 1e8));
         if (a.out && (tx.extra_data?.fee_mode ?? tx.fee_mode) === 'sender_pays') totals.set('Sender fees', (totals.get('Sender fees') || 0) + Math.round(a.fee * 1e8));
@@ -467,32 +512,17 @@
           '<progress style="width:100%" max="' + peak + '" value="' + units + '"></progress></label>').join('');
       const flows = Array.from(netByDay).sort(([a],[b]) => a.localeCompare(b));
       const net = flows.reduce((sum,[,amount]) => sum + amount,0);
-      if (flows.length) container.querySelector('#activity-summary').insertAdjacentHTML('beforeend',
-        '<strong>Net transfers and royalties · ' + V2.esc(V2.fmtBct(net / 1e8)) + '</strong>' +
-        V2.trend(flows.map(([date,amount]) => ({label:date,price:amount / 1e8})), 'Daily net movement'));
+      if (incomplete) container.querySelector('#activity-summary').insertAdjacentHTML('beforeend',
+        '<small>Refresh online for net movement across all loaded records.</small>');
+      else if (flows.length) container.querySelector('#activity-summary').insertAdjacentHTML('beforeend',
+        '<strong>Net change in filtered records · ' + V2.esc(V2.fmtBct(net / 1e8)) + '</strong>' +
+        V2.trend(flows.map(([date,amount]) => ({label:date,price:amount / 1e8})), 'Daily net movement (UTC)'));
       if (!filtered.length) {
         txEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">history</span><div class="v2-empty-title">No matching transactions</div></div>`;
         return;
       }
       txEl.innerHTML = filtered.slice(0, visibleRows).map((tx) => {
-        const isOut = String(tx.sender || tx.from || '').toLowerCase() === w.address.toLowerCase();
-        const peer = isOut ? (tx.receiver || tx.recipient || tx.to) : (tx.sender || tx.from);
-        const sign = isOut ? '-' : '+';
-        const amtColor = isOut ? 'var(--v2-text)' : 'var(--v2-primary)';
-        const meta = txVisualMeta(tx, isOut);
-        const activity = V2.activity(tx, w.address);
-        return `
-          <button type="button" class="v2-list-item clickable" ${readOnlyHistory ? 'disabled' : ''} data-open-tx="${V2.esc(tx.tx_hash || tx.hash || '')}" style="width:100%;text-align:left;">
-            <div class="v2-row" style="min-width:0;flex:1;">
-              <span class="v2-avatar"><span class="material-symbols-outlined" style="color:${meta.color};">${meta.icon}</span></span>
-              <div style="min-width:0;flex:1;">
-                <div class="v2-truncate" style="font-weight:600;font-size:13.5px;">${V2.esc(activity.label)}</div>
-                <div class="mono v2-truncate" style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(peer))} · ${V2.esc(V2.timeAgo(tx.timestamp))}</div>
-              </div>
-            </div>
-            <div class="mono" style="font-weight:600;color:${amtColor};white-space:nowrap;">${Number.isFinite(activity.value) ? sign + V2.esc(V2.fmtBct(activity.value)) : '—'}</div>
-          </button>
-        `;
+        return V2.txRowHtml(tx, w.address, { disabled: readOnlyHistory });
       }).join('');
       if (visibleRows < filtered.length) {
         const more = document.createElement('button');
@@ -745,12 +775,16 @@
               <label class="v2-label" for="v2-send-amt">Amount (BCT · Min 3)</label>
               <span class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">Available: <span data-active-balance>${V2.esc(V2.balanceText())}</span></span>
             </div>
-            <input class="v2-input lg mono" id="v2-send-amt" type="number" step="0.00000001" max="10000000" min="3" placeholder="3.00" required>
+            <input class="v2-input lg mono" id="v2-send-amt" type="number" step="0.00000001" max="10000000" min="3" placeholder="0.00" required aria-describedby="v2-send-hint">
             <div class="v2-row wrap" style="margin-top:4px;">
               <button type="button" class="v2-btn v2-btn-secondary xs" data-pct="0.25">25%</button>
               <button type="button" class="v2-btn v2-btn-secondary xs" data-pct="0.50">50%</button>
               <button type="button" class="v2-btn v2-btn-secondary xs" data-pct="0.75">75%</button>
               <button type="button" class="v2-btn v2-btn-secondary xs" data-pct="1">MAX</button>
+            </div>
+            <div class="v2-callout warn sm" id="v2-send-hint" role="status" hidden>
+              <span class="material-symbols-outlined">info</span>
+              <div id="v2-send-hint-text"></div>
             </div>
           </div>
 
@@ -809,6 +843,7 @@
         resolvedEl.hidden = false;
         resolvedRecipient = owner;
         updateFee();
+        syncLimits();
         return owner;
       }
       return val;
@@ -875,20 +910,56 @@
       const { fee, total } = V2.transferQuote(val, resolvedRecipient || toInput.value);
       fp.textContent = 'Recipient: ' + V2.fmtBct(val) + '\nFee: ' + V2.fmtBct(fee) + '\nTotal debit: ' + V2.fmtBct(total);
     };
+    const MIN_SEND = 3;
+    const sendBtn = container.querySelector('#v2-send-submit');
+    const sendBtnLbl = sendBtn.querySelector('span:not(.material-symbols-outlined)');
+    const hintBox = container.querySelector('#v2-send-hint');
+    const hintText = container.querySelector('#v2-send-hint-text');
+    const pctBtns = [...container.querySelectorAll('[data-pct]')];
+    // Inline validation: explain limits before the user signs instead of failing afterwards.
+    let sending = false;
+    const syncLimits = () => {
+      const bal = V2.state.balance;
+      const to = resolvedRecipient || toInput.value;
+      const val = Number(amtInput.value || 0);
+      let msg = '';
+      let blocked = false;
+      if (bal != null && Number.isFinite(Number(bal))) {
+        const minTotal = V2.transferQuote(MIN_SEND, to).total;
+        const balTxt = V2.state.hideBalance ? 'below this amount' : V2.fmtBct(bal);
+        if (Number(bal) < minTotal) {
+          blocked = true;
+          msg = `The minimum transfer is ${MIN_SEND} BCT plus the network fee (${V2.fmtBct(minTotal)} in total). Your balance is ${balTxt}.`;
+        } else if (val > 0 && val < MIN_SEND) {
+          msg = `The minimum transfer is ${MIN_SEND} BCT.`;
+        } else if (val > 0 && V2.transferQuote(val, to).total > Number(bal)) {
+          msg = `Amount plus the network fee (${V2.fmtBct(V2.transferQuote(val, to).total)}) is more than your balance (${balTxt}).`;
+        }
+      }
+      hintBox.hidden = !msg;
+      hintText.textContent = msg;
+      pctBtns.forEach((b) => { b.disabled = blocked; });
+      sendBtn.disabled = sending || blocked || Boolean(msg && val > 0);
+      if (sendBtnLbl) sendBtnLbl.textContent = blocked ? `Insufficient balance (min ${MIN_SEND} BCT)` : 'Sign & Send Transfer';
+    };
+    const balSpan = container.querySelector('[data-active-balance]');
+    if (balSpan) new MutationObserver(syncLimits).observe(balSpan, { childList: true, characterData: true, subtree: true });
     toInput.addEventListener('input', () => {
       resolvedRecipient = '';
       ++lookupId;
       resolvedEl.hidden = true;
       updateFee();
+      syncLimits();
     });
-    amtInput.addEventListener('input', updateFee);
+    amtInput.addEventListener('input', () => { updateFee(); syncLimits(); });
+    syncLimits();
 
     const pasteBtn = container.querySelector('#v2-send-paste');
     if (pasteBtn) {
       pasteBtn.addEventListener('click', async () => {
         try {
           const txt = await navigator.clipboard.readText();
-          if (txt) { toInput.value = txt.trim(); updateFee(); resolveTarget().catch(() => {}); }
+          if (txt) { toInput.value = txt.trim(); updateFee(); syncLimits(); resolveTarget().catch(() => {}); }
         } catch (_e) { V2.toast('Clipboard permission denied', true); }
       });
     }
@@ -900,6 +971,7 @@
         const val = V2.transferMax(V2.state.balance * pct, resolvedRecipient || toInput.value);
         amtInput.value = val ? trimAmount(val) : '';
         updateFee();
+        syncLimits();
       });
     });
 
@@ -913,6 +985,8 @@
         return;
       }
       const btn = container.querySelector('#v2-send-submit');
+      if (sending) return;
+      sending = true;
       btn.disabled = true;
       try {
         const input = toInput.value.trim();
@@ -964,7 +1038,8 @@
       } catch (err) {
         V2.toast(err.message || 'Transfer failed', true);
       } finally {
-        btn.disabled = false;
+        sending = false;
+        syncLimits();
       }
     });
   };
@@ -995,7 +1070,15 @@
       <section class="v2-card v2-stack" id="v2-cw-create" ${initialMode === 'import' ? 'hidden' : ''}>
         <div class="v2-card-title">12-Word Non-Custodial Wallet</div>
         <p class="v2-page-sub" style="margin:0;">Write down these 12 words in order and store them safely offline.</p>
-        <div class="v2-word-grid" id="v2-cw-words"></div>
+        <div class="v2-callout warn" role="note">
+          <span class="material-symbols-outlined">shield</span>
+          <div><strong>These 12 words are the only way to recover this wallet.</strong> Write them on paper in order. Never share them or keep them in screenshots, chats or cloud notes. Nobody, including LockTrace, can restore them for you.</div>
+        </div>
+        <div class="v2-word-grid is-concealed" id="v2-cw-words" aria-live="polite"></div>
+        <button type="button" class="v2-btn v2-btn-secondary sm v2-cw-reveal" id="v2-cw-reveal">
+          <span class="material-symbols-outlined">visibility</span>
+          <span>Reveal words</span>
+        </button>
         <div class="v2-row wrap">
           <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-cw-copy">
             <span class="material-symbols-outlined">content_copy</span>
@@ -1006,7 +1089,11 @@
             <span>Regenerate</span>
           </button>
         </div>
-        <button type="button" class="v2-btn v2-btn-primary block" id="v2-cw-confirm">
+        <label class="v2-check" for="v2-cw-ack">
+          <input type="checkbox" id="v2-cw-ack">
+          <span>I have written down my 12 words in the correct order.</span>
+        </label>
+        <button type="button" class="v2-btn v2-btn-primary block" id="v2-cw-confirm" disabled>
           <span class="material-symbols-outlined">check_circle</span>
           <span>Create &amp; Register Wallet</span>
         </button>
@@ -1030,10 +1117,13 @@
     const genLocalWords = () => {
       const box = container.querySelector('#v2-cw-words');
       try {
+        previewMnemonic = '';
         previewMnemonic = V2.generateMnemonic();
-        const words = previewMnemonic.split(/\s+/).filter(Boolean);
+        const words = Array(12).fill('hidden');
+        revealBtn.disabled = false;
         box.innerHTML = words.map((w, i) => `<div class="v2-word-pill"><span class="v2-word-num">${i + 1}.</span><span>${V2.esc(w)}</span></div>`).join('');
       } catch (err) {
+        revealBtn.disabled = true;
         box.innerHTML = `<div class="v2-word-pill" style="grid-column:1/-1;">${V2.esc(err.message)}</div>`;
       }
     };
@@ -1041,6 +1131,7 @@
     container.querySelectorAll('[data-cw-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const t = btn.getAttribute('data-cw-tab');
+        if (t !== 'create') concealWords();
         container.querySelectorAll('[data-cw-tab]').forEach((b) => b.classList.toggle('active', b === btn));
         container.querySelector('#v2-cw-create').hidden = t !== 'create';
         container.querySelector('#v2-cw-import').hidden = t !== 'import';
@@ -1048,13 +1139,47 @@
     });
 
     container.querySelector('#v2-cw-copy').addEventListener('click', () => {
-      if (previewMnemonic) V2.copyText(previewMnemonic, '12 words copied', { sensitive: true });
+      if (previewMnemonic && !copyBtn.disabled) V2.copyText(previewMnemonic, '12 words copied', { sensitive: true });
     });
-    container.querySelector('#v2-cw-regen').addEventListener('click', genLocalWords);
+    const wordsBox = container.querySelector('#v2-cw-words');
+    const revealBtn = container.querySelector('#v2-cw-reveal');
+    const ackBox = container.querySelector('#v2-cw-ack');
+    const confirmBtn = container.querySelector('#v2-cw-confirm');
+    const regenBtn = container.querySelector('#v2-cw-regen');
+    const copyBtn = container.querySelector('#v2-cw-copy');
+    let registering = false;
+    const syncConfirm = () => {
+      const concealed = wordsBox.classList.contains('is-concealed');
+      ackBox.disabled = registering || concealed || !previewMnemonic;
+      copyBtn.disabled = ackBox.disabled;
+      regenBtn.disabled = registering;
+      confirmBtn.disabled = ackBox.disabled || !ackBox.checked;
+    };
+    const concealWords = () => {
+      wordsBox.querySelectorAll('.v2-word-pill span:last-child').forEach(el => { el.textContent = 'hidden'; });
+      wordsBox.classList.add('is-concealed');
+      wordsBox.setAttribute('aria-hidden', 'true');
+      revealBtn.hidden = false;
+      ackBox.checked = false;
+      syncConfirm();
+    };
+    revealBtn.addEventListener('click', () => {
+      if (!previewMnemonic) return;
+      const words = previewMnemonic.split(/\s+/);
+      wordsBox.querySelectorAll('.v2-word-pill span:last-child').forEach((el, i) => { el.textContent = words[i]; });
+      wordsBox.classList.remove('is-concealed');
+      wordsBox.removeAttribute('aria-hidden');
+      revealBtn.hidden = true;
+      syncConfirm();
+    });
+    ackBox.addEventListener('change', syncConfirm);
+    container.querySelector('#v2-cw-regen').addEventListener('click', () => { genLocalWords(); concealWords(); });
 
     container.querySelector('#v2-cw-confirm').addEventListener('click', async () => {
       const btn = container.querySelector('#v2-cw-confirm');
-      btn.disabled = true;
+      if (btn.disabled || registering) return;
+      registering = true;
+      syncConfirm();
       btn.textContent = 'Solving verification…';
       try {
         const derived = V2.deriveWalletFromMnemonic(previewMnemonic);
@@ -1080,7 +1205,8 @@
       } catch (err) {
         V2.toast(err.message || 'Wallet creation failed', true);
       } finally {
-        btn.disabled = false;
+        registering = false;
+        syncConfirm();
         btn.innerHTML = '<span class="material-symbols-outlined">check_circle</span><span>Create &amp; Register Wallet</span>';
       }
     });
@@ -1109,6 +1235,7 @@
       }
     });
 
+    concealWords();
     genLocalWords();
   };
 
@@ -1262,7 +1389,15 @@
 
     const contentEl = container.querySelector('#v2-space-content');
     const filterBar = container.querySelector('#v2-space-filter-bar');
-    let reelsMode = true;
+    // Reels is the default on phones; desktop opens the feed with the composer. A user's choice is remembered.
+    const reelsPrefKey = 'v2.space.reels';
+    let reelsMode = (() => {
+      try {
+        const saved = localStorage.getItem(reelsPrefKey);
+        if (saved === '1' || saved === '0') return saved === '1';
+      } catch (_) {}
+      return !(window.matchMedia && window.matchMedia('(min-width: 961px)').matches);
+    })();
     let disposeReels;
 
     let feedObserver;
@@ -1842,6 +1977,10 @@
     const searchBar = container.querySelector('#v2-space-search-bar');
     const searchInput = container.querySelector('#v2-space-search-input');
     const searchClear = container.querySelector('#v2-space-search-clear');
+    if (reelsToggleBtn) {
+      reelsToggleBtn.classList.toggle('active', reelsMode);
+      reelsToggleBtn.setAttribute('aria-pressed', reelsMode ? 'true' : 'false');
+    }
 
     const runActiveTab = () => {
       cleanupTab();
@@ -1917,6 +2056,7 @@
     if (reelsToggleBtn) {
       reelsToggleBtn.addEventListener('click', () => {
         reelsMode = !reelsMode;
+        try { localStorage.setItem(reelsPrefKey, reelsMode ? '1' : '0'); } catch (_) {}
         reelsToggleBtn.classList.toggle('active', reelsMode);
         reelsToggleBtn.setAttribute('aria-pressed', reelsMode ? 'true' : 'false');
         if (reelsMode && activeTab === 'tags') {
@@ -2102,11 +2242,17 @@
       composeBox.append(voices);
     }
     if (opts.quote && spText) {
+      // Quoting needs the composer; switch to the feed for this visit without changing the saved preference.
+      reelsMode = false;
+      if (reelsToggleBtn) {
+        reelsToggleBtn.classList.remove('active');
+        reelsToggleBtn.setAttribute('aria-pressed', 'false');
+      }
+      runActiveTab();
       spText.value = opts.quote;
       updatePostCount();
-      reelsToggleBtn.click();
       spText.focus();
-    } else await loadReels(activeTagFilter);
+    } else runActiveTab();
   };
 
   /* ── 5b. DEDICATED POST VIEW (#post/<id>) ── */
@@ -2206,7 +2352,13 @@
               ${V2.recordView(p.royalty_transfers || [])}</details>
             ${w ? '<button type="button" class="v2-btn v2-btn-secondary sm" id="quote-post">Quote post</button>' : ''}
 
-            ${royaltyOwner && royaltyOwner.toLowerCase() !== authorAddr.toLowerCase() ? `
+            ${!p.is_anonymous && p.original_author && p.original_author !== 'anonymous' && p.original_author !== royaltyOwner ? `
+              <div class="v2-list-item">
+                <span>Original author</span>
+                <button type="button" class="v2-chip mono" data-open-profile="${V2.esc(p.original_author)}">${V2.esc(V2.shortAddr(p.original_author))}</button>
+              </div>
+            ` : ''}
+            ${royaltyOwner && (royaltyOwner !== authorAddr || (p.original_author && p.original_author !== royaltyOwner)) ? `
               <div class="v2-list-item">
                 <span style="font-size:12px;color:var(--v2-text-muted);">Royalty Holder</span>
                 <button type="button" class="v2-chip info mono" data-open-profile="${V2.esc(royaltyOwner)}" style="border:none;cursor:pointer;">${V2.esc(p.royalty_owner_bns || V2.shortAddr(royaltyOwner))}</button>

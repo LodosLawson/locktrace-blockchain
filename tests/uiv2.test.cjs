@@ -439,3 +439,12 @@ test('UI v2 precaches versioned scripts and styles and preserves the Classic cac
   for (const [,url] of html.matchAll(/(?:src|href)="(\/uiv2\/(?:js|css)\/[^"]+)"/g)) assert.ok(assets.includes(url), url);
   assert.match(html, /maximum-scale=1.0, user-scalable=no/);
 });
+
+test('net movement uses signed ledger units including partial room rebates', () => {
+  const {v} = client();
+  const reply = {tx_type:'room_reply', balance_delta_units:'-4000000'};
+  assert.equal(v.activityUnits(reply, {}), -4000000);
+  assert.equal(v.activityUnits({tx_type:'room_reply'}, {}), null);
+  assert.equal(v.activityUnits({tx_type:'transfer',extra_data:{fee_mode:'sender_pays'}},
+    {out:true, value:3, fee:0.03}), -303000000);
+});

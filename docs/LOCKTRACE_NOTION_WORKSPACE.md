@@ -218,7 +218,7 @@ Reklam çalışmalarında, sosyal medya gönderilerinde, influencer işbirlikler
 
 | Parametre | Değer | Açıklama |
 | :--- | :--- | :--- |
-| **Network version** | `v2.37.0` | Release candidate with wallet, bridge and offline cache improvements |
+| **Network version** | `v2.37.1` | Release candidate with wallet history, Space search and UI v2 v44 improvements |
 | **Konsensüs** | `pow-v2-merkle-quorum` | %50 SHA-256 PoW + %40 ECDSA Validator Quorum + %10 Gözlemci (Observer) Staking |
 | **Validator Teminatı** | `1.000,0 BCT` (Min 100 BCT Gözlemci) | %40 Quorum (1.000+ BCT + Düğüm) ve %10 Gözlemci Staking Havuzu (24 saat unbonding) |
 | **Transfer Ücreti** | `%1.0` | %50 Hazine Havuzu Kilidi, %25 Madenci, %20 Aktif Doğrulayıcılar, %5 Gözlemciler |

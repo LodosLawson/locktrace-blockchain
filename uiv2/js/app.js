@@ -1004,7 +1004,13 @@
     const mBack = document.getElementById('v2-mobile-back-btn');
     const dWrap = document.getElementById('v2-desktop-back-wrap');
     if (mBack) mBack.hidden = !hasBack || document.body.classList.contains('v2-hide-mobile-back');
-    if (dWrap) dWrap.hidden = !hasBack;
+    // Pages listed in the desktop sidebar are top-level destinations: a "Back" link there only adds noise.
+    const page = String(V2.state.page || '');
+    const isTopLevel = Boolean(page) && [...document.querySelectorAll('.v2-sidebar [data-nav]')]
+      .some((el) => el.getAttribute('data-nav') === page);
+    const o = (typeof _currentOpts === 'object' && _currentOpts) || {};
+    const isSubView = Boolean(o.address || o.postId || o.roomId || o.topicId || o.name || o.hash);
+    if (dWrap) dWrap.hidden = !hasBack || (isTopLevel && !isSubView);
   }
 
   V2.goBack = function goBack() {
@@ -1108,7 +1114,7 @@
 
       const online = Boolean(V2.state.netOnline || h.status === 'healthy');
       const netName = (h.network || 'mainnet').toUpperCase();
-      const protoVer = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.37.0';
+      const protoVer = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.37.1';
       const blkHash = s.latest_block_hash || '';
       const merkleRoot = s.latest_merkle_root || '';
       const shortHash = (val) => val ? (val.slice(0, 12) + '…' + val.slice(-10)) : '—';

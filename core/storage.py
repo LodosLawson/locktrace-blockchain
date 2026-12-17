@@ -27,6 +27,9 @@ class _ReusableConnection(sqlite3.Connection):
         super().close()
 
 
+_ACTIVITY_FIELDS = ("author", "target", "royalty_recipient", "room_creator", "room_creator_royalty_recipient", "topic_author", "topic_author_royalty_recipient")
+
+
 class SQLiteStorage:
     """Thread-safe & multi-process safe SQLite WAL ledger + mempool persistence."""
 
@@ -189,7 +192,7 @@ class SQLiteStorage:
                 self._json_lookup = False
             else:
                 self._json_lookup = True
-                for field in ("author", "target"):
+                for field in _ACTIVITY_FIELDS:
                     conn.execute(
                         f"CREATE INDEX IF NOT EXISTS idx_tx_lookup_{field} ON tx_lookup("
                         f"CASE WHEN json_valid(extra_json) THEN json_extract(extra_json, '$.{field}') END COLLATE NOCASE)"
@@ -1105,21 +1108,20 @@ class SQLiteStorage:
         except (TypeError, ValueError):
             safe_limit = 100
         if self._json_lookup:
-            participants = """
-                rowid IN (
-                    SELECT rowid FROM tx_lookup WHERE sender = ?
-                    UNION SELECT rowid FROM tx_lookup WHERE recipient = ?
-                    UNION SELECT rowid FROM tx_lookup WHERE
-                        (CASE WHEN json_valid(extra_json) THEN json_extract(extra_json, '$.author') END) COLLATE NOCASE = ?
-                    UNION SELECT rowid FROM tx_lookup WHERE
-                        (CASE WHEN json_valid(extra_json) THEN json_extract(extra_json, '$.target') END) COLLATE NOCASE = ?
-                )
-            """
-            values = (address, address)
+            # Match the indexed JSON expressions, including redirected room payouts.
+            branches = ["SELECT rowid FROM tx_lookup WHERE sender = ?",
+                        "SELECT rowid FROM tx_lookup WHERE recipient = ?"]
+            branches.extend(
+                "SELECT rowid FROM tx_lookup WHERE "
+                f"(CASE WHEN json_valid(extra_json) THEN json_extract(extra_json, '$.{field}') END) COLLATE NOCASE = ?"
+                for field in _ACTIVITY_FIELDS
+            )
+            participants = "rowid IN (" + " UNION ".join(branches) + ")"
+            values = (address,) * len(_ACTIVITY_FIELDS)
         else:
             safe_addr = str(address or "").replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            participants = "sender = ? OR recipient = ? OR extra_json LIKE ? ESCAPE '\\' OR extra_json LIKE ? ESCAPE '\\'"
-            values = (f'%"author": "{safe_addr}"%', f'%"target": "{safe_addr}"%')
+            values = tuple(f'%"{field}":{space}"{safe_addr}"%' for field in _ACTIVITY_FIELDS for space in ("", " "))
+            participants = "sender = ? OR recipient = ?" + " OR extra_json LIKE ? ESCAPE '\\'" * len(values)
         conn = self._connect()
         try:
             cur = conn.execute(

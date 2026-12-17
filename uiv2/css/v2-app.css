@@ -2403,3 +2403,102 @@ body.v2-guest-shared .v2-main {
 #v2-mobile-notif-btn[data-unread]::after { content:attr(data-unread); position:absolute; top:0; right:0; padding:2px 4px; border-radius:10px; font:600 11px/1.1 system-ui; color:white; background:#b42340; }
 #balance-observations { overflow-wrap:anywhere; }
 #delivery-options { min-width:0; border:1px solid var(--v2-border); border-radius:12px; }
+
+/* ==========================================================================
+   v43 — Desktop UX pass (F1–F11)
+   ========================================================================== */
+
+/* Shared callout (notices, inline validation, read-only banner) */
+.v2-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--v2-radius-lg);
+  background: var(--v2-surface-container);
+  border: 1px solid var(--v2-border-subtle);
+  color: var(--v2-text);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.v2-callout > .material-symbols-outlined { font-size: 20px; flex-shrink: 0; margin-top: 1px; }
+.v2-callout.warn { background: var(--v2-warning-tint); border-color: color-mix(in srgb, var(--v2-warning) 40%, transparent); }
+.v2-callout.warn > .material-symbols-outlined { color: var(--v2-warning); }
+.v2-callout.sm { padding: 9px 12px; font-size: 12.5px; margin-top: 6px; }
+.v2-callout strong { font-weight: 700; }
+.v2-readonly-banner { max-width: 980px; margin: 0 auto 16px; }
+.v2-readonly-banner:has(+ .v2-container.narrow) { max-width: 680px; }
+@media (min-width: 1200px) { .v2-readonly-banner:has(+ .v2-container.v2-wallet-page) { max-width: 1100px; } }
+
+/* F1 — Recovery phrase: concealed until revealed, explicit acknowledgement */
+.v2-word-grid.is-concealed .v2-word-pill span:not(.v2-word-num) { filter: blur(6px); user-select: none; }
+.v2-cw-reveal { align-self: center; }
+.v2-check { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; cursor: pointer; color: var(--v2-text); }
+.v2-check input { width: 18px; height: 18px; accent-color: var(--v2-primary-container); flex-shrink: 0; }
+.v2-btn:disabled { opacity: .5; cursor: not-allowed; filter: grayscale(.2); }
+
+/* F3 — Status dot matches the network state; write actions look unavailable in read-only mode */
+.v2-wallet-dot.degraded { background: var(--v2-warning); box-shadow: 0 0 0 3px var(--v2-warning-tint); }
+html.v2-readonly :is(#v2-send-submit, #v2-cw-confirm, #v2-imp-submit, #v2-space-post-btn, #v2-rm-submit, #v2-tp-submit,
+  #v2-br-submit, #v2-stake-btn, #v2-unstake-btn, #v2-tip-submit, #v2-ct-submit, #v2-global-offer-submit,
+  #v2-list-submit, #v2-tr-submit, #v2-burn-confirm-submit) {
+  opacity: .5; cursor: not-allowed; pointer-events: none;
+}
+
+/* F8 — chip used as a button */
+.v2-chip-btn { border: none; cursor: pointer; font-family: inherit; }
+.v2-empty .v2-btn .material-symbols-outlined { font-size: 18px; }
+
+/* F9 — staking switch */
+.v2-stake-switch { align-self: flex-start; }
+.v2-stake-forms { max-width: 560px; }
+
+/* F10 — every disclosure bar reads as clickable: same chevron, hover and rotation */
+details > summary { cursor: pointer; }
+details > summary::-webkit-details-marker { display: none; }
+details.v2-card.compact > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
+details > summary:not(:has(.material-symbols-outlined))::after {
+  content: "expand_more";
+  font-family: 'Material Symbols Outlined';
+  font-size: 20px;
+  line-height: 1;
+  margin-left: auto;
+  color: var(--v2-text-muted);
+  transition: transform var(--v2-ease-fast);
+}
+details[open] > summary:not(:has(.material-symbols-outlined))::after,
+details[open] > summary > .material-symbols-outlined:last-child { transform: rotate(180deg); }
+details > summary > .material-symbols-outlined:last-child { transition: transform var(--v2-ease-fast); }
+.v2-details > summary { margin: -12px -14px; padding: 12px 14px; border-radius: var(--v2-radius-lg); transition: background var(--v2-ease-fast); }
+.v2-details > summary:hover { background: var(--v2-primary-tint); color: var(--v2-text); }
+.v2-details[open] > summary { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+
+/* Desktop (sidebar visible) */
+@media (min-width: 961px) {
+  /* F5 — the sidebar already lists these destinations */
+  .v2-home-shortcuts { display: none !important; }
+  /* F6 — tabs show their text labels when there is room */
+  .v2-morph-tabs .v2-icon-pill .v2-ip-lbl { display: inline; }
+  .v2-morph-tabs .v2-icon-pill:not(.active) { padding: 7px 12px; }
+}
+
+/* F4 — Wallet: balance and actions on the left, activity on the right */
+@media (min-width: 1200px) {
+  .v2-container.v2-wallet-page {
+    max-width: 1100px;
+    display: grid;
+    grid-template-columns: minmax(320px, 380px) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .v2-wallet-page > .v2-wallet-side { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; gap: 20px; position: sticky; top: 24px; }
+  .v2-wallet-page > .v2-wallet-activity { grid-column: 2; grid-row: 1; }
+}
+/* Below the desktop breakpoint the side wrapper disappears and the original order returns:
+   balance, activity, backup, burn. */
+@media (max-width: 1199px) {
+  .v2-wallet-side { display: contents; }
+  .v2-wallet-page > .v2-wallet-side > .v2-balance-hero { order: 1; }
+  .v2-wallet-page > .v2-wallet-activity { order: 2; }
+  .v2-wallet-page > .v2-wallet-side > details { order: 3; }
+}

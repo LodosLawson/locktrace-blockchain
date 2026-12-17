@@ -59,6 +59,39 @@ class StageOneTests(unittest.TestCase):
         chain.space_posts[1].update(is_anonymous=False, author_bns="public.bct")
         self.assertEqual(chain.get_space_feed_page(query="@public")["total"], 1)
 
+    def test_room_reply_and_sender_paid_transfer_projection(self):
+        from core.blockchain import Transaction
+        author = "BCT2d95e757de76d7583061bf781f31662d190995c4"
+        owner = "BCT9cd50f71714243788fdfc8ad016ad73bed4a5860"
+        payment = Transaction(owner, author, 3, 0.03, extra_data={"fee_mode": "sender_pays"})
+        initial = payment.to_dict()
+        self.assertEqual(Blockchain._wallet_activity(payment.to_dict(), owner)["balance_delta_units"], "-303000000")
+        self.assertEqual(Blockchain._wallet_activity(payment.to_dict(), author)["net_amount"], 3)
+        self.assertEqual(payment.to_dict(), initial)
+        reply = Transaction(owner, "pool", 0.05, 0.01, tx_type="room_reply", extra_data={
+            "topic_author": author, "topic_author_cut": 0.01,
+            "room_creator": owner, "room_creator_cut": 0.01, "treasury_cut": 0.02})
+        self.assertEqual(Blockchain._wallet_activity(reply.to_dict(), owner)["balance_delta_units"], "-4000000")
+        self.assertEqual(Blockchain._wallet_activity(reply.to_dict(), author)["royalty_amount"], 0.01)
+        self.assertIsNone(Blockchain._wallet_activity(reply.to_dict(), "other"))
+        storage = SQLiteStorage(":memory:")
+        conn = storage._connect()
+        conn.execute("INSERT INTO tx_lookup VALUES (?,?,?,?,?,?,?,?,?)",
+                     (reply.hash(), 1480, owner, reply.receiver, reply.amount, reply.fee, reply.tx_type,
+                      reply.timestamp, json.dumps(reply.extra_data)))
+        conn.commit()
+        self.assertEqual(len(storage.get_transactions_for_address(author)), 1)
+        storage._json_lookup = False
+        self.assertEqual(len(storage.get_transactions_for_address(author)), 1)
+
+    def test_missing_bns_tier(self):
+        chain = Blockchain.__new__(Blockchain)
+        chain.lock = threading.RLock()
+        chain._load_state = lambda: None
+        name = "ltqa1474.bct"
+        chain.bns_records = {name: {"name": name, "tier": ""}}
+        self.assertEqual(chain.bns_lookup(name)["tier"], chain.get_bns_pricing(name)["tier"])
+
     def test_sql_history(self):
         storage = SQLiteStorage(":memory:")
         conn = storage._connect()
