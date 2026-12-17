@@ -7,9 +7,9 @@ const vm = require('node:vm');
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
 function deferred() {
-  let resolve;
-  const promise = new Promise(done => { resolve = done; });
-  return {promise, resolve};
+  let resolve, reject;
+  const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+  return {promise, resolve, reject};
 }
 
 function client(store = new Map()) {
@@ -525,4 +525,47 @@ test('Analytics splits sender fees once and includes confirmed non-transfer chan
   assert.equal(result.totals.get('Rooms out'),-1000000000);
   assert.equal([...result.totals.values()].reduce((a,b)=>a+b), result.netByDay.get('2026-12-17'));
   assert.equal(v.summarizeActivity([{...base,tx_type:'room_create'}],address).incomplete,true);
+});
+
+test('Compact wallet filters keep an accessible name even when only their icon is visible', () => {
+  const {v} = client();
+  const choices = v.activityChoices();
+  assert.equal(choices.match(/aria-pressed="true"/g).length, 1);
+  for (const label of ['All', 'Received', 'Sent', 'Space']) {
+    assert.ok(choices.includes('aria-label="' + label + '"'));
+    assert.ok(choices.includes('class="v2-ip-lbl">' + label + '</span>'));
+  }
+});
+
+test('Explorer accepts early tab changes and ignores late failures from previous tabs', async () => {
+  const {v, sandbox} = client();
+  const blocks = deferred(), transactions = deferred(), network = deferred();
+  v.refreshNetwork = () => network.promise;
+  v.apiGet = path => path.includes('/blocks/') ? blocks.promise : transactions.promise;
+  const nodes = new Map();
+  const element = () => ({
+    addEventListener(type, handler) { this[type] = handler; },
+    after() {}, replaceChildren() {}, classList:{toggle() {}},
+    setAttribute(name, value) { this[name] = value; }
+  });
+  const button = {...element(), getAttribute: () => 'txs'};
+  button.parentElement = {querySelectorAll: () => [button]};
+  sandbox.document.createElement = element;
+  const view = {
+    isConnected: true, querySelectorAll: () => [button],
+    querySelector(key) {
+      if (!nodes.has(key)) nodes.set(key, element());
+      return nodes.get(key);
+    }
+  };
+  const rendered = v.pages.explorer(view);
+  button.click();
+  assert.equal(button['aria-pressed'], 'true');
+  assert.equal(view.querySelector('#v2-ex-list-title').textContent, 'Latest Transactions');
+  transactions.reject(new Error('Offline'));
+  await Promise.resolve();
+  blocks.reject(new Error('Offline'));
+  network.resolve();
+  await rendered;
+  assert.match(view.querySelector('#v2-ex-list').innerHTML, /Unable to load transactions/);
 });

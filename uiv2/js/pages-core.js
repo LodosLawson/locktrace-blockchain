@@ -98,9 +98,16 @@
     `;
   };
 
+  // The accessible name stays available when compact screens hide inactive labels.
+  V2.choiceButton = (attribute, key, icon, label, selected) =>
+    `<button type="button" ${attribute}="${key}" aria-label="${label}" title="${label}" aria-pressed="${selected}">
+       <span class="material-symbols-outlined" aria-hidden="true">${icon}</span>
+       <span class="v2-ip-lbl">${label}</span>
+     </button>`;
+
   V2.activityChoices = () => `<div class="v2-directions" role="group" aria-label="Activity type">
-    ${[['all','All'],['in','Received'],['out','Sent'],['space','Space']].map(([key,label]) =>
-      `<button type="button" data-w-filter="${key}" aria-pressed="${key === 'all'}">${label}</button>`).join('')}
+    ${[['all','list','All'],['in','south_west','Received'],['out','north_east','Sent'],['space','forum','Space']]
+      .map(([key,icon,label]) => V2.choiceButton('data-w-filter', key, icon, label, key === 'all')).join('')}
   </div>`;
 
   V2.filterActivity = (rows, address, kind, query, from, through) => {
@@ -453,9 +460,9 @@
       <section class="v2-card v2-wallet-activity">
         <div class="v2-ledger-head">
           <div class="v2-ledger-nav" role="group" aria-label="Wallet view">
-            <button type="button" data-ledger="activity" aria-pressed="true">Activity</button>
-            <button type="button" data-ledger="analytics" aria-pressed="false">Analytics</button>
-            <button type="button" data-ledger="balances" aria-pressed="false">Balances</button>
+            ${V2.choiceButton('data-ledger', 'activity', 'receipt_long', 'Activity', true)}
+            ${V2.choiceButton('data-ledger', 'analytics', 'query_stats', 'Analytics', false)}
+            ${V2.choiceButton('data-ledger', 'balances', 'account_balance_wallet', 'Balances', false)}
           </div>
           <button type="button" class="v2-icon-btn" id="v2-w-refresh" aria-label="Refresh wallet"><span class="material-symbols-outlined">refresh</span></button>
         </div>

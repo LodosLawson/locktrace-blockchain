@@ -1,18 +1,18 @@
 {
   "version": "2.37.1",
   "files": {
-    "uiv2/index.html": "5832b9912cd87118d1522e74490ab952f4b22043e859179fa9a1789410a358cd",
-    "uiv2/sw.js": "fb18067d086e8329e58d3f05162930d5e63d28c3360e65f5b0fe4e822e6d5605",
+    "uiv2/index.html": "975d8cf3d48b5c6d477677cef580f84ba2b48152537ecf13459e67bdbbacdb1a",
+    "uiv2/sw.js": "9e60e9ad3fff143213d78aa90915304718c660499f86bf2ae5854e118ffe2b3e",
     "uiv2/manifest.json": "345f531605460f0c66696bb135352e6407461c426e72f2b60aef00c60fb392a5",
-    "uiv2/css/v2-app.css": "bdc34bd925517872ba08f4566c15288fb48e20ed2dfa2434bc550a39176a78b3",
+    "uiv2/css/v2-app.css": "5b3b71dceec33b8e68959776b6cadec10d61179ba79dac9b2c7c98a85606a90f",
     "uiv2/css/v2-tokens.css": "4cc9e2b6b4f982f51b4b757cb63e44533183d429fa04b76924201a426b981a5a",
     "uiv2/js/api.js": "b5f0b593224cb19115a548fe79b44388b5a4a129b5127e5f802b092dc3b81de5",
     "uiv2/js/app.js": "8302a24956fd2011320a2bea18cf4ce1c8afa856c8065a78efa6bf80ebca93de",
-    "uiv2/js/pages-core.js": "f17b32c785b520c361e086b6d3e07f49be34bdac6c09064bdaf0d571dd2c7ff5",
-    "uiv2/js/pages-profile.js": "587c8440362f9007e27bf5fdb5a61ef6bf402e17cf92473f7dff2d9c1fb2578a",
-    "uiv2/js/pages-pro.js": "50832bb69ed28b8d8cb283ec7b92a03e247db9103cbe24bbb5c632bff78674bc",
+    "uiv2/js/pages-core.js": "ef9fb1b7dcc9515b56f5da29633a180dd93263da17374b07a44d0a56041a0542",
+    "uiv2/js/pages-profile.js": "b6eddd2d8d98c6e275670a640e0d20f8bcde1dd1902dc074c39a586033c4eaf6",
+    "uiv2/js/pages-pro.js": "19ab0930eef9d0e0916bd41689ff288bde931760aebbd864aada682cc3efa85e",
     "frontend/vendor/ethers.umd.min.js": "c8550f9644492f2d1278467b301c615c768a0d61d5c22d5bcd107ec7c9cbd329",
     "frontend/vendor/html5-qrcode.min.js": "660b12437b1d747e3e68b8be0685c08cb728140110ad213f167b14b66f8b1d8e"
   },
-  "signature": "8029119ca519f832807e38b1e9349426f9a94d4ff63fc5312dbc3e8c0654660433c66936b782deb207ae94b460197a71f5073693131624c5d67f75c9904d108e"
+  "signature": "63ceb2d0ae42dedf3037cfaa99f6fbbb8b0d70e16f1c14a1df82a3f186d8c46807f2b7da611f16dd0747715ff9c6d08ccef4dbb8906302e716a6d2e1f8600821"
 }

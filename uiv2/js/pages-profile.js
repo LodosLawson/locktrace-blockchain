@@ -77,8 +77,7 @@
         ${[['posts','Posts','article'], ['followers','Followers','group'], ['following','Following','person_check'],
           ['txs','Activity','receipt_long'], ['handles','Handles','badge'],
           ...(isOwn ? [['avatars','Avatars','face_retouching_natural']] : [])].map(([key,label,icon]) =>
-          `<button type="button" data-pr-tab="${key}" aria-pressed="${key === 'posts'}">
-            <span class="material-symbols-outlined" aria-hidden="true">${icon}</span>${label}</button>`).join('')}
+          V2.choiceButton('data-pr-tab', key, icon, label, key === 'posts')).join('')}
       </div>
       <div class="v2-profile-tools">
         <input class="v2-input" type="search" id="profile-search" aria-label="Search current profile tab" placeholder="Search posts">

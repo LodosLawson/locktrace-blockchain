@@ -198,6 +198,13 @@
   }
 
   /* ── 7. BNS (.bct DOMAINS) ── */
+  function selectChoice(selected) {
+    selected.parentElement.querySelectorAll('button').forEach(button => {
+      button.classList.toggle('active', button === selected);
+      button.setAttribute('aria-pressed', String(button === selected));
+    });
+  }
+
   P.bns = async function renderBns(container, opts = {}) {
     container.className = 'v2-container';
     container.innerHTML = `
@@ -206,16 +213,16 @@
           <h1 class="v2-page-title">BNS Domains (.bct)</h1>
           <p class="v2-page-sub">Register permanent <span class="mono">.bct</span> handles, browse the marketplace, or bid on existing names.</p>
         </div>
-        <div class="v2-pills v2-morph-tabs" role="tablist">
-          <button type="button" class="v2-icon-pill active" data-bns-tab="search" aria-label="Register" title="Search & Register">
+        <div class="v2-pills v2-morph-tabs" role="group" aria-label="Domains">
+          <button type="button" class="v2-icon-pill active" aria-pressed="true" data-bns-tab="search" aria-label="Register" title="Search & Register">
             <span class="material-symbols-outlined">search</span>
             <span class="v2-ip-lbl">Register</span>
           </button>
-          <button type="button" class="v2-icon-pill" data-bns-tab="market" aria-label="Marketplace" title="Marketplace">
+          <button type="button" class="v2-icon-pill" aria-pressed="false" data-bns-tab="market" aria-label="Marketplace" title="Marketplace">
             <span class="material-symbols-outlined">storefront</span>
             <span class="v2-ip-lbl">Marketplace</span>
           </button>
-          <button type="button" class="v2-icon-pill" data-bns-tab="mine" aria-label="My Domains" title="My Domains">
+          <button type="button" class="v2-icon-pill" aria-pressed="false" data-bns-tab="mine" aria-label="My Domains" title="My Domains">
             <span class="material-symbols-outlined">badge</span>
             <span class="v2-ip-lbl">My Domains</span>
           </button>
@@ -548,7 +555,7 @@
     container.querySelectorAll('[data-bns-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const t = btn.getAttribute('data-bns-tab');
-        container.querySelectorAll('[data-bns-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+        selectChoice(btn);
         container.querySelector('#v2-bns-pane-search').hidden = t !== 'search';
         container.querySelector('#v2-bns-pane-market').hidden = t !== 'market';
         container.querySelector('#v2-bns-pane-mine').hidden = t !== 'mine';
@@ -672,20 +679,20 @@
           <h1 class="v2-page-title">Network &amp; Explorer</h1>
           <p class="v2-page-sub">Search blocks, tx hashes, addresses, or <span class="mono">.bct</span> handles.</p>
         </div>
-        <div class="v2-pills v2-morph-tabs" role="tablist">
-          <button type="button" class="v2-icon-pill active" data-ex-tab="blocks" aria-label="Blocks" title="Blocks">
+        <div class="v2-pills v2-morph-tabs" role="group" aria-label="Explorer sections">
+          <button type="button" class="v2-icon-pill active" aria-pressed="true" data-ex-tab="blocks" aria-label="Blocks" title="Blocks">
             <span class="material-symbols-outlined">deployed_code</span>
             <span class="v2-ip-lbl">Blocks</span>
           </button>
-          <button type="button" class="v2-icon-pill" data-ex-tab="txs" aria-label="Transactions" title="Transactions">
+          <button type="button" class="v2-icon-pill" aria-pressed="false" data-ex-tab="txs" aria-label="Transactions" title="Transactions">
             <span class="material-symbols-outlined">receipt_long</span>
             <span class="v2-ip-lbl">Transactions</span>
           </button>
-          <button type="button" class="v2-icon-pill" data-ex-tab="holders" aria-label="Top Holders" title="Top Holders">
+          <button type="button" class="v2-icon-pill" aria-pressed="false" data-ex-tab="holders" aria-label="Top Holders" title="Top Holders">
             <span class="material-symbols-outlined">leaderboard</span>
             <span class="v2-ip-lbl">Top Holders</span>
           </button>
-          <button type="button" class="v2-icon-pill" data-ex-tab="base" aria-label="Base wBCT" title="Base wBCT">
+          <button type="button" class="v2-icon-pill" aria-pressed="false" data-ex-tab="base" aria-label="Base wBCT" title="Base wBCT">
             <span class="material-symbols-outlined">hub</span>
             <span class="v2-ip-lbl">Base wBCT</span>
           </button>
@@ -714,25 +721,6 @@
       </section>
     `;
 
-    await V2.refreshNetwork();
-    const st = V2.state.stats || {};
-    container.querySelector('#v2-ex-stats').innerHTML = `
-      <div class="v2-stat"><span class="v2-stat-lbl">Blocks</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.total_blocks ?? 0, 0))}</span></div>
-      <div class="v2-stat"><span class="v2-stat-lbl">Difficulty</span><span class="v2-stat-val mono">${V2.esc(st.difficulty ?? '—')}</span></div>
-      <div class="v2-stat"><span class="v2-stat-lbl">Transactions</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.total_transactions ?? 0, 0))}</span></div>
-      <div class="v2-stat"><span class="v2-stat-lbl">Circulating</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.circulating_supply ?? 0, 0))}</span></div>
-    `;
-
-    const supEl = container.querySelector('#v2-ex-supply-detail');
-    if (supEl) {
-      supEl.innerHTML = `
-        <div class="v2-stat"><span class="v2-stat-lbl">Max Fixed Supply</span><span class="v2-stat-val mono" style="font-size:15px;">1,000,000,000,000 BCT</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">Treasury Reserve</span><span class="v2-stat-val mono" style="font-size:15px;">${V2.esc(st.treasury_formatted || '—')} BCT</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">Bridge Collateral (1:1 wBCT)</span><span class="v2-stat-val mono" style="font-size:15px;">${V2.esc(st.bridge_vault_formatted || '—')} BCT</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">Lost-Key Test Burn Pool</span><span class="v2-stat-val mono" style="font-size:15px;">${V2.esc(st.lost_key_test_wallets_formatted || '17,008.20')} BCT</span></div>
-      `;
-    }
-
     const listEl = container.querySelector('#v2-ex-list');
     const titleEl = container.querySelector('#v2-ex-list-title');
     const pages = document.createElement('div');
@@ -742,6 +730,10 @@
     let searchRequest = 0;
     const searchRes = container.querySelector('#v2-ex-search-result');
 
+    container.querySelector('#v2-ex-query').addEventListener('input', () => {
+      ++searchRequest;
+      searchRes.replaceChildren();
+    });
     container.querySelector('#v2-ex-search-form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const q = container.querySelector('#v2-ex-query').value.trim();
@@ -762,6 +754,7 @@
           </div>
         `;
       } catch (err) {
+        if (request !== searchRequest) return;
         searchRes.innerHTML = `<div class="v2-card"><span style="color:var(--v2-error);">${V2.esc(err.message || 'No results found')}</span></div>`;
       }
     });
@@ -790,7 +783,10 @@
                 <span class="mono" style="font-size:11.5px;color:var(--v2-text-secondary);">${V2.esc(V2.shortAddr(b.miner || b.validator || ''))}</span>
               </button>
             `).join('');
-      } catch (_e) { listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load blocks.</div></div>`; }
+      } catch (_e) {
+        if (request !== listRequest) return;
+        listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load blocks.</div></div>`;
+      }
     };
 
     const loadTxs = async (page = 1) => {
@@ -818,7 +814,10 @@
                 </button>
               `;
             }).join('');
-      } catch (_e) { listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load transactions.</div></div>`; }
+      } catch (_e) {
+        if (request !== listRequest) return;
+        listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load transactions.</div></div>`;
+      }
     };
 
     const loadHolders = async (page = 1) => {
@@ -839,10 +838,13 @@
                   <span class="v2-chip mono">#${(page - 1) * 20 + idx + 1}</span>
                   <span class="mono" style="font-size:12.5px;font-weight:600;">${V2.esc(h.primary_bns || V2.shortAddr(h.address, 10, 8))}</span>
                 </div>
-                <span class="mono" style="font-weight:600;color:var(--v2-primary);">${V2.esc(V2.fmtBct(h.balance || 0))}</span>
+                <span class="mono" style="font-weight:600;color:var(--v2-primary);">${V2.esc(h.balance == null ? '—' : V2.fmtBct(h.balance))}</span>
               </button>
             `).join('');
-      } catch (_e) { listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load holders.</div></div>`; }
+      } catch (_e) {
+        if (request !== listRequest) return;
+        listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load holders.</div></div>`;
+      }
     };
 
     listEl.addEventListener('click', async (ev) => {
@@ -923,12 +925,15 @@
                 </a>
               `;
             }).join('');
-      } catch (_e) { listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load Base L2 feed.</div></div>`; }
+      } catch (_e) {
+        if (request !== listRequest) return;
+        listEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load Base L2 feed.</div></div>`;
+      }
     };
 
     container.querySelectorAll('[data-ex-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        container.querySelectorAll('[data-ex-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+        selectChoice(btn);
         const t = btn.getAttribute('data-ex-tab');
         if (t === 'blocks') loadBlocks();
         else if (t === 'txs') loadTxs();
@@ -941,7 +946,26 @@
       container.querySelector('#v2-ex-query').value = opts.query;
       container.querySelector('#v2-ex-search-form').requestSubmit();
     }
-    await loadBlocks();
+    // Bind search and section controls before waiting for network statistics.
+    await Promise.all([loadBlocks(), V2.refreshNetwork()]);
+    if (!container.isConnected) return;
+    const st = V2.state.stats || {};
+    container.querySelector('#v2-ex-stats').innerHTML = `
+      <div class="v2-stat"><span class="v2-stat-lbl">Blocks</span><span class="v2-stat-val mono">${V2.esc(st.total_blocks == null ? '—' : V2.fmtNum(st.total_blocks, 0))}</span></div>
+      <div class="v2-stat"><span class="v2-stat-lbl">Difficulty</span><span class="v2-stat-val mono">${V2.esc(st.difficulty ?? '—')}</span></div>
+      <div class="v2-stat"><span class="v2-stat-lbl">Transactions</span><span class="v2-stat-val mono">${V2.esc(st.total_transactions == null ? '—' : V2.fmtNum(st.total_transactions, 0))}</span></div>
+      <div class="v2-stat"><span class="v2-stat-lbl">Circulating</span><span class="v2-stat-val mono">${V2.esc(st.circulating_supply == null ? '—' : V2.fmtNum(st.circulating_supply, 0))}</span></div>
+    `;
+
+    const supEl = container.querySelector('#v2-ex-supply-detail');
+    if (supEl) {
+      supEl.innerHTML = `
+        <div class="v2-stat"><span class="v2-stat-lbl">Max Fixed Supply</span><span class="v2-stat-val mono" style="font-size:15px;">1,000,000,000,000 BCT</span></div>
+        <div class="v2-stat"><span class="v2-stat-lbl">Treasury Reserve</span><span class="v2-stat-val mono" style="font-size:15px;">${V2.esc(st.treasury_formatted || '—')} BCT</span></div>
+        <div class="v2-stat"><span class="v2-stat-lbl">Bridge Collateral (1:1 wBCT)</span><span class="v2-stat-val mono" style="font-size:15px;">${V2.esc(st.bridge_vault_formatted || '—')} BCT</span></div>
+        <div class="v2-stat"><span class="v2-stat-lbl">Lost-Key Test Burn Pool</span><span class="v2-stat-val mono" style="font-size:15px;">${V2.esc(st.lost_key_test_wallets_formatted ?? '—')} BCT</span></div>
+      `;
+    }
   };
 
   /* ── 9. NODES & STAKING ── */
@@ -1205,12 +1229,12 @@
           <h1 class="v2-page-title">Bridge</h1>
           <p class="v2-page-sub">1:1 bridge between LockTrace (BCT) and Base Mainnet (wBCT).</p>
         </div>
-        <div class="v2-pills v2-morph-tabs" role="tablist">
-          <button type="button" class="v2-icon-pill active" data-br-dir="l1_to_evm" aria-label="BCT to Base" title="BCT → Base">
+        <div class="v2-pills v2-morph-tabs" role="group" aria-label="Bridge direction">
+          <button type="button" class="v2-icon-pill active" aria-pressed="true" data-br-dir="l1_to_evm" aria-label="BCT to Base" title="BCT → Base">
             <span class="material-symbols-outlined">call_made</span>
             <span class="v2-ip-lbl">BCT → Base</span>
           </button>
-          <button type="button" class="v2-icon-pill" data-br-dir="evm_to_l1" aria-label="Base to BCT" title="Base → BCT">
+          <button type="button" class="v2-icon-pill" aria-pressed="false" data-br-dir="evm_to_l1" aria-label="Base to BCT" title="Base → BCT">
             <span class="material-symbols-outlined">call_received</span>
             <span class="v2-ip-lbl">Base → BCT</span>
           </button>
@@ -1344,7 +1368,7 @@
     container.querySelectorAll('[data-br-dir]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const dir = btn.getAttribute('data-br-dir');
-        container.querySelectorAll('[data-br-dir]').forEach((b) => b.classList.toggle('active', b === btn));
+        selectChoice(btn);
         container.querySelector('#v2-br-form-l1').hidden = dir !== 'l1_to_evm';
         container.querySelector('#v2-br-form-evm').hidden = dir !== 'evm_to_l1';
       });
@@ -2148,17 +2172,14 @@
 
       <section class="v2-card v2-stack">
         <div class="v2-card-title">Appearance</div>
-        <div class="v2-list-item">
-          <div>
-            <div style="font-weight:600;font-size:14px;">Theme</div>
-            <div style="font-size:12px;color:var(--v2-text-muted);">Obsidian Dark (Stitch v2) or Light</div>
-          </div>
-          <div class="v2-pills v2-morph-tabs" role="tablist">
-            <button type="button" class="v2-icon-pill ${currentTheme === 'dark' ? 'active' : ''}" data-set-theme="dark" aria-label="Dark Theme" title="Dark Theme">
+        <div class="v2-list-item v2-theme-picker">
+          <strong>Theme</strong>
+          <div class="v2-pills v2-morph-tabs" role="group" aria-label="Theme">
+            <button type="button" class="v2-icon-pill ${currentTheme === 'dark' ? 'active' : ''}" data-set-theme="dark" aria-pressed="${currentTheme === 'dark'}" aria-label="Dark Theme" title="Dark Theme">
               <span class="material-symbols-outlined">dark_mode</span>
               <span class="v2-ip-lbl">Dark</span>
             </button>
-            <button type="button" class="v2-icon-pill ${currentTheme === 'light' ? 'active' : ''}" data-set-theme="light" aria-label="Light Theme" title="Light Theme">
+            <button type="button" class="v2-icon-pill ${currentTheme === 'light' ? 'active' : ''}" data-set-theme="light" aria-pressed="${currentTheme === 'light'}" aria-label="Light Theme" title="Light Theme">
               <span class="material-symbols-outlined">light_mode</span>
               <span class="v2-ip-lbl">Light</span>
             </button>
@@ -2290,7 +2311,7 @@
         const t = btn.getAttribute('data-set-theme');
         if (V2.applyTheme) V2.applyTheme(t);
         else document.documentElement.setAttribute('data-theme', t);
-        container.querySelectorAll('[data-set-theme]').forEach((b) => b.classList.toggle('active', b === btn));
+        selectChoice(btn);
         V2.toast(t === 'dark' ? 'Dark theme enabled' : 'Light theme enabled');
       });
     });
