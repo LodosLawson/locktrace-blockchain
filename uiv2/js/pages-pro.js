@@ -161,14 +161,25 @@
 
   function pager(host, page, total, load) {
     host.replaceChildren();
+    host.classList.add('v2-pager');
     if (!(total > 1)) return;
-    for (const [label, target] of [['Previous', page - 1], [page + ' / ' + total, 0], ['Next', page + 1]]) {
+    for (const [label, target] of [['Previous', page - 1], [page + ' / ' + total, null], ['Next', page + 1]]) {
+      if (target === null) {
+        const status = document.createElement('span');
+        status.setAttribute('role','status');
+        status.textContent = label;
+        host.append(status);
+        continue;
+      }
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'v2-btn v2-btn-secondary sm';
       btn.textContent = label;
       btn.disabled = target < 1 || target > total;
-      btn.addEventListener('click', () => load(target));
+      btn.addEventListener('click', () => {
+        host.previousElementSibling?.scrollIntoView({block:'start'});
+        load(target);
+      });
       host.append(btn);
     }
   }
@@ -500,7 +511,7 @@
         : myNames.map((n) => {
             const full = (n.name || '').endsWith('.bct') ? n.name : (n.name + '.bct');
             return `
-              <div class="v2-list-item">
+              <div class="v2-list-item v2-handle-row">
                 <div>
                   <div class="mono" style="font-weight:700;">${V2.esc(full)}</div>
                   <div style="font-size:11.5px;color:var(--v2-text-muted);">${n.for_sale ? ('Listed · ' + V2.fmtBct(n.sale_price || 0)) : 'Owned'}</div>

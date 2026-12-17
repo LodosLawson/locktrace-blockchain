@@ -237,11 +237,52 @@
     return BigInt(digits.slice(0, -8)).toLocaleString('en-US') + (fraction ? '.' + fraction : '') + ' BCT';
   };
 
+  // Round for display only. Do not pass the atomic amount through a floating-point conversion.
+  V2.compactBalance = (units, balance) => {
+    if (units != null && /^\d+$/.test(String(units))) {
+      const raw = BigInt(units);
+      if (raw > 0n && raw < 1000000n) return '<0.01 BCT';
+      const cents = (raw + 500000n) / 1000000n;
+      return (cents / 100n).toLocaleString('en-US') + '.' + String(cents % 100n).padStart(2, '0') + ' BCT';
+    }
+    if (balance == null || !Number.isFinite(Number(balance))) return '— BCT';
+    if (balance > 0 && balance < 0.01) return '<0.01 BCT';
+    return Number(balance).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}) + ' BCT';
+  };
+
+  V2.balanceDisplay = (other = null) => {
+    const balance = (other || V2.state).balance;
+    const units = other ? other.balance_units : V2.state.balanceUnits;
+    const hidden = !other && V2.state.hideBalance;
+    const compact = V2.compactBalance(units, balance);
+    const exact = other ? (units != null && /^\d+$/.test(String(units)) ? V2.formatSample(String(units)) : V2.fmtBct(balance)) : '';
+    return `<span class="v2-balance-display" ${other ? `data-short="${V2.esc(compact)}" data-full="${V2.esc(exact)}"` : ''}>
+      <span ${other ? '' : 'data-active-balance'}>${V2.esc(hidden ? '•••••• BCT' : compact)}</span>
+      <button type="button" class="v2-precision" aria-label="Show exact balance" aria-pressed="false" title="Show exact balance"
+        ${hidden || compact === '— BCT' ? 'hidden' : ''}><span class="material-symbols-outlined" aria-hidden="true">decimal_increase</span></button>
+    </span>`;
+  };
+
+  V2.paintPrecision = (button, expanded) => {
+    button.setAttribute('aria-pressed', String(expanded));
+    button.title = expanded ? 'Show two decimals' : 'Show exact balance';
+    button.setAttribute('aria-label', button.title);
+    button.firstElementChild.textContent = expanded ? 'decimal_decrease' : 'decimal_increase';
+  };
+
   V2.syncBalance = function syncBalance() {
     const { balance, hideBalance, priceUsd } = V2.state;
     const usd = hideBalance ? 'Balance hidden' : balance == null ? 'Balance unavailable' :
       (V2.fmtUsd(balance) ? '≈ ' + V2.fmtUsd(balance) : 'USD price unavailable') + (priceUsd ? ' · BCT price $' + V2.fmtNum(priceUsd, 6) : '');
-    document.querySelectorAll('[data-active-balance]').forEach(el => { el.textContent = V2.balanceText(); });
+    document.querySelectorAll('[data-active-balance]').forEach(el => {
+      const button = el.parentElement?.querySelector('.v2-precision');
+      if (button) {
+        button.hidden = hideBalance || balance == null;
+        if (button.hidden) V2.paintPrecision(button, false);
+      }
+      el.textContent = !button || button.hidden || button.getAttribute('aria-pressed') === 'true'
+        ? V2.balanceText() : V2.compactBalance(V2.state.balanceUnits, balance);
+    });
     document.querySelectorAll('[data-balance-usd]').forEach(el => { el.textContent = usd; });
     const archive = document.getElementById('wallet-archive');
     if (archive) {

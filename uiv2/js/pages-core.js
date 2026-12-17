@@ -110,12 +110,66 @@
       .map(([key,icon,label]) => V2.choiceButton('data-w-filter', key, icon, label, key === 'all')).join('')}
   </div>`;
 
-  V2.filterActivity = (rows, address, kind, query, from, through) => {
+  V2.utcRange = (start, end, startTime, endTime) => {
+    const from = start ? Date.parse(start + 'T' + (startTime || '00:00') + ':00Z') : NaN;
+    // The node takes an exclusive upper bound. Include the whole selected final minute.
+    const until = end ? Date.parse(end + 'T' + (endTime || '23:59') + ':00Z') + 60000 : NaN;
+    return {from, until, invalid: from >= until || from < 0 || until <= 0 ||
+      Boolean((start && !Number.isFinite(from)) || (end && !Number.isFinite(until)))};
+  };
+
+  function rangeFields(id) {
+    return `<fieldset class="v2-range" id="${id}-range">
+      <legend>Time range · UTC</legend>
+      <div class="v2-presets">${['Any time','Today','7 days','30 days'].map((label,i) =>
+        `<button type="button" data-days="${[0,1,7,30][i]}">${label}</button>`).join('')}</div>
+      ${['Start date','End date'].map((label,i) => `<div class="v2-date-line">
+        <label>${label}<input class="v2-input" id="${id}-${i ? 'to' : 'from'}" min="1970-01-01" max="9999-12-31" type="date" name="${i ? 'end' : 'start'}"></label>
+        <label>${i ? 'End' : 'Start'} time<input class="v2-input" aria-label="${i ? 'End' : 'Start'} time UTC" type="time" value="${i ? '23:59' : '00:00'}" disabled></label>
+      </div>`).join('')}
+      <small role="alert" hidden>Choose a valid start and end time.</small>
+    </fieldset>`;
+  }
+
+  function bindRange(host, changed) {
+    const [start, startTime, end, endTime] = host.querySelectorAll('input');
+    const presets = host.querySelectorAll('[data-days]');
+    const day = n => new Date(Date.now() - n * 86400000).toISOString().slice(0,10);
+    const read = () => V2.utcRange(start.value, end.value, startTime.value, endTime.value);
+    const sync = () => {
+      startTime.disabled = !start.value;
+      endTime.disabled = !end.value;
+      if (!start.value) startTime.value = '00:00';
+      if (!end.value) endTime.value = '23:59';
+      const {invalid} = read();
+      host.querySelector('[role=alert]').hidden = !invalid;
+      end.setAttribute('aria-invalid', String(invalid));
+      presets.forEach(button => {
+        const days = Number(button.dataset.days);
+        const selected = days ? start.value === day(days-1) && end.value === day(0) &&
+          startTime.value === '00:00' && endTime.value === '23:59' : !start.value && !end.value;
+        button.setAttribute('aria-pressed',String(selected));
+      });
+    };
+    const set = days => {
+      start.value = days ? day(days-1) : '';
+      end.value = days ? day(0) : '';
+      startTime.value = '00:00';
+      endTime.value = '23:59';
+      sync();
+    };
+    presets.forEach(button => button.addEventListener('click', () => { set(Number(button.dataset.days)); changed?.(); }));
+    host.addEventListener('input', () => { sync(); changed?.(); });
+    sync();
+    return {read, reset: () => set(0)};
+  }
+
+  V2.filterActivity = (rows, address, kind, query, from, through, until = through + 86400000) => {
     const term = query.trim().toLowerCase();
     return rows.filter(tx => {
       const ms = tx.timestamp == null ? NaN : Number(tx.timestamp) * 1000;
-      if ((Number.isFinite(from) || Number.isFinite(through)) && !Number.isFinite(ms)) return false;
-      if ((Number.isFinite(from) && ms < from) || (Number.isFinite(through) && ms >= through + 86400000)) return false;
+      if ((Number.isFinite(from) || Number.isFinite(until)) && !Number.isFinite(ms)) return false;
+      if ((Number.isFinite(from) && ms < from) || (Number.isFinite(until) && ms >= until)) return false;
       const a = V2.activity(tx, address);
       if (term && ![tx.tx_hash, tx.hash, tx.sender, tx.receiver, tx.tx_type, a.label]
           .join(' ').toLowerCase().includes(term)) return false;
@@ -301,14 +355,14 @@
     const w = V2.state.wallet;
     if (w) {
       await V2.refreshBalance();
-      const bal = V2.balanceText();
+
       const usd = !V2.state.hideBalance && V2.state.balance != null ? V2.fmtUsd(V2.state.balance) : '';
       heroEl.innerHTML = `
         <section class="v2-card hero">
           <div class="v2-row between wrap">
             <div>
               <span class="v2-card-label">Active Wallet Balance ${w.is_burned ? '· BURNED' : ''}</span>
-              <div class="v2-balance-amount" data-active-balance style="text-align:left;margin-top:4px;">${V2.esc(bal)}</div>
+              <div class="v2-balance-amount" style="text-align:left;margin-top:4px;">${V2.balanceDisplay()}</div>
               <div class="v2-balance-sub"><span data-balance-usd>${V2.esc(usd)}</span> · ${V2.esc(w.primary_bns || V2.shortAddr(w.address))}</div>
             </div>
             <div class="v2-row wrap" style="gap:8px;">
@@ -409,7 +463,7 @@
             <span class="material-symbols-outlined" style="font-size:16px;">visibility</span>
           </button>
         </div>
-        <div class="v2-balance-amount" id="v2-w-bal" data-active-balance aria-live="polite">Loading…</div>
+        <div class="v2-balance-amount" id="v2-w-bal" aria-live="polite">${V2.balanceDisplay()}</div>
         <div class="v2-balance-sub" id="v2-w-usd" data-balance-usd></div>
         <div id="v2-w-burn-badge" hidden><span class="v2-chip err">This wallet is permanently burned</span></div>
         <div class="v2-row wrap" style="justify-content:center;margin-top:4px;">
@@ -475,10 +529,7 @@
           </div>
           <div id="activity-filters" hidden>
             <input id="activity-search" class="v2-input" type="search" placeholder="Address, type or hash" aria-label="Filter activity">
-            <div class="v2-date-pair">
-              <label>From (UTC)<input type="date" class="v2-input" id="activity-from"></label>
-              <label>To (UTC)<input type="date" class="v2-input" id="activity-to"></label>
-            </div>
+            ${rangeFields('activity')}
           </div>
           <div class="v2-ledger-head" id="filter-info" hidden>
             <span id="filter-count" role="status"></span>
@@ -534,13 +585,12 @@
     const paintTxs = () => {
       const txEl = container.querySelector('#v2-w-txs');
       if (!txEl) return;
-      const from = startDate.valueAsNumber, through = endDate.valueAsNumber;
-      const invalid = through < from;
-      const filtered = V2.filterActivity(cachedTxs, w.address, txFilter, search.value, from, through);
+      const {from, until, invalid} = activityRange.read();
+      const filtered = invalid ? [] : V2.filterActivity(cachedTxs, w.address, txFilter, search.value, from, undefined, until);
       const advanced = Boolean(search.value.trim() || startDate.value || endDate.value);
       toggle.classList.toggle('active', advanced || !filters.hidden);
       container.querySelector('#filter-info').hidden = !advanced && txFilter === 'all';
-      container.querySelector('#filter-count').textContent = invalid ? 'End date must be on or after start date.' :
+      container.querySelector('#filter-count').textContent = invalid ? 'Invalid time range' :
         filtered.length + ' of ' + cachedTxs.length + ' records';
       endDate.setAttribute('aria-invalid', String(invalid));
       const empty = invalid ? 'Check the date range' : advanced || txFilter !== 'all' ? 'No matching activity' : 'No activity yet';
@@ -601,9 +651,11 @@
       container.querySelectorAll('[data-w-filter]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.wFilter === txFilter)));
       paintTxs();
     };
-    [search, startDate, endDate].forEach(el => el.addEventListener('input', filterChanged));
+    const activityRange = bindRange(container.querySelector('#activity-range'), filterChanged);
+    search.addEventListener('input', filterChanged);
     container.querySelector('#activity-reset').addEventListener('click', () => {
-      search.value = startDate.value = endDate.value = '';
+      search.value = '';
+      activityRange.reset();
       txFilter = 'all';
       filterChanged();
       toggle.focus({preventScroll:true});
@@ -858,7 +910,7 @@
           <div class="v2-field">
             <div class="v2-row between">
               <label class="v2-label" for="v2-send-amt">Amount (BCT · Min 3)</label>
-              <span class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">Available: <span data-active-balance>${V2.esc(V2.balanceText())}</span></span>
+              <span class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">Available: ${V2.balanceDisplay()}</span>
             </div>
             <input class="v2-input lg mono" id="v2-send-amt" inputmode="decimal" type="number" step="0.00000001" max="10000000" min="3" placeholder="0.00" required aria-describedby="v2-send-hint">
             <div class="v2-row wrap" style="margin-top:4px;">
@@ -1341,6 +1393,39 @@
     } catch (_) { return ''; }
   };
 
+  const reelsPrefKey = 'v2.space.reels';
+  function prefersReels() {
+    try {
+      const saved = localStorage.getItem(reelsPrefKey);
+      if (saved === '1' || saved === '0') return saved === '1';
+    } catch (_) {}
+    return !(window.matchMedia && window.matchMedia('(min-width: 961px)').matches);
+  }
+
+  const reelUniqueBg = (postId, authorAddr) => {
+    const seed = String(postId || '') + '::' + String(authorAddr || '').toLowerCase();
+    let h1 = 2166136261 >>> 0;
+    let h2 = 3735928559 >>> 0;
+    for (let i = 0; i < seed.length; i++) {
+      const c = seed.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+      h2 = Math.imul(h2 ^ (c + i * 31), 2246822519) >>> 0;
+    }
+    h1 = (h1 ^ (h1 >>> 16)) >>> 0;
+    h2 = (h2 ^ (h2 >>> 15)) >>> 0;
+    const hue1 = h1 % 360;
+    const sat1 = 58 + ((h1 >>> 9) % 24);
+    const lit1 = 44 + ((h1 >>> 15) % 12);
+    const x1 = 12 + ((h1 >>> 20) % 76);
+    const y1 = 8 + ((h1 >>> 26) % 34);
+    const hue2 = (hue1 + 52 + (h2 % 210)) % 360;
+    const sat2 = 52 + ((h2 >>> 8) % 24);
+    const lit2 = 38 + ((h2 >>> 14) % 12);
+    const x2 = 12 + ((h2 >>> 19) % 76);
+    const y2 = 58 + ((h2 >>> 25) % 34);
+    const angle = 140 + ((h1 ^ h2) % 70);
+    return `radial-gradient(125% 92% at ${x1}% ${y1}%, hsla(${hue1}, ${sat1}%, ${lit1}%, 0.30), transparent 58%), radial-gradient(110% 85% at ${x2}% ${y2}%, hsla(${hue2}, ${sat2}%, ${lit2}%, 0.22), transparent 62%), linear-gradient(${angle}deg, hsl(${hue1}, 24%, 9%) 0%, hsl(${hue2}, 20%, 5%) 100%)`;
+  };
   const postBody = text => String(text).split(/([#@$][\p{L}\p{N}_.-]+)/gu).map((token, i) =>
     i % 2 ? '<button type="button" class="v2-chip" data-filter-tag="' + V2.esc(token) + '">' + V2.esc(token) + '</button>' : V2.esc(token)).join('');
 
@@ -1427,15 +1512,14 @@
 
       <form class="v2-card compact v2-row" id="v2-space-search-bar" hidden style="gap:8px;flex-wrap:wrap;">
         <span class="material-symbols-outlined" style="font-size:18px;color:var(--v2-text-muted);">search</span>
-        <input class="v2-input" id="v2-space-search-input" type="search" maxlength="120" aria-label="Search public posts" placeholder="Search posts, #tags, or @handles…" autocomplete="off" style="flex:1;min-width:0;padding:7px 10px;">
-        <button type="button" class="v2-icon-btn xs" id="v2-space-search-clear" aria-label="Clear Search" title="Clear">
+        <input class="v2-input" id="v2-space-search-input" type="search" maxlength="120" aria-label="Search public posts" placeholder="Search posts or #tags…" autocomplete="off" style="flex:1;min-width:0;padding:7px 10px;">
+        <button type="button" class="v2-icon-btn xs" id="v2-space-search-clear" aria-label="Clear all filters" title="Clear all filters">
           <span class="material-symbols-outlined" style="font-size:16px;">close</span>
         </button>
-        <div style="width:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-          <label>From <input type="date" name="start"></label>
-          <label>Through <input type="date" name="end"></label>
-          <button class="v2-btn v2-btn-secondary sm" type="submit">Search</button>
-          <small>UTC dates. Search terms are sent to your node.</small>
+        ${rangeFields('space')}
+        <div class="v2-search-footer">
+          <small>Search terms are sent to your node.</small>
+          <button class="v2-btn v2-btn-primary sm" type="submit">Search</button>
         </div>
       </form>
 
@@ -1479,14 +1563,7 @@
     const contentEl = container.querySelector('#v2-space-content');
     const filterBar = container.querySelector('#v2-space-filter-bar');
     // Reels is the default on phones; desktop opens the feed with the composer. A user's choice is remembered.
-    const reelsPrefKey = 'v2.space.reels';
-    let reelsMode = (() => {
-      try {
-        const saved = localStorage.getItem(reelsPrefKey);
-        if (saved === '1' || saved === '0') return saved === '1';
-      } catch (_) {}
-      return !(window.matchMedia && window.matchMedia('(min-width: 961px)').matches);
-    })();
+    let reelsMode = prefersReels();
     let disposeReels;
 
     let feedObserver;
@@ -1500,34 +1577,11 @@
     V2.cleanupPage = cleanupTab;
     let activeTab = 'for_you';
     let activeTagFilter = opts.tag || '';
-    let searchQuery = '';
+    let searchQuery = '', searchAuthor = '';
+    const filteredFeed = () => Boolean(searchQuery || activeTagFilter ||
+      (currentSort !== 'mine' && searchAuthor) || Number.isFinite(fromDate) || Number.isFinite(toDate));
 
-    let fromDate = '', toDate = '';
-
-    const reelUniqueBg = (postId, authorAddr) => {
-      const seed = String(postId || '') + '::' + String(authorAddr || '').toLowerCase();
-      let h1 = 2166136261 >>> 0;
-      let h2 = 3735928559 >>> 0;
-      for (let i = 0; i < seed.length; i++) {
-        const c = seed.charCodeAt(i);
-        h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
-        h2 = Math.imul(h2 ^ (c + i * 31), 2246822519) >>> 0;
-      }
-      h1 = (h1 ^ (h1 >>> 16)) >>> 0;
-      h2 = (h2 ^ (h2 >>> 15)) >>> 0;
-      const hue1 = h1 % 360;
-      const sat1 = 58 + ((h1 >>> 9) % 24);
-      const lit1 = 44 + ((h1 >>> 15) % 12);
-      const x1 = 12 + ((h1 >>> 20) % 76);
-      const y1 = 8 + ((h1 >>> 26) % 34);
-      const hue2 = (hue1 + 52 + (h2 % 210)) % 360;
-      const sat2 = 52 + ((h2 >>> 8) % 24);
-      const lit2 = 38 + ((h2 >>> 14) % 12);
-      const x2 = 12 + ((h2 >>> 19) % 76);
-      const y2 = 58 + ((h2 >>> 25) % 34);
-      const angle = 140 + ((h1 ^ h2) % 70);
-      return `radial-gradient(125% 92% at ${x1}% ${y1}%, hsla(${hue1}, ${sat1}%, ${lit1}%, 0.30), transparent 58%), radial-gradient(110% 85% at ${x2}% ${y2}%, hsla(${hue2}, ${sat2}%, ${lit2}%, 0.22), transparent 62%), linear-gradient(${angle}deg, hsl(${hue1}, 24%, 9%) 0%, hsl(${hue2}, 20%, 5%) 100%)`;
-    };
+    let fromDate = NaN, toDate = NaN;
 
     const PAGE_SIZE = 30;
 
@@ -1535,18 +1589,18 @@
       const params = new URLSearchParams();
       params.set('limit', String(limitOverride || PAGE_SIZE));
       if (searchQuery) params.set('q', searchQuery);
-      if (fromDate) params.set('from_ts', String(Date.parse(fromDate) / 1000));
-      if (toDate) params.set('to_ts', String(Date.parse(toDate) / 1000 + 86400));
+      if (Number.isFinite(fromDate)) params.set('from_ts', String(fromDate / 1000));
+      if (Number.isFinite(toDate)) params.set('to_ts', String(toDate / 1000));
       params.set('offset', String(offset || 0));
       const rank = feedOptions.querySelector('[name=rank]').value;
       params.set('feed_type', currentSort === 'latest' ? 'latest' : rank);
-      const author = feedOptions.querySelector('[name=author]').value.trim();
+      const author = searchAuthor;
       if (author && currentSort !== 'mine') params.set('author',author.replace(/^@/,''));
       if (tagFilter) params.set('tag', tagFilter);
       if (currentSort === 'mine' && w && w.address) params.set('author', w.address);
       const res = await V2.apiGet('/api/v1/space/feed?' + params.toString(), { force: true, ttl: 0 });
       const data = (res && res.data) || res || {};
-      if ((searchQuery || fromDate || toDate) && !data.search_supported) throw new Error('Node does not support global search.');
+      if ((searchQuery || Number.isFinite(fromDate) || Number.isFinite(toDate)) && !data.search_supported) throw new Error('Node does not support global search.');
       const rawPosts = Array.isArray(data.posts) ? data.posts : V2.unwrapList(res, 'posts');
       const total = typeof data.total === 'number' ? data.total : rawPosts.length;
       const hasMore = typeof data.has_more === 'boolean' ? data.has_more : ((offset + rawPosts.length) < total);
@@ -1593,7 +1647,7 @@
             ` : ''}
           </div>
           <div class="v2-post-body clickable" data-open-post="${V2.esc(pid)}" style="cursor:pointer;">${postBody(p.content || p.text || '')}</div>${V2.postPreview(p.content || p.text)}
-          <div class="v2-post-actions between">
+          <div class="v2-post-actions between wrap">
             <div class="v2-row" style="gap:6px;">
               <button type="button" class="v2-btn v2-btn-ghost xs" data-open-post="${V2.esc(pid)}" title="View Post & Comments">
                 <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
@@ -1605,13 +1659,14 @@
               </button>
             </div>
             <div class="v2-row" style="gap:4px;">
+              <button type="button" class="v2-icon-btn xs" data-open-post="${V2.esc(pid)}" data-history aria-label="Post history" title="Post history"><span class="material-symbols-outlined">history</span></button>
               ${(!w || royaltyOwner.toLowerCase() !== w.address.toLowerCase()) ? `
                 <button type="button" class="v2-icon-btn xs" data-tip-addr="${V2.esc(royaltyOwner)}" data-tip-label="${V2.esc(author)}" aria-label="Tip Creator" title="Tip Creator">
                   <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-primary);">payments</span>
                 </button>
               ` : ''}
               ${isRoyaltyOwner ? `
-                <button type="button" class="v2-icon-btn xs" data-transfer-asset="${V2.esc(pid)}" data-transfer-type="post_royalty" data-transfer-title="Post ${V2.esc(pid)}" data-transfer-meta="Earned: ${V2.esc(V2.fmtNum(earned, 4))} BCT · ${V2.esc(remTransfers)}/3 transfers left this year" aria-label="Transfer Content Rights" title="Transfer Royalty Rights">
+                <button type="button" class="v2-icon-btn xs" data-transfer-asset="${V2.esc(pid)}" data-transfer-type="post_royalty" data-transfer-title="Post ${V2.esc(pid)}" data-transfer-meta="Earned: ${V2.esc(V2.fmtNum(earned, 4))} BCT · ${V2.esc(remTransfers)}/${V2.esc(p.royalty_transfers_max_year ?? '—')} transfers left this year" aria-label="Transfer Content Rights" title="Transfer Royalty Rights">
                   <span class="material-symbols-outlined" style="font-size:16px;">swap_horiz</span>
                 </button>
               ` : ''}
@@ -1634,14 +1689,6 @@
     const loadFeed = async (tagFilter = '', start = 0) => {
       const generation = tabGeneration;
       contentEl.innerHTML = V2.skeletonRows(4);
-      if (tagFilter) {
-        filterBar.hidden = false;
-        filterBar.innerHTML = `<div class="v2-list-item"><span class="v2-chip ok">${V2.esc(tagFilter)}</span><button type="button" class="v2-btn v2-btn-ghost xs" id="v2-clear-tag">Clear Filter</button></div>`;
-        filterBar.querySelector('#v2-clear-tag').addEventListener('click', () => { activeTagFilter = ''; feedOptions.firstChild.value = ''; runActiveTab(); });
-      } else {
-        filterBar.hidden = true;
-        filterBar.innerHTML = '';
-      }
       if (currentSort === 'mine' && !w) {
         contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">person</span><div class="v2-empty-title">Connect a wallet</div><div class="v2-empty-desc">Connect your wallet to view your own posts.</div></div>`;
         return;
@@ -1733,66 +1780,6 @@
       }
     };
 
-    const loadAvatars = async () => {
-      const generation = tabGeneration;
-      contentEl.innerHTML = V2.skeletonRows(3);
-      try {
-        const q = w ? ('?address=' + encodeURIComponent(w.address)) : '';
-        const res = await V2.apiGet('/api/v1/avatars/catalog' + q, { force: true, ttl: 0 });
-        if (generation !== tabGeneration) return;
-        const d = res.data || res;
-        const owned = Array.isArray(d.owned_avatars || d.owned) ? (d.owned_avatars || d.owned) : [];
-        const items = Array.isArray(d.artworks || d.base_artworks || d.catalog) ? (d.artworks || d.base_artworks || d.catalog) : [];
-        const eqId = d.equipped_variant_id || (d.equipped && d.equipped.variant_id) || '';
-
-        contentEl.innerHTML = `
-          ${owned.length ? `
-            <section class="v2-card v2-stack">
-              <div class="v2-card-title">My Avatars (${owned.length})</div>
-              <div class="v2-grid-2">
-                ${owned.map((a) => `
-                  <div class="v2-list-item">
-                    <div class="v2-row">
-                      <span class="v2-avatar" style="background:${V2.esc(a.bg_color || '#2a2a2c')};">
-                        ${V2.safeAvatarUrl(a.image_url) ? `<img src="${V2.esc(V2.safeAvatarUrl(a.image_url))}" alt="">` : ''}
-                      </span>
-                      <div>
-                        <div style="font-weight:600;font-size:13px;">${V2.esc(a.name || a.base_id)}</div>
-                        <div class="mono" style="font-size:10.5px;color:var(--v2-text-muted);">${V2.esc(a.variant_id || '')}</div>
-                      </div>
-                    </div>
-                    <button type="button" class="v2-btn ${eqId === a.variant_id ? 'v2-btn-secondary' : 'v2-btn-primary'} xs" data-equip-avatar="${V2.esc(eqId === a.variant_id ? '' : a.variant_id)}">
-                      ${eqId === a.variant_id ? 'Unequip' : 'Equip'}
-                    </button>
-                  </div>
-                `).join('')}
-              </div>
-            </section>
-          ` : ''}
-          <section class="v2-card v2-stack">
-            <div class="v2-card-title">Avatar Collection (Soulbound Mint)</div>
-            <div class="v2-grid-2">
-              ${items.slice(0, 16).map((a) => `
-                <div class="v2-list-item">
-                  <div class="v2-row">
-                    <span class="v2-avatar">${V2.safeAvatarUrl(a.image_url) ? `<img src="${V2.esc(V2.safeAvatarUrl(a.image_url))}" alt="" loading="lazy">` : ''}</span>
-                    <div>
-                      <div style="font-weight:600;font-size:13px;">${V2.esc(a.name || a.base_id)}</div>
-                      <div class="mono" style="font-size:11px;color:var(--v2-primary);">${V2.esc(V2.fmtBct(a.current_price ?? a.base_price ?? 0.1))}</div>
-                    </div>
-                  </div>
-                  <button type="button" class="v2-btn v2-btn-primary xs" data-mint-avatar="${V2.esc(a.base_id || a.id)}">Mint</button>
-                </div>
-              `).join('')}
-            </div>
-          </section>
-        `;
-      } catch (_e) {
-        if (generation !== tabGeneration) return;
-        contentEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load avatar catalog.</div></div>`;
-      }
-    };
-
     const loadNotifs = async () => {
       const generation = tabGeneration;
       if (!w) {
@@ -1826,14 +1813,6 @@
     const loadReels = async (tagFilter = '', start = 0) => {
       const generation = tabGeneration;
       contentEl.innerHTML = V2.skeletonRows(2);
-      if (tagFilter) {
-        filterBar.hidden = false;
-        filterBar.innerHTML = `<div class="v2-list-item"><span class="v2-chip ok">${V2.esc(tagFilter)}</span><button type="button" class="v2-btn v2-btn-ghost xs" id="v2-clear-tag">Clear Filter</button></div>`;
-        filterBar.querySelector('#v2-clear-tag').addEventListener('click', () => { activeTagFilter = ''; feedOptions.firstChild.value = ''; runActiveTab(); });
-      } else {
-        filterBar.hidden = true;
-        filterBar.innerHTML = '';
-      }
       if (currentSort === 'mine' && !w) {
         contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">person</span><div class="v2-empty-title">Connect a wallet</div><div class="v2-empty-desc">Connect your wallet to view your own posts in Reels mode.</div></div>`;
         return;
@@ -1850,7 +1829,7 @@
         const displayTotal = Math.max(first.total || 0, posts.length);
         if (!posts.length) {
           if (hasMore && first.posts.length) return continueSearch(offset, n => loadReels(tagFilter, n));
-          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">smart_display</span><div class="v2-empty-title">${searchQuery ? 'No matching reels' : (currentSort === 'mine' ? 'No posts from your wallet yet' : 'No reels yet')}</div><div class="v2-empty-desc">${searchQuery ? 'Try another keyword or clear search.' : 'Publish a post on Space to start the vertical Reels stream.'}</div></div>`;
+          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">smart_display</span><div class="v2-empty-title">${filteredFeed() ? 'No matching reels' : (currentSort === 'mine' ? 'No posts from your wallet yet' : 'No reels yet')}</div><div class="v2-empty-desc">${filteredFeed() ? 'Adjust your filters or clear search.' : 'Publish a post on Space to start the vertical Reels stream.'}</div></div>`;
           return;
         }
         const formatReelText = (raw) => {
@@ -1881,7 +1860,9 @@
                 <span class="v2-reel-pill mono">${idx + 1} / ${totalCnt}</span>
                 <div class="v2-row" style="gap:6px;">
                   ${earned > 0 ? `<span class="v2-earn-chip mono"><span class="material-symbols-outlined">toll</span><span>+${V2.esc(V2.fmtNum(earned, 4))} BCT</span></span>` : ''}
-                  <span class="v2-reel-pill">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</span>
+                  <button type="button" class="v2-reel-pill v2-reel-history" data-open-post="${V2.esc(pid)}" data-history aria-label="Post history" title="Post history">
+                    <span class="material-symbols-outlined">history</span>${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}
+                  </button>
                 </div>
               </div>
 
@@ -2079,6 +2060,20 @@
       cleanupTab();
       if (!contentEl.isConnected) return;
       if (composeBox) composeBox.hidden = reelsMode;
+      const authorInput = feedOptions.querySelector('[name=author]');
+      authorInput.disabled = activeTab === 'mine';
+      authorInput.placeholder = authorInput.disabled ? 'Your wallet' : 'Address or BNS';
+      filterBar.hidden = !filteredFeed() || activeTab === 'tags';
+      if (!filterBar.hidden) {
+        const stamp = ms => new Date(ms).toISOString().slice(0,16).replace('T',' ');
+        const parts = [searchQuery, activeTagFilter, currentSort !== 'mine' && searchAuthor,
+          Number.isFinite(fromDate) && 'From ' + stamp(fromDate) + ' UTC',
+          Number.isFinite(toDate) && 'Through ' + stamp(toDate - 60000) + ' UTC'];
+        filterBar.innerHTML = '<span>' + V2.esc(parts.filter(Boolean).join(' · ')) +
+          '</span><button type="button" class="v2-btn v2-btn-secondary xs">Clear all</button>';
+        filterBar.querySelector('button').addEventListener('click', () => searchClear.click());
+      }
+      searchBtn.classList.toggle('active', !searchBar.hidden || !filterBar.hidden);
       if (activeTab === 'tags') {
         loadTags();
       } else if (reelsMode) {
@@ -2090,29 +2085,25 @@
       }
     };
 
+    const spaceRange = bindRange(container.querySelector('#space-range'));
     if (searchBtn && searchBar && searchInput) {
       searchBtn.addEventListener('click', () => {
         searchBar.hidden = !searchBar.hidden;
-        searchBtn.classList.toggle('active', !searchBar.hidden);
         if (!searchBar.hidden) searchInput.focus();
-        else if (searchQuery || fromDate || toDate || feedOptions.querySelector('[name=author]').value || feedOptions.firstChild.value || feedOptions.querySelector('[name=rank]').value !== 'for_you') {
-          searchQuery = '';
-          fromDate = toDate = '';
-          if (feedOptions.firstChild.value) activeTagFilter = '';
-          feedOptions.querySelector('input').checked = false;
-          contentEl.classList.remove('compact-feed');
-          searchBar.reset();
-          runActiveTab();
-        }
+        searchBtn.setAttribute('aria-expanded', String(!searchBar.hidden));
+        searchBtn.classList.toggle('active', !searchBar.hidden || !filterBar.hidden);
       });
       searchBar.addEventListener('submit', (ev) => {
         ev.preventDefault();
-        const start = searchBar.elements.start.value;
-        const end = searchBar.elements.end.value;
-        if (start && end && start > end) return V2.toast('Invalid date range.', true);
-        fromDate = start;
-        toDate = end;
+        const {from, until, invalid} = spaceRange.read();
+        if (invalid) return searchBar.elements.end.focus();
+        fromDate = from;
+        toDate = until;
         searchQuery = searchInput.value.trim();
+        searchAuthor = feedOptions.querySelector('[name=author]').value.trim();
+        searchBar.hidden = true;
+        searchBtn.setAttribute('aria-expanded','false');
+        searchBtn.focus();
         if (!['for_you', 'latest', 'mine'].includes(activeTab)) {
           activeTab = currentSort;
           container.querySelectorAll('[data-sp-tab]').forEach(b =>
@@ -2123,8 +2114,10 @@
       if (searchClear) {
         searchClear.addEventListener('click', () => {
           searchQuery = '';
-          fromDate = toDate = '';
-          if (feedOptions.firstChild.value) activeTagFilter = '';
+          fromDate = toDate = NaN;
+          spaceRange.reset();
+          searchBtn.setAttribute('aria-expanded', 'false');
+          activeTagFilter = searchAuthor = '';
           feedOptions.querySelector('input').checked = false;
           contentEl.classList.remove('compact-feed');
           searchBar.reset();
@@ -2141,6 +2134,7 @@
         const t = btn.getAttribute('data-sp-tab');
         activeTab = t;
         activeTagFilter = '';
+        feedOptions.firstChild.value = '';
         if (t === 'for_you' || t === 'latest' || t === 'mine') currentSort = t;
         runActiveTab();
       });
@@ -2235,6 +2229,7 @@
       const tagBtn = ev.target.closest('[data-filter-tag]');
       if (tagBtn) {
         ev.stopPropagation();
+        feedOptions.firstChild.value = '';
         activeTagFilter = tagBtn.getAttribute('data-filter-tag') || '';
         activeTab = currentSort || 'for_you';
         container.querySelectorAll('[data-sp-tab]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-sp-tab') === activeTab));
@@ -2242,7 +2237,10 @@
         return;
       }
       const postBtn = ev.target.closest('[data-open-post]');
-      if (postBtn) { V2.openPostModal(postBtn.getAttribute('data-open-post')); return; }
+      if (postBtn) {
+        V2.navigate('post', {postId:postBtn.dataset.openPost, history:postBtn.hasAttribute('data-history'), reels:reelsMode});
+        return;
+      }
 
       const likeBtn = ev.target.closest('[data-like-post]');
       if (likeBtn) {
@@ -2251,44 +2249,13 @@
         return;
       }
 
-      const mintBtn = ev.target.closest('[data-mint-avatar]');
-      if (mintBtn) {
-        const baseId = String(mintBtn.getAttribute('data-mint-avatar') || '').toUpperCase();
-        const bg = '#10B981';
-        const variantId = `${baseId}-${bg.slice(1)}`;
-        mintBtn.disabled = true;
-        try {
-          const activeW = V2.state.wallet;
-          const auth = await V2.signAction(`AVATAR_MINT:${activeW.address}:${variantId}`, true);
-          const r = await V2.apiPost('/api/v1/avatars/mint', { buyer: activeW.address, base_id: baseId, bg_color: bg, auto_equip: true, ...auth });
-          if (r.success === false) throw new Error(r.message || 'Mint failed');
-          V2.toast('Avatar minted & equipped!');
-          loadAvatars();
-        } catch (err) { V2.toast(err.message || 'Mint failed', true); }
-        finally { mintBtn.disabled = false; }
-        return;
-      }
-
-      const eqBtn = ev.target.closest('[data-equip-avatar]');
-      if (eqBtn) {
-        const vid = String(eqBtn.getAttribute('data-equip-avatar') || '').toUpperCase();
-        eqBtn.disabled = true;
-        try {
-          const activeW = V2.state.wallet;
-          const auth = await V2.signAction(`AVATAR_EQUIP:${activeW.address}:${vid}`, true);
-          const r = await V2.apiPost('/api/v1/avatars/equip', { owner: activeW.address, variant_id: vid, ...auth });
-          if (r.success === false) throw new Error(r.message || 'Action failed');
-          V2.toast(vid ? 'Avatar equipped!' : 'Avatar unequipped');
-          loadAvatars();
-        } catch (err) { V2.toast(err.message || 'Action failed', true); }
-        finally { eqBtn.disabled = false; }
-      }
     });
 
     const feedOptions = document.createElement('div');
     feedOptions.className = 'v2-row wrap';
     feedOptions.innerHTML = '<select class="v2-input" aria-label="Feed filter" style="width:auto"><option value="">All topics</option><option value="$">Financial tags</option><option value="@">Mentions</option></select><label><input type="checkbox"> Compact feed</label><select name="rank" aria-label="For You ranking" class="v2-input" style="width:auto"><option value="for_you">For You</option><option value="trending">Popular posts</option></select><label>Author<input class="v2-input" name="author" placeholder="Address or BNS" maxlength="80"></label>';
-    searchBar.append(feedOptions);
+    searchBar.querySelector('.v2-search-footer').before(feedOptions);
+    feedOptions.classList.add('v2-feed-options');
     feedOptions.querySelector('[name=rank]').addEventListener('change', () => {
       currentSort = activeTab = 'for_you';
       container.querySelectorAll('[data-sp-tab]').forEach(b => b.classList.toggle('active',b.dataset.spTab === activeTab));
@@ -2349,6 +2316,33 @@
   };
 
   /* ── 5b. DEDICATED POST VIEW (#post/<id>) ── */
+  function personLink(address, handle, anonymous = false) {
+    if (anonymous || !address || address === 'anonymous' || handle === 'anonymous') return '<span>Anonymous</span>';
+    return `<button type="button" class="v2-person" data-open-profile="${V2.esc(address)}">${V2.esc(handle || V2.shortAddr(address))}</button>`;
+  }
+
+  V2.postTimeline = p => {
+    const original = p.original_author || p.author;
+    const anonymous = p.is_anonymous || original === 'anonymous' || p.author_bns === 'anonymous';
+    const author = personLink(original, p.original_author_bns || (original === p.author ? p.author_bns : ''), anonymous);
+    const events = [{title:'Published', text:author, time:p.timestamp || p.created_at, block:p.block_index, hash:p.tx_hash}];
+    for (const tr of p.royalty_transfers || []) {
+      events.push({title:tr.bulk ? 'Rights transferred in bulk' : 'Rights transferred',
+        text:personLink(tr.from_address,tr.from_bns,anonymous && tr === p.royalty_transfers[0]) +
+          ' → ' + personLink(tr.to_address,tr.to_bns), time:tr.timestamp, block:tr.block_index, hash:tr.tx_hash});
+    }
+    for (const c of p.comments || []) {
+      events.push({title:'Comment', text:personLink(c.commenter || c.author,c.commenter_bns || c.author_bns,c.is_anonymous),
+        time:c.timestamp || c.created_at, block:c.block_index, hash:c.tx_hash});
+    }
+    return events.sort((a,b) => Number(b.time || 0) - Number(a.time || 0)).map(event => {
+      const date = new Date(Number(event.time)*1000);
+      const stamp = event.time && Number.isFinite(date.getTime()) ? date.toLocaleString() : '';
+      return `<li><strong>${event.title}</strong><div>${event.text}</div><small>${V2.esc(stamp)}${event.block != null ? ' · Block #' + V2.esc(event.block) : ''}</small>
+        ${event.hash ? `<button type="button" class="v2-tx-link" data-open-tx="${V2.esc(event.hash)}">View transaction <span class="material-symbols-outlined">north_east</span></button>` : ''}</li>`;
+    }).join('');
+  };
+
   P.post = async function renderPostPage(container, opts = {}) {
     container.className = 'v2-container narrow';
     const postId = String((opts && opts.postId) || '').trim();
@@ -2360,6 +2354,8 @@
     container.innerHTML = `<div id="v2-post-detail-wrap" class="v2-stack">${V2.skeletonRows(3)}</div>`;
     const wrap = container.querySelector('#v2-post-detail-wrap');
 
+    let panel = opts.history ? 'history' : 'comments';
+    let newest = true;
     const loadDetail = async () => {
       try {
         const isGuest = Boolean(V2.isGuestSharedLocked && V2.isGuestSharedLocked());
@@ -2381,12 +2377,30 @@
         const earned = Number(p.author_earnings || 0);
         const royaltyOwner = p.royalty_owner || authorAddr;
         const isRoyaltyOwner = Boolean(w && royaltyOwner && royaltyOwner.toLowerCase() === w.address.toLowerCase());
-        const remTransfers = p.royalty_transfers_remaining_year ?? 3;
+        const remTransfers = p.royalty_transfers_remaining_year ?? '—';
         const isLiked = Boolean(
           (V2.state.likedIds && V2.state.likedIds.has('post:' + postId))
           || (w && (V2.hasAddress(likers, w.address) || V2.hasAddress(p.likes, w.address)))
         );
-        const likeCnt = likers.length || p.likes_count || (Array.isArray(p.likes) ? p.likes.length : 0);
+        const likeCnt = p.likes_count ?? (Array.isArray(p.likes) ? p.likes.length : likers.length);
+
+        const reel = opts.reels ?? prefersReels();
+        const original = p.original_author || authorAddr;
+        const originalName = p.original_author_bns || (original === authorAddr ? authorName : '');
+        const royaltyName = p.royalty_owner_bns || (royaltyOwner === authorAddr ? authorName : '');
+        const renderComments = () => comments.map((c,index) => ({c,index})).sort((a,b) =>
+          (newest ? -1 : 1) * (Number(a.c.timestamp || a.c.created_at || 0) - Number(b.c.timestamp || b.c.created_at || 0))).map(({c,index}) => {
+          const addr = c.commenter || c.author || c.address;
+          const avatar = c.is_anonymous ? '' : V2.safeAvatarUrl(c.commenter_avatar?.image_url);
+          const color = /^#[0-9a-f]{6}$/i.test(c.commenter_avatar?.bg_color) ? c.commenter_avatar.bg_color : 'var(--v2-surface-container)';
+          return `<article class="v2-reply">
+            <span class="v2-avatar" style="background:${color}">${avatar ? `<img alt="" src="${V2.esc(avatar)}">` : '<span class="material-symbols-outlined">person</span>'}</span>
+            <div><div class="v2-reply-head">${personLink(addr,c.commenter_bns || c.author_bns,c.is_anonymous)}
+              <small>${V2.esc(V2.timeAgo(c.timestamp || c.created_at))}</small></div>
+              <p>${V2.esc(c.content || c.text || '')}</p>
+              ${w && !c.is_anonymous && c.commenter_bns !== 'anonymous' && addr && addr !== 'anonymous' ? `<button type="button" class="v2-person" data-comment-reply="${index}">Reply</button>` : ''}
+            </div></article>`;
+        }).join('') || '<p class="v2-ledger-empty">No comments yet.</p>';
 
         wrap.innerHTML = `
           ${isGuest ? `
@@ -2420,54 +2434,23 @@
             </header>
           ` : ''}
 
-          <article class="v2-card hero v2-stack">
+          <article class="v2-card v2-stack v2-thread-post ${reel ? 'is-reel' : ''}" ${reel ? `style="background:${reelUniqueBg(postId,authorAddr)}"` : ''}>
             <div class="v2-row between wrap">
-              <button type="button" class="v2-row" data-open-profile="${V2.esc(authorAddr)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;min-width:0;">
-                <span class="v2-avatar" style="width:44px;height:44px;background:${V2.esc(avBg)};">
-                  ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : `<span class="material-symbols-outlined">person</span>`}
-                </span>
-                <div style="min-width:0;">
-                  <div class="v2-row" style="gap:6px;">
-                    <span class="v2-truncate" style="font-weight:700;font-size:15px;">${V2.esc(authorName)}</span>
-                    ${p.author_is_validator ? `<span class="v2-chip ok">Validator</span>` : ''}
-                  </div>
-                  <div style="font-size:12px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
-                </div>
-              </button>
-              <span class="v2-earn-chip mono" title="Total Creator Earnings">
-                <span class="material-symbols-outlined">toll</span>
-                <span>Earned ${V2.esc(V2.fmtNum(earned, 4))} BCT</span>
-              </span>
+              <div class="v2-row">
+                <span class="v2-avatar" style="background:${V2.esc(avBg)}">${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : '<span class="material-symbols-outlined">person</span>'}</span>
+                <div>${personLink(authorAddr,authorName,p.is_anonymous)}<br><small>${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</small></div>
+              </div>
+              <span class="v2-earn-chip mono">${V2.esc(V2.fmtNum(earned, 4))} BCT earned</span>
             </div>
-
             <div class="v2-post-body" style="font-size:15.5px;line-height:1.6;">${postBody(p.content || p.text || '')}</div>${V2.postPreview(p.content || p.text)}
-            <details class="v2-details"><summary>Royalty history · ${V2.esc(String(remTransfers))} transfers left</summary>
-              ${V2.recordView(p.royalty_transfers || [])}</details>
-            ${w ? '<button type="button" class="v2-btn v2-btn-secondary sm" id="quote-post">Quote post</button>' : ''}
-
-            ${!p.is_anonymous && p.original_author && p.original_author !== 'anonymous' && p.original_author !== royaltyOwner ? `
-              <div class="v2-list-item">
-                <span>Original author</span>
-                <button type="button" class="v2-chip mono" data-open-profile="${V2.esc(p.original_author)}">${V2.esc(V2.shortAddr(p.original_author))}</button>
-              </div>
-            ` : ''}
-            ${royaltyOwner && (royaltyOwner !== authorAddr || (p.original_author && p.original_author !== royaltyOwner)) ? `
-              <div class="v2-list-item">
-                <span style="font-size:12px;color:var(--v2-text-muted);">Royalty Holder</span>
-                <button type="button" class="v2-chip info mono" data-open-profile="${V2.esc(royaltyOwner)}" style="border:none;cursor:pointer;">${V2.esc(p.royalty_owner_bns || V2.shortAddr(royaltyOwner))}</button>
-              </div>
-            ` : ''}
-
+            ${original !== authorAddr && !p.is_anonymous ? `<small>Originally by ${personLink(original,originalName)}</small>` : ''}
             <div class="v2-post-actions between wrap" style="padding-top:10px;border-top:1px solid var(--v2-border-subtle);">
               <div class="v2-row" style="gap:8px;">
                 <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" id="v2-pd-like-btn" aria-pressed="${isLiked}" aria-label="Like post for 0.01 BCT">
                   <span class="material-symbols-outlined">favorite</span>
                   <span data-like-cnt>${V2.esc(likeCnt)}</span>
                 </button>
-                <span class="v2-chip">
-                  <span class="material-symbols-outlined" style="font-size:14px;">chat_bubble</span>
-                  <span>${comments.length}</span>
-                </span>
+                ${w ? '<button type="button" class="v2-btn v2-btn-secondary xs" id="quote-post">Quote</button>' : ''}
               </div>
               <div class="v2-row" style="gap:6px;">
                 ${(!w || royaltyOwner.toLowerCase() !== w.address.toLowerCase()) ? `
@@ -2477,7 +2460,7 @@
                   </button>
                 ` : ''}
                 ${isRoyaltyOwner ? `
-                  <button type="button" class="v2-btn v2-btn-secondary xs" data-transfer-asset="${V2.esc(postId)}" data-transfer-type="post_royalty" data-transfer-title="Post ${V2.esc(postId)}" data-transfer-meta="Earned: ${V2.esc(V2.fmtNum(earned, 4))} BCT · ${V2.esc(remTransfers)}/3 transfers left">
+                  <button type="button" class="v2-btn v2-btn-secondary xs" data-transfer-asset="${V2.esc(postId)}" data-transfer-type="post_royalty" data-transfer-title="Post ${V2.esc(postId)}" data-transfer-meta="Earned: ${V2.esc(V2.fmtNum(earned, 4))} BCT · ${V2.esc(remTransfers)}/${V2.esc(p.royalty_transfers_max_year ?? '—')} transfers left">
                     <span class="material-symbols-outlined" style="font-size:15px;">swap_horiz</span>
                     <span>Transfer</span>
                   </button>
@@ -2490,10 +2473,25 @@
             </div>
           </article>
 
-          ${likers.length ? `
-            <details class="v2-details">
-              <summary><span>Liked by (${likers.length}) — View Profiles</span><span class="material-symbols-outlined">expand_more</span></summary>
-              <div class="v2-details-body v2-stack">
+          <section class="v2-card v2-thread">
+            <div class="v2-thread-tabs" role="group" aria-label="Post sections">
+              <button type="button" data-thread="comments">Comments ${comments.length}</button>
+              <button type="button" data-thread="history">History</button>
+              <button type="button" data-thread="likes">Likes ${V2.esc(likeCnt)}</button>
+            </div>
+            <div data-panel="history" hidden>
+              <h3>Royalty rights</h3>
+              <div class="v2-rights">
+                <div>Original author <strong>${personLink(original,originalName,p.is_anonymous)}</strong></div>
+                <div>Current holder <strong>${personLink(royaltyOwner,royaltyName)}</strong></div>
+              </div>
+              <p>${p.royalty_redirected_to_treasury ? 'Royalties go to the treasury because the holder wallet was burned.' : 'The holder receives royalties from new likes and comments.'}</p>
+              <small>${V2.esc(remTransfers)} of ${V2.esc(p.royalty_transfers_max_year ?? '—')} transfers available in the rolling 365-day window.</small>
+              <h3>Post history</h3>
+              <ol class="v2-timeline">${V2.postTimeline(p)}</ol>
+            </div>
+            <div class="v2-stack" data-panel="likes" hidden>
+              ${!likers.length ? '<p class="v2-ledger-empty">No profiles to show.</p>' : ''}
                 ${likers.map((lk) => `
                   <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(lk.address)}" style="width:100%;text-align:left;">
                     <div class="v2-row">
@@ -2508,17 +2506,20 @@
                     <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);">chevron_right</span>
                   </button>
                 `).join('')}
-              </div>
-            </details>
-          ` : ''}
-
-          ${w ? `
-            <div class="v2-row" id="comment-identity"></div>
-            <form class="v2-card compact v2-row" id="v2-pd-comment-form">
-              <input class="v2-input" id="v2-pd-comment-input" type="text" maxlength="300" placeholder="Write a comment…" required style="flex:1;min-width:0;">
-              <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-pd-comment-btn">Send</button>
-            </form>
-          ` : ''}
+            </div>
+            <div data-panel="comments">
+              ${w ? `<form class="v2-stack" id="v2-pd-comment-form">
+                <div class="v2-row wrap" id="comment-identity"></div>
+                <textarea class="v2-textarea" id="v2-pd-comment-input" maxlength="300" rows="2" aria-label="Write a comment" placeholder="Write a comment…" required></textarea>
+                <div class="v2-row between">
+                  <small><span id="comment-size">0</span>/300 · 0.02 BCT</small>
+                  <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-pd-comment-btn">Send</button>
+                </div>
+              </form>` : ''}
+              ${comments.length > 1 ? '<button type="button" id="comment-order" class="v2-person"></button>' : ''}
+              <div id="thread-comments">${renderComments()}</div>
+            </div>
+          </section>
 
           ${V2.isGuestSharedLocked && V2.isGuestSharedLocked() ? `
             <section class="v2-card hero v2-stack" style="text-align:center;align-items:center;">
@@ -2534,24 +2535,31 @@
             </section>
           ` : ''}
 
-          <section class="v2-card v2-stack">
-            <div class="v2-card-title">Comments (${comments.length})</div>
-            ${!comments.length
-              ? `<div class="v2-empty"><div class="v2-empty-desc">No comments yet.</div></div>`
-              : comments.map((c, i) => `
-                  <div class="v2-list-item" style="align-items:flex-start;">
-                    <div style="min-width:0;flex:1;">
-                      <button type="button" data-open-profile="${V2.esc(c.commenter || c.author || c.address || '')}" style="background:none;border:none;color:var(--v2-primary);font-weight:600;font-size:13px;cursor:pointer;padding:0;">
-                        ${V2.esc(c.commenter_bns || c.author_bns || V2.shortAddr(c.commenter || c.author || c.address))}
-                      </button>
-                      <div style="font-size:13px;color:var(--v2-text-secondary);margin-top:2px;word-break:break-word;">${V2.esc(c.content || c.text || '')}</div>
-                      ${w ? '<button type="button" class="v2-btn v2-btn-ghost xs" data-comment-reply="' + i + '">Reply</button>' : ''}
-                    </div>
-                    <span style="font-size:11px;color:var(--v2-text-muted);flex-shrink:0;">${V2.esc(V2.timeAgo(c.timestamp || c.created_at))}</span>
-                  </div>
-                `).join('')}
-          </section>
         `;
+        const selectPanel = key => {
+          panel = key;
+          wrap.querySelectorAll('[data-thread]').forEach(b => b.setAttribute('aria-pressed',String(b.dataset.thread === panel)));
+          wrap.querySelectorAll('[data-panel]').forEach(el => { el.hidden = el.dataset.panel !== panel; });
+        };
+        selectPanel(panel);
+        if (opts.history && panel === 'history' && wrap.isConnected) {
+          wrap.querySelector('.v2-thread').scrollIntoView({block:'start'});
+        }
+        wrap.querySelectorAll('[data-thread]').forEach(b => b.addEventListener('click', () => selectPanel(b.dataset.thread)));
+        const order = wrap.querySelector('#comment-order');
+        if (order) {
+          const updateOrder = () => { order.textContent = newest ? 'Newest first ↓' : 'Oldest first ↑'; };
+          updateOrder();
+          order.addEventListener('click', () => {
+            newest = !newest;
+            updateOrder();
+            wrap.querySelector('#thread-comments').innerHTML = renderComments();
+          });
+        }
+        const commentInput = wrap.querySelector('#v2-pd-comment-input');
+        commentInput?.addEventListener('input', () => {
+          wrap.querySelector('#comment-size').textContent = String(commentInput.value.length);
+        });
 
         const pwaCta = wrap.querySelector('#v2-pd-pwa-cta');
         if (pwaCta) pwaCta.addEventListener('click', () => V2.openPwaGateModal());
@@ -2565,7 +2573,7 @@
               V2.openPwaGateModal('Install the LockTrace App (PWA) to like posts and earn rewards.');
               return;
             }
-            await V2.likePost(lBtn, postId);
+            if (await V2.likePost(lBtn, postId)) wrap.querySelector('[data-thread=likes]').textContent = 'Likes ' + lBtn.querySelector('[data-like-cnt]').textContent;
           });
         }
 
@@ -2574,13 +2582,18 @@
         wrap.querySelector('#quote-post')?.addEventListener('click', () => V2.navigate('space', {
           quote: '🔁 Quote: ' + (p.author_bns || 'Author') + ' (' + authorAddr + ')\n"' + String(p.content || '').slice(0,140) + '"\n\n'
         }));
-        wrap.querySelectorAll('[data-comment-reply]').forEach(b => b.addEventListener('click', () => {
+        wrap.querySelector('#thread-comments').addEventListener('click', ev => {
+          const b = ev.target.closest('[data-comment-reply]');
+          if (!b || !commentInput) return;
           const c = comments[Number(b.dataset.commentReply)];
-          const input = wrap.querySelector('#v2-pd-comment-input');
-          if (!input) return;
-          input.value = '@' + (c.commenter_bns || c.commenter || 'anonymous') + ' ' + input.value;
-          input.focus();
-        }));
+          const prefix = '@' + (c.commenter_bns || c.author_bns || c.commenter || c.author || c.address) + ' ';
+          if (!commentInput.value.startsWith(prefix)) {
+            if (commentInput.value.length + prefix.length > 300) return V2.toast('Not enough room for a mention.', true);
+            commentInput.value = prefix + commentInput.value;
+            commentInput.dispatchEvent(new Event('input'));
+          }
+          commentInput.focus();
+        });
         const cForm = wrap.querySelector('#v2-pd-comment-form');
         if (cForm) {
           cForm.addEventListener('submit', async (ev) => {
@@ -2591,9 +2604,11 @@
             cBtn.disabled = true;
             try {
               const bns_name = wrap.querySelector('#comment-identity select')?.value || '';
-              const auth = await V2.signAction(`SPACE_COMMENT:${V2.state.wallet.address}:${postId}:${bns_name ? bns_name + ':' : ''}${txt}`, true);
+              if (!w || V2.state.wallet !== w) throw new Error('Wallet changed. Reopen this post.');
+              const auth = await V2.signAction(`SPACE_COMMENT:${w.address}:${postId}:${bns_name ? bns_name + ':' : ''}${txt}`, true);
+              if (V2.state.wallet !== w) throw new Error('Wallet changed. Reopen this post.');
               const r = await V2.apiPost('/api/v1/space/comment', {
-                commenter: V2.state.wallet.address, bns_name,
+                commenter: w.address, bns_name,
                 post_id: postId,
                 content: txt,
                 ...auth
@@ -2629,16 +2644,29 @@
       return V2.navigate('rooms', {roomId, roomState, _isBack:true});
     };
 
-    const avatarFields = '<label>Room avatar<select name="art" class="v2-input"><option value="">No avatar</option></select></label>' +
-      '<label>Background <input type="color" name="color" value="#10b981"></label>';
+    const avatarFields = `
+      <div class="v2-stack">
+        <strong>Room avatar</strong>
+        <small>Optional at creation. Once sealed, the artwork and background are permanent.</small>
+        <input type="hidden" name="art" value="">
+        <input type="hidden" name="color" value="#FFFFFF">
+        <div class="v2-art-picker">Loading artwork…</div>
+      </div>`;
     async function populateArt(form) {
+      const host = form.querySelector('.v2-art-picker');
+      if (host.dataset.loaded) return;
+      host.dataset.loaded = '1';
       try {
         const {data} = await V2.apiGet('/api/v1/avatars/catalog');
-        for (const art of data.artworks || data.base_artworks || data.catalog || []) {
-          const id = art.base_id || art.id;
-          if (id) form.elements.art.add(new Option(art.name || id, id));
-        }
-      } catch (_) { V2.toast('Avatar catalog unavailable.',true); }
+        if (!form.isConnected) return;
+        V2.avatarPicker(host, data, (id, color) => {
+          form.elements.art.value = id;
+          form.elements.color.value = color;
+        }, true);
+      } catch (_) {
+        delete host.dataset.loaded;
+        host.textContent = 'Avatar catalog unavailable. Reopen to retry.';
+      }
     }
     const artSelection = form => {
       const avatar_base_id = form.elements.art.value.toUpperCase();
@@ -2679,11 +2707,26 @@
             if (!q?.available || !q.slug || !Number.isFinite(q.total_cost)) throw new Error('Room unavailable.');
             const balance = await V2.refreshBalance(true);
             if (!balance || balance.balance < q.total_cost) throw new Error('Check your available balance.');
-            if (!f.isConnected || !await V2.review('Create room', [['Name',name], ['Description',desc],
+            if (!f.isConnected || w !== V2.state.wallet) return;
+            if (tag !== artSelection(f).tag || name !== f.querySelector('#v2-rm-name').value.trim() ||
+                desc !== f.querySelector('#v2-rm-desc').value.trim()) throw new Error('Room details changed. Review again.');
+            const parent = f.parentElement;
+            if (!await V2.review('Create room', [['Name',name], ['Description',desc],
               ['Permanent avatar',tag], ['Base fee',V2.fmtBct(q.base_fee)], ['Total',V2.fmtBct(q.total_cost)],
-              ['Remaining',V2.fmtBct(balance.balance - q.total_cost)]])) return;
+              ['Remaining',V2.fmtBct(balance.balance - q.total_cost)]])) {
+              if (w === V2.state.wallet && container.isConnected && document.getElementById('v2-new-room-btn')) {
+                V2.openModal('Create Room', '');
+                parent.replaceChildren(f);
+                if (!f.querySelector('[data-art]')) {
+                  delete f.querySelector('.v2-art-picker').dataset.loaded;
+                  void populateArt(f);
+                }
+              }
+              return;
+            }
             if (w !== V2.state.wallet) throw new Error('Wallet changed.');
             const auth = await V2.signAction(`ROOM_CREATE:${w.address}:${q.slug}:${desc}:${tag}`, true);
+            if (w !== V2.state.wallet) throw new Error('Wallet changed.');
             const r = await V2.apiPost('/api/v1/rooms', {creator:w.address, name, description:desc, avatar_base_id, avatar_bg_color, ...auth});
             if (r.success === false) throw new Error(r.message || 'Room creation failed');
             V2.toast('Room created!');
@@ -2763,7 +2806,7 @@
             <button type="button" class="v2-card clickable" data-room-id="${V2.esc(r.id || r.room_id)}" style="text-align:left;cursor:pointer;">
               <div class="v2-row between">
                 <div class="v2-row" style="min-width:0;flex:1;">
-                  <span class="v2-avatar">${avUrl ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">` : `<span class="material-symbols-outlined">tag</span>`}</span>
+                  <span class="v2-avatar" style="background:${V2.esc(r.avatar?.bg_color || 'var(--v2-surface-high)')}">${avUrl ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">` : `<span class="material-symbols-outlined">tag</span>`}</span>
                   <div style="min-width:0;flex:1;">
                     <div class="v2-truncate" style="font-weight:600;font-size:14.5px;">${V2.esc(r.name || r.title || 'Room')}</div>
                     <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(r.topics_count ?? r.topic_count ?? 0)} topics${Number(r.creator_earnings || 0) > 0 ? ` · <span class="mono" style="color:var(--v2-primary);">+${V2.esc(V2.fmtNum(r.creator_earnings, 2))} BCT</span>` : ''} · ${V2.esc(V2.timeAgo(r.last_activity || r.created_at))}</div>
@@ -2991,6 +3034,7 @@
               <button type="button" class="v2-icon-btn" id="v2-room-back" aria-label="All Rooms" title="All Rooms" style="width:34px;height:34px;flex-shrink:0;">
                 <span class="material-symbols-outlined" style="font-size:18px;">arrow_back</span>
               </button>
+              ${V2.safeAvatarUrl(d.avatar?.image_url) ? `<span class="v2-avatar" style="background:${V2.esc(d.avatar.bg_color)}"><img alt="" src="${V2.esc(V2.safeAvatarUrl(d.avatar.image_url))}"></span>` : ''}
               <div style="min-width:0;flex:1;">
                 <div class="v2-room-bar-title v2-truncate">${V2.esc(d.name || d.title || 'Room')}</div>
                 <div class="v2-room-bar-sub v2-truncate">
@@ -3069,8 +3113,12 @@
           const form = document.createElement('form');
           form.className = 'v2-stack';
           form.innerHTML = avatarFields + '<button class="v2-btn v2-btn-secondary">Seal avatar permanently</button>';
-          details.append(form);
-          details.addEventListener('toggle', () => { if (details.open && form.elements.art.length === 1) void populateArt(form); });
+          const studio = document.createElement('details');
+          studio.className = 'v2-details';
+          studio.innerHTML = '<summary>Choose room avatar</summary>';
+          studio.append(form);
+          details.before(studio);
+          studio.addEventListener('toggle', () => { if (studio.open) void populateArt(form); });
           form.addEventListener('submit', async ev => {
             ev.preventDefault();
             const {avatar_base_id, avatar_bg_color, tag} = artSelection(form);
@@ -3080,7 +3128,9 @@
             try {
               if (myAddr !== V2.state.wallet?.address) throw new Error('Wallet changed.');
               const auth = await V2.signAction(`ROOM_AVATAR:${myAddr}:${rid}:${tag}`,true);
-              await V2.apiPost('/api/v1/rooms/' + encodeURIComponent(rid) + '/avatar',{creator:myAddr,avatar_base_id,avatar_bg_color,...auth});
+              if (myAddr !== V2.state.wallet?.address) throw new Error('Wallet changed.');
+              const result = await V2.apiPost('/api/v1/rooms/' + encodeURIComponent(rid) + '/avatar',{creator:myAddr,avatar_base_id,avatar_bg_color,...auth});
+              if (result.success === false) throw new Error(result.message || 'Avatar request failed.');
               V2.toast('Avatar request submitted.');
               loadRoomDetail(rid);
             } catch (e) { V2.toast(e.message,true); }

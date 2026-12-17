@@ -569,3 +569,49 @@ test('Explorer accepts early tab changes and ignores late failures from previous
   await rendered;
   assert.match(view.querySelector('#v2-ex-list').innerHTML, /Unable to load transactions/);
 });
+
+test('Compact balances round atomic units without changing the amount or revealing hidden balances', () => {
+  const {v} = client();
+  assert.equal(v.compactBalance('300000000'), '3.00 BCT');
+  assert.equal(v.compactBalance('2388773847'), '23.89 BCT');
+  assert.equal(v.compactBalance('999500000'), '10.00 BCT');
+  assert.equal(v.compactBalance('1'), '<0.01 BCT');
+  assert.equal(v.compactBalance('0'), '0.00 BCT');
+  assert.equal(v.compactBalance(null, null), '— BCT');
+  assert.equal(v.compactBalance('90071992547499499999'), '900,719,925,474.99 BCT');
+  Object.assign(v.state,{balanceUnits:'2388773847',balance:23.88773847,hideBalance:false});
+  assert.match(v.balanceDisplay(), /23\.89 BCT/);
+  assert.equal(v.balanceText(), '23.88773847 BCT');
+  v.state.hideBalance = true;
+  assert.doesNotMatch(v.balanceDisplay(), /23\.8/);
+  assert.match(v.balanceDisplay(), /•••••• BCT/);
+});
+
+test('UTC filters include the selected final minute, even across a day boundary', () => {
+  const {v} = client();
+  const {from,until,invalid} = v.utcRange('2026-12-16','2026-12-17','23:59','00:00');
+  assert.equal(invalid,false);
+  assert.equal(from,Date.UTC(2026,11,16,23,59));
+  assert.equal(until,Date.UTC(2026,11,17,0,1));
+  const rows = [from - 1,from,until - 1,until].map(ms => ({timestamp:ms/1000}));
+  assert.deepEqual(v.filterActivity(rows,'','all','',from,undefined,until),rows.slice(1,3));
+  assert.equal(v.utcRange('2026-12-17','2026-12-17','09:01','09:00').invalid,true);
+  assert.equal(v.utcRange('2026-12-17','2026-12-17','09:00','09:00').invalid,false);
+  assert.equal(v.utcRange('','2026-12-17').until,Date.UTC(2026,11,18));
+  assert.equal(v.utcRange('','').invalid,false);
+});
+
+test('Post history separates author and holder, orders events and preserves anonymity', () => {
+  const {v} = client();
+  const post = {original_author:'BCT9cd50f71714243788fdfc8ad016ad73bed4a5860',
+    author:'BCT2d95e757de76d7583061bf781f31662d190995c4', author_bns:'ltqa1474.bct',
+    timestamp:1, comments:[{timestamp:3, is_anonymous:true, commenter:'redacted'}]};
+  post.royalty_transfers = [{timestamp:2,from_address:post.original_author,to_address:post.author}];
+  const html = v.postTimeline(post);
+  assert.ok(html.indexOf('Comment') < html.indexOf('Rights transferred'));
+  assert.ok(html.indexOf('Rights transferred') < html.indexOf('Published'));
+  assert.ok(html.split('Published')[1].includes(post.original_author));
+  assert.ok(!html.split('Published')[1].includes(post.author_bns));
+  assert.ok(!html.includes('redacted'));
+  assert.ok(!v.postTimeline({...post,is_anonymous:true}).includes(post.original_author));
+});

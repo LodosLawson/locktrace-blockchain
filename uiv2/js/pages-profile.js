@@ -14,6 +14,54 @@
     '#F59E0B', '#EF4444', '#14B8A6', '#F8FAFC'
   ];
 
+  V2.avatarPicker = function avatarPicker(host, data, onSelect, allowNone = false) {
+    const catalog = data.artworks || data.base_artworks || data.catalog || [];
+    const arts = catalog.filter(a => a && (a.base_id || a.id) && V2.safeAvatarUrl(a.image_url));
+    const colors = (data.curated_colors || []).map(c => c.hex || c).filter(c => /^#[0-9a-f]{6}$/i.test(c));
+    if (!arts.length) { host.textContent = 'Avatar catalog unavailable.'; return; }
+    const palette = colors.length ? colors : CURATED_COLORS;
+    let color = palette[0], selected = allowNone ? -1 : 0;
+    host.innerHTML = `
+      <div class="v2-art-preview">
+        <span class="v2-avatar"></span>
+        <div><strong></strong><small></small></div>
+        <input aria-label="Custom background" type="color" value="${color}">
+      </div>
+      <div class="v2-art-colors" role="group" aria-label="Background color">
+        ${palette.map(c => `<button type="button" aria-label="${c}" data-color="${c}" style="--art-color:${c}"></button>`).join('')}
+      </div>
+      <div class="v2-art-grid" role="group" aria-label="Avatar artwork">
+        ${allowNone ? '<button type="button" data-art="-1"><span class="material-symbols-outlined">block</span>None</button>' : ''}
+        ${arts.map((art,i) => `<button type="button" data-art="${i}">
+          <img alt="" loading="lazy" src="${V2.esc(V2.safeAvatarUrl(art.image_url))}">
+          <span>${V2.esc(art.name || art.base_id || art.id)}</span></button>`).join('')}
+      </div>`;
+    const preview = host.querySelector('.v2-art-preview');
+    const custom = preview.querySelector('input');
+    const update = () => {
+      const art = arts[selected];
+      host.style.setProperty('--art-bg',color);
+      preview.querySelector('.v2-avatar').innerHTML = art
+        ? `<img alt="" src="${V2.esc(V2.safeAvatarUrl(art.image_url))}">`
+        : '<span class="material-symbols-outlined">tag</span>';
+      preview.querySelector('strong').textContent = art ? art.name || art.base_id : 'No avatar';
+      preview.querySelector('small').textContent = art ? 'Background · ' + color : 'Choose artwork below';
+      custom.value = color;
+      host.querySelectorAll('[data-color]').forEach(b => b.setAttribute('aria-pressed',String(b.dataset.color.toUpperCase() === color.toUpperCase())));
+      host.querySelectorAll('[data-art]').forEach(b => b.setAttribute('aria-pressed',String(Number(b.dataset.art) === selected)));
+      onSelect(art ? String(art.base_id || art.id).toUpperCase() : '', color.toUpperCase());
+    };
+    host.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-color],[data-art]');
+      if (!b) return;
+      if (b.dataset.color) color = b.dataset.color;
+      else selected = Number(b.dataset.art);
+      update();
+    });
+    custom.addEventListener('input', () => { color = custom.value.toUpperCase(); update(); });
+    update();
+  };
+
   V2.profileFields = function (data) {
     const posts = Array.isArray(data.recent_posts) ? data.recent_posts : V2.unwrapList(data, 'posts');
     return {
@@ -102,11 +150,7 @@
         if (V2.normalizeAddr(d.address) !== targetAddr) throw new Error('Profile mismatch');
         profData = d;
         const b = balRes && (balRes.data || balRes);
-        const balance = isOwn ? V2.balanceText() : V2.fmtBct(b?.balance ?? d.balance);
-        const rawBal = Number(b?.balance ?? d.balance);
-        // Large balances are shortened in the stat card (full value in the tooltip) instead of being cut off.
-        const balanceShort = isOwn ? balance
-          : Number.isFinite(rawBal) ? V2.fmtNum(rawBal, rawBal >= 1000 ? 2 : 6) + ' BCT' : balance;
+        const balance = V2.balanceDisplay(isOwn ? null : {balance:b?.balance ?? d.balance, balance_units:b?.balance_units});
         const followers = Array.isArray(d.followers) ? d.followers : [];
         const following = Array.isArray(d.following) ? d.following : [];
         const avUrl = V2.safeAvatarUrl(d.avatar_url || (d.avatar && d.avatar.image_url) || '');
@@ -166,7 +210,7 @@
           </div>
 
           <div class="v2-grid-4">
-            <div class="v2-stat" title="${V2.esc(balance)}"><span class="v2-stat-lbl">Balance</span><span class="v2-stat-val mono v2-truncate" style="font-size:15px;" ${isOwn ? 'data-active-balance' : ''}>${V2.esc(balanceShort)}</span></div>
+            <div class="v2-stat"><span class="v2-stat-lbl">Balance</span><span class="v2-stat-val mono" style="font-size:15px;">${balance}</span></div>
             <button type="button" class="v2-stat clickable" data-jump-tab="followers" title="View Followers"><span class="v2-stat-lbl">Followers</span><span class="v2-stat-val mono" style="font-size:15px;">${followers.length}</span></button>
             <button type="button" class="v2-stat clickable" data-jump-tab="following" title="View Following"><span class="v2-stat-lbl">Following</span><span class="v2-stat-val mono" style="font-size:15px;">${following.length}</span></button>
             <button type="button" class="v2-stat clickable" data-jump-tab="posts" title="View Posts"><span class="v2-stat-lbl">Posts</span><span class="v2-stat-val mono" style="font-size:15px;">${V2.esc(d.totalPosts)}</span></button>
@@ -338,6 +382,13 @@
     };
 
     /* ── Tab 2: Soulbound Avatars Studio (Color Picker + Bonding Curve Quote) ── */
+    const avatarQuote = async (id, color) => {
+      const params = new URLSearchParams({base_id:id, bg_color:color, address:targetAddr});
+      const {data} = await V2.apiGet('/api/v1/avatars/price?' + params, {force:true,ttl:0});
+      if (data?.variant_id !== id + '-' + color.slice(1) || !Number.isFinite(data.price) || data.price <= 0)
+        throw new Error('Unable to verify avatar price.');
+      return data;
+    };
     const renderAvatarsTab = async () => {
       if (activeTab !== 'avatars') return;
       bodyEl.innerHTML = V2.skeletonRows(3);
@@ -346,15 +397,12 @@
         const d = res.data || res;
         if (activeTab !== 'avatars') return;
         const owned = Array.isArray(d.owned_avatars || d.owned) ? (d.owned_avatars || d.owned) : [];
-        const items = Array.isArray(d.artworks || d.base_artworks || d.catalog) ? (d.artworks || d.base_artworks || d.catalog) : [];
-        const eqId = d.equipped_variant_id || (d.equipped && d.equipped.variant_id) || '';
-        let selectedColor = CURATED_COLORS[0];
-
+        const eqId = d.equipped_variant_id || d.equipped_avatar?.variant_id || d.equipped?.variant_id || '';
         bodyEl.innerHTML = `
           ${owned.length ? `
             <section class="v2-card v2-stack">
-              <div class="v2-row between"><span class="v2-card-title">My Owned Avatars (${owned.length})</span><span class="v2-chip">Equip/Remove: 0.20 BCT</span></div>
-              <div class="v2-grid-2">
+              <div class="v2-row between wrap"><span class="v2-card-title">My Owned Avatars (${owned.length})</span><span class="v2-chip">Equip/Remove: 0.20 BCT</span></div>
+              <div class="v2-grid-2 v2-owned-art">
                 ${owned.map((a) => `
                   <div class="v2-list-item">
                     <div class="v2-row" style="min-width:0;flex:1;">
@@ -376,49 +424,37 @@
           ` : ''}
 
           <section class="v2-card v2-stack">
-            <div class="v2-row between wrap">
-              <div>
-                <div class="v2-card-title">Soulbound Avatar Studio</div>
-                <div style="font-size:12px;color:var(--v2-text-muted);">Base 0.10 BCT · +25% bonding curve per variant · 30% Treasury / 70% Miners &amp; Stakers</div>
-              </div>
-            </div>
-            <div class="v2-row between wrap">
-              <span class="v2-label">Background Color</span>
-              <div class="v2-swatch-row" id="v2-av-swatches">
-                ${CURATED_COLORS.map((c, idx) => `<button type="button" class="v2-swatch ${idx === 0 ? 'active' : ''}" data-av-color="${c}" style="background:${c};" aria-label="${c}"></button>`).join('')}
-                <input type="color" id="v2-av-custom-color" value="${selectedColor}" style="width:30px;height:30px;border:none;background:none;cursor:pointer;" title="Custom Color">
-              </div>
-            </div>
-            <div class="v2-grid-2" id="v2-av-catalog-grid">
-              ${items.map((a) => `
-                <div class="v2-list-item">
-                  <div class="v2-row" style="min-width:0;flex:1;">
-                    <span class="v2-avatar v2-av-preview" style="background:${selectedColor};">${V2.safeAvatarUrl(a.image_url) ? `<img src="${V2.esc(V2.safeAvatarUrl(a.image_url))}" alt="" loading="lazy">` : ''}</span>
-                    <div style="min-width:0;flex:1;">
-                      <div class="v2-truncate" style="font-weight:600;font-size:13px;">${V2.esc(a.name || a.base_id)}</div>
-                      <div class="mono v2-truncate" style="font-size:11px;color:var(--v2-primary);">${V2.esc(V2.fmtBct(a.current_price ?? a.base_price ?? 0.1))}</div>
-                    </div>
-                  </div>
-                  <button type="button" class="v2-btn v2-btn-primary xs" data-mint-avatar="${V2.esc(a.base_id || a.id)}">Mint</button>
-                </div>
-              `).join('')}
+            <h2 class="v2-card-title">Avatar studio</h2>
+            <small>Choose artwork and a color. Minted avatars stay with this wallet and cannot be transferred.</small>
+            <div class="v2-art-picker"></div>
+            <div class="v2-art-checkout"><span role="status"></span>
+              <button type="button" class="v2-btn v2-btn-primary sm" data-mint-avatar disabled>Review mint</button>
             </div>
           </section>
         `;
-
-        const updateColor = (hex) => {
-          selectedColor = String(hex || '#10B981').toUpperCase();
-          bodyEl.dataset.selectedColor = selectedColor;
-          bodyEl.querySelectorAll('.v2-av-preview').forEach((el) => { el.style.background = selectedColor; });
-          bodyEl.querySelectorAll('[data-av-color]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-av-color') === selectedColor));
-        };
-        bodyEl.dataset.selectedColor = selectedColor;
-
-        bodyEl.querySelectorAll('[data-av-color]').forEach((b) => {
-          b.addEventListener('click', () => updateColor(b.getAttribute('data-av-color')));
+        const mint = bodyEl.querySelector('[data-mint-avatar]');
+        const price = bodyEl.querySelector('.v2-art-checkout span');
+        let timer, revision = 0;
+        V2.avatarPicker(bodyEl.querySelector('.v2-art-picker'), d, (id, color) => {
+          clearTimeout(timer);
+          const request = ++revision;
+          bodyEl.dataset.selectedColor = color;
+          mint.dataset.mintAvatar = id;
+          delete mint.dataset.owned;
+          mint.disabled = true;
+          price.textContent = 'Checking price…';
+          timer = setTimeout(async () => {
+            if (!mint.isConnected) return;
+            try {
+              const quote = await avatarQuote(id, color);
+              if (request !== revision || !mint.isConnected) return;
+              price.textContent = quote.already_owned ? 'Already in your collection' : V2.fmtBct(quote.price);
+              mint.disabled = Boolean(quote.already_owned);
+            } catch (_) {
+              if (request === revision) price.textContent = 'Price unavailable. Select again to retry.';
+            }
+          }, 250);
         });
-        const picker = bodyEl.querySelector('#v2-av-custom-color');
-        if (picker) picker.addEventListener('input', () => updateColor(picker.value));
       } catch (_e) {
         if (activeTab !== 'avatars') return;
         bodyEl.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load Avatar Studio.</div></div>`;
@@ -472,15 +508,15 @@
       bodyEl.innerHTML = `
         <section class="v2-card v2-stack">
           ${isOwn ? '<button type="button" class="v2-btn v2-btn-secondary sm" id="royalty-preview">Review bulk royalty transfer</button>' : ''}
-          <div class="v2-row between"><span class="v2-card-title">Owned .bct Handles (${ownedHandles.length})</span><button type="button" class="v2-btn v2-btn-ghost xs" data-nav="bns">Manage BNS</button></div>
+          <div class="v2-row between wrap"><span class="v2-card-title">Owned .bct Handles (${ownedHandles.length})</span><button type="button" class="v2-btn v2-btn-ghost xs" data-nav="bns">Manage BNS</button></div>
           ${!profData ? '<div class="v2-empty">Handles unavailable.</div>' : !ownedHandles.length ? `<div class="v2-empty"><div class="v2-empty-desc">No .bct handles owned.</div></div>` : ownedHandles.map((n) => {
             const full = (n.name || '').endsWith('.bct') ? n.name : (n.name + '.bct');
             const salePrice = Number(n.sale_price || n.price || 0);
             const isForSale = Boolean(n.for_sale || salePrice > 0);
             return `
-              <div class="v2-list-item wrap" style="gap:8px;">
-                <div style="min-width:0;flex:1;">
-                  <div class="mono v2-truncate" style="font-weight:700;">${V2.esc(full)}</div>
+              <div class="v2-list-item v2-handle-row">
+                <div>
+                  <div class="mono" style="font-weight:700;">${V2.esc(full)}</div>
                   <div style="font-size:11px;color:var(--v2-text-muted);">${isForSale ? ('For Sale · ' + V2.esc(V2.fmtBct(salePrice))) : 'Registered Handle'}</div>
                 </div>
                 <div class="v2-row" style="gap:6px;flex-shrink:0;">
@@ -641,19 +677,33 @@
         const variantId = `${baseId}-${chosenColor.replace(/^#/, '')}`;
         mintBtn.disabled = true;
         try {
-          const qRes = await V2.apiGet(`/api/v1/avatars/price?base_id=${encodeURIComponent(baseId)}&bg_color=${encodeURIComponent(chosenColor)}&address=${encodeURIComponent(myWallet.address)}`, { force: true, ttl: 0 }).catch(() => null);
-          const qPrice = qRes && (qRes.data?.price ?? qRes.price);
+          const current = () => myWallet === V2.state.wallet && mintBtn.isConnected &&
+            mintBtn.dataset.mintAvatar === baseId && bodyEl.dataset.selectedColor === chosenColor;
+          const quote = await avatarQuote(baseId, chosenColor);
+          if (!current()) return;
+          if (quote.already_owned) {
+            mintBtn.dataset.owned = 'true';
+            bodyEl.querySelector('.v2-art-checkout span').textContent = 'Already in your collection';
+            return;
+          }
+          if (!await V2.review('Mint and equip avatar', [['Artwork', quote.name || baseId],
+            ['Background',chosenColor], ['Maximum price', V2.fmtBct(quote.price)], ['Ownership','Non-transferable']])) return;
+          if (!current()) return;
           const auth = await V2.signAction(`AVATAR_MINT:${myWallet.address}:${variantId}`, true);
+          if (!current()) return;
           const r = await V2.apiPost('/api/v1/avatars/mint', {
             buyer: myWallet.address, base_id: baseId, bg_color: chosenColor,
-            ...(qPrice != null ? { max_price: Number(qPrice) * 1.05 } : {}),
+            max_price: quote.price,
             auto_equip: true, ...auth
           });
           if (r.success === false) throw new Error(r.message || 'Mint failed');
           V2.toast(`Avatar ${variantId} minted & equipped!`);
           await Promise.all([loadHeader(), renderAvatarsTab()]);
         } catch (err) { V2.toast(err.message || 'Mint failed', true); }
-        finally { mintBtn.disabled = false; }
+        finally {
+          if (mintBtn.dataset.mintAvatar === baseId && bodyEl.dataset.selectedColor === chosenColor)
+            mintBtn.disabled = mintBtn.dataset.owned === 'true';
+        }
         return;
       }
 

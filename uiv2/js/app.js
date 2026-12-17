@@ -349,7 +349,8 @@
 
     if (w) {
       if (title) title.textContent = w.primary_bns || w.label || 'Active Wallet';
-      if (sub) sub.textContent = V2.state.balance != null ? V2.balanceText() : V2.shortAddr(w.address, 8, 6);
+      if (sub) sub.textContent = V2.state.balance == null ? V2.shortAddr(w.address, 8, 6) :
+        V2.state.hideBalance ? V2.balanceText() : V2.compactBalance(V2.state.balanceUnits, V2.state.balance);
       const avHtml = V2.safeAvatarUrl(w.avatar_url)
         ? `<img src="${V2.esc(V2.safeAvatarUrl(w.avatar_url))}" alt="">`
         : `<span style="font-weight:700;font-size:12px;">${V2.esc((w.primary_bns || w.address.slice(3)).slice(0, 2).toUpperCase())}</span>`;
@@ -758,7 +759,7 @@
         <div class="v2-field">
           <div class="v2-row between">
             <label class="v2-label" for="v2-tip-amt">Tip Amount (BCT · Min 3)</label>
-            <span class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">Bal: <span data-active-balance>${V2.esc(V2.balanceText())}</span></span>
+            <span class="mono" style="font-size:11.5px;color:var(--v2-text-muted);">Bal: ${V2.balanceDisplay()}</span>
           </div>
           <input class="v2-input lg mono" id="v2-tip-amt" type="number" step="0.00000001" max="10000000" min="3" value="5" required>
           <div class="v2-row wrap" style="gap:6px;margin-top:4px;">
@@ -900,7 +901,7 @@
         <p class="v2-page-sub" style="margin:0;">Your bid is locked in non-custodial escrow (+0.05 BCT fee) and can be cancelled anytime if not accepted.</p>
         <div class="v2-list-item">
           <span style="font-size:12px;color:var(--v2-text-muted);">Available Balance</span>
-          <span class="mono" style="font-weight:700;color:var(--v2-primary);"><span data-active-balance>${V2.esc(V2.balanceText())}</span></span>
+          <span class="mono" style="font-weight:700;color:var(--v2-primary);">${V2.balanceDisplay()}</span>
         </div>
         <div class="v2-field">
           <label class="v2-label" for="v2-global-offer-amt">Offer Amount (BCT · Min 0.10)</label>
@@ -1219,6 +1220,15 @@
 
   /* ── Global Event Delegation (Zero Inline Handlers) ── */
   document.addEventListener('click', (ev) => {
+    const precision = ev.target.closest('.v2-precision');
+    if (precision) {
+      const host = precision.parentElement;
+      const expanded = precision.getAttribute('aria-pressed') !== 'true';
+      V2.paintPrecision(precision, expanded);
+      if (host.hasAttribute('data-full')) host.firstElementChild.textContent = expanded ? host.dataset.full : host.dataset.short;
+      else V2.syncBalance();
+      return;
+    }
     const navEl = ev.target.closest('[data-nav]');
     if (navEl) {
       ev.preventDefault();
