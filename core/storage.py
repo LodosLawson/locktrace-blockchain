@@ -10,6 +10,7 @@ import os
 import sqlite3
 import threading
 import time
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 
@@ -36,6 +37,9 @@ class SQLiteStorage:
     def __init__(self, db_path: str):
         self.db_path = db_path
         self._local = threading.local()
+        self._revision_lock = threading.Lock()
+        self._revision_reader = None
+        self._revision_pid = os.getpid()
         db_dir = os.path.dirname(self.db_path)
         if db_dir:
             os.makedirs(db_dir, exist_ok=True)
@@ -239,6 +243,41 @@ class SQLiteStorage:
             raise
         finally:
             conn.close()
+
+    def close_revision_reader(self):
+        with self._revision_lock:
+            if self._revision_reader is not None:
+                self._revision_reader.close()
+                self._revision_reader = None
+
+    def read_balance_revision(self) -> int:
+        """Check committed state without creating a WAL writer for each HTTP thread."""
+        pid = os.getpid()
+        if pid != self._revision_pid:
+            # A pre-fork server must never query the parent's SQLite handle.
+            self._revision_lock = threading.Lock()
+            self._revision_reader = None
+            self._revision_pid = pid
+        with self._revision_lock:
+            try:
+                if self._revision_reader is None:
+                    uri = Path(self.db_path).resolve().as_uri() + "?mode=ro"
+                    self._revision_reader = sqlite3.connect(
+                        uri, uri=True, isolation_level=None, check_same_thread=False, timeout=1.0
+                    )
+                cursor = self._revision_reader.execute(
+                    "SELECT value FROM meta WHERE key = 'state_revision'"
+                )
+                try:
+                    row = cursor.fetchone()
+                    return int(row[0]) if row else 0
+                finally:
+                    cursor.close()
+            except (sqlite3.Error, ValueError, OSError):
+                if self._revision_reader is not None:
+                    self._revision_reader.close()
+                    self._revision_reader = None
+                return 0
 
     def get_state_revision(self) -> int:
         conn = self._connect()

@@ -163,6 +163,7 @@ class TestRelayerFailClosed(unittest.TestCase):
 class TestServerBridgeRoutes(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.tmp.cleanup)
         self.bc = Blockchain(auto_mine=False, data_dir=self.tmp.name)
         self.orig_bc = server.blockchain
         self.orig_bm = server.bridge_manager
@@ -179,11 +180,7 @@ class TestServerBridgeRoutes(unittest.TestCase):
     def tearDown(self):
         server.blockchain = self.orig_bc
         server.bridge_manager = self.orig_bm
-        try:
-            self.bc.close()
-        except Exception:
-            pass
-        self.tmp.cleanup()
+        self.bc.stop()
 
     def test_legacy_unlock_archive_is_independent_of_order_storage(self):
         from types import SimpleNamespace
@@ -243,6 +240,55 @@ class TestServerBridgeRoutes(unittest.TestCase):
                 self.assertEqual(data["balance_units"], str(self.bc.verify_and_recalc_units(address)))
                 self.assertEqual(data["balance"], self.bc.get_balance(address))
                 self.assertEqual(data["nonce"], self.bc.get_account_nonce(address))
+
+    def test_balance_reader_reuses_connection_and_checks_every_revision(self):
+        from concurrent.futures import ThreadPoolExecutor
+        path = "/api/v1/balance/" + self.alice.address
+        expected = self.client.get(path).get_json()["data"]
+        storage = self.bc._get_storage()
+        reader = storage._revision_reader
+        self.assertIsNotNone(reader)
+        with self.assertRaises(sqlite3.OperationalError):
+            reader.execute("UPDATE meta SET value=value WHERE 0")
+
+        def fetch(_):
+            return server.app.test_client().get(path).get_json()["data"]
+
+        with patch.object(storage, "read_balance_revision", wraps=storage.read_balance_revision) as check, \
+                ThreadPoolExecutor(max_workers=8) as pool:
+            self.assertEqual(list(pool.map(fetch, range(32))), [expected] * 32)
+            self.assertEqual(check.call_count, 32)
+            self.assertIs(storage._revision_reader, reader)
+
+    def test_balance_reader_refreshes_pending_and_confirmed_peer_writes(self):
+        other = Blockchain(auto_mine=False, data_dir=self.tmp.name)
+        self.addCleanup(other.stop)
+        wallet = Wallet()
+        path = "/api/v1/balance/" + wallet.address
+        def read():
+            return self.client.get(path).get_json()["data"]
+        self.assertFalse(read()["exists"])
+        self.assertTrue(other.register_wallet(wallet.address, wallet.get_public_key_hex())[0])
+        pending = read()
+        self.assertTrue(pending["exists"])
+        self.assertEqual(pending["balance_units"], "100000000")
+        self.assertIsNotNone(other.mine_pending_block())
+        self.assertEqual(read(), pending)
+        payload = f"WALLET_BURN:{wallet.address}:PERMANENT_IRREVERSIBLE_DESTROY"
+        self.assertTrue(other.burn_wallet(wallet.address, wallet.sign(payload),
+                                        wallet.get_public_key_hex(), payload)[0])
+        burned = read()
+        self.assertTrue(burned["is_burned"])
+        self.assertEqual(burned["balance_units"], "0")
+        self.assertEqual(burned["nonce"], other.get_account_nonce(wallet.address))
+
+    def test_balance_reader_fails_closed_when_refresh_fails(self):
+        path = "/api/v1/balance/" + self.alice.address
+        with patch.object(self.bc._get_storage(), "read_balance_revision", return_value=0), \
+                patch.object(self.bc, "_load_state", return_value=False):
+            response = self.client.get(path)
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(response.get_json()["success"])
 
     def _post_tx(self, receiver, amount, suffix_evm=None, body_evm=None):
         nonce = self.bc.get_account_nonce(self.alice.address)

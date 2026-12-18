@@ -1191,6 +1191,9 @@ class Blockchain:
         if not clean_addr:
             return 0
         self._ensure_ledger_index()
+        return self._indexed_balance_units(clean_addr)
+
+    def _indexed_balance_units(self, clean_addr: str) -> int:
         raw_u = self._unit_balances_map.get(clean_addr, 0)
         if clean_addr not in ("GENESIS_VAULT", "GENESIS"):
             if raw_u < 0:
@@ -1199,6 +1202,26 @@ class Blockchain:
                 return 0
             return raw_u
         return raw_u
+
+    def get_balance_snapshot(self, address: str) -> dict:
+        """Read all balance response fields from one current ledger index."""
+        clean_addr = normalize_bct_address(address)
+        with self.lock:
+            storage = self._get_storage()
+            if (not self.chain or self._loaded_revision <= 0
+                    or storage.read_balance_revision() != self._loaded_revision):
+                if not self._load_state(sweep_overdue=False):
+                    raise RuntimeError("Cannot refresh balance state")
+            self._ensure_ledger_index()
+            burned = clean_addr in self._burned_wallets_set
+            units = 0 if burned else self._indexed_balance_units(clean_addr)
+            nonce = self._sender_nonce_map.get(clean_addr, 0)
+            exists = clean_addr in self.wallets or clean_addr == TREASURY_ADDRESS
+        return {
+            "address": clean_addr, "balance": units / ATOMIC_UNIT,
+            "balance_units": str(units), "nonce": nonce,
+            "exists": exists, "is_burned": burned,
+        }
 
     def verify_and_recalc_balance(self, address: str) -> float:
         """Calculate mathematically exact balance from immutable on-chain history."""
@@ -5684,6 +5707,7 @@ class Blockchain:
         if self._sequencer_thread and self._sequencer_thread.is_alive():
             self._sequencer_thread.join(timeout=2.0)
         if self._storage is not None:
+            self._storage.close_revision_reader()
             self._storage.close_thread_connection()
         self._storage = None
 

@@ -31,7 +31,6 @@ sys.path.insert(0, os.path.dirname(__file__))
 from config import Config
 from core.account_archive import AccountArchive
 from core.blockchain import (
-    ATOMIC_UNIT,
     Blockchain,
     TREASURY_ADDRESS,
     TOTAL_SUPPLY,
@@ -1818,20 +1817,12 @@ def api_balance(address):
     if not is_valid_bct_address(clean_addr):
         return api_response(False, message="Invalid address syntax", status=400)
 
-    with blockchain.lock:
-        # The nonce lookup refreshes the ledger. Read its exact balance before releasing the lock.
-        nonce = blockchain.get_account_nonce(clean_addr)
-        is_burned = blockchain.is_wallet_burned(clean_addr)
-        units = 0 if is_burned else blockchain.verify_and_recalc_units(clean_addr)
-        exists = clean_addr in blockchain.wallets or clean_addr == TREASURY_ADDRESS
-    return api_response(True, data={
-        "address": clean_addr,
-        "balance": units / ATOMIC_UNIT,
-        "balance_units": str(units),
-        "nonce": nonce,
-        "exists": exists,
-        "is_burned": is_burned,
-    })
+    try:
+        snapshot = blockchain.get_balance_snapshot(clean_addr)
+    except RuntimeError:
+        logger.exception("Unable to refresh balance")
+        return api_response(False, message="Balance temporarily unavailable.", status=503)
+    return api_response(True, data=snapshot)
 
 
 @app.route("/api/v1/wallet/burn", methods=["POST"])

@@ -1,0 +1,266 @@
+"""Windows x64 isolated LockTrace application benchmark. Run from a clean checkout."""
+import collections
+import ctypes as c
+import json
+import logging
+import math
+import os
+from pathlib import Path
+import platform
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from time import perf_counter as clock
+
+
+def constrain():
+    if sys.platform != "win32" or c.sizeof(c.c_void_p) != 8:
+        raise RuntimeError("Requires Windows x64")
+    k = c.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = c.c_void_p
+    job = c.c_void_p(k.CreateJobObjectW(None, None))
+    # Win64 JOBOBJECT_EXTENDED_LIMIT_INFORMATION, process commit limit.
+    limits = c.create_string_buffer(144)
+    c.c_uint32.from_buffer(limits, 16).value = 0x100
+    c.c_uint64.from_buffer(limits, 112).value = 952 << 20
+    proc = c.c_void_p(-1)
+    for ok in (k.SetInformationJobObject(job, 9, limits, 144),
+               k.AssignProcessToJobObject(job, proc),
+               k.SetProcessAffinityMask(proc, 3)):
+        if not ok:
+            raise c.WinError(c.get_last_error())
+    return k, proc
+
+
+def stats(values):
+    a = sorted(values)
+    return [round(a[math.ceil(q * len(a)) - 1] * 1000, 3)
+            for q in (.5, .95, .99)] if a else []
+
+
+class TimedLock:
+    def __init__(self, lock):
+        self.lock = lock
+        self.waits = []
+
+    def __enter__(self):
+        start = clock()
+        self.lock.acquire()
+        self.waits.append(clock() - start)
+        return self
+
+    def __exit__(self, *exc):
+        self.lock.release()
+
+    def __getattr__(self, name):
+        return getattr(self.lock, name)
+
+
+def run(n, waves, mode):
+    k, proc = constrain()
+    logging.disable(logging.INFO)
+    import server
+    from core.wallet import Wallet
+    from core.blockchain import Blockchain
+    bc = server.blockchain
+    bc.stop()
+    bc.auto_mine = False
+    wallets = [Wallet() for _ in range(min(n, 25))]
+    for w in wallets:
+        if not bc.register_wallet(w.address, w.get_public_key_hex())[0]:
+            raise RuntimeError("Registration failed")
+    if not bc.mine_pending_block() or not bc.is_chain_valid():
+        raise RuntimeError("Invalid starting state")
+    bc.lock = TimedLock(bc.lock)
+    timings = collections.defaultdict(list)
+    def profile(obj, name):
+        original = getattr(obj, name)
+        def timed(*args, **kwargs):
+            begin = clock()
+            try:
+                return original(*args, **kwargs)
+            finally:
+                timings[name].append(clock() - begin)
+        setattr(obj, name, timed)
+    if os.getenv("S1_PROFILE"):
+        profile(bc, "_load_state")
+        profile(bc, "_ensure_ledger_index")
+        profile(bc._get_storage(), "_connect")
+    seals = []
+    mine = bc._mine_block
+
+    def observe(*args, **kwargs):
+        b = mine(*args, **kwargs)
+        if b:
+            seals.append((clock(), b))
+        return b
+
+    bc._mine_block = observe
+    bc.auto_mine = True
+    bc._start_batch_sequencer()
+    db = Path("data/blockchain.db")
+
+    def wal():
+        try:
+            return Path(str(db) + "-wal").stat().st_size
+        except FileNotFoundError:
+            return 0
+
+    def io():
+        counters = (c.c_uint64 * 6)()
+        if not k.GetProcessIoCounters(proc, counters):
+            raise c.WinError()
+        return counters[3], counters[4]
+
+    rows, samples, errors = [], [], collections.Counter()
+    done = threading.Event()
+
+    def monitor():
+        while not done.is_set():
+            samples.append(wal())
+            done.wait(.01)
+
+    def request(i, body, gate):
+        client = server.app.test_client()
+        gate.wait(30)
+        begin = clock()
+        options = dict(environ_overrides={"REMOTE_ADDR": f"10.0.{i//250}.{i%250+1}"})
+        if body:
+            r = client.post("/api/v1/space/post", json=body, **options)
+        else:
+            r = client.get("/api/v1/balance/" + wallets[i % len(wallets)].address, **options)
+        end = clock()
+        result = r.get_json() or {}
+        rows.append((bool(body), begin, end, r.status_code, result.get("success"),
+                     result.get("data", {}).get("tx_hash")))
+
+    def start():
+        nonlocal t0, cpu, before
+        if not t0:
+            bc.lock.waits.clear()
+            before = io()
+            cpu = time.process_time()
+            t0 = clock()
+
+    t0 = cpu = before = None
+    monitor_thread = threading.Thread(target=monitor, daemon=True)
+    monitor_thread.start()
+    starts = []
+    for wave in range(waves):
+        bodies = {}
+        writing = mode == "mixed" or (mode == "paced" and wave % 12 == 0)
+        for j, w in enumerate(wallets if writing else []):
+            nonce = bc.get_account_nonce(w.address)
+            ts = time.time()
+            content = f"S1 measurement {wave} {j}"
+            payload = f"SPACE_POST:{w.address}:{content}:{ts}:{nonce}"
+            bodies[j*n//len(wallets)] = dict(author=w.address, content=content, nonce=nonce,
+                timestamp=ts, signature=w.sign(payload), public_key=w.get_public_key_hex())
+        gate = threading.Barrier(n + 1, action=start)
+        threads = [threading.Thread(target=request, args=(i, bodies.get(i), gate)) for i in range(n)]
+        for thread in threads:
+            thread.start()
+        if mode == "paced" and wave:
+            time.sleep(max(0, t0 + wave - clock()))
+        gate.wait(30)
+        starts.append(clock())
+        for thread in threads:
+            thread.join()
+        if len(rows) != (wave + 1)*n:
+            raise RuntimeError("Incomplete wave")
+        if mode != "paced" and wave + 1 < waves:
+            time.sleep(10.2)
+    accepted = {h for write, _, _, code, ok, h in rows if write and ok and h and code < 300}
+    for write, _, _, code, ok, h in rows:
+        if not ok or code >= 300 or (write and not h):
+            errors[str(code)] += 1
+    deadline = clock() + 45
+    while True:
+        confirmed = {tx.hash(): (at, tx.timestamp) for at, b in seals.copy()
+                     for tx in b.transactions if tx.tx_type == "space_post"}
+        if accepted <= confirmed.keys() or clock() > deadline:
+            break
+        time.sleep(.01)
+    if mode == "paced":
+        time.sleep(max(0, t0 + waves - clock()))
+    elapsed = clock() - t0
+    used = time.process_time() - cpu
+    after = io()
+    done.set()
+    monitor_thread.join()
+    mem = (c.c_uint64 * 10)()
+    if not c.windll.psapi.GetProcessMemoryInfo(proc, mem, 80):
+        raise c.WinError()
+    waits = bc.lock.waits.copy()
+    totals = {name: [len(a), round(sum(a)*1000, 3)] for name, a in timings.items()}
+    intervals = [y[0]-x[0] for x, y in zip(seals, seals[1:])]
+    ages = [at - (stamp - epoch) for at, stamp in confirmed.values()]
+    last = max(row[2] for row in rows)
+    tip = bc.chain[-1].hash
+    bc.stop()
+    began = clock()
+    reopened = Blockchain(auto_mine=False)
+    ready = clock() - began
+    hashes = {tx.hash() for b in reopened.chain for tx in b.transactions if tx.tx_type == "space_post"}
+    valid = reopened.is_chain_valid() and reopened.chain[-1].hash == tip and hashes == accepted
+    reopened.stop()
+    result = dict(clients=n, waves=waves, requests=len(rows), errors=dict(errors),
+        profile_count_ms=totals,
+        workload=mode, max_start_lag_ms=max((s-t0-i)*1000 for i,s in enumerate(starts)) if mode == "paced" else None,
+        accepted=len(accepted), confirmed=len(accepted & confirmed.keys()), valid=valid,
+        accepted_tps=len(accepted)/(last-t0), confirmed_tps=len(accepted & confirmed.keys())/elapsed,
+        api_s=last-t0, elapsed_s=elapsed, cpu_pct_2cores=50*used/elapsed,
+        peak_rss_mib=mem[1]/2**20, io_bytes=[x-y for x,y in zip(after,before)],
+        db_bytes=db.stat().st_size, wal_start=samples[0], wal_peak=max(samples),
+        wal_end=samples[-1], reopen_ms=ready*1000, blocks=len(seals), interval_ms=stats(intervals),
+        queue_ms=stats(ages), lock_ms=stats(waits), lock_count=len(waits),
+        api_ms=stats([r[2]-r[1] for r in rows]),
+        post_ms=stats([r[2]-r[1] for r in rows if r[0]]),
+        read_ms=stats([r[2]-r[1] for r in rows if not r[0]]),
+        from_release_ms=stats([r[2]-t0 for r in rows]) if waves == 1 else [])
+    print(json.dumps({key: round(v, 4) if isinstance(v, float) else v for key,v in result.items()}))
+
+
+def main():
+    root = Path(__file__).resolve().parents[1]
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    changed = subprocess.check_output(["git", "diff", "--name-only", "HEAD", "--",
+                                      "core", "config.py", "server.py"], cwd=root, text=True).splitlines()
+    print(json.dumps(dict(revision=revision, modified=changed, python=platform.python_version(),
+          host=platform.platform(), sqlite=sqlite3.sqlite_version)), flush=True)
+    for spec in sys.argv[1:] or ["10", "50", "100", "250", "500", "1000", "100x6"]:
+        n, _, waves = spec.lstrip("rp").partition("x")
+        mode = {"r": "read", "p": "paced"}.get(spec[0], "mixed")
+        with tempfile.TemporaryDirectory(prefix="locktrace-s1-") as directory:
+            base = Path(directory)
+            (base / "data").mkdir()
+            for name in ("config.py", "server.py"):
+                shutil.copyfile(root/name, base/name)
+            shutil.copyfile(__file__, base/"bench.py")
+            for path in (root/"core").rglob("*.py"):
+                dest = base/path.relative_to(root)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, dest)
+            env = {k:v for k,v in os.environ.items() if not k.startswith(("BCT_", "LOCKTRACE_", "PYTHON"))}
+            env.update(BCT_DATA_DIR=str(base/"data"), BCT_DB_PATH=str(base/"data/blockchain.db"))
+            subprocess.run([sys.executable, "-B", "bench.py", "--worker", n, waves or "1",
+                            mode],
+                           env=env, cwd=base, check=True, timeout=240)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--worker"]:
+        if Path(__file__).name != "bench.py" or Path.cwd() != Path(__file__).resolve().parent:
+            raise RuntimeError("Run the parent launcher")
+        def offline(event, args):
+            if event in ("socket.connect", "socket.bind", "socket.getaddrinfo"):
+                raise RuntimeError("Network disabled")
+        sys.addaudithook(offline)
+        epoch = time.time() - clock()
+        run(int(sys.argv[2]), int(sys.argv[3]), sys.argv[4])
+    else:
+        main()
