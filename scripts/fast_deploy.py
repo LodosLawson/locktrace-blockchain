@@ -233,6 +233,9 @@ if [ -f "$STAGE_DIR/frontend/node_integrity.json" ]; then
     sudo install -m 644 "$STAGE_DIR/frontend/node_integrity.json" /opt/blockchaint/frontend/node_integrity.json
     sudo install -m 644 "$STAGE_DIR/frontend/node_integrity.json" /opt/blockchaint/templates/node_integrity.json
 fi
+# The UI v2 signature covers shared vendor assets as well as the UI v2 directory.
+sudo mkdir -p /opt/blockchaint/frontend/vendor
+sudo cp -r "$STAGE_DIR/frontend/vendor/"* /opt/blockchaint/frontend/vendor/
 sudo /opt/blockchaint/venv/bin/python3 scripts/sign_frontend.py --verify
 
 # 2. Publish to Nginx document root (root:root read-only static assets)
@@ -244,8 +247,7 @@ if [ -d "$STAGE_DIR/frontend/avatars" ]; then
     sudo cp -r "$STAGE_DIR/frontend/avatars/"* /opt/blockchaint/frontend/avatars/
     sudo cp -r "$STAGE_DIR/frontend/avatars/"* /var/www/locktrace/avatars/
 fi
-sudo mkdir -p /opt/blockchaint/frontend/vendor /var/www/locktrace/vendor
-sudo cp -r "$STAGE_DIR/frontend/vendor/"* /opt/blockchaint/frontend/vendor/
+sudo mkdir -p /var/www/locktrace/vendor
 sudo cp -r "$STAGE_DIR/frontend/vendor/"* /var/www/locktrace/vendor/
 if [ -d "$STAGE_DIR/frontend/simple-mode" ]; then
     sudo mkdir -p /opt/blockchaint/frontend/simple-mode /opt/blockchaint/templates/simple-mode /var/www/locktrace/simple-mode

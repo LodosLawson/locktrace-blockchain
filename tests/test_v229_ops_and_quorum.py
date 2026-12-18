@@ -70,6 +70,13 @@ class TestV229OpsAndQuorum(unittest.TestCase):
         self.assertIn("RELEASE_KEY_FILE", src)
         self.assertIn("--verify", src)
 
+    def test_deploy_installs_signed_vendor_assets_before_verification(self):
+        with open(os.path.join(ROOT_DIR, "scripts", "fast_deploy.py"), encoding="utf-8") as f:
+            src = f.read()
+        verify = src.index("scripts/sign_frontend.py --verify\n")
+        self.assertLess(src.index('"$STAGE_DIR/frontend/vendor/"* /opt/blockchaint/frontend/vendor/'), verify)
+        self.assertGreater(src.index('"$STAGE_DIR/frontend/vendor/"* /var/www/locktrace/vendor/'), verify)
+
     def test_systemd_units_enforce_distinct_non_ubuntu_users_and_hardening(self):
         expected = {
             "blockchain.service": "User=bct-app",
