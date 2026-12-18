@@ -3,8 +3,10 @@ import os
 import sqlite3
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -241,8 +243,7 @@ class TestServerBridgeRoutes(unittest.TestCase):
                 self.assertEqual(data["balance"], self.bc.get_balance(address))
                 self.assertEqual(data["nonce"], self.bc.get_account_nonce(address))
 
-    def test_balance_reader_reuses_connection_and_checks_every_revision(self):
-        from concurrent.futures import ThreadPoolExecutor
+    def test_balance_reader_reuses_connection_and_checks_sequential_revisions(self):
         path = "/api/v1/balance/" + self.alice.address
         expected = self.client.get(path).get_json()["data"]
         storage = self.bc._get_storage()
@@ -257,8 +258,61 @@ class TestServerBridgeRoutes(unittest.TestCase):
         with patch.object(storage, "read_balance_revision", wraps=storage.read_balance_revision) as check, \
                 ThreadPoolExecutor(max_workers=8) as pool:
             self.assertEqual(list(pool.map(fetch, range(32))), [expected] * 32)
-            self.assertEqual(check.call_count, 32)
+            self.assertGreater(check.call_count, 0)
+            before = check.call_count
+            self.assertEqual(fetch(0), expected)
+            self.assertEqual(fetch(1), expected)
+            self.assertEqual(check.call_count, before + 2)
             self.assertIs(storage._revision_reader, reader)
+
+    def test_balance_reads_waiting_for_ledger_share_one_probe(self):
+        addresses = [self.alice.address, TREASURY_ADDRESS, Wallet().address]
+        storage = self.bc._get_storage()
+        with patch.object(storage, "read_balance_revision", wraps=storage.read_balance_revision) as check, \
+                ThreadPoolExecutor(max_workers=4) as pool:
+            with self.bc.lock:
+                reads = [pool.submit(self.bc.get_balance_snapshot, a) for a in addresses]
+                deadline = time.monotonic() + 5
+                while True:
+                    with self.bc._balance_batch_lock:
+                        batch = self.bc._balance_batch
+                        if batch and batch[1] == set(addresses):
+                            break
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.001)
+            snapshots = [r.result(timeout=5) for r in reads]
+            self.assertEqual(check.call_count, 1)
+            self.assertEqual([s["address"] for s in snapshots], addresses)
+            for snapshot in snapshots:
+                self.assertEqual(snapshot["balance_units"], str(self.bc.verify_and_recalc_units(snapshot["address"])))
+
+    def test_balance_request_after_probe_start_sees_new_peer_commit(self):
+        other = Blockchain(auto_mine=False, data_dir=self.tmp.name)
+        self.addCleanup(other.stop)
+        wallet = Wallet()
+        storage = self.bc._get_storage()
+        original = storage.read_balance_revision
+        started = threading.Event()
+        release = threading.Event()
+
+        def delayed_probe():
+            revision = original()
+            started.set()
+            self.assertTrue(release.wait(5))
+            return revision
+
+        with patch.object(storage, "read_balance_revision", side_effect=delayed_probe) as check, \
+                ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(self.bc.get_balance_snapshot, wallet.address)
+            try:
+                self.assertTrue(started.wait(5))
+                self.assertTrue(other.register_wallet(wallet.address, wallet.get_public_key_hex())[0])
+                second = pool.submit(self.bc.get_balance_snapshot, wallet.address)
+            finally:
+                release.set()
+            self.assertFalse(first.result(timeout=5)["exists"])
+            self.assertEqual(second.result(timeout=5)["balance_units"], "100000000")
+            self.assertEqual(check.call_count, 2)
 
     def test_balance_reader_refreshes_pending_and_confirmed_peer_writes(self):
         other = Blockchain(auto_mine=False, data_dir=self.tmp.name)
@@ -289,6 +343,12 @@ class TestServerBridgeRoutes(unittest.TestCase):
             response = self.client.get(path)
         self.assertEqual(response.status_code, 503)
         self.assertFalse(response.get_json()["success"])
+        self.assertEqual(self.client.get(path).status_code, 200)
+
+    def test_rate_limit_address_grouping(self):
+        self.assertEqual(server._normalize_rate_limit_ip(" 192.0.2.1 "), "192.0.2.1")
+        self.assertEqual(server._normalize_rate_limit_ip("::ffff:192.0.2.1"), "192.0.2.1")
+        self.assertEqual(server._normalize_rate_limit_ip("2001:db8::1"), "v6:2001:db8::/64")
 
     def _post_tx(self, receiver, amount, suffix_evm=None, body_evm=None):
         nonce = self.bc.get_account_nonce(self.alice.address)

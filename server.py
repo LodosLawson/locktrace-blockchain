@@ -452,7 +452,9 @@ def _is_tor_exit_ip(ip: str) -> bool:
 def _normalize_rate_limit_ip(ip: str) -> str:
     """Normalizes IPv6 client addresses to /64 prefix to prevent interface-ID rotation bypasses."""
     raw = (ip or "").strip()
-    if not raw or raw in _ABUSE_WHITELIST:
+    # IPv4 literals are already canonical or fall back to their original
+    # text. Only IPv6 addresses need prefix grouping or mapped-IP handling.
+    if ":" not in raw or raw in _ABUSE_WHITELIST:
         return raw
     try:
         import ipaddress as _ipaddr

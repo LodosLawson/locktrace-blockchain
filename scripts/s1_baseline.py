@@ -90,6 +90,8 @@ def run(n, waves, mode):
         profile(bc, "_load_state")
         profile(bc, "_ensure_ledger_index")
         profile(bc._get_storage(), "_connect")
+        profile(bc._get_storage(), "read_balance_revision")
+        profile(server, "api_response")
     seals = []
     mine = bc._mine_block
 
@@ -117,6 +119,7 @@ def run(n, waves, mode):
         return counters[3], counters[4]
 
     rows, samples, errors = [], [], collections.Counter()
+    server_times = []
     done = threading.Event()
 
     def monitor():
@@ -134,6 +137,7 @@ def run(n, waves, mode):
         else:
             r = client.get("/api/v1/balance/" + wallets[i % len(wallets)].address, **options)
         end = clock()
+        server_times.append(float(r.headers["X-Response-Time"].removesuffix("s")))
         result = r.get_json() or {}
         rows.append((bool(body), begin, end, r.status_code, result.get("success"),
                      result.get("data", {}).get("tx_hash")))
@@ -209,6 +213,8 @@ def run(n, waves, mode):
     valid = reopened.is_chain_valid() and reopened.chain[-1].hash == tip and hashes == accepted
     reopened.stop()
     result = dict(clients=n, waves=waves, requests=len(rows), errors=dict(errors),
+        submit_to_block_ms=stats([confirmed[h][0] - begin for write, begin, _, _, _, h in rows
+                                  if write and h in confirmed]),
         profile_count_ms=totals,
         workload=mode, max_start_lag_ms=max((s-t0-i)*1000 for i,s in enumerate(starts)) if mode == "paced" else None,
         accepted=len(accepted), confirmed=len(accepted & confirmed.keys()), valid=valid,
@@ -219,6 +225,7 @@ def run(n, waves, mode):
         wal_end=samples[-1], reopen_ms=ready*1000, blocks=len(seals), interval_ms=stats(intervals),
         queue_ms=stats(ages), lock_ms=stats(waits), lock_count=len(waits),
         api_ms=stats([r[2]-r[1] for r in rows]),
+        handler_ms=stats(server_times),
         post_ms=stats([r[2]-r[1] for r in rows if r[0]]),
         read_ms=stats([r[2]-r[1] for r in rows if not r[0]]),
         from_release_ms=stats([r[2]-t0 for r in rows]) if waves == 1 else [])
@@ -227,17 +234,20 @@ def run(n, waves, mode):
 
 def main():
     root = Path(__file__).resolve().parents[1]
+    specs = sys.argv[1:]
+    compare = specs[:1] == ["--compare-head"]
+    if compare:
+        specs = specs[1:]
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     changed = subprocess.check_output(["git", "diff", "--name-only", "HEAD", "--",
                                       "core", "config.py", "server.py"], cwd=root, text=True).splitlines()
     print(json.dumps(dict(revision=revision, modified=changed, python=platform.python_version(),
           host=platform.platform(), sqlite=sqlite3.sqlite_version)), flush=True)
-    for spec in sys.argv[1:] or ["10", "50", "100", "250", "500", "1000", "100x6"]:
+    for spec in specs or ["10", "50", "100", "250", "500", "1000", "100x6"]:
         n, _, waves = spec.lstrip("rp").partition("x")
         mode = {"r": "read", "p": "paced"}.get(spec[0], "mixed")
         with tempfile.TemporaryDirectory(prefix="locktrace-s1-") as directory:
             base = Path(directory)
-            (base / "data").mkdir()
             for name in ("config.py", "server.py"):
                 shutil.copyfile(root/name, base/name)
             shutil.copyfile(__file__, base/"bench.py")
@@ -246,15 +256,26 @@ def main():
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, dest)
             env = {k:v for k,v in os.environ.items() if not k.startswith(("BCT_", "LOCKTRACE_", "PYTHON"))}
-            env.update(BCT_DATA_DIR=str(base/"data"), BCT_DB_PATH=str(base/"data/blockchain.db"))
-            subprocess.run([sys.executable, "-B", "bench.py", "--worker", n, waves or "1",
-                            mode],
-                           env=env, cwd=base, check=True, timeout=240)
+            for source in (["worktree", "HEAD"] if compare else ["worktree"]):
+                if source == "HEAD":
+                    for name in changed:
+                        if name.endswith(".py"):
+                            (base/name).write_bytes(subprocess.check_output(
+                                ["git", "show", f"{revision}:{name}"], cwd=root))
+                with tempfile.TemporaryDirectory(dir=base) as run_dir:
+                    work = Path(run_dir)
+                    (work/"data").mkdir()
+                    env.update(BCT_DATA_DIR=str(work/"data"), BCT_DB_PATH=str(work/"data/blockchain.db"))
+                    run = subprocess.run([sys.executable, "-B", str(base/"bench.py"), "--worker",
+                                          n, waves or "1", mode], env=env, cwd=work, check=True,
+                                         timeout=240, stdout=subprocess.PIPE, text=True)
+                    result = json.loads(run.stdout.strip().splitlines()[-1])
+                    print(json.dumps(dict(result, source=source)), flush=True)
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--worker"]:
-        if Path(__file__).name != "bench.py" or Path.cwd() != Path(__file__).resolve().parent:
+        if Path(__file__).name != "bench.py" or Path.cwd().parent != Path(__file__).resolve().parent:
             raise RuntimeError("Run the parent launcher")
         def offline(event, args):
             if event in ("socket.connect", "socket.bind", "socket.getaddrinfo"):

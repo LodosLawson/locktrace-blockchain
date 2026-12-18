@@ -597,6 +597,8 @@ class Blockchain:
         self._storage: Optional[SQLiteStorage] = None
         self._storage_dir_bound = ""
         self._loaded_revision = -1
+        self._balance_batch_lock = threading.Lock()
+        self._balance_batch = None
         self._profile_cache: OrderedDict[str, Tuple[int, float, dict]] = OrderedDict()
         self._ledger_index_key: Optional[tuple] = None
         self._unit_balances_map: Dict[str, int] = {}
@@ -1204,19 +1206,43 @@ class Blockchain:
         return raw_u
 
     def get_balance_snapshot(self, address: str) -> dict:
-        """Read all balance response fields from one current ledger index."""
+        """Group HTTP reads waiting for the ledger. Call outside the ledger lock."""
         clean_addr = normalize_bct_address(address)
-        with self.lock:
-            storage = self._get_storage()
-            if (not self.chain or self._loaded_revision <= 0
-                    or storage.read_balance_revision() != self._loaded_revision):
-                if not self._load_state(sweep_overdue=False):
-                    raise RuntimeError("Cannot refresh balance state")
-            self._ensure_ledger_index()
-            burned = clean_addr in self._burned_wallets_set
-            units = 0 if burned else self._indexed_balance_units(clean_addr)
-            nonce = self._sender_nonce_map.get(clean_addr, 0)
-            exists = clean_addr in self.wallets or clean_addr == TREASURY_ADDRESS
+        with self._balance_batch_lock:
+            leader = self._balance_batch is None
+            if leader:
+                self._balance_batch = (threading.Event(), set(), {})
+            ready, addresses, results = self._balance_batch
+            addresses.add(clean_addr)
+        if leader:
+            try:
+                with self.lock:
+                    # Freeze membership before reading SQLite. Later arrivals
+                    # always get their own check, even during an in-flight read.
+                    with self._balance_batch_lock:
+                        self._balance_batch = None
+                    storage = self._get_storage()
+                    if (not self.chain or self._loaded_revision <= 0
+                            or storage.read_balance_revision() != self._loaded_revision):
+                        if not self._load_state(sweep_overdue=False):
+                            raise RuntimeError("Cannot refresh balance state")
+                    self._ensure_ledger_index()
+                    results.update({addr: self._indexed_balance_snapshot(addr) for addr in addresses})
+            finally:
+                # Even an interrupted lock acquisition must release waiters.
+                with self._balance_batch_lock:
+                    if self._balance_batch is not None and self._balance_batch[0] is ready:
+                        self._balance_batch = None
+                ready.set()
+        elif not ready.wait(15) or clean_addr not in results:
+            raise RuntimeError("Balance snapshot unavailable")
+        return results[clean_addr].copy()
+
+    def _indexed_balance_snapshot(self, clean_addr: str) -> dict:
+        burned = clean_addr in self._burned_wallets_set
+        units = 0 if burned else self._indexed_balance_units(clean_addr)
+        nonce = self._sender_nonce_map.get(clean_addr, 0)
+        exists = clean_addr in self.wallets or clean_addr == TREASURY_ADDRESS
         return {
             "address": clean_addr, "balance": units / ATOMIC_UNIT,
             "balance_units": str(units), "nonce": nonce,

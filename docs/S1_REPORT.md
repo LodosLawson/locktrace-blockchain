@@ -2,6 +2,27 @@
 
 Local baseline at 733255e, protocol 2.37.1. No production workload.
 
+## Second pass · overlapping balance reads
+
+The comparison below alternated the working tree and e90e945 for three pairs per level. Each burst submitted 25 signed Space posts. The remaining requests read balances. All 9,000 requests across both versions succeeded and 300 posts survived reopening. Each cell gives the median of three p95s in milliseconds.
+
+| Concurrent requests | Version | API | Inside Flask hooks | Post request to block | In queue |
+|---:|---|---:|---:|---:|---:|
+|500|e90e945|411.7|171.2|557.1|108.6|
+|500|Second pass|393.8|95.9|530.7|258.7|
+|1000|e90e945|761.9|303.8|959.6|124.3|
+|1000|Second pass|711.9|139.8|863.9|638.2|
+
+Reads waiting for the ledger share a single revision check and index lookup per batch. Membership closes before the SQLite query. Later arrivals require another check. Each caller gets a separate dictionary. Followers time out after 15 seconds and receive HTTP 503 on failure. IPv4 rate-limit keys skip redundant parsing. IPv6 grouping and mapped addresses remain covered by tests.
+
+The queue interval starts at transaction creation. The request-to-block interval starts before submitting to Flask and includes that wait. The longer queue tail warrants follow-up under sustained writes, even though submission-to-block latency improved in these bursts. API timing includes Flask test-client and scheduling overhead. Handler timing uses the existing X-Response-Time header and excludes later response processing. Neither measures Internet latency. Results come from one Windows machine with a short local history.
+
+S1_round2_paired.jsonl records the comparison. Run the following in a checkout with e90e945 at HEAD and the second pass changes in the working tree. S1_round2.jsonl contains a separate 12-run series including pure reads. S1_round2_before.jsonl and S1_round2_after.jsonl are exploratory instrumented runs, the latter before the IPv4 shortcut.
+
+```powershell
+python scripts/s1_baseline.py --compare-head 500 1000 500 1000 500 1000
+```
+
 ## Balance read optimization · 2026-12-18
 
 The original 1,000-reader profile spent 1.782 s in SQLite connection handling within 2.214 s of state loading over a 2.718 s burst. Timers overlap. Each short-lived thread initialized its own connection under the ledger lock. The balance endpoint now checks committed revision through a shared read-only SQLite connection per storage instance. A revision mismatch or failed probe invokes normal state refresh. Failed refresh returns HTTP 503. Each successful request uses one ledger index check for exact units, burn status, existence and nonce. No balance TTL is used.
