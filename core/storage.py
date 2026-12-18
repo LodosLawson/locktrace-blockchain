@@ -744,7 +744,12 @@ class SQLiteStorage:
             # Concurrency-safe incremental multi-worker mempool merge (never wipes unmined txs from concurrent workers)
             if pending_dicts is not None or removed_mempool_hashes:
                 # 1. Remove any mempool transactions that are now confirmed in tx_lookup (mined by this or another worker)
-                conn.execute("DELETE FROM mempool WHERE tx_hash IN (SELECT tx_hash FROM tx_lookup);")
+                # Drive the lookup from the bounded pending set, not the entire transaction history.
+                conn.execute("""
+                    DELETE FROM mempool WHERE EXISTS (
+                        SELECT 1 FROM tx_lookup WHERE tx_lookup.tx_hash = mempool.tx_hash
+                    );
+                """)
                 # 2. Remove explicitly evicted/dropped mempool hashes (e.g. RBF eviction) and record tombstones
                 if removed_mempool_hashes:
                     now_tomb = time.time()
@@ -758,9 +763,12 @@ class SQLiteStorage:
                     conn.execute("DELETE FROM mempool_tombstones WHERE removed_at < ?;", (now_tomb - 3600.0,))
                 # 3. Insert only unconfirmed, non-tombstoned pending transactions without deleting concurrent workers' unmined entries
                 if pending_dicts:
+                    # Check the merged WAL state inside the transaction. Avoid JSON
+                    # encoding and AUTOINCREMENT updates for unchanged entries.
+                    existing = {r[0] for r in conn.execute("SELECT tx_hash FROM mempool")}
                     for p_tx in pending_dicts:
                         tx_h = str(p_tx.get("tx_hash") or "")
-                        if not tx_h:
+                        if not tx_h or tx_h in existing:
                             continue
                         already_mined = conn.execute(
                             "SELECT 1 FROM tx_lookup WHERE tx_hash = ? LIMIT 1;",
@@ -777,14 +785,19 @@ class SQLiteStorage:
                                     (tx_h, json.dumps(p_tx, ensure_ascii=False), float(p_tx.get("timestamp", time.time()))),
                                 )
 
+            # A stale receiver placeholder must not erase a registered key or its nonce.
             wallets_to_upsert = dirty_wallets if dirty_wallets is not None else wallets
             for addr, w_info in wallets_to_upsert.items():
                 if not isinstance(w_info, dict):
                     continue
                 conn.execute(
                     """
-                    INSERT OR REPLACE INTO wallets (address, public_key, created_at, nonce)
-                    VALUES (?, ?, ?, ?);
+                    INSERT INTO wallets (address, public_key, created_at, nonce)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(address) DO UPDATE SET
+                        public_key = excluded.public_key, created_at = excluded.created_at,
+                        nonce = excluded.nonce
+                    WHERE excluded.public_key != '' OR wallets.public_key = '';
                     """,
                     (
                         str(addr),
@@ -798,8 +811,11 @@ class SQLiteStorage:
             for nid, n_info in nodes.items():
                 conn.execute(
                     """
-                    INSERT OR REPLACE INTO nodes (node_id, data_json, last_seen)
-                    VALUES (?, ?, ?);
+                    INSERT INTO nodes (node_id, data_json, last_seen)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(node_id) DO UPDATE SET
+                        data_json = excluded.data_json, last_seen = excluded.last_seen
+                    WHERE nodes.data_json != excluded.data_json OR nodes.last_seen != excluded.last_seen;
                     """,
                     (
                         str(nid),
@@ -811,25 +827,26 @@ class SQLiteStorage:
             rev_row = conn.execute("SELECT value FROM meta WHERE key = 'state_revision';").fetchone()
             next_rev = (int(rev_row["value"]) if rev_row else 0) + 1
 
-            conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('total_transactions', ?);", (str(int(total_transactions)),))
-            conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('total_fees_collected', ?);", (str(float(total_fees_collected)),))
+            metadata = {
+                "total_transactions": str(int(total_transactions)),
+                "total_fees_collected": str(float(total_fees_collected)),
+                "state_revision": str(next_rev),
+            }
             if finalized_height is not None:
                 fin_row = conn.execute("SELECT value FROM meta WHERE key = 'finalized_height';").fetchone()
                 prev_fin = int(fin_row["value"]) if fin_row else 0
                 next_fin = max(prev_fin, int(finalized_height))
-                conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('finalized_height', ?);", (str(next_fin),))
+                metadata["finalized_height"] = str(next_fin)
             if observer_pending_units is not None:
                 clean_obs = {str(k): int(v) for k, v in observer_pending_units.items() if int(v) > 0}
-                conn.execute(
-                    "INSERT OR REPLACE INTO meta (key, value) VALUES ('observer_pending_units', ?);",
-                    (json.dumps(clean_obs, sort_keys=True),),
-                )
+                metadata["observer_pending_units"] = json.dumps(clean_obs, sort_keys=True)
             if pending_asset_transfers is not None:
-                conn.execute(
-                    "INSERT OR REPLACE INTO meta (key, value) VALUES ('pending_asset_transfers', ?);",
-                    (json.dumps(pending_asset_transfers, sort_keys=True),),
-                )
-            conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('state_revision', ?);", (str(next_rev),))
+                metadata["pending_asset_transfers"] = json.dumps(pending_asset_transfers, sort_keys=True)
+            conn.executemany("""
+                INSERT INTO meta (key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                WHERE meta.value != excluded.value;
+            """, metadata.items())
             conn.execute("COMMIT;")
             return next_rev
         except Exception:

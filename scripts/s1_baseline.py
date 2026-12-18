@@ -46,18 +46,85 @@ class TimedLock:
     def __init__(self, lock):
         self.lock = lock
         self.waits = []
+        self.held = []
+        self.local = threading.local()
 
     def __enter__(self):
         start = clock()
         self.lock.acquire()
         self.waits.append(clock() - start)
+        if not getattr(self.local, "depth", 0):
+            self.local.entered = clock()
+        self.local.depth = getattr(self.local, "depth", 0) + 1
         return self
 
     def __exit__(self, *exc):
+        self.local.depth -= 1
+        if not self.local.depth:
+            self.held.append(clock() - self.local.entered)
         self.lock.release()
 
     def __getattr__(self, name):
         return getattr(self.lock, name)
+
+
+def replay_saves(path):
+    """Measure the last 100 block saves using an offline public chain export."""
+    constrain()
+    from core.blockchain import Blockchain, is_valid_bct_address
+    from core.storage import SQLiteStorage
+    raw = json.loads(Path(path).read_text(encoding="utf8"))
+    chain = [Blockchain._dict_to_block(b) for b in raw]
+    if len(chain) <= 100 or any(b.index != i or b.calculate_hash() != b.hash or
+                                (i and b.previous_hash != chain[i-1].hash)
+                                for i, b in enumerate(chain)):
+        raise ValueError("Expected a complete contiguous chain")
+    store = SQLiteStorage(os.environ["BCT_DB_PATH"])
+    store.save_state(raw[:-100], {}, {}, sum(len(b.transactions) for b in chain[:-100]), 0)
+    store.close_thread_connection()
+    bc = Blockchain(auto_mine=False)
+    # Project actual account keys from confirmed transactions. No private keys or balances are seeded.
+    for b in chain[:-100]:
+        for tx in b.transactions:
+            for addr in (tx.sender, tx.receiver):
+                if is_valid_bct_address(addr) and addr not in bc.wallets:
+                    bc.wallets[addr] = {"created_at": tx.timestamp, "public_key": ""}
+    bc._save_state(force_json_backup=True)
+    bc.lock = TimedLock(bc.lock)
+    times = []
+    for b in chain[-100:]:
+        with bc.lock:
+            bc.chain.append(b)
+            bc.total_transactions += len(b.transactions)
+            start = clock()
+            bc._save_state()
+            times.append(clock() - start)
+        if bc._get_storage().get_max_block_index() != b.index:
+            raise RuntimeError("Save failed")
+    bc._ensure_ledger_index()
+    expected = (bc._unit_balances_map, bc._sender_nonce_map, bc._confirmed_rewards_earned_map)
+    held = bc.lock.held.copy()
+    unchanged = []
+    for _ in range(100):
+        with bc.lock:
+            start = clock()
+            bc._save_state()
+            unchanged.append(clock() - start)
+    if bc._get_storage().get_state_revision() != bc._loaded_revision:
+        raise RuntimeError("Revision mismatch")
+    bc.stop()
+    reopened = Blockchain(auto_mine=False)
+    reopened._ensure_ledger_index()
+    if (reopened.chain[-1].hash != chain[-1].hash or
+            expected != (reopened._unit_balances_map, reopened._sender_nonce_map,
+                         reopened._confirmed_rewards_earned_map) or
+            any(w["nonce"] != reopened._sender_nonce_map.get(a, 0) for a,w in reopened.wallets.items())):
+        raise RuntimeError("Persisted ledger differs from full replay")
+    print(json.dumps(dict(tip=chain[-1].hash, blocks=len(chain), wallets=len(reopened.wallets),
+                          saves=len(times), save_ms=stats(times), lock_held_ms=stats(held),
+                          unchanged_ms=stats(unchanged),
+                          total_ms=round(sum(times)*1000, 3), verified=True)))
+    reopened.stop()
 
 
 def run(n, waves, mode):
@@ -86,6 +153,7 @@ def run(n, waves, mode):
             finally:
                 timings[name].append(clock() - begin)
         setattr(obj, name, timed)
+    profile(bc, "_save_state")
     if os.getenv("S1_PROFILE"):
         profile(bc, "_load_state")
         profile(bc, "_ensure_ledger_index")
@@ -146,6 +214,8 @@ def run(n, waves, mode):
         nonlocal t0, cpu, before
         if not t0:
             bc.lock.waits.clear()
+            bc.lock.held.clear()
+            timings.clear()
             before = io()
             cpu = time.process_time()
             t0 = clock()
@@ -200,6 +270,7 @@ def run(n, waves, mode):
     if not c.windll.psapi.GetProcessMemoryInfo(proc, mem, 80):
         raise c.WinError()
     waits = bc.lock.waits.copy()
+    held = bc.lock.held.copy()
     totals = {name: [len(a), round(sum(a)*1000, 3)] for name, a in timings.items()}
     intervals = [y[0]-x[0] for x, y in zip(seals, seals[1:])]
     ages = [at - (stamp - epoch) for at, stamp in confirmed.values()]
@@ -216,6 +287,7 @@ def run(n, waves, mode):
         submit_to_block_ms=stats([confirmed[h][0] - begin for write, begin, _, _, _, h in rows
                                   if write and h in confirmed]),
         profile_count_ms=totals,
+        save_ms=stats(timings["_save_state"]), lock_held_ms=stats(held),
         workload=mode, max_start_lag_ms=max((s-t0-i)*1000 for i,s in enumerate(starts)) if mode == "paced" else None,
         accepted=len(accepted), confirmed=len(accepted & confirmed.keys()), valid=valid,
         accepted_tps=len(accepted)/(last-t0), confirmed_tps=len(accepted & confirmed.keys())/elapsed,
@@ -246,6 +318,8 @@ def main():
     for spec in specs or ["10", "50", "100", "250", "500", "1000", "100x6"]:
         n, _, waves = spec.lstrip("rp").partition("x")
         mode = {"r": "read", "p": "paced"}.get(spec[0], "mixed")
+        if spec.startswith("history="):
+            n, waves, mode = str(Path(spec[8:]).resolve()), "1", "history"
         with tempfile.TemporaryDirectory(prefix="locktrace-s1-") as directory:
             base = Path(directory)
             for name in ("config.py", "server.py"):
@@ -282,6 +356,9 @@ if __name__ == "__main__":
                 raise RuntimeError("Network disabled")
         sys.addaudithook(offline)
         epoch = time.time() - clock()
-        run(int(sys.argv[2]), int(sys.argv[3]), sys.argv[4])
+        if sys.argv[4] == "history":
+            replay_saves(sys.argv[2])
+        else:
+            run(int(sys.argv[2]), int(sys.argv[3]), sys.argv[4])
     else:
         main()

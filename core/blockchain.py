@@ -556,6 +556,22 @@ class Block:
         return d
 
 
+class _WalletRegistry(dict):
+    """Track inserted and replaced wallet rows until SQLite commits them."""
+
+    def __init__(self, rows=()):
+        super().__init__(rows)
+        self.dirty = set()
+
+    def __setitem__(self, address, row):
+        super().__setitem__(address, row)
+        self.dirty.add(address)
+
+    def update(self, *args, **kwargs):
+        for address, row in dict(*args, **kwargs).items():
+            self[address] = row
+
+
 class Blockchain:
     """Thread-safe, crash-resilient Blockchain Ledger backed by SQLite WAL."""
 
@@ -563,7 +579,7 @@ class Blockchain:
         self.chain: List[Block] = []
         self.pending_transactions: List[Transaction] = []
         self.balances: Dict[str, float] = {}
-        self.wallets: Dict[str, dict] = {}
+        self.wallets = _WalletRegistry()
         self.difficulty = MINING_DIFFICULTY
         self.auto_mine = auto_mine
         self.lock = threading.RLock()
@@ -643,7 +659,7 @@ class Blockchain:
         self._confirmed_follows: Dict[str, List[str]] = {}
         self._confirmed_following: Dict[str, List[str]] = {}
         self._snapshot_base: Optional[dict] = None
-        self._saved_wallet_nonces: Dict[str, Tuple[str, int]] = {}
+        self._saved_pending_accounts = set()
         self._bns_index_key: Optional[tuple] = None
         self._space_index_key: Optional[tuple] = None
         self.finalized_height: int = 0
@@ -1004,6 +1020,7 @@ class Blockchain:
         ):
             self._confirmed_indexed_len = 0
             self._confirmed_indexed_tip = ""
+            self.wallets.dirty.update(self.wallets)
             if self._snapshot_base is not None:
                 self._confirmed_units_map = dict(self._snapshot_base.get("units", {}))
                 self._confirmed_nonces_map = dict(self._snapshot_base.get("nonces", {}))
@@ -1328,7 +1345,7 @@ class Blockchain:
         if clean_addr not in self.wallets:
             self.wallets[clean_addr] = {"public_key": pub_hex, "created_at": time.time()}
         elif not self.wallets[clean_addr].get("public_key"):
-            self.wallets[clean_addr]["public_key"] = pub_hex
+            self.wallets[clean_addr] = dict(self.wallets[clean_addr], public_key=pub_hex)
 
         return True, "OK"
 
@@ -7007,7 +7024,7 @@ class Blockchain:
             if clean_miner not in self.wallets:
                 self.wallets[clean_miner] = {"public_key": clean_pub, "created_at": time.time()}
             elif not self.wallets[clean_miner].get("public_key"):
-                self.wallets[clean_miner]["public_key"] = clean_pub
+                self.wallets[clean_miner] = dict(self.wallets[clean_miner], public_key=clean_pub)
 
             if node_id and node_id in self.nodes and not self.nodes[node_id].get("is_genesis"):
                 n_entry = self.nodes[node_id]
@@ -11355,9 +11372,19 @@ class Blockchain:
                 "block_index": block.index if block else "Mempool",
             }
 
+    @staticmethod
+    def _nonce_candidates(transactions):
+        """Include non-sender nonce owners without duplicating ledger arithmetic."""
+        for tx in transactions:
+            yield normalize_bct_address(tx.sender)
+            if tx.tx_type == "validator_unstake":
+                yield normalize_bct_address(tx.receiver)
+            elif tx.tx_type == "bns_expire_offer":
+                yield normalize_bct_address((tx.extra_data or {}).get("actor", ""))
+
     def _save_state(self, force_json_backup: bool = False):
         """
-        O(1) Delta Persistence Engine:
+        Incremental SQLite persistence:
         - Serializes and inserts ONLY newly sealed blocks (b.index > max_db_idx) into SQLite WAL.
         - Upserts ONLY modified wallets (dirty_wallets) instead of rewriting all historical wallets.
         - Offloads legacy blockchain.json archival snapshots to an asynchronous background worker.
@@ -11367,22 +11394,27 @@ class Blockchain:
             os.makedirs(active_dir, exist_ok=True)
             self._ensure_ledger_index()
 
-            dirty_wallets: Dict[str, dict] = {}
-            pending_wallet_sigs: Dict[str, tuple] = {}
-            for addr, w_info in self.wallets.items():
-                if isinstance(w_info, dict):
-                    nonce_val = self._sender_nonce_map.get(addr, 0)
-                    w_info["nonce"] = nonce_val
-                    pub_val = str(w_info.get("public_key", ""))
-                    sig_tuple = (pub_val, nonce_val)
-                    if self._saved_wallet_nonces.get(addr) != sig_tuple:
-                        dirty_wallets[addr] = w_info
-                        pending_wallet_sigs[addr] = sig_tuple
-
             storage = self._get_storage()
             max_db_idx = storage.get_max_block_index()
-            delta_blocks_dicts = [b.to_dict() for b in self.chain if b.index > max_db_idx]
+            # Walk only the new suffix, including on partial archives.
+            start = len(self.chain)
+            while start and self.chain[start - 1].index > max_db_idx:
+                start -= 1
+            new_blocks = self.chain[start:]
+            delta_blocks_dicts = [b.to_dict() for b in new_blocks]
             pending_dicts = [tx.to_dict() for tx in self.pending_transactions]
+            pending_accounts = set(self._nonce_candidates(self.pending_transactions))
+            # Dropped or replaced pending transactions can decrease a persisted nonce.
+            candidates = pending_accounts | self._saved_pending_accounts | self.wallets.dirty
+            for block in new_blocks:
+                candidates.update(self._nonce_candidates(block.transactions))
+            dirty_wallets = {}
+            for addr in candidates:
+                row = self.wallets.get(addr)
+                if isinstance(row, dict):
+                    nonce = self._sender_nonce_map.get(addr, 0)
+                    if addr in self.wallets.dirty or row.get("nonce") != nonce:
+                        dirty_wallets[addr] = dict(row, nonce=nonce)
 
             new_rev = storage.save_state(
                 blocks_dicts=delta_blocks_dicts,
@@ -11397,9 +11429,14 @@ class Blockchain:
                 observer_pending_units=self.observer_pending_units,
                 pending_asset_transfers=self.pending_asset_transfers,
             )
-            self._saved_wallet_nonces.update(pending_wallet_sigs)
+            for addr, row in dirty_wallets.items():
+                self.wallets[addr]["nonce"] = row["nonce"]
+            self.wallets.dirty.clear()
+            self._saved_pending_accounts = pending_accounts
             self._removed_mempool_hashes.clear()
-            self._loaded_revision = new_rev
+            # A peer may have committed between our load and the WAL write.
+            raced = self._loaded_revision > 0 and new_rev != self._loaded_revision + 1
+            self._loaded_revision = -1 if raced else new_rev
 
             now = time.time()
             path = os.path.join(active_dir, "blockchain.json")
@@ -11522,7 +11559,7 @@ class Blockchain:
                 )
                 if delta_loaded is not None:
                     rev, d_state = delta_loaded
-                    self.wallets = d_state.get("wallets", {})
+                    self.wallets = _WalletRegistry(d_state.get("wallets", {}))
                     self.nodes = d_state.get("nodes", {})
                     self.total_transactions = d_state.get("total_transactions", 0)
                     self.total_fees_collected = d_state.get("total_fees_collected", 0.0)
@@ -11573,6 +11610,7 @@ class Blockchain:
                         )
                         for p_data in d_state.get("pending_transactions", [])
                     ]
+                    self._saved_pending_accounts = set(self._nonce_candidates(self.pending_transactions))
                     self._loaded_revision = rev
                     self._load_in_memory_bns_index()
                     self._load_in_memory_space_index()
@@ -11588,7 +11626,7 @@ class Blockchain:
                 return False
 
             rev, state = loaded
-            self.wallets = state.get("wallets", {})
+            self.wallets = _WalletRegistry(state.get("wallets", {}))
             self.nodes = state.get("nodes", {})
             self.total_transactions = state.get("total_transactions", 0)
             self.total_fees_collected = state.get("total_fees_collected", 0.0)
@@ -11633,11 +11671,7 @@ class Blockchain:
                         b.finalized = True
             self.pending_transactions = new_pending
             self._loaded_revision = rev
-            self._saved_wallet_nonces = {
-                addr: (str(w.get("public_key", "")), int(w.get("nonce", 0)))
-                for addr, w in self.wallets.items()
-                if isinstance(w, dict)
-            }
+            self._saved_pending_accounts = set(self._nonce_candidates(new_pending))
             self._load_in_memory_bns_index()
             self._load_in_memory_space_index()
             self._load_in_memory_avatar_index()
@@ -12032,7 +12066,8 @@ class Blockchain:
                         merged_bridge_keys.add((eh, int(li_s) if li_s.strip() != "" else None))
 
             self.balances = sanitized_balances
-            self.wallets = dict(wallets)
+            self.wallets = _WalletRegistry()
+            self.wallets.update(wallets)
             self.bns_records = dict(bns)
             self.total_transactions = int(snapshot_data.get("total_transactions", self.total_transactions))
 
