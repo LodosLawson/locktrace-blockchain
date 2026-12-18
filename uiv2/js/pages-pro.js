@@ -2131,6 +2131,9 @@
           <p class="v2-page-sub">Wallet setup, vault encryption, appearance, PWA install, health, and notifications.</p>
         </div>
       </div>
+      <button type="button" class="v2-btn v2-btn-secondary sm" data-release-notes aria-haspopup="dialog">
+        <span class="material-symbols-outlined" aria-hidden="true">history</span>Release notes
+      </button>
 
       <section class="v2-card hero v2-stack">
         <div class="v2-row between wrap">

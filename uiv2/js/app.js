@@ -1131,6 +1131,9 @@
 
       modalBody().innerHTML = `
         <div class="v2-stack" style="gap:12px;">
+          <button type="button" class="v2-btn v2-btn-secondary sm" data-release-notes aria-haspopup="dialog">
+            <span class="material-symbols-outlined" aria-hidden="true">history</span>Release notes
+          </button>
           <div class="v2-row between" style="padding:12px 14px;border-radius:var(--v2-radius-lg);background:var(--v2-surface-container);border:1px solid var(--v2-border);">
             <div class="v2-row" style="gap:10px;">
               <span class="v2-wallet-dot ${online ? '' : 'offline'}"></span>

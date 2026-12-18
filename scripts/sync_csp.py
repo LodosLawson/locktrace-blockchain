@@ -175,12 +175,38 @@ def sync_simple_mode_css_sri(check: bool) -> bool:
     return stale
 
 
+def sync_release_notes_sri(check: bool) -> bool:
+    """Pin the same release archive and styles in both signed app shells."""
+    stale = False
+    for ext in ("js", "css"):
+        name = f"vendor/locktrace-notes.{ext}"
+        with open(os.path.join(ROOT, "frontend", name), "rb") as asset:
+            digest = base64.b64encode(hashlib.sha256(asset.read()).digest()).decode("ascii")
+        pattern = re.compile(r'((?:src|href)="/' + re.escape(name) + r'\?v=\d+" integrity="sha256-)[^"]+')
+        for rel in [*INDEXES, "uiv2/index.html"]:
+            path = os.path.join(ROOT, rel)
+            with open(path, encoding="utf-8", newline="") as src:
+                html = src.read()
+            pinned, count = pattern.subn(lambda m: m[1] + digest, html)
+            if count != 1:
+                raise ValueError(f"Expected one integrity pin for {name} in {rel}")
+            if pinned != html:
+                stale = True
+                if check:
+                    print(f"[!] {name} SRI out of sync in {rel}")
+                else:
+                    with open(path, "w", encoding="utf-8", newline="") as dst:
+                        dst.write(pinned)
+    return stale
+
+
 def main():
     check = "--check" in sys.argv
     s1 = sync_simple_mode_sri(check)
     s2 = sync_tailwind_css_sri(check)
     s3 = sync_simple_mode_css_sri(check)
-    sri_stale = s1 or s2 or s3
+    s4 = sync_release_notes_sri(check)
+    sri_stale = s1 or s2 or s3 or s4
     hs = [inline_hashes(p) for p in INDEXES]
     if hs[0] != hs[1]:
         print("[!] frontend/index.html and templates/index.html inline scripts differ")

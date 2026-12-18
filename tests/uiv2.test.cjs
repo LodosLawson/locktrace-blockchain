@@ -615,3 +615,40 @@ test('Post history separates author and holder, orders events and preserves anon
   assert.ok(!html.includes('redacted'));
   assert.ok(!v.postTimeline({...post,is_anonymous:true}).includes(post.original_author));
 });
+
+test('Release history keeps dated, ordered milestones and both current shell builds', () => {
+  const source = read('frontend/vendor/locktrace-notes.js');
+  const rows = source.split(/\r?\n/).filter(line => line.startsWith('    ["20')).map(line => JSON.parse(line.trim().slice(0,-1)));
+  assert.ok(rows.length >= 194);
+  assert.equal(rows.at(-1)[2], '1.0.0');
+  for (const [i,[date,revision,release,classic,ui,...changes]] of rows.entries()) {
+    assert.equal(new Date(date).toISOString().slice(0,10),date);
+    if (i) assert.ok(date <= rows[i-1][0]);
+    assert.ok(release || classic || ui);
+    assert.ok(changes.length && changes.every(line => /^(New|Update|Fix|Security) .+/.test(line)));
+    if (revision) assert.match(revision,/^[0-9a-f]{7,40}$/);
+  }
+  for (const field of [2,3,4]) {
+    const versions = rows.map(r => r[field]).filter(Boolean);
+    assert.equal(new Set(versions).size,versions.length);
+  }
+  assert.equal(rows.find(r => r[2])[2],read('config.py').match(/PROTOCOL_VERSION = "([\d.]+)"/)[1]);
+  assert.equal(rows.find(r => r[3])[3],read('frontend/sw.js').match(/locktrace-pwa-v(\d+)/)[1]);
+  assert.equal(rows.find(r => r[4])[4],read('uiv2/sw.js').match(/locktrace-uiv2-shell-v(\d+)/)[1]);
+});
+
+test('Classic and UI v2 pin and cache the same release history without inline handlers', () => {
+  for (const app of ['frontend','templates','uiv2']) {
+    const page = read(app+'/index.html');
+    assert.match(page,/data-release-notes aria-haspopup="dialog"/);
+    for (const ext of ['css','js']) {
+      const file = 'vendor/locktrace-notes.' + ext;
+      const hash = require('node:crypto').createHash('sha256').update(read('frontend/'+file)).digest('base64');
+      const url = page.match(new RegExp('/vendor/locktrace-notes[.]'+ext+'[?]v=[0-9]+'))[0];
+      assert.ok(page.includes(url+'" integrity="sha256-'+hash+'"'));
+      assert.ok(read(app+'/sw.js').includes("'"+url+"'"));
+      assert.ok(read('core/uiv2_integrity.py').includes('frontend/'+file));
+    }
+  }
+  assert.doesNotMatch(read('frontend/vendor/locktrace-notes.js'),/\bon(?:click|load|error|submit)\s*=/i);
+});

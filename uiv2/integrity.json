@@ -1,18 +1,20 @@
 {
   "version": "2.37.1",
   "files": {
-    "uiv2/index.html": "b265340cec75758c4fcaa547688dbddf58befe8328ed903b803c715541682537",
-    "uiv2/sw.js": "ca5c87ba79b3a039020fd027d6ecfb334a723be1426fb43743292001ec5d62ca",
+    "uiv2/index.html": "f02828943e95e6b6ba6d45b92f99693ce874cb87729435d609512036d31e6a04",
+    "uiv2/sw.js": "f90241aad3a010effd3d6e316fe4f03fd53404f492213273e41487507cf8ff5a",
     "uiv2/manifest.json": "345f531605460f0c66696bb135352e6407461c426e72f2b60aef00c60fb392a5",
     "uiv2/css/v2-app.css": "4e01dd04748f8a8c6405680506b182fe82a87ec0005dd3493473f715f63f0db4",
     "uiv2/css/v2-tokens.css": "4cc9e2b6b4f982f51b4b757cb63e44533183d429fa04b76924201a426b981a5a",
     "uiv2/js/api.js": "6d0056a76a47fa1f341bc0c49c82a522ec5b7fe2057cd8294813ab0d4608fd9b",
-    "uiv2/js/app.js": "9f783cc07e686d29ba1431e3df922b32f6080fb5396f45dcf0dbc8d9e5c72369",
+    "uiv2/js/app.js": "07b68663c5e21556b576e4befa6e36371ce22dee91648bf4d7011738b685fe41",
     "uiv2/js/pages-core.js": "d65bb9c295f352bdfb94c063a78a7744dcac46a1b7292f6a9793ad0e5c99f5a0",
     "uiv2/js/pages-profile.js": "fb274c0751394f9a34c8a903c4eee9bc4659018420e5743d9fb5dc17eea3fc4a",
-    "uiv2/js/pages-pro.js": "511b99d0910884c0977ce893b177f4232953902d62930dcabe615f722bb4aade",
+    "uiv2/js/pages-pro.js": "3ad2c5da26571e81cb92467374d15bafff4e448981529760cf73bad8c5e4ad24",
+    "frontend/vendor/locktrace-notes.js": "44178ff7b77865667f440ba57e22a8788947442bc44a6060a2db7fefbea2a307",
+    "frontend/vendor/locktrace-notes.css": "4a219e7a4f811f7ebd0c95ed386ec98df39af12a7d6a793743abc944655bf832",
     "frontend/vendor/ethers.umd.min.js": "c8550f9644492f2d1278467b301c615c768a0d61d5c22d5bcd107ec7c9cbd329",
     "frontend/vendor/html5-qrcode.min.js": "660b12437b1d747e3e68b8be0685c08cb728140110ad213f167b14b66f8b1d8e"
   },
-  "signature": "8baf0f9a86bcfb722042a876e5615b149710c816fe23093b9fee1b66c70f459028ac7c18911f23c78180e8fb3a15b4132963a05798af0978d6f7a9a056f7e0a3"
+  "signature": "81f7c0b6108146c685d8cae0e239ef7dcbebdb6e1b82f43bc352369664400a8233f0f42ece6b4f608db238578859adeedde3c8f4ec7a8813126a4ec4aa936759"
 }

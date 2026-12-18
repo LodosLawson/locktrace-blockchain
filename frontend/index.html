@@ -118,8 +118,8 @@
   <!-- Heavy Web3/QR vendor libs (html5-qrcode, ethers, metamask-sdk) are SRI-verified & lazy-loaded on demand (-2.37 MB initial payload) -->
 
   <!-- Stitch Simplified Mobile UI Module (Modular Pro / Simple Mode) -->
-  <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=144" integrity="sha256-NhnRfndLrRJA4erlRSLw4q/lOVa5ZHsMILTVqWqlJuU=" crossorigin="anonymous" />
-  <script src="/simple-mode/simple-mode.js?v=144" integrity="sha256-LheMAQkwT9JKlbj8/BVpowKI5uhU6z1C2vKa2mHwRSI=" crossorigin="anonymous" defer></script>
+  <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=145" integrity="sha256-NhnRfndLrRJA4erlRSLw4q/lOVa5ZHsMILTVqWqlJuU=" crossorigin="anonymous" />
+  <script src="/simple-mode/simple-mode.js?v=145" integrity="sha256-LheMAQkwT9JKlbj8/BVpowKI5uhU6z1C2vKa2mHwRSI=" crossorigin="anonymous" defer></script>
 
   <!-- Self-hosted Precompiled Tailwind CSS (Exact Stitch Design Tokens, SRI Verified) -->
   <link rel="stylesheet" href="/vendor/tailwind.min.css?v=2.37.1" integrity="sha256-Psabu4JTsjvuxSQ4DwycNDY0diVgJmnW5V/WxipAdZc=" crossorigin="anonymous" />
@@ -989,6 +989,8 @@
       }
     }
   </style>
+  <link rel="stylesheet" href="/vendor/locktrace-notes.css?v=145" integrity="sha256-SiGeek+BH369DJXtOG7JjfOa8Sp9ank3Q6vJRGVb+DI=" crossorigin="anonymous">
+  <script src="/vendor/locktrace-notes.js?v=145" integrity="sha256-RBeP97d4ZWZ/RAulfiKoeIlHRCvESmBgott/776iowc=" crossorigin="anonymous" defer></script>
 </head>
 
 <body
@@ -1138,6 +1140,10 @@
             data-tab="api-docs" data-lt-click="lt_click_d8a3180559" type="button">
             <span class="material-symbols-outlined notranslate text-[18px]" translate="no">terminal</span>
             <span class="font-medium">Docs &amp; Guide</span>
+          </button>
+          <button type="button" class="flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all font-label-md text-label-md" data-release-notes aria-haspopup="dialog">
+            <span class="material-symbols-outlined notranslate text-[18px]" translate="no" aria-hidden="true">history</span>
+            <span class="font-medium">Release notes</span>
           </button>
           <button
             class="nav-item flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-all font-label-md text-label-md"
@@ -8058,6 +8064,10 @@
 
       <!-- System & Security Utilities -->
       <div class="flex flex-col gap-1 pt-1 border-t border-outline-variant/15">
+        <button type="button" class="w-full p-2.5 rounded-xl hover:bg-surface-container-high flex items-center gap-2.5 text-left" data-release-notes aria-haspopup="dialog">
+          <span class="material-symbols-outlined notranslate text-primary text-[19px]" translate="no" aria-hidden="true">history</span>
+          <span class="text-xs font-semibold text-on-surface">Release notes</span>
+        </button>
         <button
           class="w-full p-2.5 rounded-xl hover:bg-surface-container-high flex items-center justify-between text-left transition-colors"
           data-lt-click="lt_click_948fa226f9" type="button">
@@ -9305,6 +9315,9 @@
           <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary font-mono text-[10px]"
             id="secModalVersionBadge">v2.37.1</span>
         </div>
+        <button type="button" class="flex items-center gap-1.5 text-primary font-semibold py-2" data-release-notes aria-haspopup="dialog">
+          <span class="material-symbols-outlined notranslate text-[16px]" translate="no" aria-hidden="true">history</span>Release notes
+        </button>
         <div class="grid grid-cols-1 gap-1.5 font-mono text-[11px] text-on-surface-variant pt-1">
           <div class="flex flex-col bg-surface-container p-2 rounded-lg">
             <span class="text-[10px] text-outline uppercase">index.html SHA-256 Checksum</span>

@@ -1,0 +1,3 @@
+# The browser verifies the exact bytes of these shared assets using SRI.
+frontend/vendor/locktrace-notes.js text eol=lf
+frontend/vendor/locktrace-notes.css text eol=lf
