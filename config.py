@@ -127,7 +127,16 @@ class Config:
     INITIAL_DIFFICULTY = 3          # Başlangıç (Genesis / blok < 1304) PoW zorluğu (hex sıfır sayısı)
     POW_HARDENING_HEIGHT = 1304     # v2.21.0: Sertleştirilmiş PoW zorluk tabanının aktifleştiği blok yüksekliği
     V3_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V3_CONSENSUS_HEIGHT", "1500"))  # v2.30.0: Block v3 signature-committed Merkle & strict ECDSA activation height
-    V4_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V4_CONSENSUS_HEIGHT", "1500"))  # v2.32.0: Deterministic on-chain validator rewards & on-chain slashing activation height
+    # v2.38.0: V4 On-Chain Attestation Validator Rewards & 100-Block Epoch Observer Pool (must match node_runner.py)
+    V4_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V4_CONSENSUS_HEIGHT", "2000"))
+    V4_OBSERVER_EPOCH_BLOCKS = 100              # Deterministic observer pool payout interval (every 100 blocks)
+    V4_OBSERVER_MIN_EPOCH_BLOCKS = 10           # Minimum staked blocks within an epoch to earn pro-rata observer share
+    V4_ATTESTATION_WINDOW_BLOCKS = 3            # On-chain ECDSA attestation validity window (N-1 .. N-3)
+    V4_SOLO_VALIDATOR_START_PERCENT = 40        # Solo validator starting pool share (%) before decay
+    V4_SOLO_VALIDATOR_MIN_PERCENT = 25          # Solo validator floor (%) after -1%/block decay
+    V4_SOLO_VALIDATOR_WEEK_BLOCKS = 30240       # ~1 week (20s/block) before solo decay counter resets
+    V4_PROPOSER_BASE_PERCENT = 45               # Proposer base share (%) when block includes 0 validator attestations
+    V4_PROPOSER_ATTESTATION_BONUS_PERCENT = 5   # Extra proposer share (%) when block includes >= 1 valid attestation
     HARDENED_BASE_DIFFICULTY = 5    # Blok >= 1304 için taban PoW zorluğu (~1.05M hash / blok)
     HARDENED_MIN_DIFFICULTY = 4     # Blok >= 1304 için acil durum (stall) dahil asla düşülmeyen minimum zorluk (~65.5K hash)
     MAX_DIFFICULTY = 8              # LWMA dinamik zorluk tavanı (~4.3B hash)

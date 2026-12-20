@@ -160,7 +160,15 @@ TARGET_BLOCK_TIME = getattr(Config, "TARGET_BLOCK_TIME", 20.0)                 #
 LWMA_WINDOW = getattr(Config, "LWMA_WINDOW", 20)                              # 20 blocks window for difficulty adjustment
 POW_HARDENING_HEIGHT = int(getattr(Config, "POW_HARDENING_HEIGHT", 1304))     # v2.21.0 fork-safe PoW hardening activation block
 V3_CONSENSUS_HEIGHT = int(getattr(Config, "V3_CONSENSUS_HEIGHT", 1500))       # v2.30.0 Block v3 signature-committed Merkle & strict ECDSA activation height
-V4_CONSENSUS_HEIGHT = int(getattr(Config, "V4_CONSENSUS_HEIGHT", 1500))       # v2.32.0 Deterministic on-chain validator rewards & slashing activation height
+V4_CONSENSUS_HEIGHT = int(getattr(Config, "V4_CONSENSUS_HEIGHT", 2000))       # v2.38.0 On-chain attestation validator rewards & 100-block epoch observer pool
+V4_OBSERVER_EPOCH_BLOCKS = int(getattr(Config, "V4_OBSERVER_EPOCH_BLOCKS", 100))
+V4_OBSERVER_MIN_EPOCH_BLOCKS = int(getattr(Config, "V4_OBSERVER_MIN_EPOCH_BLOCKS", 10))
+V4_ATTESTATION_WINDOW_BLOCKS = int(getattr(Config, "V4_ATTESTATION_WINDOW_BLOCKS", 3))
+V4_SOLO_VALIDATOR_START_PERCENT = int(getattr(Config, "V4_SOLO_VALIDATOR_START_PERCENT", 40))
+V4_SOLO_VALIDATOR_MIN_PERCENT = int(getattr(Config, "V4_SOLO_VALIDATOR_MIN_PERCENT", 25))
+V4_SOLO_VALIDATOR_WEEK_BLOCKS = int(getattr(Config, "V4_SOLO_VALIDATOR_WEEK_BLOCKS", 30240))
+V4_PROPOSER_BASE_PERCENT = int(getattr(Config, "V4_PROPOSER_BASE_PERCENT", 45))
+V4_PROPOSER_ATTESTATION_BONUS_PERCENT = int(getattr(Config, "V4_PROPOSER_ATTESTATION_BONUS_PERCENT", 5))
 HARDENED_BASE_DIFFICULTY = int(getattr(Config, "HARDENED_BASE_DIFFICULTY", 5))
 HARDENED_MIN_DIFFICULTY = int(getattr(Config, "HARDENED_MIN_DIFFICULTY", 4))
 MAX_DIFFICULTY = int(getattr(Config, "MAX_DIFFICULTY", 8))
@@ -5812,6 +5820,361 @@ class Blockchain:
             return self._mine_block(miner_address="")
         return None
 
+    @staticmethod
+    def _compute_block_reward_pool_units(
+        user_txs: List[Transaction],
+        clean_miner: str,
+        slashed_set: set,
+        treasury_units: Optional[int] = None,
+    ) -> int:
+        """Deterministic calculation of total block reward pool (Treasury subsidy + miner fee cut)."""
+        non_subsidy_types = {
+            "frontend_release", "reward", "validator_stake", "validator_unstake",
+            "validator_slash", "bns_expire_offer", "mining_reward", "validator_reward",
+            "observer_reward", "genesis", "bridge_unlock",
+        }
+        genuine_txs = [
+            tx for tx in user_txs
+            if (not clean_miner or (normalize_bct_address(tx.sender) != clean_miner and normalize_bct_address(tx.receiver) != clean_miner))
+            and normalize_bct_address(tx.sender) not in slashed_set
+            and normalize_bct_address(tx.receiver) not in slashed_set
+            and tx.tx_type not in non_subsidy_types
+            and float(getattr(tx, "fee", 0.0) or 0.0) > 0
+        ]
+        senders = {normalize_bct_address(tx.sender) for tx in genuine_txs if tx.sender}
+        receivers = {normalize_bct_address(tx.receiver) for tx in genuine_txs if tx.receiver}
+        is_self_loop_only = (len(genuine_txs) == 0) or (len(senders) <= 1 and len(receivers) <= 1 and senders == receivers)
+
+        transfer_fees_u = sum(_to_units(tx.fee) for tx in user_txs if tx.tx_type in ("transfer", "bns_buy", "bns_accept_offer"))
+        space_and_bns_fees_u = sum(
+            _to_units(tx.fee) for tx in user_txs if tx.tx_type in (
+                "space_post", "space_like", "space_comment", "space_follow",
+                "space_royalty_transfer", "space_royalty_transfer_all",
+                "bns_register", "bns_transfer", "bns_set_price", "bns_set_primary", "bns_offer", "bns_cancel_offer",
+                "avatar_mint", "avatar_equip",
+                "room_create", "room_set_avatar", "room_transfer", "room_topic", "room_reply", "room_upvote"
+            )
+        )
+        miner_fee_cut_u = (transfer_fees_u // 2) + space_and_bns_fees_u
+        subsidy_target_u = _to_units(BLOCK_REWARD)
+        has_treasury = True if treasury_units is None else (int(treasury_units) >= subsidy_target_u)
+        subsidy_u = subsidy_target_u if (has_treasury and not is_self_loop_only) else 0
+        return subsidy_u + miner_fee_cut_u
+
+    @staticmethod
+    def verify_v4_attestation_proof(
+        att_proof: dict,
+        validator_addr: str,
+        block_index: int,
+        canonical_hash_fn,
+        expected_network: str = "",
+        expected_genesis_prefix: str = "",
+    ) -> Tuple[bool, str]:
+        """Verify an on-chain ECDSA validator attestation proof embedded in a V4 validator_reward tx."""
+        if not isinstance(att_proof, dict):
+            return False, "Missing attestation proof object."
+        clean_val = normalize_bct_address(validator_addr)
+        if not clean_val or not is_valid_bct_address(clean_val):
+            return False, "Invalid validator address."
+        att_nid = str(att_proof.get("node_id", "") or "").strip()
+        if not att_nid:
+            return False, "Missing attestation node_id."
+        try:
+            att_bidx = int(att_proof.get("block_index", -1))
+        except (TypeError, ValueError):
+            return False, "Invalid attestation block_index."
+        win = int(getattr(Config, "V4_ATTESTATION_WINDOW_BLOCKS", V4_ATTESTATION_WINDOW_BLOCKS))
+        min_bidx = max(0, int(block_index) - win)
+        if att_bidx < min_bidx or att_bidx >= int(block_index):
+            return False, f"Attestation block_index #{att_bidx} outside window [{min_bidx}, {int(block_index) - 1}]."
+        canon_h = str(canonical_hash_fn(att_bidx) or "").strip().lower()
+        att_hash = str(att_proof.get("block_hash", "") or "").strip().lower()
+        if not canon_h or not att_hash or att_hash != canon_h:
+            return False, "Attestation block_hash does not match canonical chain."
+        att_ts = str(att_proof.get("timestamp", "") or "").strip()
+        att_pub = str(att_proof.get("public_key", "") or "").strip()
+        att_sig = str(att_proof.get("signature", "") or "").strip()
+        if not att_ts or not att_pub or not att_sig:
+            return False, "Incomplete attestation cryptographic fields."
+        if public_key_to_address(att_pub) != clean_val:
+            return False, "Attestation public_key does not match validator address."
+        claimed_net = str(att_proof.get("network", "") or "").strip()
+        claimed_gen = str(att_proof.get("genesis_prefix", "") or "").strip().lower()
+        if claimed_net or claimed_gen:
+            if expected_network and claimed_net != expected_network:
+                return False, "Attestation network mismatch."
+            if expected_genesis_prefix and claimed_gen != expected_genesis_prefix.lower():
+                return False, "Attestation genesis_prefix mismatch."
+            msg_chain = f"ATTEST:{claimed_net}:{claimed_gen}:{att_nid}:{att_bidx}:{att_hash}:{att_ts}"
+            if verify_signature(att_pub, msg_chain, att_sig):
+                return True, ""
+            return False, "Invalid chain-bound attestation ECDSA signature."
+        if expected_genesis_prefix:
+            msg_chain = f"ATTEST:{expected_network}:{expected_genesis_prefix.lower()}:{att_nid}:{att_bidx}:{att_hash}:{att_ts}"
+            if verify_signature(att_pub, msg_chain, att_sig):
+                return True, ""
+        msg_legacy = f"ATTEST:{att_nid}:{att_bidx}:{att_hash}:{att_ts}"
+        if verify_signature(att_pub, msg_legacy, att_sig):
+            return True, ""
+        return False, "Invalid attestation ECDSA signature."
+
+    def _count_v4_solo_validator_blocks_in_week(
+        self, block_index: int, chain_slice: Optional[List[Block]] = None
+    ) -> int:
+        """Count confirmed V4 blocks in the current 1-week (30,240-block) window with exactly 1 validator_reward."""
+        blocks = self.chain if chain_slice is None else chain_slice
+        week_blocks = max(1, int(getattr(Config, "V4_SOLO_VALIDATOR_WEEK_BLOCKS", V4_SOLO_VALIDATOR_WEEK_BLOCKS)))
+        v4_h = int(getattr(Config, "V4_CONSENSUS_HEIGHT", V4_CONSENSUS_HEIGHT))
+        week_start = max(v4_h, (int(block_index) // week_blocks) * week_blocks)
+        solo_cnt = 0
+        for blk in blocks:
+            if blk.index < week_start:
+                continue
+            if blk.index >= int(block_index):
+                break
+            v_cnt = sum(1 for tx in blk.transactions if tx.tx_type == "validator_reward")
+            if v_cnt == 1:
+                solo_cnt += 1
+        return solo_cnt
+
+    def _get_v4_solo_validator_percent(
+        self, block_index: int, chain_slice: Optional[List[Block]] = None
+    ) -> int:
+        """Solo validator pool share: starts at 40%, decays -1%/solo-block down to 25%, resets every 30,240 blocks."""
+        prior_solo = self._count_v4_solo_validator_blocks_in_week(block_index, chain_slice=chain_slice)
+        start_pct = int(getattr(Config, "V4_SOLO_VALIDATOR_START_PERCENT", V4_SOLO_VALIDATOR_START_PERCENT))
+        min_pct = int(getattr(Config, "V4_SOLO_VALIDATOR_MIN_PERCENT", V4_SOLO_VALIDATOR_MIN_PERCENT))
+        return max(min_pct, start_pct - prior_solo)
+
+    def _collect_v4_rewarded_attestations(
+        self, block_index: int, chain_slice: Optional[List[Block]] = None
+    ) -> set:
+        """Return set of (validator_addr, attested_block_index) already rewarded in recent V4 blocks."""
+        blocks = self.chain if chain_slice is None else chain_slice
+        v4_h = int(getattr(Config, "V4_CONSENSUS_HEIGHT", V4_CONSENSUS_HEIGHT))
+        win = int(getattr(Config, "V4_ATTESTATION_WINDOW_BLOCKS", V4_ATTESTATION_WINDOW_BLOCKS))
+        scan_start = max(v4_h, int(block_index) - win - 2)
+        rewarded = set()
+        for blk in blocks:
+            if blk.index < scan_start:
+                continue
+            if blk.index >= int(block_index):
+                break
+            for tx in blk.transactions:
+                if tx.tx_type != "validator_reward":
+                    continue
+                ex = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+                att = ex.get("attestation")
+                if isinstance(att, dict) and att.get("block_index") is not None:
+                    try:
+                        rewarded.add((normalize_bct_address(tx.receiver), int(att["block_index"])))
+                    except (TypeError, ValueError):
+                        pass
+        return rewarded
+
+    def _get_v4_attested_validators(
+        self, exclude_miner: str, block_index: int, slashed_set: set
+    ) -> List[dict]:
+        """Collect up to 10 validators with valid, unrewarded on-chain ECDSA attestations in [N-3, N-1]."""
+        win = int(getattr(Config, "V4_ATTESTATION_WINDOW_BLOCKS", V4_ATTESTATION_WINDOW_BLOCKS))
+        min_bidx = max(0, int(block_index) - win)
+        min_val_u = _to_units(MIN_VALIDATOR_STAKE)
+        sys_vaults = {TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, BNS_ESCROW_VAULT_ADDRESS}
+        clean_exclude = normalize_bct_address(exclude_miner) if exclude_miner else ""
+        already_rewarded = self._collect_v4_rewarded_attestations(block_index)
+        net_name, gen16 = self._chain_attest_context()
+        chain_by_idx = {blk.index: blk.hash for blk in self.chain}
+
+        def _canon_hash(idx: int) -> str:
+            return chain_by_idx.get(idx, "")
+
+        # Candidate proofs from in-memory _attestation_proofs + SQLite fallback for recent window
+        raw_candidates: Dict[Tuple[str, int], dict] = {}
+        for (val_addr, att_idx), proof in list(getattr(self, "_attestation_proofs", {}).items()):
+            c_val = normalize_bct_address(val_addr)
+            if min_bidx <= int(att_idx) < int(block_index) and isinstance(proof, dict):
+                p_copy = dict(proof)
+                p_copy["block_index"] = int(att_idx)
+                if not p_copy.get("public_key"):
+                    nid = p_copy.get("node_id", "")
+                    p_copy["public_key"] = (
+                        (self.nodes.get(nid) or {}).get("owner_public_key")
+                        or (self.wallets.get(c_val) or {}).get("public_key")
+                        or ""
+                    )
+                raw_candidates[(c_val, int(att_idx))] = p_copy
+
+        storage = self._get_storage()
+        if storage:
+            for t_idx in range(min_bidx, int(block_index)):
+                try:
+                    rows = storage.get_block_attestations(t_idx)
+                except Exception:
+                    rows = []
+                for row in rows:
+                    c_val = normalize_bct_address(row.get("miner_address", ""))
+                    if not c_val or (c_val, t_idx) in raw_candidates:
+                        continue
+                    nid = str(row.get("node_id", "") or "").strip()
+                    pub = (
+                        (self.nodes.get(nid) or {}).get("owner_public_key")
+                        or (self.wallets.get(c_val) or {}).get("public_key")
+                        or ""
+                    )
+                    if not pub:
+                        continue
+                    raw_candidates[(c_val, t_idx)] = {
+                        "node_id": nid,
+                        "block_index": t_idx,
+                        "block_hash": str(row.get("block_hash", "") or "").strip().lower(),
+                        "timestamp": str(row.get("timestamp", "") or "").strip(),
+                        "public_key": pub,
+                        "signature": str(row.get("signature", "") or "").strip(),
+                    }
+
+        best_per_val: Dict[str, Tuple[int, dict]] = {}
+        for (c_val, t_idx), proof in raw_candidates.items():
+            if (
+                not c_val
+                or not is_valid_bct_address(c_val)
+                or c_val in sys_vaults
+                or c_val == clean_exclude
+                or c_val in slashed_set
+                or c_val in self._confirmed_burned_wallets
+            ):
+                continue
+            if int(self._confirmed_stakes_map.get(c_val, 0)) < min_val_u:
+                continue
+            if (c_val, t_idx) in already_rewarded:
+                continue
+            ok_att, _ = self.verify_v4_attestation_proof(
+                proof, c_val, block_index, _canon_hash,
+                expected_network=net_name, expected_genesis_prefix=gen16,
+            )
+            if not ok_att:
+                continue
+            prev = best_per_val.get(c_val)
+            if prev is None or t_idx > prev[0]:
+                best_per_val[c_val] = (t_idx, proof)
+
+        ranked = sorted(best_per_val.items(), key=lambda kv: (-kv[1][0], kv[0]))[:10]
+        return [
+            {
+                "node_id": proof["node_id"],
+                "miner_address": c_val,
+                "staked_units": int(self._confirmed_stakes_map.get(c_val, 0)),
+                "attestation": proof,
+            }
+            for c_val, (_t_idx, proof) in ranked
+        ]
+
+    def _compute_v4_epoch_observer_distribution(
+        self,
+        block_index: int,
+        chain_slice: Optional[List[Block]] = None,
+        treasury_units: Optional[int] = None,
+    ) -> Tuple[int, List[Tuple[str, int, int, int]]]:
+        """
+        Deterministic 100-block epoch observer distribution for V4 blocks (block_index > V4_CONSENSUS_HEIGHT
+        and block_index % V4_OBSERVER_EPOCH_BLOCKS == 0).
+        Covers confirmed blocks [max(V4_CONSENSUS_HEIGHT, block_index - epoch_len), block_index - 1].
+        Requires >= V4_OBSERVER_MIN_EPOCH_BLOCKS (10) staked blocks in the epoch; pays pro-rata by stake_blocks.
+        Returns (epoch_obs_pool_u, [(address, payout_u, staked_blocks_count, stake_blocks_sum), ...]).
+        """
+        v4_h = int(getattr(Config, "V4_CONSENSUS_HEIGHT", V4_CONSENSUS_HEIGHT))
+        epoch_len = max(1, int(getattr(Config, "V4_OBSERVER_EPOCH_BLOCKS", V4_OBSERVER_EPOCH_BLOCKS)))
+        min_epoch_blks = max(1, int(getattr(Config, "V4_OBSERVER_MIN_EPOCH_BLOCKS", V4_OBSERVER_MIN_EPOCH_BLOCKS)))
+        if int(block_index) <= v4_h or (int(block_index) % epoch_len) != 0:
+            return 0, []
+
+        blocks = self.chain if chain_slice is None else chain_slice
+        epoch_start = max(v4_h, int(block_index) - epoch_len)
+        epoch_end = int(block_index) - 1
+        min_obs_u = _to_units(MIN_OBSERVER_STAKE)
+        max_obs_u = _to_units(MAX_OBSERVER_STAKE)
+        min_val_u = _to_units(MIN_VALIDATOR_STAKE)
+        sys_vaults = {TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, BNS_ESCROW_VAULT_ADDRESS}
+
+        stakes_u: Dict[str, int] = {}
+        slashed: set = {normalize_bct_address(a) for a in getattr(Config, "SLASHED_MALICIOUS_VALIDATORS", [])}
+        burned: set = set()
+        stake_blocks: Dict[str, int] = {}
+        staked_block_count: Dict[str, int] = {}
+        epoch_obs_pool_u = 0
+
+        reward_types = {"mining_reward", "validator_reward", "observer_reward"}
+        for blk in blocks:
+            if blk.index >= int(block_index):
+                break
+            active_vals_b = set()
+            non_reward_txs = []
+            for tx in blk.transactions:
+                tt = tx.tx_type
+                if tt == "validator_stake":
+                    snd = normalize_bct_address(tx.sender)
+                    if snd and snd not in sys_vaults:
+                        stakes_u[snd] = stakes_u.get(snd, 0) + _to_units(tx.amount)
+                elif tt == "validator_unstake":
+                    rec = normalize_bct_address(tx.receiver)
+                    if rec and rec not in sys_vaults:
+                        stakes_u[rec] = max(0, stakes_u.get(rec, 0) - _to_units(tx.amount))
+                elif tt == "validator_slash":
+                    ex = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+                    sv = normalize_bct_address(ex.get("slashed_validator", ""))
+                    if sv:
+                        slashed.add(sv)
+                        stakes_u[sv] = 0
+                elif tt == "burn_wallet" or (tt == "transfer" and normalize_bct_address(tx.receiver) == "BCT_BURN_000000000000000000000000000000000000000"):
+                    if tt == "burn_wallet":
+                        burned.add(normalize_bct_address(tx.sender))
+                if tt == "validator_reward":
+                    active_vals_b.add(normalize_bct_address(tx.receiver))
+                if tt not in reward_types:
+                    non_reward_txs.append(tx)
+
+            if epoch_start <= blk.index <= epoch_end:
+                clean_b_miner = normalize_bct_address(blk.miner) if blk.miner else ""
+                if clean_b_miner and stakes_u.get(clean_b_miner, 0) >= min_val_u and clean_b_miner not in slashed:
+                    active_vals_b.add(clean_b_miner)
+                b_pool_u = self._compute_block_reward_pool_units(non_reward_txs, clean_b_miner, slashed, treasury_units=None)
+                epoch_obs_pool_u += (b_pool_u * 10) // 100
+                for addr, raw_stk_u in stakes_u.items():
+                    if not addr or addr in sys_vaults or addr in slashed or addr in burned or raw_stk_u <= 0:
+                        continue
+                    if addr in active_vals_b:
+                        eff_u = min(max(0, raw_stk_u - min_val_u), max_obs_u)
+                    else:
+                        eff_u = min(raw_stk_u, max_obs_u)
+                    if eff_u >= min_obs_u:
+                        stake_blocks[addr] = stake_blocks.get(addr, 0) + eff_u
+                        staked_block_count[addr] = staked_block_count.get(addr, 0) + 1
+
+        if treasury_units is not None:
+            epoch_obs_pool_u = min(epoch_obs_pool_u, max(0, int(treasury_units)))
+        if epoch_obs_pool_u <= 0:
+            return 0, []
+
+        eligible = [
+            (addr, sb_u, staked_block_count[addr])
+            for addr, sb_u in stake_blocks.items()
+            if staked_block_count.get(addr, 0) >= min_epoch_blks
+            and addr not in slashed
+            and addr not in burned
+            and sb_u > 0
+        ]
+        eligible.sort(key=lambda x: (-x[1], x[0]))
+        eligible = eligible[:100]
+        total_sb_u = sum(x[1] for x in eligible)
+        if total_sb_u <= 0:
+            return epoch_obs_pool_u, []
+
+        payouts: List[Tuple[str, int, int, int]] = []
+        for addr, sb_u, blk_cnt in eligible:
+            o_cut_u = (epoch_obs_pool_u * sb_u) // total_sb_u
+            if o_cut_u > 0:
+                payouts.append((addr, o_cut_u, blk_cnt, sb_u))
+        return epoch_obs_pool_u, payouts
+
     def _build_reward_transactions(
         self,
         pending_txs: List[Transaction],
@@ -5854,70 +6217,21 @@ class Blockchain:
                 and not self.is_wallet_burned(clean_miner)
             )
 
-        # Anti-Self-Loop & Zero-Fee Farming Guard: If block only contains self-transfers, slashed validators,
-        # or zero-fee system/staking transactions (frontend_release, welcome reward, stake/unstake, 0-fee bridge lock),
-        # zero the Treasury subsidy so blocks without fee-paying user activity never drain Treasury!
-        non_subsidy_types = {"frontend_release", "reward", "validator_stake", "validator_unstake", "validator_slash", "bns_expire_offer"}
-        genuine_txs = [
-            tx for tx in pending_txs
-            if (not clean_miner or (normalize_bct_address(tx.sender) != clean_miner and normalize_bct_address(tx.receiver) != clean_miner))
-            and normalize_bct_address(tx.sender) not in slashed_set
-            and normalize_bct_address(tx.receiver) not in slashed_set
-            and tx.tx_type not in non_subsidy_types
-            and float(getattr(tx, "fee", 0.0) or 0.0) > 0
-        ]
-        senders = {normalize_bct_address(tx.sender) for tx in genuine_txs if tx.sender}
-        receivers = {normalize_bct_address(tx.receiver) for tx in genuine_txs if tx.receiver}
-        is_self_loop_only = (len(genuine_txs) == 0) or (len(senders) <= 1 and len(receivers) <= 1 and senders == receivers)
-
-        transfer_fees_u = sum(_to_units(tx.fee) for tx in pending_txs if tx.tx_type in ("transfer", "bns_buy", "bns_accept_offer"))
-        space_and_bns_fees_u = sum(
-            _to_units(tx.fee) for tx in pending_txs if tx.tx_type in (
-                "space_post", "space_like", "space_comment", "space_follow",
-                "space_royalty_transfer", "space_royalty_transfer_all",
-                "bns_register", "bns_transfer", "bns_set_price", "bns_set_primary", "bns_offer", "bns_cancel_offer",
-                "avatar_mint", "avatar_equip",
-                "room_create", "room_set_avatar", "room_transfer", "room_topic", "room_reply", "room_upvote"
-            )
-        )
-        miner_fee_cut_u = (transfer_fees_u // 2) + space_and_bns_fees_u
-
         treasury_units = self.verify_and_recalc_units(TREASURY_ADDRESS)
-        subsidy_target_u = _to_units(BLOCK_REWARD)
-        subsidy_u = subsidy_target_u if (treasury_units >= subsidy_target_u and not is_self_loop_only) else 0
-        total_pool_u = subsidy_u + miner_fee_cut_u
+        total_pool_u = self._compute_block_reward_pool_units(pending_txs, clean_miner, slashed_set, treasury_units=treasury_units)
 
-        if total_pool_u <= 0:
+        if total_pool_u <= 0 and not (
+            is_v4_deterministic
+            and int(block_index) > int(getattr(Config, "V4_CONSENSUS_HEIGHT", V4_CONSENSUS_HEIGHT))
+            and (int(block_index) % max(1, int(getattr(Config, "V4_OBSERVER_EPOCH_BLOCKS", V4_OBSERVER_EPOCH_BLOCKS)))) == 0
+        ):
             return [], {"total_reward": 0.0, "proposer_reward": 0.0, "validator_pool_reward": 0.0, "validators_rewarded": [], "observer_pool_reward": 0.0, "observers_rewarded": []}
 
         det_ts = round(float(fixed_timestamp if fixed_timestamp is not None else time.time()), 3)
         if is_v4_deterministic:
-            # Purely chain-derived active validator set: top 10 non-slashed, non-burned addresses with >= MIN_VALIDATOR_STAKE
-            min_val_u = _to_units(MIN_VALIDATOR_STAKE)
-            sys_vaults = {TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, BNS_ESCROW_VAULT_ADDRESS}
-            det_val_rows = [
-                (normalize_bct_address(addr), int(stk_u))
-                for addr, stk_u in self._confirmed_stakes_map.items()
-                if int(stk_u) >= min_val_u
-                and normalize_bct_address(addr) not in sys_vaults
-                and normalize_bct_address(addr) != clean_miner
-                and normalize_bct_address(addr) not in slashed_set
-                and normalize_bct_address(addr) not in self._confirmed_burned_wallets
-            ]
-            det_val_rows.sort(key=lambda x: (-x[1], x[0]))
-            det_val_rows = det_val_rows[:10]
-            validators = [
-                {"node_id": v_addr, "miner_address": v_addr, "staked_units": v_stk_u}
-                for v_addr, v_stk_u in det_val_rows
-            ]
-            active_validator_addrs = {v["miner_address"] for v in validators}
-            if clean_miner and int(self._confirmed_stakes_map.get(clean_miner, 0)) >= min_val_u and clean_miner not in slashed_set:
-                active_validator_addrs.add(clean_miner)
-            observers = self.get_eligible_observers(
-                active_validator_addrs=active_validator_addrs,
-                exclude_addrs=slashed_set,
-                include_local_slashed=False,
-            )[:25]
+            # v2.38.0: On-chain ECDSA-attested active validators (window [N-3, N-1], >= MIN_VALIDATOR_STAKE, unrewarded)
+            validators = self._get_v4_attested_validators(clean_miner, block_index, slashed_set)
+            observers = []
         else:
             validators = self.get_eligible_validators(exclude_miner=clean_miner, block_index=block_index, now=det_ts)
             active_validator_addrs = {normalize_bct_address(v["miner_address"]) for v in validators}
@@ -5935,17 +6249,55 @@ class Blockchain:
         next_observer_pending = dict(self.observer_pending_units)
         obs_threshold_bct = float(getattr(Config, "OBSERVER_PAYOUT_THRESHOLD", 0.25))
         obs_threshold_u = max(1, _to_units(obs_threshold_bct))
-        if observers and total_pool_u >= 100:
+        if is_v4_deterministic:
+            # Deterministic 100-block epoch payout strictly from confirmed on-chain stake history (zero off-chain pending map)
+            reserved_obs_u = (total_pool_u * 10) // 100
+            epoch_len = max(1, int(getattr(Config, "V4_OBSERVER_EPOCH_BLOCKS", V4_OBSERVER_EPOCH_BLOCKS)))
+            v4_h = int(getattr(Config, "V4_CONSENSUS_HEIGHT", V4_CONSENSUS_HEIGHT))
+            if int(block_index) > v4_h and (int(block_index) % epoch_len) == 0:
+                avail_for_epoch_u = max(0, treasury_units - total_pool_u)
+                _ep_pool_u, ep_payouts = self._compute_v4_epoch_observer_distribution(
+                    block_index, treasury_units=avail_for_epoch_u
+                )
+                ep_start = max(v4_h, int(block_index) - epoch_len)
+                ep_end = int(block_index) - 1
+                for o_addr, o_cut_u, blk_cnt, sb_u in ep_payouts:
+                    obs_amt = float(Decimal(o_cut_u) / Decimal(ATOMIC_UNIT))
+                    avg_stk_bct = float(Decimal(sb_u // max(1, blk_cnt)) / Decimal(ATOMIC_UNIT))
+                    reward_txs.append(
+                        Transaction(
+                            sender=TREASURY_ADDRESS,
+                            receiver=o_addr,
+                            amount=obs_amt,
+                            fee=0.0,
+                            signature=f"observer_epoch_reward_block_{block_index}_{o_addr}",
+                            timestamp=det_ts,
+                            tx_type="observer_reward",
+                            extra_data={
+                                "epoch_start": ep_start,
+                                "epoch_end": ep_end,
+                                "staked_blocks": blk_cnt,
+                                "staked_bct": avg_stk_bct,
+                                "proposer": clean_miner or "Genesis-Validator",
+                                "deterministic_v4": True,
+                            },
+                        )
+                    )
+                    actual_obs_total_u += o_cut_u
+                    observers_breakdown.append({"address": o_addr, "reward": obs_amt, "staked_blocks": blk_cnt})
+        elif observers and total_pool_u >= 100:
             obs_pool_u = (total_pool_u * 10) // 100
             total_obs_stake_u = sum(stk_u for _, stk_u in observers)
             if total_obs_stake_u > 0:
-                if is_v4_deterministic:
-                    # 100% deterministic stateless pro-rata distribution directly from confirmed stake map (zero off-chain pending map)
-                    for o_addr, o_stake_u in observers:
-                        o_cut_u = (obs_pool_u * o_stake_u) // total_obs_stake_u
-                        if o_cut_u <= 0:
-                            continue
-                        obs_amt = float(Decimal(o_cut_u) / Decimal(ATOMIC_UNIT))
+                reserved_obs_u = obs_pool_u
+                avail_treasury_u = max(0, treasury_units - total_pool_u)
+                for o_addr, o_stake_u in observers:
+                    o_cut_u = (obs_pool_u * o_stake_u) // total_obs_stake_u
+                    if o_cut_u <= 0:
+                        continue
+                    accrued_u = int(next_observer_pending.get(o_addr, 0)) + o_cut_u
+                    if accrued_u >= obs_threshold_u and (avail_treasury_u + obs_pool_u) >= accrued_u:
+                        obs_amt = float(Decimal(accrued_u) / Decimal(ATOMIC_UNIT))
                         reward_txs.append(
                             Transaction(
                                 sender=TREASURY_ADDRESS,
@@ -5958,56 +6310,37 @@ class Blockchain:
                                 extra_data={
                                     "staked_bct": float(Decimal(o_stake_u) / Decimal(ATOMIC_UNIT)),
                                     "proposer": clean_miner or "Genesis-Validator",
-                                    "deterministic_v4": True,
+                                    "batched_threshold_bct": obs_threshold_bct,
                                 },
                             )
                         )
-                        actual_obs_total_u += o_cut_u
+                        actual_obs_total_u += accrued_u
+                        avail_treasury_u = max(0, avail_treasury_u - max(0, accrued_u - o_cut_u))
+                        next_observer_pending.pop(o_addr, None)
                         observers_breakdown.append({"address": o_addr, "reward": obs_amt})
-                    reserved_obs_u = actual_obs_total_u
-                else:
-                    reserved_obs_u = obs_pool_u
-                    avail_treasury_u = max(0, treasury_units - total_pool_u)
-                    for o_addr, o_stake_u in observers:
-                        o_cut_u = (obs_pool_u * o_stake_u) // total_obs_stake_u
-                        if o_cut_u <= 0:
-                            continue
-                        accrued_u = int(next_observer_pending.get(o_addr, 0)) + o_cut_u
-                        if accrued_u >= obs_threshold_u and (avail_treasury_u + obs_pool_u) >= accrued_u:
-                            obs_amt = float(Decimal(accrued_u) / Decimal(ATOMIC_UNIT))
-                            reward_txs.append(
-                                Transaction(
-                                    sender=TREASURY_ADDRESS,
-                                    receiver=o_addr,
-                                    amount=obs_amt,
-                                    fee=0.0,
-                                    signature=f"observer_stake_reward_block_{block_index}_{o_addr}",
-                                    timestamp=det_ts,
-                                    tx_type="observer_reward",
-                                    extra_data={
-                                        "staked_bct": float(Decimal(o_stake_u) / Decimal(ATOMIC_UNIT)),
-                                        "proposer": clean_miner or "Genesis-Validator",
-                                        "batched_threshold_bct": obs_threshold_bct,
-                                    },
-                                )
-                            )
-                            actual_obs_total_u += accrued_u
-                            avail_treasury_u = max(0, avail_treasury_u - max(0, accrued_u - o_cut_u))
-                            next_observer_pending.pop(o_addr, None)
-                            observers_breakdown.append({"address": o_addr, "reward": obs_amt})
-                        else:
-                            next_observer_pending[o_addr] = accrued_u
+                    else:
+                        next_observer_pending[o_addr] = accrued_u
 
-        # Tier 2: 40% Active Attesting Validator Quorum Pool (Equally split among online attested nodes)
+        # Tier 2: 40% Active Attesting Validator Quorum Pool (V4: solo validator decays 40% -> 25% per 1-week window)
         actual_val_total_u = 0
+        val_pool_pct = 0
         if validators and total_pool_u >= 100:
-            val_pool_u = (total_pool_u * 40) // 100
+            if is_v4_deterministic:
+                val_pool_pct = self._get_v4_solo_validator_percent(block_index) if len(validators) == 1 else 40
+            else:
+                val_pool_pct = 40
+            val_pool_u = (total_pool_u * val_pool_pct) // 100
             per_val_u = val_pool_u // len(validators)
             actual_val_total_u = per_val_u * len(validators)
             val_amt = float(Decimal(per_val_u) / Decimal(ATOMIC_UNIT))
             for v_node in validators:
                 v_addr = v_node["miner_address"].strip()
                 v_nid = v_node["node_id"]
+                v_extra = {"node_id": v_nid, "proposer": clean_miner or "Genesis-Validator"}
+                if is_v4_deterministic and isinstance(v_node.get("attestation"), dict):
+                    v_extra["deterministic_v4"] = True
+                    v_extra["validator_pool_percent"] = val_pool_pct
+                    v_extra["attestation"] = dict(v_node["attestation"])
                 reward_txs.append(
                     Transaction(
                         sender=TREASURY_ADDRESS,
@@ -6017,15 +6350,21 @@ class Blockchain:
                         signature=f"validator_quorum_reward_block_{block_index}_{v_nid}",
                         timestamp=det_ts,
                         tx_type="validator_reward",
-                        extra_data={"node_id": v_nid, "proposer": clean_miner or "Genesis-Validator"},
+                        extra_data=v_extra,
                     )
                 )
                 validators_breakdown.append({"node_id": v_nid, "miner_address": v_addr, "reward": val_amt})
 
-        # Tier 1: 50% PoW Block Producer (Proposer) + Any unallocated Validator/Observer pool remainder
-        # Subtract THIS block's reserved_obs_u (not batched actual_obs_total_u) so observers are never
-        # double-paid alongside proposer and proposer never gets 0 on a batched observer payout block.
-        proposer_u = max(0, total_pool_u - (actual_val_total_u + reserved_obs_u))
+        # Tier 1: PoW Block Producer (Proposer)
+        # V4: 45% base + 5% attestation inclusion bonus (=50% when >= 1 valid attestation included).
+        # Undistributed validator/observer/bonus portions NEVER go to proposer; they remain unminted in Treasury.
+        if is_v4_deterministic:
+            base_pct = int(getattr(Config, "V4_PROPOSER_BASE_PERCENT", V4_PROPOSER_BASE_PERCENT))
+            bonus_pct = int(getattr(Config, "V4_PROPOSER_ATTESTATION_BONUS_PERCENT", V4_PROPOSER_ATTESTATION_BONUS_PERCENT))
+            proposer_pct = base_pct + (bonus_pct if validators else 0)
+            proposer_u = (total_pool_u * proposer_pct) // 100
+        else:
+            proposer_u = max(0, total_pool_u - (actual_val_total_u + reserved_obs_u))
         if proposer_u > 0 and is_miner_eligible:
             proposer_amt = float(Decimal(proposer_u) / Decimal(ATOMIC_UNIT))
             reward_txs.append(
@@ -6044,10 +6383,11 @@ class Blockchain:
             "total_reward": float(Decimal(total_pool_u) / Decimal(ATOMIC_UNIT)),
             "proposer_reward": float(Decimal(proposer_u if is_miner_eligible else 0) / Decimal(ATOMIC_UNIT)),
             "validator_pool_reward": float(Decimal(actual_val_total_u) / Decimal(ATOMIC_UNIT)),
+            "validator_pool_percent": val_pool_pct,
             "validators_rewarded": validators_breakdown,
             "observer_pool_reward": float(Decimal(actual_obs_total_u) / Decimal(ATOMIC_UNIT)),
             "observers_rewarded": observers_breakdown,
-            "observer_pending_after": next_observer_pending,
+            "observer_pending_after": self.observer_pending_units if is_v4_deterministic else next_observer_pending,
         }
         return reward_txs, breakdown
 
@@ -7519,8 +7859,10 @@ class Blockchain:
             )
             att_proof = {
                 "node_id": clean_id,
+                "block_index": int(block_index),
                 "block_hash": clean_hash,
                 "timestamp": ts_str,
+                "public_key": clean_pub,
                 "signature": signature,
             }
             if is_chain_bound:
@@ -8047,12 +8389,19 @@ class Blockchain:
                 "post_owner": {},
                 "room_creator": {},
                 "topic_author": {},
+                "stakes": dict(snap.get("stakes", {})),
+                "slashed": set(snap.get("slashed_validators", ())) | {
+                    normalize_bct_address(a) for a in getattr(Config, "SLASHED_MALICIOUS_VALIDATORS", [])
+                },
                 "partial": True,
             }
             return st, start
         st = {
             "units": {}, "nonces": {}, "counts": {}, "used_sigs": set(), "rewarded": set(), "burned": set(),
-            "bns": {}, "bns_rev": {}, "post_owner": {}, "room_creator": {}, "topic_author": {}, "partial": False,
+            "bns": {}, "bns_rev": {}, "post_owner": {}, "room_creator": {}, "topic_author": {},
+            "stakes": {},
+            "slashed": {normalize_bct_address(a) for a in getattr(Config, "SLASHED_MALICIOUS_VALIDATORS", [])},
+            "partial": False,
         }
         return st, 0
 
@@ -8078,9 +8427,17 @@ class Blockchain:
         that drives a protected vault or a spending account below zero.
         """
         units = st["units"]
+        stakes = st.setdefault("stakes", {})
+        slashed = st.setdefault("slashed", set())
         touched_pre: Dict[str, int] = {}
         partial = bool(st.get("partial"))
         blk_ts = float(blk.timestamp or 0.0)
+        v4_h = int(getattr(Config, "V4_CONSENSUS_HEIGHT", V4_CONSENSUS_HEIGHT))
+        is_v4_enforce = enforce and (blk.index >= v4_h)
+        pre_stakes_snapshot = dict(stakes) if is_v4_enforce else None
+        pre_slashed_snapshot = set(slashed) if is_v4_enforce else None
+        pre_burned_snapshot = set(st["burned"]) if is_v4_enforce else None
+        min_val_u = _to_units(MIN_VALIDATOR_STAKE)
 
         def _touch(addr: str):
             a = normalize_bct_address(addr)
@@ -8150,6 +8507,16 @@ class Blockchain:
                     if not _royalty_ok(ex.get("room_creator_royalty_recipient") or ex.get("room_creator"), creator):
                         return False, f"room_reply royalty not paid to room owner in block #{blk.index}"
 
+            if is_v4_enforce and tt == "validator_reward" and not partial:
+                v_rec = normalize_bct_address(tx.receiver)
+                if (
+                    not v_rec
+                    or int(pre_stakes_snapshot.get(v_rec, 0)) < min_val_u
+                    or v_rec in pre_slashed_snapshot
+                    or v_rec in pre_burned_snapshot
+                ):
+                    return False, f"v4 validator_reward for ineligible/under-staked validator in block #{blk.index}"
+
             if enforce:
                 _touch(tx.sender)
                 for v_addr in (BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, BNS_ESCROW_VAULT_ADDRESS):
@@ -8158,6 +8525,19 @@ class Blockchain:
             self._apply_tx_to_ledger_maps(
                 tx, units, st["nonces"], st["counts"], st["used_sigs"], st["rewarded"], st["burned"],
             )
+            if tt == "validator_stake":
+                s_addr = normalize_bct_address(tx.sender)
+                if s_addr:
+                    stakes[s_addr] = int(stakes.get(s_addr, 0)) + _to_units(tx.amount)
+            elif tt == "validator_unstake":
+                u_addr = normalize_bct_address(tx.receiver)
+                if u_addr:
+                    stakes[u_addr] = max(0, int(stakes.get(u_addr, 0)) - _to_units(tx.amount))
+            elif tt == "validator_slash":
+                sv_addr = normalize_bct_address(ex.get("slashed_validator", ""))
+                if sv_addr:
+                    slashed.add(sv_addr)
+                    stakes[sv_addr] = 0
             if tt.startswith("bns_"):
                 self._apply_tx_to_bns_maps(blk.index, "confirmed", tx, st["bns"], st["bns_rev"])
             if tt == "space_post" and ex.get("post_id"):
@@ -8422,12 +8802,83 @@ class Blockchain:
                                 ):
                                     self._chain_valid_cache = (len(self.chain), tip_hash, False)
                                     return False
-                    is_v4_blk = i >= int(getattr(Config, "V4_CONSENSUS_HEIGHT", V4_CONSENSUS_HEIGHT))
-                    obs_slack_u = 0 if is_v4_blk else (obs_cnt * _to_units(0.25))
-                    max_rew_u = _to_units(BLOCK_REWARD) + fee_u_tot + obs_slack_u + 100
-                    if rew_u > max_rew_u:
-                        self._chain_valid_cache = (len(self.chain), tip_hash, False)
-                        return False
+                    v4_h = int(getattr(Config, "V4_CONSENSUS_HEIGHT", V4_CONSENSUS_HEIGHT))
+                    is_v4_blk = i >= v4_h
+                    if is_v4_blk:
+                        epoch_len = max(1, int(getattr(Config, "V4_OBSERVER_EPOCH_BLOCKS", V4_OBSERVER_EPOCH_BLOCKS)))
+                        is_epoch_payout = (i > v4_h) and ((i % epoch_len) == 0)
+                        if not is_epoch_payout and obs_cnt > 0:
+                            self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                            return False
+                        val_txs = [tx for tx in current.transactions if tx.tx_type == "validator_reward"]
+                        miner_txs = [tx for tx in current.transactions if tx.tx_type == "mining_reward"]
+                        obs_txs = [tx for tx in current.transactions if tx.tx_type == "observer_reward"]
+                        if len(val_txs) > 10:
+                            self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                            return False
+                        clean_cur_miner = normalize_bct_address(current.miner) if current.miner else ""
+                        seen_val_recs = set()
+                        prior_rewarded_atts = self._collect_v4_rewarded_attestations(i, chain_slice=self.chain[:i])
+                        chain_hash_prefix = {b.index: b.hash for b in self.chain[:i]}
+                        for vtx in val_txs:
+                            v_rec = normalize_bct_address(vtx.receiver)
+                            if not v_rec or v_rec == clean_cur_miner or v_rec in seen_val_recs:
+                                self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                                return False
+                            seen_val_recs.add(v_rec)
+                            v_ex = vtx.extra_data if isinstance(vtx.extra_data, dict) else {}
+                            att_p = v_ex.get("attestation")
+                            ok_att, _ = self.verify_v4_attestation_proof(
+                                att_p,
+                                v_rec,
+                                i,
+                                lambda idx, _m=chain_hash_prefix: _m.get(idx, ""),
+                                expected_network=net_name_v,
+                                expected_genesis_prefix=gen16_v,
+                            )
+                            if not ok_att:
+                                self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                                return False
+                            if (v_rec, int(att_p["block_index"])) in prior_rewarded_atts:
+                                self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                                return False
+
+                        non_rew_txs = [
+                            tx for tx in current.transactions
+                            if tx.tx_type not in ("mining_reward", "validator_reward", "observer_reward")
+                        ]
+                        blk_pool_u = self._compute_block_reward_pool_units(non_rew_txs, clean_cur_miner, set(), treasury_units=None)
+                        val_rew_u = sum(_to_units(tx.amount) for tx in val_txs)
+                        miner_rew_u = sum(_to_units(tx.amount) for tx in miner_txs)
+                        obs_rew_u = sum(_to_units(tx.amount) for tx in obs_txs)
+
+                        if len(val_txs) == 0:
+                            exp_val_pct = 0
+                        elif len(val_txs) == 1:
+                            exp_val_pct = self._get_v4_solo_validator_percent(i, chain_slice=self.chain[:i])
+                        else:
+                            exp_val_pct = 40
+                        base_pct = int(getattr(Config, "V4_PROPOSER_BASE_PERCENT", V4_PROPOSER_BASE_PERCENT))
+                        bonus_pct = int(getattr(Config, "V4_PROPOSER_ATTESTATION_BONUS_PERCENT", V4_PROPOSER_ATTESTATION_BONUS_PERCENT))
+                        exp_proposer_pct = base_pct + (bonus_pct if val_txs else 0)
+
+                        if val_rew_u > ((blk_pool_u * exp_val_pct) // 100) + 10:
+                            self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                            return False
+                        if miner_rew_u > ((blk_pool_u * exp_proposer_pct) // 100) + 10:
+                            self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                            return False
+                        if is_epoch_payout and obs_rew_u > 0:
+                            ep_pool_u, _ = self._compute_v4_epoch_observer_distribution(i, chain_slice=self.chain[:i])
+                            if obs_rew_u > ep_pool_u + 100:
+                                self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                                return False
+                    else:
+                        obs_slack_u = obs_cnt * _to_units(0.25)
+                        max_rew_u = _to_units(BLOCK_REWARD) + fee_u_tot + obs_slack_u + 100
+                        if rew_u > max_rew_u:
+                            self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                            return False
 
                 # CVE-2012-2459 Defense: Block must not contain duplicate transaction hashes
                 blk_hashes = [tx.hash(include_signature=(current.version >= 3)) for tx in current.transactions]

@@ -296,7 +296,16 @@ BNS_ESCROW_VAULT_ADDRESS = "BCT_BNS_ESCROW_0000000000000000000000000000000"
 BLOCK_REWARD = 0.05
 POW_HARDENING_HEIGHT = 1304
 V3_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V3_CONSENSUS_HEIGHT", "1500"))
-V4_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V4_CONSENSUS_HEIGHT", str(V3_CONSENSUS_HEIGHT)))
+V4_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V4_CONSENSUS_HEIGHT", "2000"))  # v2.38.0: must match config.py
+V4_OBSERVER_EPOCH_BLOCKS = 100
+V4_OBSERVER_MIN_EPOCH_BLOCKS = 10
+V4_ATTESTATION_WINDOW_BLOCKS = 3
+V4_SOLO_VALIDATOR_START_PERCENT = 40
+V4_SOLO_VALIDATOR_MIN_PERCENT = 25
+V4_SOLO_VALIDATOR_WEEK_BLOCKS = 30240
+V4_PROPOSER_BASE_PERCENT = 45
+V4_PROPOSER_ATTESTATION_BONUS_PERCENT = 5
+MIN_VALIDATOR_STAKE = 1000.0
 ALLOW_AUTONOMOUS_MINING = os.environ.get("LOCKTRACE_ALLOW_AUTONOMOUS_MINING", "0") == "1"
 HARDENED_BASE_DIFFICULTY = 5
 HARDENED_MIN_DIFFICULTY = 4
@@ -4316,10 +4325,153 @@ class LockTraceNode:
 
         # Each observer_reward may carry up to 0.25 BCT of dust accrued across prior blocks before v4 activation
         is_v4_blk = b_idx >= V4_CONSENSUS_HEIGHT
-        obs_slack_u = 0 if is_v4_blk else (observer_reward_count * _to_units(0.25))
-        max_allowed_reward_u = _to_units(BLOCK_REWARD) + fee_total_u + obs_slack_u + 100
-        if b_idx > 0 and reward_total_u > max_allowed_reward_u:
-            return False
+        if is_v4_blk and b_idx > 0:
+            is_epoch_payout = (b_idx > V4_CONSENSUS_HEIGHT) and ((b_idx % V4_OBSERVER_EPOCH_BLOCKS) == 0)
+            if not is_epoch_payout and observer_reward_count > 0:
+                return False
+            val_txs = [t for t in txs if str(t.get("tx_type", "")) == "validator_reward"]
+            miner_txs = [t for t in txs if str(t.get("tx_type", "")) == "mining_reward"]
+            obs_txs = [t for t in txs if str(t.get("tx_type", "")) == "observer_reward"]
+            if len(val_txs) > 10:
+                return False
+            clean_blk_miner = _normalize_bct_address(str(blk.get("miner", "") or ""))
+            att_net, att_gen16 = self._attest_chain_context()
+            min_att_idx = max(0, b_idx - V4_ATTESTATION_WINDOW_BLOCKS)
+            with self.chain_lock:
+                prior_chain_snap = dict(self.chain_by_index)
+            prior_rewarded_atts = set()
+            for scan_i in range(max(V4_CONSENSUS_HEIGHT, b_idx - V4_ATTESTATION_WINDOW_BLOCKS - 2), b_idx):
+                pb = prior_chain_snap.get(scan_i)
+                if not pb:
+                    continue
+                for ptx in (pb.get("transactions") or []):
+                    if str(ptx.get("tx_type", "")) != "validator_reward":
+                        continue
+                    pex = ptx.get("extra_data") if isinstance(ptx.get("extra_data"), dict) else {}
+                    patt = pex.get("attestation")
+                    if isinstance(patt, dict) and patt.get("block_index") is not None:
+                        try:
+                            prior_rewarded_atts.add((_normalize_bct_address(str(ptx.get("receiver", ""))), int(patt["block_index"])))
+                        except (TypeError, ValueError):
+                            pass
+            seen_val_recs = set()
+            for vtx in val_txs:
+                v_rec = _normalize_bct_address(str(vtx.get("receiver", "")))
+                if not v_rec or v_rec == clean_blk_miner or v_rec in seen_val_recs:
+                    return False
+                seen_val_recs.add(v_rec)
+                v_ex = vtx.get("extra_data") if isinstance(vtx.get("extra_data"), dict) else {}
+                att = v_ex.get("attestation")
+                if not isinstance(att, dict):
+                    return False
+                att_nid = str(att.get("node_id", "") or "").strip()
+                try:
+                    att_bidx = int(att.get("block_index", -1))
+                except (TypeError, ValueError):
+                    return False
+                if not att_nid or att_bidx < min_att_idx or att_bidx >= b_idx:
+                    return False
+                att_hash = str(att.get("block_hash", "") or "").strip().lower()
+                att_ts = str(att.get("timestamp", "") or "").strip()
+                att_pub = str(att.get("public_key", "") or "").strip()
+                att_sig = str(att.get("signature", "") or "").strip()
+                if not att_hash or not att_ts or not att_pub or not att_sig:
+                    return False
+                ref_blk = prior_chain_snap.get(att_bidx)
+                if ref_blk is not None:
+                    if str(ref_blk.get("hash", "") or "").strip().lower() != att_hash:
+                        return False
+                if PureSecp256k1.public_key_to_address(att_pub) != v_rec:
+                    return False
+                claimed_net = str(att.get("network", "") or "").strip()
+                claimed_gen = str(att.get("genesis_prefix", "") or "").strip().lower()
+                if claimed_net or claimed_gen:
+                    if att_net and claimed_net != att_net:
+                        return False
+                    if att_gen16 and claimed_gen != att_gen16.lower():
+                        return False
+                    msg_c = f"ATTEST:{claimed_net}:{claimed_gen}:{att_nid}:{att_bidx}:{att_hash}:{att_ts}"
+                    if not PureSecp256k1.verify_sha256(att_pub, msg_c, att_sig):
+                        return False
+                else:
+                    ok_sig_v4 = False
+                    if att_gen16:
+                        msg_c = f"ATTEST:{att_net}:{att_gen16.lower()}:{att_nid}:{att_bidx}:{att_hash}:{att_ts}"
+                        ok_sig_v4 = PureSecp256k1.verify_sha256(att_pub, msg_c, att_sig)
+                    if not ok_sig_v4:
+                        msg_l = f"ATTEST:{att_nid}:{att_bidx}:{att_hash}:{att_ts}"
+                        if not PureSecp256k1.verify_sha256(att_pub, msg_l, att_sig):
+                            return False
+                if (v_rec, att_bidx) in prior_rewarded_atts:
+                    return False
+
+            def _calc_pool_u(tx_list, miner_addr_str):
+                non_sub = {
+                    "frontend_release", "reward", "validator_stake", "validator_unstake",
+                    "validator_slash", "bns_expire_offer", "mining_reward", "validator_reward",
+                    "observer_reward", "genesis", "bridge_unlock",
+                }
+                cm = _normalize_bct_address(miner_addr_str or "")
+                gen_list = [
+                    x for x in tx_list
+                    if (not cm or (_normalize_bct_address(str(x.get("sender", ""))) != cm and _normalize_bct_address(str(x.get("receiver", ""))) != cm))
+                    and str(x.get("tx_type", "")) not in non_sub
+                    and float(x.get("fee", 0.0) or 0.0) > 0
+                ]
+                s_set = {_normalize_bct_address(str(x.get("sender", ""))) for x in gen_list if x.get("sender")}
+                r_set = {_normalize_bct_address(str(x.get("receiver", ""))) for x in gen_list if x.get("receiver")}
+                self_loop = (len(gen_list) == 0) or (len(s_set) <= 1 and len(r_set) <= 1 and s_set == r_set)
+                t_fees = sum(_to_units(x.get("fee", 0.0)) for x in tx_list if str(x.get("tx_type", "")) in ("transfer", "bns_buy", "bns_accept_offer"))
+                s_fees = sum(
+                    _to_units(x.get("fee", 0.0)) for x in tx_list if str(x.get("tx_type", "")) in (
+                        "space_post", "space_like", "space_comment", "space_follow",
+                        "space_royalty_transfer", "space_royalty_transfer_all",
+                        "bns_register", "bns_transfer", "bns_set_price", "bns_set_primary", "bns_offer", "bns_cancel_offer",
+                        "avatar_mint", "avatar_equip",
+                        "room_create", "room_set_avatar", "room_transfer", "room_topic", "room_reply", "room_upvote",
+                    )
+                )
+                return (0 if self_loop else _to_units(BLOCK_REWARD)) + (t_fees // 2) + s_fees
+
+            non_rew_txs = [t for t in txs if str(t.get("tx_type", "")) not in ("mining_reward", "validator_reward", "observer_reward")]
+            blk_pool_u = _calc_pool_u(non_rew_txs, clean_blk_miner)
+            val_rew_u = sum(_to_units(t.get("amount", 0.0)) for t in val_txs)
+            miner_rew_u = sum(_to_units(t.get("amount", 0.0)) for t in miner_txs)
+            obs_rew_u = sum(_to_units(t.get("amount", 0.0)) for t in obs_txs)
+
+            if len(val_txs) == 0:
+                exp_val_pct = 0
+            elif len(val_txs) == 1:
+                wk_start = max(V4_CONSENSUS_HEIGHT, (b_idx // V4_SOLO_VALIDATOR_WEEK_BLOCKS) * V4_SOLO_VALIDATOR_WEEK_BLOCKS)
+                solo_cnt = 0
+                for si in range(wk_start, b_idx):
+                    sb = prior_chain_snap.get(si)
+                    if sb and sum(1 for x in (sb.get("transactions") or []) if str(x.get("tx_type", "")) == "validator_reward") == 1:
+                        solo_cnt += 1
+                exp_val_pct = max(V4_SOLO_VALIDATOR_MIN_PERCENT, V4_SOLO_VALIDATOR_START_PERCENT - solo_cnt)
+            else:
+                exp_val_pct = 40
+            exp_proposer_pct = V4_PROPOSER_BASE_PERCENT + (V4_PROPOSER_ATTESTATION_BONUS_PERCENT if val_txs else 0)
+
+            if val_rew_u > ((blk_pool_u * exp_val_pct) // 100) + 10:
+                return False
+            if miner_rew_u > ((blk_pool_u * exp_proposer_pct) // 100) + 10:
+                return False
+            if is_epoch_payout and obs_rew_u > 0:
+                ep_start = max(V4_CONSENSUS_HEIGHT, b_idx - V4_OBSERVER_EPOCH_BLOCKS)
+                if all(ei in prior_chain_snap for ei in range(ep_start, b_idx)):
+                    ep_pool_u = 0
+                    for ei in range(ep_start, b_idx):
+                        eb = prior_chain_snap[ei]
+                        eb_non_rew = [x for x in (eb.get("transactions") or []) if str(x.get("tx_type", "")) not in ("mining_reward", "validator_reward", "observer_reward")]
+                        ep_pool_u += (_calc_pool_u(eb_non_rew, str(eb.get("miner", "") or "")) * 10) // 100
+                    if obs_rew_u > ep_pool_u + 100:
+                        return False
+        else:
+            obs_slack_u = observer_reward_count * _to_units(0.25)
+            max_allowed_reward_u = _to_units(BLOCK_REWARD) + fee_total_u + obs_slack_u + 100
+            if b_idx > 0 and reward_total_u > max_allowed_reward_u:
+                return False
 
         # Y6 Hardening: non-empty blocks MUST provide a valid 64-hex merkle_root matching computed_tx_hashes
         if computed_tx_hashes:

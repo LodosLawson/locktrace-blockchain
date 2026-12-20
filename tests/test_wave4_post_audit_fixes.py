@@ -35,7 +35,7 @@ class TestWave4PostAuditFixes(unittest.TestCase):
 
     def test_core_blockchain_and_storage_wave4_fixes(self):
         bc = (ROOT / "core" / "blockchain.py").read_text(encoding="utf-8")
-        self.assertIn("include_local_slashed=False", bc)
+        self.assertIn("def _compute_v4_epoch_observer_distribution(", bc)
         self.assertIn("val_stake = self.get_validator_stake(clean_miner, confirmed_only=True)", bc)
         self.assertIn("validator_slash must confiscate a positive amount with zero fee.", bc)
         self.assertIn("save_snapshot_base(self._snapshot_base)", bc)

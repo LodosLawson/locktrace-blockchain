@@ -208,6 +208,20 @@ class TestV232BnsEscrowAndDeterministicConsensus(unittest.TestCase):
             self.assertTrue(ok, msg)
         self.bc.mine_pending_block(TREASURY_ADDRESS)
 
+        # Submit real ECDSA attestations from val1 and val2 over the latest confirmed block
+        tip = self.bc.chain[-1]
+        next_idx = tip.index + 1
+        net_n, gen16 = self.bc._chain_attest_context()
+        att_ts_val = int(time.time())
+        att_ts = str(att_ts_val)
+        for idx_i, w in enumerate((self.val1, self.val2), start=1):
+            nid = f"node-val-{idx_i}"
+            msg_att = f"ATTEST:{net_n}:{gen16}:{nid}:{tip.index}:{tip.hash.lower()}:{att_ts}"
+            ok_a, err_a, _ = self.bc.attest_block(
+                nid, w.address, tip.index, tip.hash, w.get_public_key_hex(), w.sign(msg_att), att_ts_val
+            )
+            self.assertTrue(ok_a, err_a)
+
         # Genuine fee-paying user tx
         u_tx = Transaction(
             sender=self.owner.address, receiver=TREASURY_ADDRESS, amount=0.10, fee=0.02,
@@ -215,27 +229,55 @@ class TestV232BnsEscrowAndDeterministicConsensus(unittest.TestCase):
             extra_data={"post_id": "p_det_1", "content": "deterministic"},
         )
 
-        # Node A has completely different off-chain self.nodes and observer_pending_units than Node B!
-        v4_height = int(getattr(Config, "V4_CONSENSUS_HEIGHT", 1500))
-        fixed_ts = time.time()
+        # Activate V4 at next_idx for this deterministic comparison test
+        old_v4 = Config.V4_CONSENSUS_HEIGHT
+        Config.V4_CONSENSUS_HEIGHT = next_idx
+        try:
+            fixed_ts = time.time()
+            self.bc.nodes["fake-node-a"] = {
+                "node_id": "fake-node-a", "miner_address": self.val1.address,
+                "auth_verified": True, "last_seen": fixed_ts, "attested_height": tip.index, "blocks_attested": 10,
+            }
+            self.bc.observer_pending_units[self.obs1.address] = int(0.24 * ATOMIC_UNIT)
+            txs_a, bd_a = self.bc._build_reward_transactions([u_tx], self.miner.address, block_index=next_idx, fixed_timestamp=fixed_ts)
 
-        self.bc.nodes["fake-node-a"] = {
-            "node_id": "fake-node-a", "miner_address": self.val1.address,
-            "auth_verified": True, "last_seen": fixed_ts, "attested_height": v4_height - 1, "blocks_attested": 10,
+            # Mutate off-chain state drastically (clear nodes, zero observer_pending_units)
+            self.bc.nodes.clear()
+            self.bc.observer_pending_units.clear()
+            txs_b, bd_b = self.bc._build_reward_transactions([u_tx], self.miner.address, block_index=next_idx, fixed_timestamp=fixed_ts)
+
+            # Both independent evaluations MUST produce BIT-IDENTICAL reward transactions and hashes!
+            self.assertEqual([t.hash(include_signature=True) for t in txs_a], [t.hash(include_signature=True) for t in txs_b])
+            self.assertEqual(len(bd_a["validators_rewarded"]), 2)
+            # Non-epoch V4 block emits 0 observer_reward txs (paid deterministically on 100-block epoch boundary)
+            self.assertEqual(len(bd_a["observers_rewarded"]), 0)
+            self.assertGreater(bd_a["proposer_reward"], 0.0)
+        finally:
+            Config.V4_CONSENSUS_HEIGHT = old_v4
+
+    def test_v3_activation_keeps_validator_pool_for_online_attesting_nodes(self):
+        import node_runner
+        self.assertEqual(int(Config.V4_CONSENSUS_HEIGHT), node_runner.V4_CONSENSUS_HEIGHT)
+        height = int(Config.V3_CONSENSUS_HEIGHT)
+        self.assertGreater(int(Config.V4_CONSENSUS_HEIGHT), height)
+        for w in (self.val1, self.val2):
+            pl = f"VALIDATOR_STAKE:{w.address}:1200.0:{self.bc.get_account_nonce(w.address)}"
+            ok, msg, _ = self.bc.execute_validator_stake(w.address, 1200.0, w.sign(pl), w.get_public_key_hex(), pl)
+            self.assertTrue(ok, msg)
+        self.bc.mine_pending_block(TREASURY_ADDRESS)
+        post = Transaction(
+            sender=self.owner.address, receiver=TREASURY_ADDRESS, amount=0.10, fee=0.02,
+            signature="online_post_sig", tx_type="space_post", extra_data={"post_id": "p_on_1", "content": "x"},
+        )
+        now = time.time()
+        _, offline = self.bc._build_reward_transactions([post], "", block_index=height, fixed_timestamp=now)
+        self.assertEqual(offline["validators_rewarded"], [])
+        self.bc.nodes["online"] = {
+            "node_id": "online", "miner_address": self.val1.address, "auth_verified": True,
+            "last_seen": now, "attested_height": height - 1, "blocks_attested": 1,
         }
-        self.bc.observer_pending_units[self.obs1.address] = int(0.24 * ATOMIC_UNIT)
-        txs_a, bd_a = self.bc._build_reward_transactions([u_tx], self.miner.address, block_index=v4_height, fixed_timestamp=fixed_ts)
-
-        # Now mutate off-chain state drastically (clear nodes, zero observer_pending_units)
-        self.bc.nodes.clear()
-        self.bc.observer_pending_units.clear()
-        txs_b, bd_b = self.bc._build_reward_transactions([u_tx], self.miner.address, block_index=v4_height, fixed_timestamp=fixed_ts)
-
-        # Both independent evaluations MUST produce BIT-IDENTICAL reward transactions and hashes!
-        self.assertEqual([t.hash(include_signature=True) for t in txs_a], [t.hash(include_signature=True) for t in txs_b])
-        self.assertEqual(len(bd_a["validators_rewarded"]), 2)
-        self.assertEqual(len(bd_a["observers_rewarded"]), 3)  # obs1 (300) + val1 excess (500) + val2 excess (200)
-        self.assertGreater(bd_a["proposer_reward"], 0.0)
+        _, online = self.bc._build_reward_transactions([post], "", block_index=height, fixed_timestamp=now)
+        self.assertEqual([v["miner_address"] for v in online["validators_rewarded"]], [self.val1.address])
 
     def test_onchain_validator_slash_evidence_verification_and_confiscation(self):
         # Stake val1 with 1000 BCT
