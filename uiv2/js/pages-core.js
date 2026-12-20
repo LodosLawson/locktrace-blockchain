@@ -1542,19 +1542,39 @@
           <div class="v2-row" id="post-identity"></div>
           <textarea class="v2-composer-textarea" id="v2-space-text" maxlength="560" placeholder="Share a thought or photo on LockTrace…"></textarea>
           <input type="file" id="v2-sp-photo-file" class="v2-sr-file" accept="image/*">
-          <div class="v2-compose-media-wrap" id="v2-sp-photo-preview" hidden>
-            <img id="v2-sp-photo-preview-img" alt="Attached photo preview">
-            <button type="button" class="v2-compose-media-remove" id="v2-sp-photo-remove" aria-label="Remove photo" title="Remove photo">
-              <span class="material-symbols-outlined">close</span>
-            </button>
-            <div class="v2-compose-media-bar">
-              <div class="v2-compose-tier-seg" id="v2-sp-photo-tiers" role="radiogroup" aria-label="Photo quality">
-                <button type="button" class="active" data-sp-tier="tier_60" data-sp-budget="61440">60K</button>
-                <button type="button" data-sp-tier="tier_120" data-sp-budget="122880">120K</button>
-                <button type="button" data-sp-tier="tier_256" data-sp-budget="262144">256K</button>
+          <div class="v2-photo-studio" id="v2-sp-photo-preview" hidden>
+            <div class="v2-row between wrap" style="gap:6px;">
+              <div class="v2-ps-mode-seg" id="v2-sp-prev-mode" role="tablist" aria-label="Preview mode">
+                <button type="button" class="active" data-prev-mode="feed">Feed Preview</button>
+                <button type="button" data-prev-mode="reels">Reels Preview</button>
               </div>
-              <span class="v2-compose-media-stat mono" id="v2-sp-photo-pill">Compressing…</span>
+              <button type="button" class="v2-btn v2-btn-ghost xs" id="v2-sp-photo-remove" aria-label="Remove photo">
+                <span class="material-symbols-outlined" style="font-size:15px;">close</span>
+                <span>Remove</span>
+              </button>
             </div>
+            <div class="v2-ps-stage" id="v2-sp-stage">
+              <img id="v2-sp-photo-preview-img" alt="Attached photo preview">
+              <div class="v2-ps-reel-overlay" id="v2-sp-reel-overlay" hidden>
+                <div class="v2-ps-reel-cap" id="v2-sp-reel-cap"></div>
+                <div class="v2-ps-reel-author">${V2.esc(w ? (w.primary_bns || V2.shortAddr(w.address)) : 'BETA-GUEST')} · BETA</div>
+              </div>
+            </div>
+            <div class="v2-ps-tiers" id="v2-sp-photo-tiers" role="radiogroup" aria-label="Quality and fee tier">
+              <button type="button" class="v2-ps-tier active" data-sp-tier="tier_60" data-sp-budget="61440" data-sp-fee="25">
+                <span class="v2-ps-tier-top"><strong>60 KB</strong><em>Compact</em></span>
+                <span class="v2-ps-tier-fee mono">25 BCT · 0 BETA</span>
+              </button>
+              <button type="button" class="v2-ps-tier" data-sp-tier="tier_120" data-sp-budget="122880" data-sp-fee="150">
+                <span class="v2-ps-tier-top"><strong>120 KB</strong><em>Standard</em></span>
+                <span class="v2-ps-tier-fee mono">150 BCT · 0 BETA</span>
+              </button>
+              <button type="button" class="v2-ps-tier" data-sp-tier="tier_256" data-sp-budget="262144" data-sp-fee="1000">
+                <span class="v2-ps-tier-top"><strong>256 KB</strong><em>High</em></span>
+                <span class="v2-ps-tier-fee mono">1000 BCT · 0 BETA</span>
+              </button>
+            </div>
+            <div class="v2-ps-stat-line mono" id="v2-sp-photo-pill">Compressing…</div>
           </div>
           <div class="v2-row wrap" id="v2-space-selected-tags" hidden></div>
           <div class="v2-row" id="v2-space-tag-drawer" hidden style="gap:6px;">
@@ -1991,18 +2011,23 @@
                 </div>
                 <div class="v2-reel-stage" style="flex-direction:column;padding:12px 16px;">
                   <div class="v2-reel-photo-wrap" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace BETA photo')}" data-open-beta-photo="${V2.esc(p.media_id)}">
-                    <div class="v2-pb-img-loading" style="color:rgba(255,255,255,0.8);">Decoding binary envelope…</div>
+                    <div class="v2-pb-img-loading" style="color:rgba(255,255,255,0.8);">Loading photo…</div>
                   </div>
                   ${p.caption ? `<div class="v2-reel-photo-cap">${formatReelText(p.caption)}</div>` : ''}
+                  ${p.tags && p.tags.length ? `<div class="v2-row wrap" style="gap:5px;justify-content:center;margin-top:6px;">${p.tags.map((t) => `<button type="button" class="v2-tag-chip" data-filter-tag="${V2.esc(t)}" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.22);">${V2.esc(t)}</button>`).join('')}</div>` : ''}
                 </div>
                 <div class="v2-reel-rail">
                   <button type="button" class="v2-reel-act" data-open-beta-photo="${V2.esc(p.media_id)}" aria-label="Inspect Photo">
-                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined">zoom_in</span></span>
+                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined">open_in_full</span></span>
                     <span class="v2-reel-act-cnt">Zoom</span>
                   </button>
-                  <button type="button" class="v2-reel-act" data-nav="photo-beta" aria-label="Upload Photo Beta">
+                  <button type="button" class="v2-reel-act" data-open-space-photo-composer="1" aria-label="New Space Post">
                     <span class="v2-reel-act-ico"><span class="material-symbols-outlined" style="color:#f59e0b;">add_a_photo</span></span>
-                    <span class="v2-reel-act-cnt">BETA</span>
+                    <span class="v2-reel-act-cnt">Post</span>
+                  </button>
+                  <button type="button" class="v2-reel-act" data-nav="photo-beta" aria-label="Technical Inspector">
+                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined">science</span></span>
+                    <span class="v2-reel-act-cnt">Stats</span>
                   </button>
                 </div>
                 <div class="v2-reel-bottom">
@@ -2243,12 +2268,38 @@
     const spPhotoRemove = container.querySelector('#v2-sp-photo-remove');
     const spPhotoPill = container.querySelector('#v2-sp-photo-pill');
     const spPhotoTiers = container.querySelector('#v2-sp-photo-tiers');
+    const spPrevMode = container.querySelector('#v2-sp-prev-mode');
+    const spStage = container.querySelector('#v2-sp-stage');
+    const spReelOverlay = container.querySelector('#v2-sp-reel-overlay');
+    const spReelCap = container.querySelector('#v2-sp-reel-cap');
 
     let spSelectedTier = 'tier_60';
     let spSelectedBudget = 61440;
+    let spSelectedFee = 25;
     let spSelectedFile = null;
     let spCompressed = null;
     let spPreviewUrl = null;
+
+    function syncInlineReelCaption() {
+      if (!spReelCap) return;
+      const txt = (container.querySelector('#v2-space-text')?.value || '').trim();
+      const tagStr = composerTags.join(' ');
+      spReelCap.textContent = [txt, tagStr].filter(Boolean).join(' ') || 'Your caption & tags appear here in Reels…';
+    }
+
+    if (spPrevMode && spStage && spReelOverlay) {
+      spPrevMode.addEventListener('click', (ev) => {
+        const b = ev.target.closest('[data-prev-mode]');
+        if (!b) return;
+        const isReels = b.getAttribute('data-prev-mode') === 'reels';
+        spPrevMode.querySelectorAll('[data-prev-mode]').forEach((x) => x.classList.toggle('active', x === b));
+        spStage.classList.toggle('reels-sim', isReels);
+        spReelOverlay.hidden = !isReels;
+        syncInlineReelCaption();
+      });
+    }
+    const inlineTextEl = container.querySelector('#v2-space-text');
+    if (inlineTextEl) inlineTextEl.addEventListener('input', syncInlineReelCaption);
 
     function clearInlinePhoto() {
       spSelectedFile = null;
@@ -2270,16 +2321,16 @@
       if (!file || !V2.photoBeta || typeof V2.photoBeta.compressPhoto !== 'function') return;
       spSelectedFile = file;
       spCompressed = null;
-      // Show instant raw preview right away while compressing
       if (spPreviewUrl) { try { URL.revokeObjectURL(spPreviewUrl); } catch (_) {} }
       spPreviewUrl = URL.createObjectURL(file);
       betaPhotoUrls.add(spPreviewUrl);
       if (spPhotoPreviewImg) spPhotoPreviewImg.src = spPreviewUrl;
       if (spPhotoPreview) spPhotoPreview.hidden = false;
-      if (spPhotoPill) spPhotoPill.textContent = 'Compressing…';
-      if (composeSub) composeSub.textContent = 'Photo BETA · Free sandbox';
-      if (postBtnIco) postBtnIco.textContent = 'publish';
-      if (postBtnLbl) postBtnLbl.textContent = 'Publish Photo';
+      syncInlineReelCaption();
+      if (spPhotoPill) spPhotoPill.textContent = 'Compressing binary envelope…';
+      if (composeSub) composeSub.textContent = `Photo BETA · Demo ${spSelectedFee} BCT (0 BCT charged)`;
+      if (postBtnIco) postBtnIco.textContent = 'verified_user';
+      if (postBtnLbl) postBtnLbl.textContent = w ? 'Sign & Publish' : 'Publish Photo';
       if (composePhotoBtn) composePhotoBtn.classList.add('active');
       try {
         const res = await V2.photoBeta.compressPhoto(file, spSelectedBudget);
@@ -2290,7 +2341,10 @@
           betaPhotoUrls.add(spPreviewUrl);
           if (spPhotoPreviewImg) spPhotoPreviewImg.src = spPreviewUrl;
         }
-        if (spPhotoPill) spPhotoPill.textContent = `${V2.photoBeta.fmtKB(res.envelopeBytes)} · ${res.codec.label}`;
+        const origKb = V2.photoBeta.fmtKB(res.originalBytes);
+        const envKb = V2.photoBeta.fmtKB(res.envelopeBytes);
+        const sav = res.originalBytes > 0 ? Math.max(0, Math.round((1 - res.envelopeBytes / res.originalBytes) * 1000) / 10) : 0;
+        if (spPhotoPill) spPhotoPill.textContent = `${origKb} → ${envKb} (-${sav}%) · ${res.codec.label} ${res.width}×${res.height} · EXIF stripped`;
       } catch (err) {
         clearInlinePhoto();
         V2.toast((err && err.message) || 'Could not compress photo', true);
@@ -2301,41 +2355,68 @@
       if (!V2.openModal) return;
       let mTier = 'tier_60';
       let mBudget = 61440;
+      let mFee = 25;
       let mFile = null;
       let mComp = null;
       let mUrl = null;
+      const mTags = ['#LockTrace'];
       const body = `
         <form class="v2-stack" id="v2-quick-post-form" style="gap:12px;">
           <div class="v2-row between">
-            <span style="font-size:12px;color:var(--v2-text-muted);" id="v2-qm-mode-sub">${w ? '0.10 BCT · On-chain Space post' : 'Photo BETA · Guest sandbox (connect wallet for text posts)'}</span>
+            <span style="font-size:12px;color:var(--v2-text-muted);" id="v2-qm-mode-sub">${w ? '0.10 BCT · On-chain Space post' : 'Photo BETA · Guest sandbox'}</span>
             <span class="mono" id="v2-qm-char" style="font-size:11.5px;color:var(--v2-text-muted);">0 / 280</span>
           </div>
-          <textarea class="v2-composer-textarea" id="v2-qm-cap" maxlength="280" placeholder="${w ? 'What is happening on LockTrace?' : 'Add a caption for your BETA photo…'}"></textarea>
-          <input type="file" id="v2-qm-file" class="v2-sr-file" accept="image/*">
-          <div class="v2-compose-media-wrap" id="v2-qm-prev" hidden>
-            <img id="v2-qm-img" alt="Selected photo">
-            <button type="button" class="v2-compose-media-remove" id="v2-qm-rm" aria-label="Remove photo">
-              <span class="material-symbols-outlined">close</span>
-            </button>
-            <div class="v2-compose-media-bar">
-              <div class="v2-compose-tier-seg" id="v2-qm-tiers">
-                <button type="button" class="active" data-qm-tier="tier_60" data-qm-budget="61440">60K</button>
-                <button type="button" data-qm-tier="tier_120" data-qm-budget="122880">120K</button>
-                <button type="button" data-qm-tier="tier_256" data-qm-budget="262144">256K</button>
-              </div>
-              <span class="v2-compose-media-stat mono" id="v2-qm-stat">Compressing…</span>
-            </div>
+          <textarea class="v2-composer-textarea" id="v2-qm-cap" maxlength="280" placeholder="${w ? 'Write a post or caption for your photo…' : 'Write a caption for your BETA photo…'}"></textarea>
+
+          <div class="v2-row wrap" id="v2-qm-tags-list" style="gap:6px;"></div>
+          <div class="v2-row" style="gap:6px;">
+            <input class="v2-input mono" id="v2-qm-tag-in" type="text" maxlength="24" placeholder="Add #tag…" style="flex:1;padding:6px 10px;font-size:13px;">
+            <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-qm-tag-add">+ Tag</button>
+            <button type="button" class="v2-tag-chip" data-qm-quick="$BCT">$BCT</button>
           </div>
-          <div class="v2-row between wrap" style="gap:8px;">
-            <div class="v2-row" style="gap:6px;">
-              <label class="v2-btn v2-btn-secondary xs" for="v2-qm-file" style="gap:5px;cursor:pointer;">
-                <span class="material-symbols-outlined" style="font-size:17px;">image</span>
-                <span>Photo</span>
-                <span class="v2-media-beta-tag">BETA</span>
-              </label>
-              <button type="button" class="v2-tag-chip" data-qm-tag="#LockTrace">#LockTrace</button>
-              <button type="button" class="v2-tag-chip" data-qm-tag="$BCT">$BCT</button>
+
+          <input type="file" id="v2-qm-file" class="v2-sr-file" accept="image/*">
+          <div class="v2-photo-studio" id="v2-qm-prev" hidden>
+            <div class="v2-row between wrap" style="gap:6px;">
+              <div class="v2-ps-mode-seg" id="v2-qm-prev-mode">
+                <button type="button" class="active" data-qm-pmode="feed">Feed Preview</button>
+                <button type="button" data-qm-pmode="reels">Reels Preview</button>
+              </div>
+              <button type="button" class="v2-btn v2-btn-ghost xs" id="v2-qm-rm">
+                <span class="material-symbols-outlined" style="font-size:15px;">close</span>
+                <span>Remove</span>
+              </button>
             </div>
+            <div class="v2-ps-stage" id="v2-qm-stage">
+              <img id="v2-qm-img" alt="Selected photo">
+              <div class="v2-ps-reel-overlay" id="v2-qm-reel-ov" hidden>
+                <div class="v2-ps-reel-cap" id="v2-qm-reel-cap"></div>
+                <div class="v2-ps-reel-author">${V2.esc(w ? (w.primary_bns || V2.shortAddr(w.address)) : 'BETA-GUEST')} · BETA</div>
+              </div>
+            </div>
+            <div class="v2-ps-tiers" id="v2-qm-tiers">
+              <button type="button" class="v2-ps-tier active" data-qm-tier="tier_60" data-qm-budget="61440" data-qm-fee="25">
+                <span class="v2-ps-tier-top"><strong>60 KB</strong><em>Compact</em></span>
+                <span class="v2-ps-tier-fee mono">25 BCT · 0 BETA</span>
+              </button>
+              <button type="button" class="v2-ps-tier" data-qm-tier="tier_120" data-qm-budget="122880" data-qm-fee="150">
+                <span class="v2-ps-tier-top"><strong>120 KB</strong><em>Standard</em></span>
+                <span class="v2-ps-tier-fee mono">150 BCT · 0 BETA</span>
+              </button>
+              <button type="button" class="v2-ps-tier" data-qm-tier="tier_256" data-qm-budget="262144" data-qm-fee="1000">
+                <span class="v2-ps-tier-top"><strong>256 KB</strong><em>High</em></span>
+                <span class="v2-ps-tier-fee mono">1000 BCT · 0 BETA</span>
+              </button>
+            </div>
+            <div class="v2-ps-stat-line mono" id="v2-qm-stat">Compressing…</div>
+          </div>
+
+          <div class="v2-row between wrap" style="gap:8px;padding-top:4px;">
+            <label class="v2-btn v2-btn-secondary sm" for="v2-qm-file" style="gap:6px;cursor:pointer;">
+              <span class="material-symbols-outlined" style="font-size:18px;">add_photo_alternate</span>
+              <span id="v2-qm-pick-lbl">Add Photo</span>
+              <span class="v2-media-beta-tag">BETA</span>
+            </label>
             <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-qm-pub">
               <span class="material-symbols-outlined" style="font-size:16px;" id="v2-qm-pub-ico">send</span>
               <span id="v2-qm-pub-lbl">${w ? 'Publish' : 'Publish Photo'}</span>
@@ -2348,7 +2429,12 @@
       if (!root) return;
       const form = root.querySelector('#v2-quick-post-form');
       const fIn = root.querySelector('#v2-qm-file');
+      const pickLbl = root.querySelector('#v2-qm-pick-lbl');
       const prev = root.querySelector('#v2-qm-prev');
+      const stage = root.querySelector('#v2-qm-stage');
+      const reelOv = root.querySelector('#v2-qm-reel-ov');
+      const reelCap = root.querySelector('#v2-qm-reel-cap');
+      const prevMode = root.querySelector('#v2-qm-prev-mode');
       const img = root.querySelector('#v2-qm-img');
       const rm = root.querySelector('#v2-qm-rm');
       const stat = root.querySelector('#v2-qm-stat');
@@ -2359,6 +2445,58 @@
       const pub = root.querySelector('#v2-qm-pub');
       const pubIco = root.querySelector('#v2-qm-pub-ico');
       const pubLbl = root.querySelector('#v2-qm-pub-lbl');
+      const tagsListEl = root.querySelector('#v2-qm-tags-list');
+      const tagIn = root.querySelector('#v2-qm-tag-in');
+      const tagAdd = root.querySelector('#v2-qm-tag-add');
+
+      function syncModalReelCap() {
+        const txt = (cap.value || '').trim();
+        reelCap.textContent = [txt, mTags.join(' ')].filter(Boolean).join(' ') || 'Your caption & tags appear here in Reels…';
+      }
+
+      function renderModalTags() {
+        tagsListEl.innerHTML = mTags.map((t, i) => `
+          <span class="v2-tag-chip" style="gap:4px;">
+            <span>${V2.esc(t)}</span>
+            <button type="button" data-rm-mtag="${i}" aria-label="Remove tag" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;line-height:1;">×</button>
+          </span>
+        `).join('');
+        tagsListEl.querySelectorAll('[data-rm-mtag]').forEach((b) => {
+          b.addEventListener('click', () => {
+            mTags.splice(Number(b.getAttribute('data-rm-mtag')), 1);
+            renderModalTags();
+          });
+        });
+        syncModalReelCap();
+      }
+      renderModalTags();
+
+      function addModalTag(raw) {
+        const clean = String(raw || '').trim().replace(/^[#$]+/, '');
+        if (!/^[a-zA-Z0-9_]{1,24}$/.test(clean)) return V2.toast('Use 1–24 letters, numbers, or underscores.', true);
+        if (mTags.length >= 5) return V2.toast('Maximum 5 tags.', true);
+        const prefix = String(raw || '').trim().startsWith('$') ? '$' : '#';
+        const formatted = prefix + clean;
+        if (!mTags.some((x) => x.toLowerCase() === formatted.toLowerCase())) {
+          mTags.push(formatted);
+          renderModalTags();
+        }
+      }
+
+      tagAdd.addEventListener('click', () => { addModalTag(tagIn.value); tagIn.value = ''; });
+      root.querySelectorAll('[data-qm-quick]').forEach((b) => {
+        b.addEventListener('click', () => addModalTag(b.getAttribute('data-qm-quick')));
+      });
+
+      prevMode.addEventListener('click', (ev) => {
+        const b = ev.target.closest('[data-qm-pmode]');
+        if (!b) return;
+        const isReels = b.getAttribute('data-qm-pmode') === 'reels';
+        prevMode.querySelectorAll('[data-qm-pmode]').forEach((x) => x.classList.toggle('active', x === b));
+        stage.classList.toggle('reels-sim', isReels);
+        reelOv.hidden = !isReels;
+        syncModalReelCap();
+      });
 
       function resetModalPhoto() {
         mFile = null;
@@ -2366,6 +2504,7 @@
         fIn.value = '';
         img.removeAttribute('src');
         prev.hidden = true;
+        pickLbl.textContent = 'Add Photo';
         subEl.textContent = w ? '0.10 BCT · On-chain Space post' : 'Photo BETA · Guest sandbox';
         pubIco.textContent = 'send';
         pubLbl.textContent = w ? 'Publish' : 'Publish Photo';
@@ -2380,10 +2519,12 @@
         betaPhotoUrls.add(mUrl);
         img.src = mUrl;
         prev.hidden = false;
-        stat.textContent = 'Compressing…';
-        subEl.textContent = 'Photo BETA · Free sandbox';
-        pubIco.textContent = 'publish';
-        pubLbl.textContent = 'Publish Photo';
+        pickLbl.textContent = 'Change Photo';
+        syncModalReelCap();
+        stat.textContent = 'Compressing binary envelope…';
+        subEl.textContent = `Photo BETA · Demo ${mFee} BCT (0 BCT charged)`;
+        pubIco.textContent = 'verified_user';
+        pubLbl.textContent = w ? 'Sign & Publish' : 'Publish Photo';
         pub.disabled = true;
         try {
           const res = await V2.photoBeta.compressPhoto(file, mBudget);
@@ -2394,7 +2535,10 @@
             betaPhotoUrls.add(mUrl);
             img.src = mUrl;
           }
-          stat.textContent = `${V2.photoBeta.fmtKB(res.envelopeBytes)} · ${res.codec.label}`;
+          const origKb = V2.photoBeta.fmtKB(res.originalBytes);
+          const envKb = V2.photoBeta.fmtKB(res.envelopeBytes);
+          const sav = res.originalBytes > 0 ? Math.max(0, Math.round((1 - res.envelopeBytes / res.originalBytes) * 1000) / 10) : 0;
+          stat.textContent = `${origKb} → ${envKb} (-${sav}%) · ${res.codec.label} ${res.width}×${res.height} · EXIF stripped`;
           pub.disabled = false;
         } catch (err) {
           resetModalPhoto();
@@ -2403,15 +2547,9 @@
         }
       }
 
-      cap.addEventListener('input', () => { charEl.textContent = `${cap.value.length} / 280`; });
-      root.querySelectorAll('[data-qm-tag]').forEach((b) => {
-        b.addEventListener('click', () => {
-          const t = b.getAttribute('data-qm-tag') || '';
-          if (t && !cap.value.includes(t)) {
-            cap.value = (cap.value.trim() ? cap.value.trim() + ' ' : '') + t;
-            charEl.textContent = `${cap.value.length} / 280`;
-          }
-        });
+      cap.addEventListener('input', () => {
+        charEl.textContent = `${cap.value.length} / 280`;
+        syncModalReelCap();
       });
       fIn.addEventListener('change', () => { if (fIn.files && fIn.files[0]) runComp(fIn.files[0]); });
       rm.addEventListener('click', resetModalPhoto);
@@ -2420,7 +2558,9 @@
         if (!b) return;
         mTier = b.getAttribute('data-qm-tier') || 'tier_60';
         mBudget = Number(b.getAttribute('data-qm-budget') || 61440);
+        mFee = Number(b.getAttribute('data-qm-fee') || 25);
         tiers.querySelectorAll('[data-qm-tier]').forEach((x) => x.classList.toggle('active', x === b));
+        subEl.textContent = `Photo BETA · Demo ${mFee} BCT (0 BCT charged)`;
         if (mFile) runComp(mFile);
       });
       form.addEventListener('submit', async (ev) => {
@@ -2429,18 +2569,21 @@
           if (!mComp) return V2.toast('Wait for photo compression to finish.', true);
           pub.disabled = true;
           try {
-            await V2.photoBeta.uploadEnvelope(mComp, { tierId: mTier, caption: (cap.value || '').trim(), tags: ['#LockTrace'] });
+            if (w && typeof V2.signAction === 'function') {
+              await V2.signAction(`SPACE_PHOTO_BETA:${w.address}:${mComp.mediaIdHex || 'beta'}:${mTier}`, true);
+            }
+            await V2.photoBeta.uploadEnvelope(mComp, { tierId: mTier, caption: (cap.value || '').trim(), tags: mTags });
             if (V2.closeModal) V2.closeModal();
-            V2.toast('Photo published to Space (BETA)!');
+            V2.toast(w ? 'Signed & published to Space (BETA)!' : 'Photo published to Space (BETA)!');
             runActiveTab();
           } catch (err) {
-            V2.toast((err && err.message) || 'Upload failed', true);
+            V2.toast((err && err.message) || 'Signing or upload cancelled', true);
             pub.disabled = false;
           }
           return;
         }
         if (!w) return V2.toast('Connect a wallet to publish text posts, or attach a BETA photo.', true);
-        const text = (cap.value || '').trim();
+        const text = [cap.value.trim(), ...mTags.filter((t) => !cap.value.includes(t))].filter(Boolean).join(' ').trim();
         const len = Array.from(text).length;
         if (len < 3 || len > 280) return V2.toast('Use 3 to 280 characters.', true);
         pub.disabled = true;
@@ -2485,7 +2628,9 @@
         if (!btn) return;
         spSelectedTier = btn.getAttribute('data-sp-tier') || 'tier_60';
         spSelectedBudget = Number(btn.getAttribute('data-sp-budget') || 61440);
+        spSelectedFee = Number(btn.getAttribute('data-sp-fee') || 25);
         spPhotoTiers.querySelectorAll('[data-sp-tier]').forEach((b) => b.classList.toggle('active', b === btn));
+        if (composeSub) composeSub.textContent = `Photo BETA · Demo ${spSelectedFee} BCT (0 BCT charged)`;
         if (spSelectedFile) compressSpacePhoto(spSelectedFile);
       });
     }
@@ -2732,6 +2877,9 @@
           }
           btn.disabled = true;
           try {
+            if (w && typeof V2.signAction === 'function') {
+              await V2.signAction(`SPACE_PHOTO_BETA:${w.address}:${spCompressed.mediaIdHex || 'beta'}:${spSelectedTier}`, true);
+            }
             const cap = (container.querySelector('#v2-space-text')?.value || '').trim();
             const tags = composerTags.length ? composerTags.slice() : ['#LockTrace'];
             await V2.photoBeta.uploadEnvelope(spCompressed, { tierId: spSelectedTier, caption: cap, tags });
@@ -2740,7 +2888,7 @@
             renderSelectedTags();
             if (spChar) spChar.textContent = '0 / 280';
             clearInlinePhoto();
-            V2.toast('Photo published to Space (BETA)!');
+            V2.toast(w ? 'Signed & published to Space (BETA)!' : 'Photo published to Space (BETA)!');
             runActiveTab();
           } catch (err) {
             V2.toast((err && err.message) || 'Photo upload failed', true);
