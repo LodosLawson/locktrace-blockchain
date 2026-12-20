@@ -1574,9 +1574,13 @@
 
     let feedObserver;
     let tabGeneration = 0;
+    const betaPhotoUrls = new Set();
+    let betaAbort = null;
     function cleanupTab() {
       ++tabGeneration;
-
+      if (betaAbort) { try { betaAbort.abort(); } catch (_) {} betaAbort = null; }
+      betaPhotoUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (_) {} });
+      betaPhotoUrls.clear();
       feedObserver?.disconnect();
       disposeReels?.();
     }
@@ -1613,7 +1617,124 @@
       return { posts: rawPosts, total, hasMore };
     };
 
+    const fetchBetaPhotoPosts = async (tagFilter) => {
+      if (!V2.photoBeta || typeof V2.photoBeta.fetchItems !== 'function') return [];
+      if (Number.isFinite(fromDate) || Number.isFinite(toDate)) return [];
+      if (betaAbort) { try { betaAbort.abort(); } catch (_) {} }
+      betaAbort = new AbortController();
+      const rawItems = await V2.photoBeta.fetchItems(15, betaAbort.signal);
+      if (!Array.isArray(rawItems) || !rawItems.length) return [];
+      const cleanTag = String(tagFilter || '').trim().toLowerCase();
+      const cleanQuery = String(searchQuery || '').trim().toLowerCase();
+      const myAddr = (w && w.address) ? w.address.toLowerCase() : '';
+      return rawItems
+        .filter((it) => {
+          if (!it || !it.media_id) return false;
+          const itAuthor = String(it.author || '').toLowerCase();
+          if (currentSort === 'mine' && (!myAddr || itAuthor !== myAddr)) return false;
+          if (cleanTag && cleanTag !== '$' && cleanTag !== '@') {
+            const tags = Array.isArray(it.tags) ? it.tags.map((t) => String(t).toLowerCase()) : [];
+            const cap = String(it.caption || '').toLowerCase();
+            const needle = cleanTag.startsWith('#') ? cleanTag : ('#' + cleanTag);
+            if (!tags.includes(needle) && !cap.includes(cleanTag)) return false;
+          }
+          if (cleanQuery) {
+            const hay = `${it.caption || ''} ${(it.tags || []).join(' ')} ${it.author || ''}`.toLowerCase();
+            if (!hay.includes(cleanQuery)) return false;
+          }
+          return true;
+        })
+        .map((it) => ({
+          _isBetaPhoto: true,
+          id: 'beta-photo-' + it.media_id,
+          media_id: it.media_id,
+          author: it.author || 'BETA-GUEST',
+          caption: it.caption || '',
+          tags: Array.isArray(it.tags) ? it.tags : [],
+          codec: it.codec || 'jpeg',
+          width: it.width || 0,
+          height: it.height || 0,
+          envelope_bytes: it.envelope_bytes || 0,
+          savings_pct: it.savings_pct || 0,
+          tier_id: it.tier_id || 'tier_60',
+          timestamp: it.created_at || 0,
+          created_at: it.created_at || 0,
+          _rawBeta: it,
+        }));
+    };
+
+    const mergeWithBetaPhotos = (spacePosts, betaPosts) => {
+      if (!betaPosts || !betaPosts.length) return spacePosts;
+      if (currentSort === 'latest') {
+        return [...betaPosts, ...spacePosts].sort((a, b) => Number(b.timestamp || b.created_at || 0) - Number(a.timestamp || a.created_at || 0));
+      }
+      // For You / My Posts: place newest BETA photo near top and interleave cleanly
+      const out = [];
+      let bi = 0;
+      if (betaPosts.length) out.push(betaPosts[bi++]);
+      for (let i = 0; i < spacePosts.length; i++) {
+        out.push(spacePosts[i]);
+        if (bi < betaPosts.length && (i === 1 || (i > 1 && i % 4 === 1))) {
+          out.push(betaPosts[bi++]);
+        }
+      }
+      while (bi < betaPosts.length) out.push(betaPosts[bi++]);
+      return out;
+    };
+
     const renderFeedCardHtml = (p) => {
+      if (p && p._isBetaPhoto) {
+        const isWalletAuthor = Boolean(p.author && p.author.startsWith('BCT'));
+        const authorLabel = isWalletAuthor ? V2.shortAddr(p.author) : (p.author || 'BETA-GUEST');
+        const initials = isWalletAuthor ? p.author.slice(3, 5).toUpperCase() : 'BP';
+        const kbLabel = V2.photoBeta ? V2.photoBeta.fmtKB(p.envelope_bytes) : `${Math.round((p.envelope_bytes || 0) / 1024)} KB`;
+        const codecLabel = String(p.codec || 'jpeg').toUpperCase();
+        const tagsHtml = p.tags && p.tags.length
+          ? `<div class="v2-space-photo-tags">${p.tags.map((t) => `<button type="button" class="v2-tag-chip" data-filter-tag="${V2.esc(t)}">${V2.esc(t)}</button>`).join('')}</div>`
+          : '';
+        return `
+          <article class="v2-post v2-post-photo-beta">
+            <div class="v2-row between">
+              <div class="v2-row" style="min-width:0;gap:10px;">
+                <span class="v2-avatar" style="background:color-mix(in srgb, #f59e0b 18%, var(--v2-surface-high));color:#f59e0b;font-weight:700;">${V2.esc(initials)}</span>
+                <div style="min-width:0;">
+                  <div class="v2-row" style="gap:6px;">
+                    <span class="v2-truncate" style="font-weight:600;font-size:14px;">${V2.esc(authorLabel)}</span>
+                    <span class="v2-pb-beta-chip">PHOTO · BETA</span>
+                  </div>
+                  <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.created_at))} · Off-Chain Sandbox</div>
+                </div>
+              </div>
+              <button type="button" class="v2-icon-btn xs" data-open-beta-photo="${V2.esc(p.media_id)}" aria-label="Inspect photo" title="Inspect Photo">
+                <span class="material-symbols-outlined" style="font-size:17px;">zoom_in</span>
+              </button>
+            </div>
+            ${p.caption ? `<div class="v2-space-photo-caption">${postBody(p.caption)}</div>` : ''}
+            ${tagsHtml}
+            <div class="v2-space-photo-frame" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace BETA photo')}" data-open-beta-photo="${V2.esc(p.media_id)}">
+              <div class="v2-pb-img-loading">Decoding binary envelope…</div>
+              <span class="v2-space-photo-pill">BETA · ${V2.esc(kbLabel)}</span>
+            </div>
+            <div class="v2-space-photo-footer">
+              <div class="v2-space-photo-meta mono">
+                <span>${V2.esc(codecLabel)} ${V2.esc(p.width || '?')}×${V2.esc(p.height || '?')}</span>
+                <span class="v2-space-photo-dot">·</span>
+                <span>${V2.esc(kbLabel)}${p.savings_pct ? ' (-' + V2.esc(p.savings_pct) + '%)' : ''}</span>
+              </div>
+              <div class="v2-row" style="gap:6px;">
+                <button type="button" class="v2-btn v2-btn-ghost xs" data-open-beta-photo="${V2.esc(p.media_id)}">
+                  <span class="material-symbols-outlined" style="font-size:15px;">visibility</span>
+                  <span>Inspect</span>
+                </button>
+                <button type="button" class="v2-btn v2-btn-secondary xs" data-nav="photo-beta">
+                  <span class="material-symbols-outlined" style="font-size:15px;">add_a_photo</span>
+                  <span>Upload BETA</span>
+                </button>
+              </div>
+            </div>
+          </article>
+        `;
+      }
       const author = p.author_bns || p.author_name || V2.shortAddr(p.author || p.address);
       const pid = p.id || p.post_id || '';
       const authorAddr = p.author || p.address || '';
@@ -1703,11 +1824,14 @@
         let offset = 0;
         let hasMore = false;
         let loadingMore = false;
-        const first = await fetchFeedPage(start, tagFilter);
+        const [first, betaPosts] = await Promise.all([
+          fetchFeedPage(start, tagFilter),
+          start === 0 ? fetchBetaPhotoPosts(tagFilter) : Promise.resolve([]),
+        ]);
         if (generation !== tabGeneration) return;
         offset = start + first.posts.length;
         hasMore = first.hasMore;
-        const initialPosts = first.posts;
+        const initialPosts = start === 0 ? mergeWithBetaPhotos(first.posts, betaPosts) : first.posts;
         if (!initialPosts.length) {
           if (hasMore && first.posts.length) return continueSearch(offset, n => loadFeed(tagFilter, n));
           contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts found</div></div>`;
@@ -1719,6 +1843,9 @@
             <button type="button" class="v2-btn v2-btn-soft sm" id="v2-feed-load-more">Load More Posts</button>
           </div>
         `;
+        if (V2.photoBeta && betaPosts.length) {
+          V2.photoBeta.hydrateImages(contentEl, betaPhotoUrls, betaAbort ? betaAbort.signal : undefined);
+        }
         const listEl = contentEl.querySelector('#v2-feed-list');
         const sentinelEl = contentEl.querySelector('#v2-feed-sentinel');
         const moreBtn = contentEl.querySelector('#v2-feed-load-more');
@@ -1827,12 +1954,15 @@
         let offset = 0;
         let hasMore = false;
         let loadingMore = false;
-        const first = await fetchFeedPage(start, tagFilter);
+        const [first, betaPosts] = await Promise.all([
+          fetchFeedPage(start, tagFilter),
+          start === 0 ? fetchBetaPhotoPosts(tagFilter) : Promise.resolve([]),
+        ]);
         if (generation !== tabGeneration) return;
         offset = start + first.posts.length;
         hasMore = first.hasMore;
-        const posts = first.posts;
-        const displayTotal = Math.max(first.total || 0, posts.length);
+        const posts = start === 0 ? mergeWithBetaPhotos(first.posts, betaPosts) : first.posts;
+        const displayTotal = Math.max((first.total || 0) + (start === 0 ? betaPosts.length : 0), posts.length);
         if (!posts.length) {
           if (hasMore && first.posts.length) return continueSearch(offset, n => loadReels(tagFilter, n));
           contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">smart_display</span><div class="v2-empty-title">${filteredFeed() ? 'No matching reels' : (currentSort === 'mine' ? 'No posts from your wallet yet' : 'No reels yet')}</div><div class="v2-empty-desc">${filteredFeed() ? 'Adjust your filters or clear search.' : 'Publish a post on Space to start the vertical Reels stream.'}</div></div>`;
@@ -1842,6 +1972,52 @@
           return V2.esc(raw || '').replace(/(#[a-zA-Z0-9_]+|\$[A-Za-z0-9_]+)/g, '<span class="v2-reel-tag">$1</span>');
         };
         const renderReelSlideHtml = (p, idx, totalCnt) => {
+          if (p && p._isBetaPhoto) {
+            const isWalletAuthor = Boolean(p.author && p.author.startsWith('BCT'));
+            const authorLabel = isWalletAuthor ? V2.shortAddr(p.author) : (p.author || 'BETA-GUEST');
+            const initials = isWalletAuthor ? p.author.slice(3, 5).toUpperCase() : 'BP';
+            const kbLabel = V2.photoBeta ? V2.photoBeta.fmtKB(p.envelope_bytes) : `${Math.round((p.envelope_bytes || 0) / 1024)} KB`;
+            const codecLabel = String(p.codec || 'jpeg').toUpperCase();
+            const uniqueBg = reelUniqueBg(p.id, p.author || 'BETA');
+            return `
+              <article class="v2-reel-slide" data-reel-idx="${idx}" data-reel-post="${V2.esc(p.id)}" style="background:${uniqueBg};">
+                <div class="v2-reel-top">
+                  <span class="v2-reel-pill mono">${idx + 1} / ${totalCnt}</span>
+                  <div class="v2-row" style="gap:6px;">
+                    <span class="v2-pb-beta-chip">PHOTO · BETA</span>
+                    <span class="v2-reel-pill mono">${V2.esc(codecLabel)} · ${V2.esc(kbLabel)}</span>
+                  </div>
+                </div>
+                <div class="v2-reel-stage" style="flex-direction:column;padding:12px 16px;">
+                  <div class="v2-reel-photo-wrap" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace BETA photo')}" data-open-beta-photo="${V2.esc(p.media_id)}">
+                    <div class="v2-pb-img-loading" style="color:rgba(255,255,255,0.8);">Decoding binary envelope…</div>
+                  </div>
+                  ${p.caption ? `<div class="v2-reel-photo-cap">${formatReelText(p.caption)}</div>` : ''}
+                </div>
+                <div class="v2-reel-rail">
+                  <button type="button" class="v2-reel-act" data-open-beta-photo="${V2.esc(p.media_id)}" aria-label="Inspect Photo">
+                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined">zoom_in</span></span>
+                    <span class="v2-reel-act-cnt">Zoom</span>
+                  </button>
+                  <button type="button" class="v2-reel-act" data-nav="photo-beta" aria-label="Upload Photo Beta">
+                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined" style="color:#f59e0b;">add_a_photo</span></span>
+                    <span class="v2-reel-act-cnt">BETA</span>
+                  </button>
+                </div>
+                <div class="v2-reel-bottom">
+                  <div class="v2-row" style="gap:10px;min-width:0;max-width:78%;">
+                    <span class="v2-avatar" style="width:40px;height:40px;background:rgba(245,158,11,0.22);color:#fbbf24;border:2px solid rgba(245,158,11,0.45);font-weight:700;">${V2.esc(initials)}</span>
+                    <div style="min-width:0;">
+                      <div class="v2-row" style="gap:5px;">
+                        <span class="v2-truncate" style="font-weight:700;font-size:14.5px;color:#fff;">${V2.esc(authorLabel)}</span>
+                      </div>
+                      <div class="mono v2-truncate" style="font-size:11px;color:rgba(255,255,255,0.72);">${V2.esc(V2.timeAgo(p.created_at))} · Off-Chain BETA</div>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            `;
+          }
           const authorAddr = p.author || p.address || '';
           const author = p.author_bns || p.author_name || V2.shortAddr(authorAddr);
           const avUrl = V2.safeAvatarUrl((p.author_avatar && p.author_avatar.image_url) || p.avatar_url || '');
@@ -1939,6 +2115,9 @@
             ` : ''}
           </div>
         `;
+        if (V2.photoBeta && betaPosts.length) {
+          V2.photoBeta.hydrateImages(contentEl, betaPhotoUrls, betaAbort ? betaAbort.signal : undefined);
+        }
 
         const vp = contentEl.querySelector('#v2-reels-vp');
         if (!vp?.isConnected) return;
@@ -2242,6 +2421,13 @@
         runActiveTab();
         return;
       }
+      const betaPhotoBtn = ev.target.closest('[data-open-beta-photo]');
+      if (betaPhotoBtn && V2.photoBeta && typeof V2.photoBeta.openLightbox === 'function') {
+        ev.stopPropagation();
+        V2.photoBeta.openLightbox(betaPhotoBtn.getAttribute('data-open-beta-photo'));
+        return;
+      }
+
       const postBtn = ev.target.closest('[data-open-post]');
       if (postBtn) {
         V2.navigate('post', {postId:postBtn.dataset.openPost, history:postBtn.hasAttribute('data-history'), reels:reelsMode});

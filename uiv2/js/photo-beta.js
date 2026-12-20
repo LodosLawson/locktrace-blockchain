@@ -93,8 +93,8 @@
         chunks.push(u8.subarray(offset));
         break;
       }
-      // Drop APP0 (E0), APP1 (E1), APP2 (E2), COM (FE)
-      if (marker === 0xe0 || marker === 0xe1 || marker === 0xe2 || marker === 0xfe) {
+      // Drop ALL APP0..APP15 (E0..EF, incl. JFIF/EXIF/ICC/Photoshop APP13/Adobe APP14) and COM (FE)
+      if ((marker >= 0xe0 && marker <= 0xef) || marker === 0xfe) {
         strippedBytes += segLen + 2;
         offset += segLen;
         continue;
@@ -1034,7 +1034,8 @@
         fd.append('tier_id', selectedTierId);
         fd.append('caption', (captionEl.value || '').trim());
         fd.append('tags', selectedTags.join(' '));
-        fd.append('author', 'BETA-GUEST');
+        const activeAuthor = (V2.state && V2.state.wallet && V2.state.wallet.address) ? V2.state.wallet.address : 'BETA-GUEST';
+        fd.append('author', activeAuthor);
         fd.append('original_bytes', String(lastCompressed.originalBytes));
         fd.append('width', String(lastCompressed.width));
         fd.append('height', String(lastCompressed.height));
@@ -1061,5 +1062,111 @@
 
     renderTags();
     await Promise.all([loadConfig(), loadFeed()]);
+  };
+
+  /* ── Shared Helper for Space Feed & Reels Inline BETA Photo Integration ── */
+  const _sharedMediaCache = new Map();
+
+  async function fetchBetaItems(limit = 15, signal) {
+    try {
+      const resp = await fetch(`${apiBase()}/api/v1/media-beta/items?limit=${encodeURIComponent(String(limit))}`, { signal });
+      if (!resp.ok) return [];
+      const json = await resp.json();
+      const items = (json && json.data && Array.isArray(json.data.items)) ? json.data.items : [];
+      items.forEach((it) => {
+        if (it && it.media_id) _sharedMediaCache.set(String(it.media_id), it);
+      });
+      return items;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function hydrateBetaImages(rootEl, objectUrlsSet, signal) {
+    if (!rootEl) return;
+    const wraps = rootEl.querySelectorAll('[data-beta-media-id]');
+    wraps.forEach(async (wrap) => {
+      if (wrap.dataset.betaHydrated === '1') return;
+      const mid = wrap.getAttribute('data-beta-media-id') || '';
+      if (!MEDIA_ID_RE.test(mid)) return;
+      wrap.dataset.betaHydrated = '1';
+      try {
+        const resp = await fetch(`${apiBase()}/api/v1/media-beta/items/${mid}/blob`, { signal });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const buf = await resp.arrayBuffer();
+        if ((signal && signal.aborted) || !wrap.isConnected) return;
+        const decoded = await decodeEnvelopeToObjectUrl(new Uint8Array(buf));
+        if ((signal && signal.aborted) || !wrap.isConnected) {
+          try { URL.revokeObjectURL(decoded.url); } catch (_) {}
+          return;
+        }
+        if (objectUrlsSet) objectUrlsSet.add(decoded.url);
+        const img = document.createElement('img');
+        img.src = decoded.url;
+        img.alt = wrap.getAttribute('data-beta-alt') || 'LockTrace BETA photo';
+        img.loading = 'lazy';
+        const loader = wrap.querySelector('.v2-pb-img-loading');
+        if (loader) loader.remove();
+        wrap.appendChild(img);
+      } catch (err) {
+        if ((signal && signal.aborted) || (err && err.name === 'AbortError')) return;
+        const loader = wrap.querySelector('.v2-pb-img-loading');
+        if (loader) loader.textContent = 'Preview unavailable';
+      }
+    });
+  }
+
+  function openBetaLightbox(mediaId, itemMeta) {
+    const it = itemMeta || _sharedMediaCache.get(String(mediaId || ''));
+    if (!it || !V2.openModal) return;
+    const authorLabel = (it.author && it.author !== 'BETA-GUEST') ? V2.shortAddr(it.author) : 'BETA-GUEST';
+    const codecLbl = String(it.codec || 'img').toUpperCase();
+    const tagsHtml = Array.isArray(it.tags) && it.tags.length
+      ? `<div class="v2-row wrap" style="gap:6px;margin-top:8px;">${it.tags.map((t) => `<span class="v2-tag-chip">${V2.esc(t)}</span>`).join('')}</div>`
+      : '';
+    const body = `
+      <div class="v2-photo-lightbox">
+        <div class="v2-space-photo-frame lightbox" data-beta-media-id="${V2.esc(it.media_id)}" data-beta-alt="${V2.esc(it.caption || 'LockTrace BETA photo')}">
+          <div class="v2-pb-img-loading">Decoding binary envelope…</div>
+          <span class="v2-space-photo-pill">BETA · Off-Chain</span>
+        </div>
+        ${it.caption ? `<div class="v2-photo-lightbox-cap">${V2.esc(it.caption)}</div>` : ''}
+        ${tagsHtml}
+        <div class="v2-photo-lightbox-meta mono">
+          <span>${V2.esc(authorLabel)}</span>
+          <span>·</span>
+          <span>${V2.esc(codecLbl)} ${V2.esc(it.width || '?')}×${V2.esc(it.height || '?')}</span>
+          <span>·</span>
+          <span>${V2.esc(fmtKB(it.envelope_bytes))} (${it.savings_pct ? '-' + V2.esc(it.savings_pct) + '%' : 'binary'})</span>
+        </div>
+        <div class="v2-row between wrap" style="gap:8px;margin-top:12px;">
+          <span style="font-size:11.5px;color:var(--v2-text-muted);">Stored in isolated BETA sandbox (not written to mainnet chain yet).</span>
+          <button type="button" class="v2-btn v2-btn-primary sm" id="v2-lb-upload-btn">
+            <span class="material-symbols-outlined" style="font-size:16px;">add_a_photo</span>
+            <span>Upload Photo (BETA)</span>
+          </button>
+        </div>
+      </div>
+    `;
+    V2.openModal('Photo Preview (BETA)', body);
+    const modalBody = document.getElementById('v2-modal-body');
+    const lbUrls = new Set();
+    if (modalBody) {
+      hydrateBetaImages(modalBody, lbUrls);
+      const upBtn = modalBody.querySelector('#v2-lb-upload-btn');
+      if (upBtn) {
+        upBtn.addEventListener('click', () => {
+          if (V2.closeModal) V2.closeModal();
+          V2.navigate('photo-beta');
+        });
+      }
+    }
+  }
+
+  V2.photoBeta = {
+    fetchItems: fetchBetaItems,
+    hydrateImages: hydrateBetaImages,
+    openLightbox: openBetaLightbox,
+    fmtKB,
   };
 })(window);
