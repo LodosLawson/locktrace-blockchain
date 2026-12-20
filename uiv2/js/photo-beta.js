@@ -403,6 +403,7 @@
 
     return {
       envelope,
+      previewBytes: best.bytes,
       headerByte,
       headerByteHex: '0x' + headerByte.toString(16).padStart(2, '0'),
       codec: best.codec,

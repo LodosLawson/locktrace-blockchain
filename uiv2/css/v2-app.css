@@ -3248,9 +3248,25 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
   font-size: 11.5px;
   color: var(--v2-text-muted);
 }
-/* Unified 1-Tap Space Photo Attachment & Clean Editorial Cards (v54) */
+/* Unified 1-Tap Space Photo Attachment & Clean Editorial Cards (v55) */
+.v2-sr-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.v2-compose-media-wrap[hidden],
+.v2-qm-picker[hidden] {
+  display: none !important;
+}
 .v2-compose-photo-ico {
   color: var(--v2-primary);
+  cursor: pointer;
 }
 .v2-compose-photo-ico.active {
   background: color-mix(in srgb, var(--v2-primary) 14%, transparent);

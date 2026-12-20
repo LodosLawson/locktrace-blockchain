@@ -1499,10 +1499,9 @@
             </button>
           </div>
           <div class="v2-space-right-tools">
-            <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-space-photo-toggle" aria-expanded="false" aria-label="Share Photo Beta in Space" title="Share Photo directly in Space (BETA)" style="gap:4px;">
-              <span class="material-symbols-outlined" style="font-size:16px;">add_a_photo</span>
-              <span>Photo</span>
-              <span class="v2-pb-beta-chip">BETA</span>
+            <button type="button" class="v2-btn v2-btn-primary xs" id="v2-space-new-post-btn" aria-label="New Space Post" title="New Post or Photo" style="gap:4px;">
+              <span class="material-symbols-outlined" style="font-size:16px;">edit_square</span>
+              <span>Post</span>
             </button>
             <button type="button" class="v2-icon-btn xs" id="v2-space-search-btn" aria-label="Search Space" title="Search Space">
               <span class="material-symbols-outlined" style="font-size:18px;">search</span>
@@ -1542,7 +1541,7 @@
           </div>
           <div class="v2-row" id="post-identity"></div>
           <textarea class="v2-composer-textarea" id="v2-space-text" maxlength="560" placeholder="Share a thought or photo on LockTrace…"></textarea>
-          <input type="file" id="v2-sp-photo-file" accept="image/jpeg,image/png,image/webp,image/avif" hidden>
+          <input type="file" id="v2-sp-photo-file" class="v2-sr-file" accept="image/*">
           <div class="v2-compose-media-wrap" id="v2-sp-photo-preview" hidden>
             <img id="v2-sp-photo-preview-img" alt="Attached photo preview">
             <button type="button" class="v2-compose-media-remove" id="v2-sp-photo-remove" aria-label="Remove photo" title="Remove photo">
@@ -1564,9 +1563,9 @@
           </div>
           <div class="v2-composer-bar">
             <div class="v2-row wrap" style="gap:6px;">
-              <button type="button" class="v2-icon-btn xs v2-compose-photo-ico" id="v2-space-compose-photo-btn" aria-label="Attach photo (BETA)" title="Attach Photo (BETA)">
+              <label class="v2-icon-btn xs v2-compose-photo-ico" for="v2-sp-photo-file" id="v2-space-compose-photo-btn" aria-label="Attach photo (BETA)" title="Attach Photo (BETA)">
                 <span class="material-symbols-outlined" style="font-size:19px;">image</span>
-              </button>
+              </label>
               <button type="button" class="v2-tag-chip" id="v2-space-hash-btn" style="color:var(--v2-primary);border-color:var(--v2-outline-variant);"># Tag</button>
               <button type="button" class="v2-tag-chip" data-insert-tag="$BCT">$BCT</button>
               <button type="button" class="v2-tag-chip" data-insert-tag="#LockTrace">#LockTrace</button>
@@ -2236,7 +2235,7 @@
     const composeSub = container.querySelector('#v2-space-compose-sub');
     const postBtnIco = container.querySelector('#v2-space-post-ico');
     const postBtnLbl = container.querySelector('#v2-space-post-lbl');
-    const photoToggleBtn = container.querySelector('#v2-space-photo-toggle');
+    const newPostTopBtn = container.querySelector('#v2-space-new-post-btn');
     const composePhotoBtn = container.querySelector('#v2-space-compose-photo-btn');
     const spPhotoFile = container.querySelector('#v2-sp-photo-file');
     const spPhotoPreview = container.querySelector('#v2-sp-photo-preview');
@@ -2259,6 +2258,7 @@
         spPreviewUrl = null;
       }
       if (spPhotoFile) spPhotoFile.value = '';
+      if (spPhotoPreviewImg) spPhotoPreviewImg.removeAttribute('src');
       if (spPhotoPreview) spPhotoPreview.hidden = true;
       if (composeSub) composeSub.textContent = '0.10 BCT · On-chain';
       if (postBtnIco) postBtnIco.textContent = 'send';
@@ -2270,6 +2270,11 @@
       if (!file || !V2.photoBeta || typeof V2.photoBeta.compressPhoto !== 'function') return;
       spSelectedFile = file;
       spCompressed = null;
+      // Show instant raw preview right away while compressing
+      if (spPreviewUrl) { try { URL.revokeObjectURL(spPreviewUrl); } catch (_) {} }
+      spPreviewUrl = URL.createObjectURL(file);
+      betaPhotoUrls.add(spPreviewUrl);
+      if (spPhotoPreviewImg) spPhotoPreviewImg.src = spPreviewUrl;
       if (spPhotoPreview) spPhotoPreview.hidden = false;
       if (spPhotoPill) spPhotoPill.textContent = 'Compressing…';
       if (composeSub) composeSub.textContent = 'Photo BETA · Free sandbox';
@@ -2279,10 +2284,12 @@
       try {
         const res = await V2.photoBeta.compressPhoto(file, spSelectedBudget);
         spCompressed = res;
-        if (spPreviewUrl) { try { URL.revokeObjectURL(spPreviewUrl); } catch (_) {} }
-        spPreviewUrl = URL.createObjectURL(new Blob([res.rawBytes], { type: res.codec.mime }));
-        betaPhotoUrls.add(spPreviewUrl);
-        if (spPhotoPreviewImg) spPhotoPreviewImg.src = spPreviewUrl;
+        if (res.previewBytes) {
+          if (spPreviewUrl) { try { URL.revokeObjectURL(spPreviewUrl); } catch (_) {} }
+          spPreviewUrl = URL.createObjectURL(new Blob([res.previewBytes], { type: res.codec.mime }));
+          betaPhotoUrls.add(spPreviewUrl);
+          if (spPhotoPreviewImg) spPhotoPreviewImg.src = spPreviewUrl;
+        }
         if (spPhotoPill) spPhotoPill.textContent = `${V2.photoBeta.fmtKB(res.envelopeBytes)} · ${res.codec.label}`;
       } catch (err) {
         clearInlinePhoto();
@@ -2290,24 +2297,24 @@
       }
     }
 
-    function openQuickPhotoModal() {
-      if (!V2.openModal || !V2.photoBeta) return V2.navigate('photo-beta');
+    function openUnifiedPostModal() {
+      if (!V2.openModal) return;
       let mTier = 'tier_60';
       let mBudget = 61440;
       let mFile = null;
       let mComp = null;
       let mUrl = null;
       const body = `
-        <form class="v2-stack" id="v2-quick-photo-form" style="gap:12px;">
-          <input type="file" id="v2-qm-file" accept="image/jpeg,image/png,image/webp,image/avif" hidden>
-          <button type="button" class="v2-qm-picker" id="v2-qm-pick">
-            <span class="material-symbols-outlined" style="font-size:26px;color:var(--v2-primary);">add_photo_alternate</span>
-            <span style="font-weight:600;font-size:13.5px;">Choose a photo</span>
-            <span style="font-size:11.5px;color:var(--v2-text-muted);">Auto-compressed · EXIF stripped · BETA</span>
-          </button>
+        <form class="v2-stack" id="v2-quick-post-form" style="gap:12px;">
+          <div class="v2-row between">
+            <span style="font-size:12px;color:var(--v2-text-muted);" id="v2-qm-mode-sub">${w ? '0.10 BCT · On-chain Space post' : 'Photo BETA · Guest sandbox (connect wallet for text posts)'}</span>
+            <span class="mono" id="v2-qm-char" style="font-size:11.5px;color:var(--v2-text-muted);">0 / 280</span>
+          </div>
+          <textarea class="v2-composer-textarea" id="v2-qm-cap" maxlength="280" placeholder="${w ? 'What is happening on LockTrace?' : 'Add a caption for your BETA photo…'}"></textarea>
+          <input type="file" id="v2-qm-file" class="v2-sr-file" accept="image/*">
           <div class="v2-compose-media-wrap" id="v2-qm-prev" hidden>
             <img id="v2-qm-img" alt="Selected photo">
-            <button type="button" class="v2-compose-media-remove" id="v2-qm-rm" aria-label="Change photo">
+            <button type="button" class="v2-compose-media-remove" id="v2-qm-rm" aria-label="Remove photo">
               <span class="material-symbols-outlined">close</span>
             </button>
             <div class="v2-compose-media-bar">
@@ -2316,59 +2323,98 @@
                 <button type="button" data-qm-tier="tier_120" data-qm-budget="122880">120K</button>
                 <button type="button" data-qm-tier="tier_256" data-qm-budget="262144">256K</button>
               </div>
-              <span class="v2-compose-media-stat mono" id="v2-qm-stat">…</span>
+              <span class="v2-compose-media-stat mono" id="v2-qm-stat">Compressing…</span>
             </div>
           </div>
-          <textarea class="v2-composer-textarea" id="v2-qm-cap" maxlength="280" placeholder="Write a caption…"></textarea>
-          <div class="v2-row between">
-            <button type="button" class="v2-btn v2-btn-ghost xs" id="v2-qm-insp">Technical Inspector</button>
-            <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-qm-pub" disabled>
-              <span class="material-symbols-outlined" style="font-size:16px;">publish</span>
-              <span>Publish Photo</span>
+          <div class="v2-row between wrap" style="gap:8px;">
+            <div class="v2-row" style="gap:6px;">
+              <label class="v2-btn v2-btn-secondary xs" for="v2-qm-file" style="gap:5px;cursor:pointer;">
+                <span class="material-symbols-outlined" style="font-size:17px;">image</span>
+                <span>Photo</span>
+                <span class="v2-media-beta-tag">BETA</span>
+              </label>
+              <button type="button" class="v2-tag-chip" data-qm-tag="#LockTrace">#LockTrace</button>
+              <button type="button" class="v2-tag-chip" data-qm-tag="$BCT">$BCT</button>
+            </div>
+            <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-qm-pub">
+              <span class="material-symbols-outlined" style="font-size:16px;" id="v2-qm-pub-ico">send</span>
+              <span id="v2-qm-pub-lbl">${w ? 'Publish' : 'Publish Photo'}</span>
             </button>
           </div>
         </form>
       `;
-      V2.openModal('Share Photo (BETA)', body);
+      V2.openModal('New Space Post', body);
       const root = document.getElementById('v2-modal-body');
       if (!root) return;
-      const form = root.querySelector('#v2-quick-photo-form');
+      const form = root.querySelector('#v2-quick-post-form');
       const fIn = root.querySelector('#v2-qm-file');
-      const pick = root.querySelector('#v2-qm-pick');
       const prev = root.querySelector('#v2-qm-prev');
       const img = root.querySelector('#v2-qm-img');
       const rm = root.querySelector('#v2-qm-rm');
       const stat = root.querySelector('#v2-qm-stat');
       const tiers = root.querySelector('#v2-qm-tiers');
       const cap = root.querySelector('#v2-qm-cap');
+      const charEl = root.querySelector('#v2-qm-char');
+      const subEl = root.querySelector('#v2-qm-mode-sub');
       const pub = root.querySelector('#v2-qm-pub');
-      const insp = root.querySelector('#v2-qm-insp');
+      const pubIco = root.querySelector('#v2-qm-pub-ico');
+      const pubLbl = root.querySelector('#v2-qm-pub-lbl');
+
+      function resetModalPhoto() {
+        mFile = null;
+        mComp = null;
+        fIn.value = '';
+        img.removeAttribute('src');
+        prev.hidden = true;
+        subEl.textContent = w ? '0.10 BCT · On-chain Space post' : 'Photo BETA · Guest sandbox';
+        pubIco.textContent = 'send';
+        pubLbl.textContent = w ? 'Publish' : 'Publish Photo';
+      }
 
       async function runComp(file) {
+        if (!file || !V2.photoBeta || typeof V2.photoBeta.compressPhoto !== 'function') return;
         mFile = file;
         mComp = null;
-        pub.disabled = true;
-        pick.hidden = true;
+        if (mUrl) { try { URL.revokeObjectURL(mUrl); } catch (_) {} }
+        mUrl = URL.createObjectURL(file);
+        betaPhotoUrls.add(mUrl);
+        img.src = mUrl;
         prev.hidden = false;
         stat.textContent = 'Compressing…';
+        subEl.textContent = 'Photo BETA · Free sandbox';
+        pubIco.textContent = 'publish';
+        pubLbl.textContent = 'Publish Photo';
+        pub.disabled = true;
         try {
           const res = await V2.photoBeta.compressPhoto(file, mBudget);
           mComp = res;
-          if (mUrl) { try { URL.revokeObjectURL(mUrl); } catch (_) {} }
-          mUrl = URL.createObjectURL(new Blob([res.rawBytes], { type: res.codec.mime }));
-          betaPhotoUrls.add(mUrl);
-          img.src = mUrl;
+          if (res.previewBytes) {
+            if (mUrl) { try { URL.revokeObjectURL(mUrl); } catch (_) {} }
+            mUrl = URL.createObjectURL(new Blob([res.previewBytes], { type: res.codec.mime }));
+            betaPhotoUrls.add(mUrl);
+            img.src = mUrl;
+          }
           stat.textContent = `${V2.photoBeta.fmtKB(res.envelopeBytes)} · ${res.codec.label}`;
           pub.disabled = false;
         } catch (err) {
-          prev.hidden = true;
-          pick.hidden = false;
+          resetModalPhoto();
+          pub.disabled = false;
           V2.toast((err && err.message) || 'Compression failed', true);
         }
       }
-      pick.addEventListener('click', () => fIn.click());
+
+      cap.addEventListener('input', () => { charEl.textContent = `${cap.value.length} / 280`; });
+      root.querySelectorAll('[data-qm-tag]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const t = b.getAttribute('data-qm-tag') || '';
+          if (t && !cap.value.includes(t)) {
+            cap.value = (cap.value.trim() ? cap.value.trim() + ' ' : '') + t;
+            charEl.textContent = `${cap.value.length} / 280`;
+          }
+        });
+      });
       fIn.addEventListener('change', () => { if (fIn.files && fIn.files[0]) runComp(fIn.files[0]); });
-      rm.addEventListener('click', () => { mFile = null; mComp = null; fIn.value = ''; prev.hidden = true; pick.hidden = false; pub.disabled = true; });
+      rm.addEventListener('click', resetModalPhoto);
       tiers.addEventListener('click', (ev) => {
         const b = ev.target.closest('[data-qm-tier]');
         if (!b) return;
@@ -2377,33 +2423,56 @@
         tiers.querySelectorAll('[data-qm-tier]').forEach((x) => x.classList.toggle('active', x === b));
         if (mFile) runComp(mFile);
       });
-      insp.addEventListener('click', () => { if (V2.closeModal) V2.closeModal(); V2.navigate('photo-beta'); });
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
-        if (!mComp) return;
+        if (mFile) {
+          if (!mComp) return V2.toast('Wait for photo compression to finish.', true);
+          pub.disabled = true;
+          try {
+            await V2.photoBeta.uploadEnvelope(mComp, { tierId: mTier, caption: (cap.value || '').trim(), tags: ['#LockTrace'] });
+            if (V2.closeModal) V2.closeModal();
+            V2.toast('Photo published to Space (BETA)!');
+            runActiveTab();
+          } catch (err) {
+            V2.toast((err && err.message) || 'Upload failed', true);
+            pub.disabled = false;
+          }
+          return;
+        }
+        if (!w) return V2.toast('Connect a wallet to publish text posts, or attach a BETA photo.', true);
+        const text = (cap.value || '').trim();
+        const len = Array.from(text).length;
+        if (len < 3 || len > 280) return V2.toast('Use 3 to 280 characters.', true);
         pub.disabled = true;
         try {
-          await V2.photoBeta.uploadEnvelope(mComp, { tierId: mTier, caption: (cap.value || '').trim(), tags: ['#LockTrace'] });
+          const auth = await V2.signAction(`SPACE_POST:${w.address}:${text}`, true);
+          const res = await V2.apiPost('/api/v1/space/post', { author: w.address, content: text, ...auth });
+          if (res.success === false) throw new Error(res.message || 'Publish failed');
           if (V2.closeModal) V2.closeModal();
-          V2.toast('Photo published to Space (BETA)!');
+          void V2.refreshBalance(true);
+          V2.toast('Published to Space!');
           runActiveTab();
         } catch (err) {
-          V2.toast((err && err.message) || 'Upload failed', true);
+          V2.toast((err && err.message) || 'Publish failed', true);
           pub.disabled = false;
         }
       });
     }
 
     function toggleSpacePhotoComposer() {
-      if (composeBox && !composeBox.hidden && spPhotoFile) {
-        spPhotoFile.click();
-      } else {
-        openQuickPhotoModal();
-      }
+      openUnifiedPostModal();
     }
 
-    if (photoToggleBtn) photoToggleBtn.addEventListener('click', () => toggleSpacePhotoComposer());
-    if (composePhotoBtn) composePhotoBtn.addEventListener('click', () => { if (spPhotoFile) spPhotoFile.click(); });
+    if (newPostTopBtn) {
+      newPostTopBtn.addEventListener('click', () => {
+        if (composeBox && !composeBox.hidden && !reelsMode) {
+          composeBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          container.querySelector('#v2-space-text')?.focus();
+        } else {
+          openUnifiedPostModal();
+        }
+      });
+    }
     if (spPhotoRemove) spPhotoRemove.addEventListener('click', clearInlinePhoto);
     if (spPhotoFile) {
       spPhotoFile.addEventListener('change', () => {
