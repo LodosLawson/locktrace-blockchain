@@ -1066,6 +1066,12 @@
   };
 
   /* ── Shared Helper for Space Feed & Reels Inline BETA Photo Integration ── */
+  function fmtKB(bytes) {
+    const n = Number(bytes || 0);
+    if (!Number.isFinite(n) || n <= 0) return '0 KB';
+    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(2) + ' MB';
+    return (n / 1024).toFixed(1) + ' KB';
+  }
   const _sharedMediaCache = new Map();
 
   async function fetchBetaItems(limit = 15, signal) {
