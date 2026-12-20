@@ -1,21 +1,21 @@
 {
   "version": "2.38.0",
   "files": {
-    "uiv2/index.html": "5a85b593c920cdbfd9cf98ac58f074714ded2da38f9470b7048ca81181877a9e",
-    "uiv2/sw.js": "3cc19c6150478707dfae932f640369b1beab36618f799ce6de0270a57ed21bdb",
+    "uiv2/index.html": "62564d2532ef45093075dc009c2b546898ad39e61385c0c85594e3af174e37ae",
+    "uiv2/sw.js": "db3126780ee7357cedeacb0ff3ab27ed4ef9546a8d6d178d54a8d1b23834c5ee",
     "uiv2/manifest.json": "345f531605460f0c66696bb135352e6407461c426e72f2b60aef00c60fb392a5",
-    "uiv2/css/v2-app.css": "5485144dbaa3f59af7585fdb0106576e3ce693ff2e941d1c673cee763135e824",
+    "uiv2/css/v2-app.css": "d2196ca8334de5da8c903552338c6902841bf6e31f389c53ed8b3a132314ee70",
     "uiv2/css/v2-tokens.css": "4cc9e2b6b4f982f51b4b757cb63e44533183d429fa04b76924201a426b981a5a",
     "uiv2/js/api.js": "6d0056a76a47fa1f341bc0c49c82a522ec5b7fe2057cd8294813ab0d4608fd9b",
     "uiv2/js/app.js": "58d81ed64ec34f9c73f9511402b8e9fa08b817776c32fd403d2acf2c2f11dbc0",
-    "uiv2/js/pages-core.js": "0b5c8a19ea57caceed69a24aa8acc35c79abeea745c692bd07f07bf919e00d3e",
+    "uiv2/js/pages-core.js": "522eeda0dca6556d3d74fc9ac4c847ed41e0247713f2711dc9cfd05f91153bea",
     "uiv2/js/pages-profile.js": "fb274c0751394f9a34c8a903c4eee9bc4659018420e5743d9fb5dc17eea3fc4a",
     "uiv2/js/pages-pro.js": "e282a2db573b5a4ed9fe9cd1c8026ae507d8fe54875d8e23f1fbddf00d350e48",
     "uiv2/js/photo-beta.js": "0dcf0c214899c94a79df2eed32ee4f961ccb0a2bbff387d055717b3f2584df4b",
-    "frontend/vendor/locktrace-notes.js": "c0da311a5d3f0a2d924ae9ce18a27ece4883187b00150187c3df6d7726cc2783",
+    "frontend/vendor/locktrace-notes.js": "d4c202e85aec18d25a944d03324da7634037c171bfa8c72c9d8449c9315a5bae",
     "frontend/vendor/locktrace-notes.css": "4a219e7a4f811f7ebd0c95ed386ec98df39af12a7d6a793743abc944655bf832",
     "frontend/vendor/ethers.umd.min.js": "c8550f9644492f2d1278467b301c615c768a0d61d5c22d5bcd107ec7c9cbd329",
     "frontend/vendor/html5-qrcode.min.js": "660b12437b1d747e3e68b8be0685c08cb728140110ad213f167b14b66f8b1d8e"
   },
-  "signature": "a61931385e9c15ff3d632c893caebf6fd3313156324093a96d0cb546b070d03e6754a8495b27f28abb20cbd31628559382fdf55ea156e074527c9dee53ed2131"
+  "signature": "7777fec9b1abd7d2866aa5d2a311d5863ca16f44280b83b13fbfa84c861bbfc31b642874e700db6ee71fa461ffa0a1d46cf14055164491016bd1590623f478f4"
 }
