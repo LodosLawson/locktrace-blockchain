@@ -652,3 +652,29 @@ test('Classic and UI v2 pin and cache the same release history without inline ha
   }
   assert.doesNotMatch(read('frontend/vendor/locktrace-notes.js'),/\bon(?:click|load|error|submit)\s*=/i);
 });
+
+test('handle listing signs the consensus payload with the exact submitted price', async () => {
+  const {v,sandbox} = client();
+  const owner = 'BCT' + 'a'.repeat(40);
+  for (const [typed,price] of [['25',25],['0',0],['12.34567',12.3457]]) {
+    const elements = {'v2-list-price':{value:typed}, 'v2-list-submit':{}};
+    let submit, signed, sent;
+    elements['v2-bns-list-form'] = {addEventListener:(name,fn) => { submit = fn; }};
+    sandbox.document.getElementById = id => elements[id] || null;
+    v.state.wallet = {address:owner};
+    v.openModal = v.closeModal = v.toast = () => {};
+    v.signAction = async payload => { signed = payload; return {signed_payload:payload}; };
+    v.apiPost = async (url,body) => { sent = {url,...body}; return {success:true}; };
+    const source = read('uiv2/js/pages-pro.js');
+    const start = source.indexOf('const openListModal = (name) => {');
+    const end = source.indexOf('const openTransferModal', start);
+    assert.ok(start > 0 && end > start);
+    const open = vm.runInContext('(V2,loadMine) => {' + source.slice(start,end) + 'return openListModal; }',sandbox)(v,() => {});
+    open('alice');
+    await submit({preventDefault() {}});
+    assert.equal(signed,`BNS_SET_PRICE:alice.bct:${owner}:${price}`);
+    assert.equal(sent.url,'/api/v1/bns/market/list');
+    assert.equal(sent.price,price);
+    assert.equal(sent.signed_payload,signed);
+  }
+});

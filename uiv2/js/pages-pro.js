@@ -317,12 +317,13 @@
       if (f) {
         f.addEventListener('submit', async (ev) => {
           ev.preventDefault();
-          const price = Number(document.getElementById('v2-list-price').value);
+          // Match the server's 4-decimal price so the signed value equals the executed value.
+          const price = Number(Number(document.getElementById('v2-list-price').value).toFixed(4));
           const btn = document.getElementById('v2-list-submit');
           btn.disabled = true;
           try {
             const w = V2.state.wallet;
-            const auth = await V2.signAction(`BNS_LIST:${full}:${w.address}:${price}`, true);
+            const auth = await V2.signAction(`BNS_SET_PRICE:${full}:${w.address}:${price}`, true);
             const r = await V2.apiPost('/api/v1/bns/market/list', { name: full, owner: w.address, price, ...auth });
             if (r.success === false) throw new Error(r.message || 'Listing failed');
             V2.toast(price > 0 ? (full + ' listed for sale!') : (full + ' delisted'));

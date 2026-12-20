@@ -32,7 +32,7 @@ from core.blockchain import (  # noqa: E402
     Transaction,
     compute_merkle_root,
 )
-from core.consensus_rules import cr_verify_payload_binding  # noqa: E402
+from core.consensus_rules import CR_USER_TX_PREFIXES, cr_verify_payload_binding  # noqa: E402
 from core.wallet import Wallet  # noqa: E402
 
 BEGIN = "# >>> LOCKTRACE-SHARED-CONSENSUS-RULES BEGIN >>>"
@@ -148,6 +148,13 @@ class TestPayloadBinding(unittest.TestCase):
                                         {"name": "alice.bct", "owner": self.a, "price": 0.1})
         self.assertTrue(ok)
         self.assertFalse(bad)
+
+    def test_every_ui_bns_payload_prefix_is_a_consensus_prefix(self):
+        import re
+        known = {p for prefixes in CR_USER_TX_PREFIXES.values() for p in prefixes}
+        for path in (ROOT / "frontend" / "index.html", *sorted((ROOT / "uiv2" / "js").glob("*.js"))):
+            used = set(re.findall(r"`(BNS_[A-Z_]+:)", path.read_text(encoding="utf-8")))
+            self.assertFalse(used - known, f"{path.name} signs payloads that consensus rejects")
 
     def test_bns_transfer_recipient_is_bound(self):
         pl = f"BNS_TRANSFER:alice.bct:{self.a}:{self.b}"

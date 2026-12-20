@@ -4,6 +4,7 @@
 (() => {
   'use strict';
   const history = [
+    ["2026-12-20","","","146","50","Fix Restored listing, repricing and delisting .bct handles for sale in UI v2."],
     ["2026-12-18","","","145","49","New Browse release notes from the first LockTrace build in Classic Pro and UI v2.","Update Search by version or feature and jump to a release on any screen."],
     ["2026-12-17","a0a3d40","","","48","New Added post history, royalty holder details and avatar previews.","Update Added date and time filters and a switch for exact wallet balances.","Fix Kept long handles and Explorer controls inside their cards."],
     ["2026-12-17","0bb254f","","","47","Fix Prevented overlapping Explorer results and adapted tab names to screen width."],
