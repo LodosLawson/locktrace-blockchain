@@ -1499,7 +1499,7 @@
             </button>
           </div>
           <div class="v2-space-right-tools">
-            <button type="button" class="v2-btn v2-btn-secondary xs" data-nav="photo-beta" aria-label="Share Photo Beta" title="Share Photo (BETA Sandbox)" style="gap:4px;">
+            <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-space-photo-toggle" aria-expanded="false" aria-label="Share Photo Beta in Space" title="Share Photo directly in Space (BETA)" style="gap:4px;">
               <span class="material-symbols-outlined" style="font-size:16px;">add_a_photo</span>
               <span>Photo</span>
               <span class="v2-pb-beta-chip">BETA</span>
@@ -1550,7 +1550,7 @@
           <div class="v2-composer-bar">
             <div class="v2-row wrap" style="gap:6px;">
               <button type="button" class="v2-tag-chip" id="v2-space-hash-btn" style="color:var(--v2-primary);border-color:var(--v2-outline-variant);"># Tag</button>
-              <button type="button" class="v2-tag-chip" data-nav="photo-beta" style="color:var(--v2-warning);border-color:var(--v2-outline-variant);">Photo (BETA)</button>
+              <button type="button" class="v2-tag-chip" id="v2-space-compose-photo-btn" style="color:var(--v2-warning);border-color:var(--v2-outline-variant);">+ Photo (BETA)</button>
               <button type="button" class="v2-tag-chip" data-insert-tag="$BCT">$BCT</button>
               <button type="button" class="v2-tag-chip" data-insert-tag="#LockTrace">#LockTrace</button>
             </div>
@@ -1561,6 +1561,65 @@
           </div>
         </form>
       ` : ''}
+
+      <form class="v2-composer v2-space-photo-composer" id="v2-space-photo-composer" hidden>
+        <div class="v2-row between wrap" style="gap:8px;">
+          <div class="v2-row" style="gap:8px;">
+            <span class="material-symbols-outlined" style="font-size:20px;color:#f59e0b;">add_a_photo</span>
+            <div>
+              <div class="v2-row" style="gap:6px;">
+                <span style="font-weight:700;font-size:14px;">Share Photo in Space</span>
+                <span class="v2-pb-beta-chip">BETA</span>
+              </div>
+              <div style="font-size:11.5px;color:var(--v2-text-muted);">Off-chain BETA preview · 0 real BCT spent · Appears directly in Space</div>
+            </div>
+          </div>
+          <div class="v2-row" style="gap:4px;">
+            <button type="button" class="v2-btn v2-btn-ghost xs" data-nav="photo-beta" title="Open Technical Inspector">Inspector</button>
+            <button type="button" class="v2-icon-btn xs" id="v2-sp-photo-close" aria-label="Close photo composer" title="Close">
+              <span class="material-symbols-outlined" style="font-size:17px;">close</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="v2-sp-photo-tiers" id="v2-sp-photo-tiers" role="radiogroup" aria-label="Compression tier">
+          <button type="button" class="v2-sp-tier-pill active" data-sp-tier="tier_60" data-sp-budget="61440">
+            <strong>60 KB</strong><span>Compact · 25 BCT demo</span>
+          </button>
+          <button type="button" class="v2-sp-tier-pill" data-sp-tier="tier_120" data-sp-budget="122880">
+            <strong>120 KB</strong><span>Standard · 150 BCT demo</span>
+          </button>
+          <button type="button" class="v2-sp-tier-pill" data-sp-tier="tier_256" data-sp-budget="262144">
+            <strong>256 KB</strong><span>High · 1000 BCT demo</span>
+          </button>
+        </div>
+
+        <label class="v2-pb-dropzone compact" for="v2-sp-photo-file">
+          <input type="file" id="v2-sp-photo-file" accept="image/jpeg,image/png,image/webp,image/avif" hidden>
+          <span class="material-symbols-outlined" style="font-size:24px;color:#f59e0b;">cloud_upload</span>
+          <span style="font-weight:600;font-size:13px;" id="v2-sp-photo-file-lbl">Choose a photo (max 5 MB)</span>
+          <span style="font-size:11.5px;color:var(--v2-text-muted);" id="v2-sp-photo-status">Auto-compressed to binary envelope · EXIF stripped</span>
+        </label>
+
+        <div class="v2-space-photo-frame compact-preview" id="v2-sp-photo-preview" hidden>
+          <img id="v2-sp-photo-preview-img" alt="Selected photo preview">
+          <span class="v2-space-photo-pill" id="v2-sp-photo-pill">BETA</span>
+        </div>
+
+        <textarea class="v2-composer-textarea" id="v2-sp-photo-caption" maxlength="280" placeholder="Add a caption for your photo…"></textarea>
+
+        <div class="v2-composer-bar">
+          <div class="v2-row wrap" style="gap:6px;">
+            <span class="mono" id="v2-sp-photo-char" style="font-size:11.5px;color:var(--v2-text-muted);">0 / 280</span>
+            <button type="button" class="v2-tag-chip" data-sp-photo-tag="#LockTrace">#LockTrace</button>
+            <button type="button" class="v2-tag-chip" data-sp-photo-tag="$BCT">$BCT</button>
+          </div>
+          <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-sp-photo-submit" disabled style="margin-left:auto;">
+            <span class="material-symbols-outlined" style="font-size:17px;">publish</span>
+            <span>Publish Photo (BETA)</span>
+          </button>
+        </div>
+      </form>
 
       <div id="v2-space-filter-bar" hidden></div>
       <div class="v2-stack" id="v2-space-content">${V2.skeletonRows(4)}</div>
@@ -1726,7 +1785,7 @@
                   <span class="material-symbols-outlined" style="font-size:15px;">visibility</span>
                   <span>Inspect</span>
                 </button>
-                <button type="button" class="v2-btn v2-btn-secondary xs" data-nav="photo-beta">
+                <button type="button" class="v2-btn v2-btn-secondary xs" data-open-space-photo-composer="1">
                   <span class="material-symbols-outlined" style="font-size:15px;">add_a_photo</span>
                   <span>Upload BETA</span>
                 </button>
@@ -2231,6 +2290,141 @@
     };
 
     const composeBox = container.querySelector('#v2-space-compose');
+    const photoCompBox = container.querySelector('#v2-space-photo-composer');
+    const photoToggleBtn = container.querySelector('#v2-space-photo-toggle');
+    const composePhotoBtn = container.querySelector('#v2-space-compose-photo-btn');
+    const spPhotoClose = container.querySelector('#v2-sp-photo-close');
+    const spPhotoFile = container.querySelector('#v2-sp-photo-file');
+    const spPhotoFileLbl = container.querySelector('#v2-sp-photo-file-lbl');
+    const spPhotoStatus = container.querySelector('#v2-sp-photo-status');
+    const spPhotoPreview = container.querySelector('#v2-sp-photo-preview');
+    const spPhotoPreviewImg = container.querySelector('#v2-sp-photo-preview-img');
+    const spPhotoPill = container.querySelector('#v2-sp-photo-pill');
+    const spPhotoCaption = container.querySelector('#v2-sp-photo-caption');
+    const spPhotoChar = container.querySelector('#v2-sp-photo-char');
+    const spPhotoSubmit = container.querySelector('#v2-sp-photo-submit');
+    const spPhotoTiers = container.querySelector('#v2-sp-photo-tiers');
+
+    let spSelectedTier = 'tier_60';
+    let spSelectedBudget = 61440;
+    let spSelectedFile = null;
+    let spCompressed = null;
+    let spPreviewUrl = null;
+    const spPhotoTags = ['#LockTrace'];
+
+    function revokeSpPreview() {
+      if (spPreviewUrl) {
+        try { URL.revokeObjectURL(spPreviewUrl); } catch (_) {}
+        spPreviewUrl = null;
+      }
+    }
+
+    function toggleSpacePhotoComposer(forceOpen) {
+      if (!photoCompBox) return;
+      const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : photoCompBox.hidden;
+      photoCompBox.hidden = !nextOpen;
+      if (photoToggleBtn) {
+        photoToggleBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+        photoToggleBtn.classList.toggle('active', nextOpen);
+      }
+      if (nextOpen) {
+        photoCompBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+
+    async function compressSpacePhoto(file) {
+      if (!file || !V2.photoBeta || typeof V2.photoBeta.compressPhoto !== 'function') return;
+      spSelectedFile = file;
+      spCompressed = null;
+      if (spPhotoSubmit) spPhotoSubmit.disabled = true;
+      if (spPhotoFileLbl) spPhotoFileLbl.textContent = file.name;
+      if (spPhotoStatus) spPhotoStatus.textContent = 'Compressing to binary envelope…';
+      try {
+        const res = await V2.photoBeta.compressPhoto(file, spSelectedBudget);
+        spCompressed = res;
+        revokeSpPreview();
+        spPreviewUrl = URL.createObjectURL(new Blob([res.rawBytes], { type: res.codec.mime }));
+        betaPhotoUrls.add(spPreviewUrl);
+        if (spPhotoPreviewImg) spPhotoPreviewImg.src = spPreviewUrl;
+        if (spPhotoPreview) spPhotoPreview.hidden = false;
+        const origKb = V2.photoBeta.fmtKB(res.originalBytes);
+        const envKb = V2.photoBeta.fmtKB(res.envelopeBytes);
+        const sav = res.originalBytes > 0 ? Math.max(0, Math.round((1 - res.envelopeBytes / res.originalBytes) * 1000) / 10) : 0;
+        if (spPhotoPill) spPhotoPill.textContent = `BETA · ${envKb} (-${sav}%)`;
+        if (spPhotoStatus) spPhotoStatus.textContent = `${origKb} → ${envKb} · ${res.codec.label} ${res.width}×${res.height} · EXIF stripped`;
+        if (spPhotoSubmit) spPhotoSubmit.disabled = false;
+      } catch (err) {
+        if (spPhotoStatus) spPhotoStatus.textContent = (err && err.message) || 'Compression failed';
+        V2.toast((err && err.message) || 'Could not compress photo', true);
+      }
+    }
+
+    if (photoToggleBtn) photoToggleBtn.addEventListener('click', () => toggleSpacePhotoComposer());
+    if (composePhotoBtn) composePhotoBtn.addEventListener('click', () => toggleSpacePhotoComposer(true));
+    if (spPhotoClose) spPhotoClose.addEventListener('click', () => toggleSpacePhotoComposer(false));
+    if (spPhotoFile) {
+      spPhotoFile.addEventListener('change', () => {
+        if (spPhotoFile.files && spPhotoFile.files[0]) compressSpacePhoto(spPhotoFile.files[0]);
+      });
+    }
+    if (spPhotoTiers) {
+      spPhotoTiers.addEventListener('click', (ev) => {
+        const btn = ev.target.closest('[data-sp-tier]');
+        if (!btn) return;
+        spSelectedTier = btn.getAttribute('data-sp-tier') || 'tier_60';
+        spSelectedBudget = Number(btn.getAttribute('data-sp-budget') || 61440);
+        spPhotoTiers.querySelectorAll('[data-sp-tier]').forEach((b) => b.classList.toggle('active', b === btn));
+        if (spSelectedFile) compressSpacePhoto(spSelectedFile);
+      });
+    }
+    if (spPhotoCaption) {
+      spPhotoCaption.addEventListener('input', () => {
+        if (spPhotoChar) spPhotoChar.textContent = `${spPhotoCaption.value.length} / 280`;
+      });
+    }
+    if (photoCompBox) {
+      photoCompBox.querySelectorAll('[data-sp-photo-tag]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const t = btn.getAttribute('data-sp-photo-tag') || '';
+          if (t && spPhotoCaption && !spPhotoCaption.value.includes(t)) {
+            spPhotoCaption.value = (spPhotoCaption.value.trim() ? spPhotoCaption.value.trim() + ' ' : '') + t;
+            if (spPhotoChar) spPhotoChar.textContent = `${spPhotoCaption.value.length} / 280`;
+          }
+        });
+      });
+      photoCompBox.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        if (!spCompressed || !V2.photoBeta || typeof V2.photoBeta.uploadEnvelope !== 'function') {
+          V2.toast('Select a photo first.', true);
+          return;
+        }
+        spPhotoSubmit.disabled = true;
+        try {
+          const cap = (spPhotoCaption && spPhotoCaption.value || '').trim();
+          await V2.photoBeta.uploadEnvelope(spCompressed, {
+            tierId: spSelectedTier,
+            caption: cap,
+            tags: spPhotoTags,
+          });
+          V2.toast('Photo published in Space (BETA)!');
+          spSelectedFile = null;
+          spCompressed = null;
+          revokeSpPreview();
+          if (spPhotoFile) spPhotoFile.value = '';
+          if (spPhotoFileLbl) spPhotoFileLbl.textContent = 'Choose a photo (max 5 MB)';
+          if (spPhotoStatus) spPhotoStatus.textContent = 'Auto-compressed to binary envelope · EXIF stripped';
+          if (spPhotoPreview) spPhotoPreview.hidden = true;
+          if (spPhotoCaption) spPhotoCaption.value = '';
+          if (spPhotoChar) spPhotoChar.textContent = '0 / 280';
+          toggleSpacePhotoComposer(false);
+          runActiveTab();
+        } catch (err) {
+          V2.toast((err && err.message) || 'Photo upload failed', true);
+          spPhotoSubmit.disabled = !spCompressed;
+        }
+      });
+    }
+
     const reelsToggleBtn = container.querySelector('#v2-space-reels-toggle');
     const searchBtn = container.querySelector('#v2-space-search-btn');
     const searchBar = container.querySelector('#v2-space-search-bar');
@@ -2421,6 +2615,13 @@
         runActiveTab();
         return;
       }
+      const openPhotoCompBtn = ev.target.closest('[data-open-space-photo-composer]');
+      if (openPhotoCompBtn) {
+        ev.stopPropagation();
+        toggleSpacePhotoComposer(true);
+        return;
+      }
+
       const betaPhotoBtn = ev.target.closest('[data-open-beta-photo]');
       if (betaPhotoBtn && V2.photoBeta && typeof V2.photoBeta.openLightbox === 'function') {
         ev.stopPropagation();

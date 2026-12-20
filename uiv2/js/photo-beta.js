@@ -1163,10 +1163,39 @@
     }
   }
 
+  async function uploadBetaEnvelope(compressed, opts = {}) {
+    if (!compressed || !compressed.envelope) {
+      throw new Error('Select and compress a photo first.');
+    }
+    const tierId = String(opts.tierId || 'tier_60');
+    const caption = String(opts.caption || '').trim();
+    const tags = Array.isArray(opts.tags) ? opts.tags.join(' ') : String(opts.tags || '');
+    const activeAuthor = (V2.state && V2.state.wallet && V2.state.wallet.address) ? V2.state.wallet.address : 'BETA-GUEST';
+    const fd = new FormData();
+    fd.append('envelope', new Blob([compressed.envelope], { type: 'application/octet-stream' }), 'envelope.ltm');
+    fd.append('tier_id', tierId);
+    fd.append('caption', caption);
+    fd.append('tags', tags);
+    fd.append('author', activeAuthor);
+    fd.append('original_bytes', String(compressed.originalBytes));
+    fd.append('width', String(compressed.width));
+    fd.append('height', String(compressed.height));
+    fd.append('quality', String(compressed.quality));
+
+    const resp = await fetch(`${apiBase()}/api/v1/media-beta/upload`, { method: 'POST', body: fd });
+    const json = await resp.json();
+    if (!resp.ok || !json.success) {
+      throw new Error((json && json.message) || 'Upload rejected by node validator');
+    }
+    return json.data || json;
+  }
+
   V2.photoBeta = {
     fetchItems: fetchBetaItems,
     hydrateImages: hydrateBetaImages,
     openLightbox: openBetaLightbox,
+    compressPhoto: compressPhotoToEnvelope,
+    uploadEnvelope: uploadBetaEnvelope,
     fmtKB,
   };
 })(window);

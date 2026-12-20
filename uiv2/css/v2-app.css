@@ -3248,3 +3248,54 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
   font-size: 11.5px;
   color: var(--v2-text-muted);
 }
+/* Inline Space Photo Share Composer (v53) */
+.v2-space-photo-composer {
+  border-color: color-mix(in srgb, #f59e0b 40%, var(--v2-border-subtle));
+  background: linear-gradient(180deg, color-mix(in srgb, #f59e0b 6%, var(--v2-surface)), var(--v2-surface) 45%);
+  gap: 10px;
+}
+.v2-sp-photo-tiers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.v2-sp-tier-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--v2-surface-lowest);
+  border: 1px solid var(--v2-border-subtle);
+  color: var(--v2-text);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.v2-sp-tier-pill strong {
+  font-size: 13px;
+}
+.v2-sp-tier-pill span {
+  font-size: 10.5px;
+  color: var(--v2-text-muted);
+}
+.v2-sp-tier-pill.active {
+  border-color: #f59e0b;
+  background: color-mix(in srgb, #f59e0b 12%, var(--v2-surface-lowest));
+}
+.v2-pb-dropzone.compact {
+  padding: 14px 12px;
+  min-height: 82px;
+}
+.v2-space-photo-frame.compact-preview {
+  min-height: 120px;
+  max-height: 260px;
+  cursor: default;
+}
+.v2-space-photo-frame.compact-preview img {
+  max-height: 260px;
+}
+@media (max-width: 560px) {
+  .v2-sp-photo-tiers { grid-template-columns: 1fr; }
+}
