@@ -173,6 +173,7 @@
     send: 'Send',
     'create-wallet': 'Create Wallet',
     space: 'Space',
+    'photo-beta': 'Photo Share (BETA)',
     post: 'Post',
     rooms: 'Rooms',
     profile: 'Profile',

@@ -1,20 +1,21 @@
 {
   "version": "2.37.1",
   "files": {
-    "uiv2/index.html": "698176d3baf1ef38847edee37ab4081cd25617772c89607c4a78b0975dd27342",
-    "uiv2/sw.js": "2fda7953ce7a7e13b1c2385db858e1e8427ad90ad720d1080fd4271c062e024f",
+    "uiv2/index.html": "5259c6ac2ecee931383fe6fa1ffd5b7893fc99b6a2ea199cd297790669d8940c",
+    "uiv2/sw.js": "660b03825d02b145da3cfb9d3a82693fb80bf356233cd2ecc0fab5248304948f",
     "uiv2/manifest.json": "345f531605460f0c66696bb135352e6407461c426e72f2b60aef00c60fb392a5",
-    "uiv2/css/v2-app.css": "4e01dd04748f8a8c6405680506b182fe82a87ec0005dd3493473f715f63f0db4",
+    "uiv2/css/v2-app.css": "026ab8ecf6d212dd4b103c2d154c48a1daffd988b065117965f5d52bab8c0241",
     "uiv2/css/v2-tokens.css": "4cc9e2b6b4f982f51b4b757cb63e44533183d429fa04b76924201a426b981a5a",
     "uiv2/js/api.js": "6d0056a76a47fa1f341bc0c49c82a522ec5b7fe2057cd8294813ab0d4608fd9b",
-    "uiv2/js/app.js": "07b68663c5e21556b576e4befa6e36371ce22dee91648bf4d7011738b685fe41",
-    "uiv2/js/pages-core.js": "d65bb9c295f352bdfb94c063a78a7744dcac46a1b7292f6a9793ad0e5c99f5a0",
+    "uiv2/js/app.js": "58d81ed64ec34f9c73f9511402b8e9fa08b817776c32fd403d2acf2c2f11dbc0",
+    "uiv2/js/pages-core.js": "8b0f0fcb9358442f0e255d8bc75e7ebb46b20750d4bfc06fe5deebaf5495ab68",
     "uiv2/js/pages-profile.js": "fb274c0751394f9a34c8a903c4eee9bc4659018420e5743d9fb5dc17eea3fc4a",
     "uiv2/js/pages-pro.js": "e282a2db573b5a4ed9fe9cd1c8026ae507d8fe54875d8e23f1fbddf00d350e48",
+    "uiv2/js/photo-beta.js": "32c6c641a03884985ff73cd9f9dbd411034106076d08809ccf9e8074e41b6f16",
     "frontend/vendor/locktrace-notes.js": "d92adc48ac3c8e04b6a62e38b440ff5e74b3c3377fbfd499dd6de25c16d56565",
     "frontend/vendor/locktrace-notes.css": "4a219e7a4f811f7ebd0c95ed386ec98df39af12a7d6a793743abc944655bf832",
     "frontend/vendor/ethers.umd.min.js": "c8550f9644492f2d1278467b301c615c768a0d61d5c22d5bcd107ec7c9cbd329",
     "frontend/vendor/html5-qrcode.min.js": "660b12437b1d747e3e68b8be0685c08cb728140110ad213f167b14b66f8b1d8e"
   },
-  "signature": "c8aa275a563252680642ebf89e3856fc653265a9a6c96fad84b73f8cd602ee6615309b78fac52a1141a49d5396fd0bfbb062aae1c27f917c2bf65160185eb8d3"
+  "signature": "5661f551a50f4203bf7b059884e7224d5f0527b7a18e4019dd067ef9546665271cfb69ef2ece31f594a102bebbdc7a4916858d62698652695906bcbab1b6a010"
 }

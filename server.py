@@ -5797,6 +5797,149 @@ def api_bridge_claim_burn():
 
 
 
+# ══════════════════════════════════════════════════════════════════════
+# ISOLATED MEDIA BETA SANDBOX (OFF-CHAIN VPS STORE — ZERO BLOCKCHAIN WRITES)
+# ══════════════════════════════════════════════════════════════════════
+from core.media_beta import (
+    BetaMediaStore,
+    MAX_TIER_BYTES as _MEDIA_BETA_MAX_TIER_BYTES,
+)
+
+_MEDIA_BETA_STORE_LOCK = threading.Lock()
+_MEDIA_BETA_STORE: Optional[BetaMediaStore] = None
+
+
+def _get_media_beta_store() -> BetaMediaStore:
+    global _MEDIA_BETA_STORE
+    with _MEDIA_BETA_STORE_LOCK:
+        if _MEDIA_BETA_STORE is None:
+            env_db = os.environ.get("BCT_MEDIA_BETA_DB_PATH", "").strip()
+            if env_db:
+                db_path = env_db
+            else:
+                base_dir = os.path.dirname(os.path.abspath(Config.DB_PATH)) or ROOT_DIR
+                db_path = os.path.join(base_dir, "media_beta.db")
+            if os.path.abspath(db_path) == os.path.abspath(Config.DB_PATH):
+                raise RuntimeError("BCT_MEDIA_BETA_DB_PATH must not point to the live blockchain DB.")
+            _MEDIA_BETA_STORE = BetaMediaStore(db_path)
+        return _MEDIA_BETA_STORE
+
+
+@app.route("/api/v1/media-beta/config", methods=["GET"])
+def api_media_beta_config():
+    """Returns BETA tier pricing (60/120/256 KB), daily quota, and live impact analytics."""
+    if not check_rate_limit("media_beta_read", limit=120, window_seconds=60):
+        return api_response(False, message="Too many requests. Please slow down.", status=429)
+    try:
+        store = _get_media_beta_store()
+        try:
+            chain_blocks = len(blockchain.chain)
+        except Exception:
+            chain_blocks = 0
+        analytics = store.get_analytics(chain_blocks=chain_blocks)
+        return api_response(True, data=analytics, status=200)
+    except Exception as exc:
+        logger.error(f"[MEDIA-BETA] config error: {exc}")
+        return api_response(False, message="Failed to load BETA media configuration.", status=500)
+
+
+@app.route("/api/v1/media-beta/items", methods=["GET"])
+def api_media_beta_items():
+    """Lists BETA sandbox photos stored separately from the blockchain."""
+    if not check_rate_limit("media_beta_read", limit=120, window_seconds=60):
+        return api_response(False, message="Too many requests. Please slow down.", status=429)
+    try:
+        limit = safe_int(request.args.get("limit", 30), default=30, min_val=1, max_val=60)
+        offset = safe_int(request.args.get("offset", 0), default=0, min_val=0, max_val=1000)
+        store = _get_media_beta_store()
+        items = store.list_items(limit=limit, offset=offset)
+        return api_response(True, data={
+            "beta_sandbox": True,
+            "writes_to_blockchain": False,
+            "items": items,
+            "count": len(items),
+        }, status=200)
+    except Exception as exc:
+        logger.error(f"[MEDIA-BETA] list error: {exc}")
+        return api_response(False, message="Failed to list BETA media items.", status=500)
+
+
+@app.route("/api/v1/media-beta/upload", methods=["POST"])
+def api_media_beta_upload():
+    """
+    Accepts raw binary 1-byte media envelope via multipart/form-data (zero Base64).
+    Runs full node validation & Zip-Bomb guards and stores ONLY in isolated media_beta.db.
+    """
+    if not check_rate_limit("media_beta_upload_min", limit=6, window_seconds=60):
+        return api_response(False, message="Rate limit exceeded (max 6 beta uploads/minute).", status=429)
+    if not check_rate_limit("media_beta_upload_hr", limit=30, window_seconds=3600):
+        return api_response(False, message="Hourly BETA upload limit reached (30/hour).", status=429)
+
+    try:
+        file_obj = request.files.get("envelope")
+        if file_obj is None:
+            return api_response(False, message="Missing raw binary 'envelope' file field (Base64/JSON is not accepted).", status=400)
+
+        raw_envelope = file_obj.read(_MEDIA_BETA_MAX_TIER_BYTES + 1)
+        if not raw_envelope:
+            return api_response(False, message="Empty binary envelope.", status=400)
+        if len(raw_envelope) > _MEDIA_BETA_MAX_TIER_BYTES:
+            return api_response(False, message=f"Envelope exceeds maximum allowed size ({_MEDIA_BETA_MAX_TIER_BYTES} bytes).", status=413)
+
+        tier_id = str(request.form.get("tier_id", "tier_120")).strip()
+        caption = str(request.form.get("caption", ""))
+        tags_raw = str(request.form.get("tags", ""))
+        author = str(request.form.get("author", ""))
+        original_bytes = safe_int(request.form.get("original_bytes", 0), default=0, min_val=0, max_val=5 * 1024 * 1024)
+        width = safe_int(request.form.get("width", 0), default=0, min_val=0, max_val=4096)
+        height = safe_int(request.form.get("height", 0), default=0, min_val=0, max_val=4096)
+        quality = safe_int(request.form.get("quality", 0), default=0, min_val=0, max_val=100)
+
+        store = _get_media_beta_store()
+        ok, msg, item = store.save_photo(
+            envelope=raw_envelope,
+            tier_id=tier_id,
+            caption=caption,
+            tags=tags_raw,
+            author=author,
+            original_bytes=original_bytes,
+            width=width,
+            height=height,
+            quality=quality,
+        )
+        if not ok:
+            return api_response(False, message=msg, status=400)
+
+        return api_response(True, data={"item": item, "beta_sandbox": True, "writes_to_blockchain": False}, message=msg, status=201)
+    except Exception as exc:
+        logger.error(f"[MEDIA-BETA] upload error: {exc}")
+        return api_response(False, message="Failed to process BETA photo upload.", status=500)
+
+
+@app.route("/api/v1/media-beta/items/<media_id>/blob", methods=["GET"])
+def api_media_beta_blob(media_id: str):
+    """Serves raw binary 1-byte envelope bytes for deterministic client-side decoding."""
+    if not check_rate_limit("media_beta_blob", limit=240, window_seconds=60):
+        return api_response(False, message="Too many blob requests.", status=429)
+    try:
+        store = _get_media_beta_store()
+        res = store.get_blob(media_id)
+        if res is None:
+            return api_response(False, message="BETA media item not found.", status=404)
+        blob_bytes, meta = res
+        resp = Response(blob_bytes, status=200, mimetype="application/octet-stream")
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Content-Disposition"] = "inline"
+        resp.headers["Cache-Control"] = "public, max-age=3600"
+        resp.headers["X-LockTrace-Media-Mode"] = "beta-sandbox"
+        resp.headers["X-LockTrace-Media-Codec"] = str(meta.get("codec", ""))
+        resp.headers["X-LockTrace-Envelope-Header"] = str(meta.get("envelope_byte_hex", ""))
+        return resp
+    except Exception as exc:
+        logger.error(f"[MEDIA-BETA] blob error: {exc}")
+        return api_response(False, message="Failed to serve BETA media blob.", status=500)
+
+
 if __name__ == "__main__":
     # D4 Hardening: never bind Werkzeug debugger to 0.0.0.0 when DEBUG is enabled
     run_host = "127.0.0.1" if Config.DEBUG else Config.HOST

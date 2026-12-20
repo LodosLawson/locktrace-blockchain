@@ -1499,6 +1499,11 @@
             </button>
           </div>
           <div class="v2-space-right-tools">
+            <button type="button" class="v2-btn v2-btn-secondary xs" data-nav="photo-beta" aria-label="Share Photo Beta" title="Share Photo (BETA Sandbox)" style="gap:4px;">
+              <span class="material-symbols-outlined" style="font-size:16px;">add_a_photo</span>
+              <span>Photo</span>
+              <span class="v2-pb-beta-chip">BETA</span>
+            </button>
             <button type="button" class="v2-icon-btn xs" id="v2-space-search-btn" aria-label="Search Space" title="Search Space">
               <span class="material-symbols-outlined" style="font-size:18px;">search</span>
             </button>
@@ -1545,6 +1550,7 @@
           <div class="v2-composer-bar">
             <div class="v2-row wrap" style="gap:6px;">
               <button type="button" class="v2-tag-chip" id="v2-space-hash-btn" style="color:var(--v2-primary);border-color:var(--v2-outline-variant);"># Tag</button>
+              <button type="button" class="v2-tag-chip" data-nav="photo-beta" style="color:var(--v2-warning);border-color:var(--v2-outline-variant);">Photo (BETA)</button>
               <button type="button" class="v2-tag-chip" data-insert-tag="$BCT">$BCT</button>
               <button type="button" class="v2-tag-chip" data-insert-tag="#LockTrace">#LockTrace</button>
             </div>
