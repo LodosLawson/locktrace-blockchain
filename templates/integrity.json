@@ -1,13 +1,13 @@
 {
-  "version": "2.37.1",
-  "released_at": "2026-12-20T22:27:00Z",
+  "version": "2.38.0",
+  "released_at": "2026-12-20T22:31:46Z",
   "authority_address": "BCT885bc383a03ebed0aa11cedfbfac0d52be3d4080",
   "authority_public_key": "5e3686d4e64119cc049dd966e57150a04db4160a335610c8740748ba618c002321a5882ed90bfd5597bc144a7c4926369aec9b89070d3d337819d6626c67a150",
-  "index_html_sha256": "a8f0a5a5d1d721fdb45e52a64ad0d9f0d93a80e7775597e1c256cb64c762346b",
-  "index_sha256": "a8f0a5a5d1d721fdb45e52a64ad0d9f0d93a80e7775597e1c256cb64c762346b",
+  "index_html_sha256": "810ce36fa84118c3b6049e15f6e422904de8719d4dd558fdd9eb4b602ae75539",
+  "index_sha256": "810ce36fa84118c3b6049e15f6e422904de8719d4dd558fdd9eb4b602ae75539",
   "sw_js_sha256": "791c35a125737ede983a6a958a5368eb8a68d354d40b7354e0bc628dd2069cbc",
   "sw_sha256": "791c35a125737ede983a6a958a5368eb8a68d354d40b7354e0bc628dd2069cbc",
-  "ipfs_cid_v1": "bafkreifi6cs2luoxeh63ixssuzfnbwpq3e5ibz3xkwl6dqswznsmoyrunm",
-  "canonical_payload": "LOCKTRACE_FRONTEND_RELEASE:2.37.1:a8f0a5a5d1d721fdb45e52a64ad0d9f0d93a80e7775597e1c256cb64c762346b:791c35a125737ede983a6a958a5368eb8a68d354d40b7354e0bc628dd2069cbc:bafkreifi6cs2luoxeh63ixssuzfnbwpq3e5ibz3xkwl6dqswznsmoyrunm",
-  "signature": "c69021965ec8c6840a8052a82afb0ab07299b66c30065915d81f5d625cebff932833a4a27ec66e322ae8fe416f65eb83cfa6811918ebbc8e74cec3c7c78414bf"
+  "ipfs_cid_v1": "bafkreiebbtrw7kcbddb3mbe6cx3oiiuqjxuhdhkn2vmp3wpljnqcvz2vhe",
+  "canonical_payload": "LOCKTRACE_FRONTEND_RELEASE:2.38.0:810ce36fa84118c3b6049e15f6e422904de8719d4dd558fdd9eb4b602ae75539:791c35a125737ede983a6a958a5368eb8a68d354d40b7354e0bc628dd2069cbc:bafkreiebbtrw7kcbddb3mbe6cx3oiiuqjxuhdhkn2vmp3wpljnqcvz2vhe",
+  "signature": "19bcf6ce227781c831c3e2bf6b25b1dadc7cd156f412cc66af87364f903615ec458cd334fa23cc37dcc7ca3d79ffb6504989b8b675f592228264b27e5f421088"
 }

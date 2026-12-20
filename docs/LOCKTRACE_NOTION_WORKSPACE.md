@@ -218,7 +218,7 @@ Reklam çalışmalarında, sosyal medya gönderilerinde, influencer işbirlikler
 
 | Parametre | Değer | Açıklama |
 | :--- | :--- | :--- |
-| **Network version** | `v2.37.1` | Release candidate with wallet history, Space search and UI v2 v44 improvements |
+| **Network version** | `v2.38.0` | V4 on-chain attestation rewards (#2000), 100-block epoch observers, storage/API perf & UI v2 BETA photo share |
 | **Konsensüs** | `pow-v2-merkle-quorum` | %50 SHA-256 PoW + %40 ECDSA Validator Quorum + %10 Gözlemci (Observer) Staking |
 | **Validator Teminatı** | `1.000,0 BCT` (Min 100 BCT Gözlemci) | %40 Quorum (1.000+ BCT + Düğüm) ve %10 Gözlemci Staking Havuzu (24 saat unbonding) |
 | **Transfer Ücreti** | `%1.0` | %50 Hazine Havuzu Kilidi, %25 Madenci, %20 Aktif Doğrulayıcılar, %5 Gözlemciler |
@@ -889,6 +889,6 @@ LockTrace v2.8.9 sürümü ile çözülen 8 kritik bulgu ve optimizasyon:
 2. **Faz 3C (#12) — BNS Teklif Emaneti (Escrow), Son Kullanma Süresi & Atomik Geçişler (`core/blockchain.py`, `server.py`):**
    - `BNS_ESCROW_VAULT_ADDRESS` ile teklif tutarı `bns_make_offer` anında emanete kilitleniyor; kabul anında teklif sahibinin cüzdanından habersiz bakiye çekilmiyor.
    - Tekliflere 7 gün varsayılan geçerlilik süresi (`1 saat – 30 gün`), süresi dolan tekliflerin reddi, ücretsiz `bns_expire_offer` (`/api/v1/bns/offer/expire`) iadesi, `bns_accept_offer`/`bns_buy`/`bns_transfer` sırasında rakip tekliflerin atomik iadesi ve `_validate_bns_tx_transition()` ön-doğrulaması eklendi.
-3. **Faz 3C (#4) — Deterministik Zincir İçi Validatör Ödülleri & Slashing (`V4_CONSENSUS_HEIGHT = 1500`):**
-   - `V4_CONSENSUS_HEIGHT = 1500` itibarıyla validatör ve gözlemci ödülleri yalnızca zincir içi kesinleşmiş stake/slashing durumundan hesaplanıyor (zincir dışı `self.nodes` ve bellek içi `observer_pending_units` bağımlılığı kaldırıldı).
+3. **Faz 3C (#4) — Deterministik Zincir İçi Validatör Ödülleri & Slashing (`V4_CONSENSUS_HEIGHT = 2000`, v2.38.0):**
+   - `V4_CONSENSUS_HEIGHT = 2000` itibarıyla validatör ödülleri yalnızca zincir içi ECDSA attestation kanıtı (`[N-3..N-1]`, replay korumalı) ve `>= 1.000 BCT` stake'e sahip çevrimiçi düğümlere ödenir; tek validator `40% → 25%` (1 haftalık `30.240` blok kilitli) düşüş, `%45 + %5` madenci sansür koruması (dağıtılmayan kısım Hazine'de kalır) ve 100 blokluk epoch (min 10 blok) gözlemci havuzu devreye alınır.
    - Çift-imza kanıtlı, izinsiz (permissionless) zincir içi `validator_slash` işlemi (`POST /api/v1/validators/slash-evidence`, `verify_slash_evidence`) eklendi.

@@ -675,6 +675,19 @@ MIT License. Built for decentralization, transparency, and sovereign peer-to-pee
   - **Stitch Night/Day Theme across Web, Pro Mobile & Simple Mode:** Full Day/Light & Night/Dark Stitch theme engine with desktop top-bar toggle, Pro Mode Preferences & PWA settings toggle, Simple Mode frame/header/glass-solid bottom nav contrast overrides, and Day/Night adaptation for toast popups, notification drawer, and modals.
   - Replaced inline `onclick` `esc()`/`escapeHtml()` sinks with `sanitizeJsAttr()`, validated `basescan_tx_url` (`https://basescan.org/tx/0x...`), `/avatars/` image paths, and `#RRGGBB` hex colors, added `server_tokens off` + HSTS `preload` in `nginx_ssl.conf`, synced pinned CSP/SRI hashes, and verified **58/58 automated local security & consensus tests passing**.
 
+### v2.38.0 Release: V4 On-Chain Attestation Rewards (`#2000`), 100-Block Epoch Observers, Storage/API Perf & UI v2 BETA Photo Share
+- **V4 On-Chain Consensus Rewards (`V4_CONSENSUS_HEIGHT = 2000`, `config.py`, `core/blockchain.py`, `node_runner.py`):**
+  - Replaced stake-only V4 validator selection with **on-chain ECDSA attestation proofs** (`extra_data["attestation"]`, 3-block window `[N-3..N-1]`, replay-protected per `(validator, block_index)`) requiring `>= 1,000 BCT` confirmed stake and excluding the block proposer so offline/shut-down nodes immediately stop receiving the 40% validator pool.
+  - Added **solo-validator decay (`40% → 25%`, `-1%/solo-block`)** with a **1-week (`30,240`-block) reset lock** so temporary join/leave of a second validator cannot reset the decay within the same week.
+  - Hardened proposer rewards to **45% base + 5% attestation inclusion bonus** (`50%` when `>= 1` valid validator attestation is included); undistributed validator and bonus shares remain **unminted in `TREASURY_ADDRESS`** (zero censorship incentive).
+  - Replaced off-chain `observer_pending_units` with a **deterministic 100-block epoch observer pool (`10%`, minimum `10` staked blocks per epoch)** weighted by `stake × blocks` (allowing partial-epoch unstake after 10+ blocks while keeping active validators' stake above `1,000 BCT` in the 10% observer pool).
+  - Synchronized full V4 verification parity across `core/blockchain.py` and `node_runner.py` (**244/244** automated unit tests passing).
+- **Storage & API Performance (`core/storage.py`, `core/blockchain.py`, `server.py`):**
+  - Persisted changed wallet rows and newly sealed blocks incrementally (`511ece0`), batched queued balance reads before checking ledger revision (`36f0f35`), and reused read-only revision checks for concurrent balance snapshots (`e90e945`).
+- **UI v2 Enhancements (`uiv2/` v50–v51):**
+  - Signed BNS handle listings with the canonical consensus payload (`298623a`, v50).
+  - Added isolated off-chain **BETA binary photo share** protocol in UI v2 (`2ddad2a`, v51).
+
 ### v2.37.1 Release candidate
 
 Wallet history uses ledger movements for filtered daily totals and room rewards. Space search supports the production Python runtime. UI v2 v44 adds recovery phrase confirmation and clearer network status.
@@ -709,8 +722,8 @@ UI v2 displays available BCT with up to eight decimal places, distinguishes unav
   - Eliminated all **868** inline HTML event attributes (`675` in `frontend/index.html` + `193` in `frontend/simple-mode/simple-mode.js`) in favor of a zero-`eval` centralized event delegation registry (`LockTraceEventDelegator`, `data-lt-*`), and hardened CSP across Nginx, Flask, Netlify, and `node_runner.py` to **`script-src-attr 'none'`**.
 - **Phase 3C (#12) — BNS Offer Escrow, Expiration TTL & Atomic Transitions (`core/blockchain.py`, `server.py`, `config.py`):**
   - Added dedicated `BNS_ESCROW_VAULT_ADDRESS` locking bidder funds on `bns_make_offer` (zero unapproved balance pull on accept), bounded expiration TTL (default 7 days, 1h–30d), automatic atomic refunds of competing/superseded escrowed offers on `bns_accept_offer` / `bns_buy` / `bns_transfer`, zero-fee `bns_expire_offer` (`/api/v1/bns/offer/expire`) reclaim, and `_validate_bns_tx_transition()` pre-validation in both mempool filtering and block submission so funds never move without a valid BNS state transition.
-- **Phase 3C (#4) — Deterministic On-Chain Rewards & Slashing (`V4_CONSENSUS_HEIGHT = 1500`):**
-  - Activated 100% chain-derived validator & observer reward calculation at `V4_CONSENSUS_HEIGHT = 1500` (zero dependency on off-chain `self.nodes` heartbeats or in-memory `observer_pending_units`).
+- **Phase 3C (#4) — Deterministic On-Chain Rewards & Slashing (`V4_CONSENSUS_HEIGHT = 2000`):**
+  - Superseded in `v2.38.0` with on-chain ECDSA attestation validator rewards (`[N-3..N-1]`), solo-validator `40% → 25%` weekly decay, `45% + 5%` proposer censorship guard, and deterministic 100-block epoch observer payouts activating at block `#2000` (keeping `V3_CONSENSUS_HEIGHT = 1500`).
   - Added permissionless on-chain cryptographic equivocation slashing (`validator_slash`, `POST /api/v1/validators/slash-evidence`, `verify_slash_evidence`) with dual-signature verification in `core/blockchain.py` and `node_runner.py`.
 
 ### v2.31.0 Release: Phase 3B-1 Frontend Supply-Chain Removal & Browser Vault Crypto Hardening
