@@ -1729,8 +1729,8 @@
           : '';
         return `
           <article class="v2-post v2-post-media">
-            <div class="v2-row between">
-              <div class="v2-row" style="min-width:0;gap:10px;">
+            <div class="v2-row between v2-media-hideable-head">
+              <div class="v2-row v2-media-hideable" style="min-width:0;gap:10px;">
                 <span class="v2-avatar" style="background:var(--v2-surface-high);font-weight:700;">${V2.esc(initials)}</span>
                 <div style="min-width:0;">
                   <div class="v2-row" style="gap:6px;">
@@ -1740,18 +1740,18 @@
                   <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.created_at))}</div>
                 </div>
               </div>
-              <button type="button" class="v2-icon-btn xs" data-open-beta-photo="${V2.esc(p.media_id)}" aria-label="View full photo" title="View full photo">
+              <button type="button" class="v2-icon-btn xs v2-clean-toggle-btn" data-toggle-photo-clean="1" aria-pressed="false" aria-label="Show photo only" title="Show photo only">
                 <span class="material-symbols-outlined" style="font-size:17px;">open_in_full</span>
               </button>
             </div>
-            ${p.caption ? `<div class="v2-post-body">${postBody(p.caption)}</div>` : ''}
-            ${tagsHtml}
-            <div class="v2-space-media-card" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace photo')}" data-open-beta-photo="${V2.esc(p.media_id)}">
+            ${p.caption ? `<div class="v2-post-body v2-media-hideable">${postBody(p.caption)}</div>` : ''}
+            ${tagsHtml ? `<div class="v2-media-hideable">${tagsHtml}</div>` : ''}
+            <div class="v2-space-media-card" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace photo')}" data-toggle-photo-clean="1">
               <div class="v2-pb-img-loading">Loading photo…</div>
             </div>
-            <div class="v2-media-card-foot">
+            <div class="v2-media-card-foot v2-media-hideable">
               <span class="mono">${V2.esc(kbLabel)} · Photo BETA</span>
-              <button type="button" class="v2-btn v2-btn-ghost xs" data-open-beta-photo="${V2.esc(p.media_id)}">Details</button>
+              <button type="button" class="v2-btn v2-btn-ghost xs" data-toggle-photo-clean="1">Focus Photo</button>
             </div>
           </article>
         `;
@@ -2001,8 +2001,8 @@
             const codecLabel = String(p.codec || 'jpeg').toUpperCase();
             const uniqueBg = reelUniqueBg(p.id, p.author || 'BETA');
             return `
-              <article class="v2-reel-slide" data-reel-idx="${idx}" data-reel-post="${V2.esc(p.id)}" style="background:${uniqueBg};">
-                <div class="v2-reel-top">
+              <article class="v2-reel-slide v2-reel-photo-slide" data-reel-idx="${idx}" data-reel-post="${V2.esc(p.id)}" style="background:${uniqueBg};">
+                <div class="v2-reel-top v2-reel-hideable">
                   <span class="v2-reel-pill mono">${idx + 1} / ${totalCnt}</span>
                   <div class="v2-row" style="gap:6px;">
                     <span class="v2-pb-beta-chip">PHOTO · BETA</span>
@@ -2010,27 +2010,31 @@
                   </div>
                 </div>
                 <div class="v2-reel-stage" style="flex-direction:column;padding:12px 16px;">
-                  <div class="v2-reel-photo-wrap" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace BETA photo')}" data-open-beta-photo="${V2.esc(p.media_id)}">
+                  ${(p.caption || (p.tags && p.tags.length)) ? `
+                    <div class="v2-reel-photo-head v2-reel-hideable">
+                      ${p.caption ? `<div class="v2-reel-photo-cap">${formatReelText(p.caption)}</div>` : ''}
+                      ${p.tags && p.tags.length ? `<div class="v2-row wrap" style="gap:5px;justify-content:center;margin-top:6px;">${p.tags.map((t) => `<button type="button" class="v2-tag-chip" data-filter-tag="${V2.esc(t)}" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.22);">${V2.esc(t)}</button>`).join('')}</div>` : ''}
+                    </div>
+                  ` : ''}
+                  <div class="v2-reel-photo-wrap" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace BETA photo')}" data-toggle-photo-clean="1">
                     <div class="v2-pb-img-loading" style="color:rgba(255,255,255,0.8);">Loading photo…</div>
                   </div>
-                  ${p.caption ? `<div class="v2-reel-photo-cap">${formatReelText(p.caption)}</div>` : ''}
-                  ${p.tags && p.tags.length ? `<div class="v2-row wrap" style="gap:5px;justify-content:center;margin-top:6px;">${p.tags.map((t) => `<button type="button" class="v2-tag-chip" data-filter-tag="${V2.esc(t)}" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.22);">${V2.esc(t)}</button>`).join('')}</div>` : ''}
                 </div>
                 <div class="v2-reel-rail">
-                  <button type="button" class="v2-reel-act" data-open-beta-photo="${V2.esc(p.media_id)}" aria-label="Inspect Photo">
+                  <button type="button" class="v2-reel-act v2-clean-toggle-btn" data-toggle-photo-clean="1" aria-pressed="false" aria-label="Show photo only">
                     <span class="v2-reel-act-ico"><span class="material-symbols-outlined">open_in_full</span></span>
                     <span class="v2-reel-act-cnt">Zoom</span>
                   </button>
-                  <button type="button" class="v2-reel-act" data-open-space-photo-composer="1" aria-label="New Space Post">
+                  <button type="button" class="v2-reel-act v2-reel-hideable" data-open-space-photo-composer="1" aria-label="New Space Post">
                     <span class="v2-reel-act-ico"><span class="material-symbols-outlined" style="color:#f59e0b;">add_a_photo</span></span>
                     <span class="v2-reel-act-cnt">Post</span>
                   </button>
-                  <button type="button" class="v2-reel-act" data-nav="photo-beta" aria-label="Technical Inspector">
+                  <button type="button" class="v2-reel-act v2-reel-hideable" data-nav="photo-beta" aria-label="Technical Inspector">
                     <span class="v2-reel-act-ico"><span class="material-symbols-outlined">science</span></span>
                     <span class="v2-reel-act-cnt">Stats</span>
                   </button>
                 </div>
-                <div class="v2-reel-bottom">
+                <div class="v2-reel-bottom v2-reel-hideable">
                   <div class="v2-row" style="gap:10px;min-width:0;max-width:78%;">
                     <span class="v2-avatar" style="width:40px;height:40px;background:rgba(245,158,11,0.22);color:#fbbf24;border:2px solid rgba(245,158,11,0.45);font-weight:700;">${V2.esc(initials)}</span>
                     <div style="min-width:0;">
@@ -2825,6 +2829,23 @@
         runActiveTab();
         return;
       }
+      const cleanPhotoBtn = ev.target.closest('[data-toggle-photo-clean]');
+      if (cleanPhotoBtn) {
+        ev.stopPropagation();
+        const host = cleanPhotoBtn.closest('.v2-reel-photo-slide, .v2-post-media');
+        if (host) {
+          const isClean = host.classList.toggle('v2-photo-clean-mode');
+          host.querySelectorAll('.v2-clean-toggle-btn').forEach((b) => {
+            b.setAttribute('aria-pressed', isClean ? 'true' : 'false');
+            const ico = b.querySelector('.material-symbols-outlined');
+            if (ico) ico.textContent = isClean ? 'close_fullscreen' : 'open_in_full';
+            const lbl = b.querySelector('.v2-reel-act-cnt');
+            if (lbl) lbl.textContent = isClean ? 'Show' : 'Zoom';
+          });
+        }
+        return;
+      }
+
       const openPhotoCompBtn = ev.target.closest('[data-open-space-photo-composer]');
       if (openPhotoCompBtn) {
         ev.stopPropagation();

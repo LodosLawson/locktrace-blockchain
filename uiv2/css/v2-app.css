@@ -3224,14 +3224,53 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
   object-fit: contain;
   display: block;
 }
+.v2-reel-photo-head {
+  width: min(100%, 420px);
+  margin-bottom: 10px;
+  text-align: center;
+}
 .v2-reel-photo-cap {
-  margin-top: 12px;
+  margin-top: 0;
   max-width: 420px;
-  font-size: 14px;
+  font-size: 14.5px;
   line-height: 1.45;
-  color: rgba(255, 255, 255, 0.94);
+  color: rgba(255, 255, 255, 0.96);
   text-align: center;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+/* In-Place Clean Photo Mode (No Popup — hides text/caption/metadata, expands photo smoothly) */
+.v2-post-media.v2-photo-clean-mode .v2-media-hideable {
+  display: none !important;
+}
+.v2-post-media.v2-photo-clean-mode .v2-media-hideable-head {
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+.v2-post-media.v2-photo-clean-mode .v2-space-media-card {
+  max-height: 78vh;
+  margin-top: 0;
+  cursor: zoom-out;
+  border-color: transparent;
+}
+.v2-post-media.v2-photo-clean-mode .v2-space-media-card img {
+  max-height: 78vh;
+}
+.v2-reel-photo-slide.v2-photo-clean-mode .v2-reel-hideable {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  max-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+.v2-reel-photo-slide.v2-photo-clean-mode .v2-reel-photo-wrap {
+  width: 100%;
+  max-height: 82vh;
+  border-color: transparent;
+  cursor: zoom-out;
+}
+.v2-reel-photo-slide.v2-photo-clean-mode .v2-reel-photo-wrap img {
+  max-height: 82vh;
 }
 .v2-photo-lightbox-cap {
   margin-top: 12px;
