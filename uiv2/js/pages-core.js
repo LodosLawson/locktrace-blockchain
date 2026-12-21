@@ -1729,29 +1729,48 @@
           : '';
         return `
           <article class="v2-post v2-post-media">
-            <div class="v2-row between v2-media-hideable-head">
-              <div class="v2-row v2-media-hideable" style="min-width:0;gap:10px;">
+            <div class="v2-row between v2-media-hideable">
+              <div class="v2-row" style="min-width:0;gap:10px;">
                 <span class="v2-avatar" style="background:var(--v2-surface-high);font-weight:700;">${V2.esc(initials)}</span>
                 <div style="min-width:0;">
                   <div class="v2-row" style="gap:6px;">
                     <span class="v2-truncate" style="font-weight:600;font-size:14px;">${V2.esc(authorLabel)}</span>
                     <span class="v2-media-beta-tag">BETA</span>
                   </div>
-                  <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.created_at))}</div>
+                  <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.created_at))} · <span class="mono">${V2.esc(kbLabel)}</span></div>
                 </div>
               </div>
-              <button type="button" class="v2-icon-btn xs v2-clean-toggle-btn" data-toggle-photo-clean="1" aria-pressed="false" aria-label="Show photo only" title="Show photo only">
-                <span class="material-symbols-outlined" style="font-size:17px;">open_in_full</span>
-              </button>
             </div>
             ${p.caption ? `<div class="v2-post-body v2-media-hideable">${postBody(p.caption)}</div>` : ''}
             ${tagsHtml ? `<div class="v2-media-hideable">${tagsHtml}</div>` : ''}
-            <div class="v2-space-media-card" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace photo')}" data-toggle-photo-clean="1">
+            <div class="v2-space-media-card" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace photo')}" data-toggle-photo-clean="1" title="Tap photo to hide/show details">
               <div class="v2-pb-img-loading">Loading photo…</div>
             </div>
-            <div class="v2-media-card-foot v2-media-hideable">
-              <span class="mono">${V2.esc(kbLabel)} · Photo BETA</span>
-              <button type="button" class="v2-btn v2-btn-ghost xs" data-toggle-photo-clean="1">Focus Photo</button>
+            <div class="v2-post-actions between wrap v2-media-hideable">
+              <div class="v2-row" style="gap:6px;">
+                <button type="button" class="v2-btn v2-btn-ghost xs" data-beta-social="comment" data-beta-mid="${V2.esc(p.media_id)}" title="Comments (BETA preview)">
+                  <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
+                  <span>0</span>
+                </button>
+                <button type="button" class="v2-like-pill" data-beta-social="like" data-beta-mid="${V2.esc(p.media_id)}" aria-pressed="false" title="Like (BETA preview)">
+                  <span class="material-symbols-outlined">favorite</span>
+                  <span data-beta-like-cnt>0</span>
+                </button>
+              </div>
+              <div class="v2-row" style="gap:4px;">
+                ${isWalletAuthor && (!w || p.author.toLowerCase() !== w.address.toLowerCase()) ? `
+                  <button type="button" class="v2-icon-btn xs" data-tip-addr="${V2.esc(p.author)}" data-tip-label="${V2.esc(authorLabel)}" aria-label="Tip Creator" title="Tip Creator">
+                    <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-primary);">payments</span>
+                  </button>
+                ` : `
+                  <button type="button" class="v2-icon-btn xs" data-beta-social="tip" data-beta-mid="${V2.esc(p.media_id)}" aria-label="Tip (BETA)" title="Tip Creator (BETA)">
+                    <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-primary);">payments</span>
+                  </button>
+                `}
+                <button type="button" class="v2-icon-btn xs" data-share-hash="space" data-share-title="LockTrace Photo (BETA)" data-share-text="${V2.esc((p.caption || 'LockTrace BETA Photo').slice(0, 100))}" aria-label="Share" title="Share">
+                  <span class="material-symbols-outlined" style="font-size:16px;">share</span>
+                </button>
+              </div>
             </div>
           </article>
         `;
@@ -2020,18 +2039,29 @@
                     <div class="v2-pb-img-loading" style="color:rgba(255,255,255,0.8);">Loading photo…</div>
                   </div>
                 </div>
-                <div class="v2-reel-rail">
-                  <button type="button" class="v2-reel-act v2-clean-toggle-btn" data-toggle-photo-clean="1" aria-pressed="false" aria-label="Show photo only">
-                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined">open_in_full</span></span>
-                    <span class="v2-reel-act-cnt">Zoom</span>
+                <div class="v2-reel-rail v2-reel-hideable">
+                  <button type="button" class="v2-reel-act" data-beta-social="like" data-beta-mid="${V2.esc(p.media_id)}" aria-pressed="false" aria-label="Like (BETA)" title="Like (BETA preview)">
+                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined">favorite</span></span>
+                    <span class="v2-reel-act-cnt" data-beta-like-cnt>0</span>
                   </button>
-                  <button type="button" class="v2-reel-act v2-reel-hideable" data-open-space-photo-composer="1" aria-label="New Space Post">
-                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined" style="color:#f59e0b;">add_a_photo</span></span>
-                    <span class="v2-reel-act-cnt">Post</span>
+                  <button type="button" class="v2-reel-act" data-beta-social="comment" data-beta-mid="${V2.esc(p.media_id)}" aria-label="Comments (BETA)">
+                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined">chat_bubble</span></span>
+                    <span class="v2-reel-act-cnt">0</span>
                   </button>
-                  <button type="button" class="v2-reel-act v2-reel-hideable" data-nav="photo-beta" aria-label="Technical Inspector">
-                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined">science</span></span>
-                    <span class="v2-reel-act-cnt">Stats</span>
+                  ${isWalletAuthor && (!w || p.author.toLowerCase() !== w.address.toLowerCase()) ? `
+                    <button type="button" class="v2-reel-act" data-tip-addr="${V2.esc(p.author)}" data-tip-label="${V2.esc(authorLabel)}" aria-label="Tip Creator">
+                      <span class="v2-reel-act-ico"><span class="material-symbols-outlined" style="color:var(--v2-primary);">payments</span></span>
+                      <span class="v2-reel-act-cnt">Tip</span>
+                    </button>
+                  ` : `
+                    <button type="button" class="v2-reel-act" data-beta-social="tip" data-beta-mid="${V2.esc(p.media_id)}" aria-label="Tip (BETA)">
+                      <span class="v2-reel-act-ico"><span class="material-symbols-outlined" style="color:var(--v2-primary);">payments</span></span>
+                      <span class="v2-reel-act-cnt">Tip</span>
+                    </button>
+                  `}
+                  <button type="button" class="v2-reel-act" data-share-hash="space" data-share-title="LockTrace Photo (BETA)" data-share-text="${V2.esc((p.caption || 'LockTrace BETA Photo').slice(0, 100))}" aria-label="Share">
+                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined">share</span></span>
+                    <span class="v2-reel-act-cnt">Share</span>
                   </button>
                 </div>
                 <div class="v2-reel-bottom v2-reel-hideable">
@@ -2829,19 +2859,30 @@
         runActiveTab();
         return;
       }
+      const betaSocialBtn = ev.target.closest('[data-beta-social]');
+      if (betaSocialBtn) {
+        ev.stopPropagation();
+        const act = betaSocialBtn.getAttribute('data-beta-social');
+        if (act === 'like') {
+          const liked = betaSocialBtn.classList.toggle('v2-liked');
+          betaSocialBtn.setAttribute('aria-pressed', liked ? 'true' : 'false');
+          const cntEl = betaSocialBtn.querySelector('[data-beta-like-cnt]');
+          if (cntEl) cntEl.textContent = liked ? '1' : '0';
+          V2.toast(liked ? 'Liked (BETA preview · 0 BCT)' : 'Like removed (BETA preview)');
+        } else if (act === 'comment') {
+          V2.toast('Comments for photo posts will activate with full on-chain launch (BETA).');
+        } else if (act === 'tip') {
+          V2.toast('Connect a wallet and publish with your address to receive on-chain tips (BETA).');
+        }
+        return;
+      }
+
       const cleanPhotoBtn = ev.target.closest('[data-toggle-photo-clean]');
       if (cleanPhotoBtn) {
         ev.stopPropagation();
         const host = cleanPhotoBtn.closest('.v2-reel-photo-slide, .v2-post-media');
         if (host) {
-          const isClean = host.classList.toggle('v2-photo-clean-mode');
-          host.querySelectorAll('.v2-clean-toggle-btn').forEach((b) => {
-            b.setAttribute('aria-pressed', isClean ? 'true' : 'false');
-            const ico = b.querySelector('.material-symbols-outlined');
-            if (ico) ico.textContent = isClean ? 'close_fullscreen' : 'open_in_full';
-            const lbl = b.querySelector('.v2-reel-act-cnt');
-            if (lbl) lbl.textContent = isClean ? 'Show' : 'Zoom';
-          });
+          host.classList.toggle('v2-photo-clean-mode');
         }
         return;
       }
