@@ -1429,7 +1429,7 @@
   const postBody = text => String(text).split(/([#@$][\p{L}\p{N}_.-]+)/gu).map((token, i) =>
     i % 2 ? '<button type="button" class="v2-chip" data-filter-tag="' + V2.esc(token) + '">' + V2.esc(token) + '</button>' : V2.esc(token)).join('');
 
-  async function addIdentity(host, w) {
+  async function addIdentity(host, w, triggerBtn) {
     if (!host || !w) return;
     try {
       const result = await V2.apiGet('/api/v1/bns/lookup/' + encodeURIComponent(w.address), {force:true,ttl:0});
@@ -1446,7 +1446,25 @@
       primary.className = 'v2-btn v2-btn-secondary xs';
       primary.textContent = 'Set primary';
       primary.disabled = true;
-      select.addEventListener('change', () => { primary.disabled = !select.value; });
+      select.addEventListener('change', () => {
+        primary.disabled = !select.value;
+        if (triggerBtn) {
+          const lbl = triggerBtn.querySelector('[data-id-label]');
+          if (lbl) lbl.textContent = select.value ? ('@' + select.value) : (w.primary_bns || V2.shortAddr(w.address));
+        }
+      });
+      if (triggerBtn) {
+        triggerBtn.classList.add('v2-id-switchable');
+        triggerBtn.setAttribute('aria-expanded', 'false');
+        const chev = triggerBtn.querySelector('[data-id-chev]');
+        if (chev) chev.hidden = false;
+        triggerBtn.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          host.hidden = !host.hidden;
+          triggerBtn.setAttribute('aria-expanded', host.hidden ? 'false' : 'true');
+        });
+      }
       primary.addEventListener('click', async () => {
         const name = select.value;
         primary.disabled = true;
@@ -1532,16 +1550,21 @@
       ${w ? `
         <form class="v2-composer" id="v2-space-compose" hidden>
           <div class="v2-row between">
-            <button type="button" class="v2-row" data-nav="profile" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;min-width:0;">
-              <span class="v2-avatar" style="width:36px;height:36px;background:${V2.esc(myAvBg)};">${myAvHtml}</span>
+            <div class="v2-row" style="gap:10px;min-width:0;">
+              <button type="button" data-nav="profile" aria-label="Open profile" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;flex-shrink:0;">
+                <span class="v2-avatar" style="width:36px;height:36px;background:${V2.esc(myAvBg)};">${myAvHtml}</span>
+              </button>
               <div style="text-align:left;min-width:0;">
-                <div class="v2-truncate" style="font-weight:600;font-size:13.5px;">${V2.esc(w.primary_bns || V2.shortAddr(w.address))}</div>
+                <button type="button" class="v2-id-trigger" id="v2-space-id-trigger" title="Tap name to switch identity">
+                  <span class="v2-truncate" data-id-label>${V2.esc(w.primary_bns || V2.shortAddr(w.address))}</span>
+                  <span class="material-symbols-outlined v2-id-chev" data-id-chev hidden>unfold_more</span>
+                </button>
                 <div style="font-size:11px;color:var(--v2-text-muted);" id="v2-space-compose-sub">0.10 BCT · On-chain</div>
               </div>
-            </button>
+            </div>
             <span class="mono" id="v2-space-char" style="font-size:11.5px;color:var(--v2-text-muted);">0 / 280</span>
           </div>
-          <div class="v2-row" id="post-identity"></div>
+          <div class="v2-row" id="post-identity" hidden></div>
           <textarea class="v2-composer-textarea" id="v2-space-text" maxlength="560" placeholder="Share a thought or photo on LockTrace…"></textarea>
           <input type="file" id="v2-sp-photo-file" class="v2-sr-file" accept="image/*">
           <div class="v2-photo-studio" id="v2-sp-photo-preview" hidden>
@@ -1592,9 +1615,8 @@
               <button type="button" class="v2-tag-chip" data-insert-tag="$BCT">$BCT</button>
               <button type="button" class="v2-tag-chip" data-insert-tag="#LockTrace">#LockTrace</button>
             </div>
-            <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-space-post-btn" style="margin-left:auto;">
-              <span class="material-symbols-outlined" style="font-size:17px;" id="v2-space-post-ico">send</span>
-              <span id="v2-space-post-lbl">Publish</span>
+            <button type="submit" class="v2-btn v2-btn-primary v2-compose-send-icon" id="v2-space-post-btn" aria-label="Publish" title="Publish" style="margin-left:auto;">
+              <span class="material-symbols-outlined" style="font-size:19px;" id="v2-space-post-ico">send</span>
             </button>
           </div>
         </form>
@@ -1747,9 +1769,9 @@
                 </div>
               </div>
             </div>
-            <div class="v2-space-media-card" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace photo')}" data-toggle-photo-clean="1" title="Tap photo to hide/show details">
+            <div class="v2-space-media-card" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace photo')}" data-toggle-photo-clean="1" title="Tap photo for pure photo view">
               <div class="v2-pb-img-loading">Loading photo…</div>
-              ${feedOverlayText ? `<div class="v2-feed-photo-overlay v2-media-hideable"><div class="v2-feed-photo-overlay-text">${postBody(feedOverlayText)}</div></div>` : ''}
+              ${feedOverlayText ? `<div class="v2-feed-photo-overlay v2-media-hideable" data-toggle-feed-text-focus="1" role="button" tabindex="0" title="Tap text to read cleanly without photo"><div class="v2-feed-photo-overlay-text">${postBody(feedOverlayText)}</div></div>` : ''}
             </div>
             <div class="v2-post-actions between wrap v2-media-hideable">
               <div class="v2-row" style="gap:6px;">
@@ -2034,8 +2056,7 @@
                   <div class="v2-pb-img-loading" style="color:rgba(255,255,255,0.8);">Loading photo…</div>
                 </div>
                 <div class="v2-reel-top v2-reel-hideable">
-                  <span class="v2-reel-pill mono">${idx + 1} / ${totalCnt}</span>
-                  <button type="button" class="v2-reel-info-btn" data-open-reel-info="${V2.esc(p.id)}" aria-label="Post & Photo Info" title="Post & Photo Info">
+                  <button type="button" class="v2-reel-info-btn" data-open-reel-info="${V2.esc(p.id)}" data-reel-pos="${idx + 1} / ${totalCnt}" aria-label="Post & Photo Info" title="Post & Photo Info">
                     <span class="material-symbols-outlined">info</span>
                   </button>
                 </div>
@@ -2108,13 +2129,10 @@
           return `
             <article class="v2-reel-slide" data-reel-idx="${idx}" data-reel-post="${V2.esc(pid)}" style="background:${uniqueBg};">
               <div class="v2-reel-top">
-                <span class="v2-reel-pill mono">${idx + 1} / ${totalCnt}</span>
-                <div class="v2-row" style="gap:6px;">
-                  ${earned > 0 ? `<span class="v2-earn-chip mono"><span class="material-symbols-outlined">toll</span><span>+${V2.esc(V2.fmtNum(earned, 4))} BCT</span></span>` : ''}
-                  <button type="button" class="v2-reel-info-btn" data-open-reel-info="${V2.esc(pid)}" aria-label="Post & Block Info" title="Post & Block Info">
-                    <span class="material-symbols-outlined">info</span>
-                  </button>
-                </div>
+                <button type="button" class="v2-reel-info-btn" data-open-reel-info="${V2.esc(pid)}" data-reel-pos="${idx + 1} / ${totalCnt}" aria-label="Post & Block Info" title="Post & Block Info">
+                  <span class="material-symbols-outlined">info</span>
+                </button>
+                ${earned > 0 ? `<span class="v2-earn-chip mono"><span class="material-symbols-outlined">toll</span><span>+${V2.esc(V2.fmtNum(earned, 4))} BCT</span></span>` : ''}
               </div>
 
               <div class="v2-reel-stage" data-reel-dbl="${V2.esc(pid)}">
@@ -2883,6 +2901,7 @@
       if (infoBtn && V2.openModal) {
         ev.stopPropagation();
         const key = infoBtn.getAttribute('data-open-reel-info') || '';
+        const reelPos = infoBtn.getAttribute('data-reel-pos') || '—';
         const item = contentEl._reelItemsById ? contentEl._reelItemsById.get(key) : null;
         if (!item) return;
         if (item._isBetaPhoto) {
@@ -2927,6 +2946,7 @@
                 </div>
               </div>
               <div class="v2-info-rows">
+                <div class="v2-info-row"><span>Stream Index</span><strong class="mono">${V2.esc(reelPos)}</strong></div>
                 <div class="v2-info-row"><span>Author</span><strong class="mono">${V2.esc(authorDisp)}</strong></div>
                 <div class="v2-info-row"><span>Media ID</span><strong class="mono">${V2.esc(String(raw.media_id || '').slice(0, 16))}…</strong></div>
                 <div class="v2-info-row"><span>Envelope</span><strong class="mono">${V2.esc(raw.envelope_byte_hex || '0x83')} (${raw.deflate_used ? 'Deflate-Raw' : 'Raw'})</strong></div>
@@ -2992,6 +3012,7 @@
                 </div>
               </div>
               <div class="v2-info-rows">
+                <div class="v2-info-row"><span>Stream Index</span><strong class="mono">${V2.esc(reelPos)}</strong></div>
                 <div class="v2-info-row"><span>Author</span><strong class="mono">${V2.esc(authorDisp)}</strong></div>
                 <div class="v2-info-row"><span>Royalty Holder</span><strong class="mono">${V2.esc(V2.shortAddr(royaltyOwner))}</strong></div>
                 <div class="v2-info-row"><span>Post ID</span><strong class="mono">${V2.esc(pid.slice(0, 18))}${pid.length > 18 ? '…' : ''}</strong></div>
@@ -3035,6 +3056,18 @@
         return;
       }
 
+      const feedTextFocusBtn = ev.target.closest('[data-toggle-feed-text-focus]');
+      if (feedTextFocusBtn) {
+        if (ev.target.closest('a, [data-filter-tag]')) return;
+        ev.stopPropagation();
+        const host = feedTextFocusBtn.closest('.v2-post-media');
+        if (host) {
+          host.classList.remove('v2-photo-clean-mode');
+          host.classList.toggle('v2-feed-text-focus');
+        }
+        return;
+      }
+
       const textFocusBtn = ev.target.closest('[data-toggle-reel-text-focus]');
       if (textFocusBtn) {
         ev.stopPropagation();
@@ -3053,6 +3086,8 @@
         if (host) {
           if (host.classList.contains('v2-reel-text-focus')) {
             host.classList.remove('v2-reel-text-focus');
+          } else if (host.classList.contains('v2-feed-text-focus')) {
+            host.classList.remove('v2-feed-text-focus');
           } else {
             host.classList.toggle('v2-photo-clean-mode');
           }
@@ -3156,7 +3191,7 @@
       });
     }
 
-    void addIdentity(container.querySelector('#post-identity'), w);
+    void addIdentity(container.querySelector('#post-identity'), w, container.querySelector('#v2-space-id-trigger'));
     if (composeBox) {
       const voices = document.createElement('button');
       voices.type = 'button';

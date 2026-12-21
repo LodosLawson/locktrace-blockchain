@@ -1202,11 +1202,11 @@ body.v2-guest-shared .v2-main {
 .v2-reel-rail {
   position: absolute;
   right: 12px;
-  bottom: 78px;
+  bottom: 18px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   z-index: 3;
 }
 
@@ -3366,7 +3366,7 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
   max-height: 62vh;
   overflow-y: auto;
 }
-/* Feed Photo Card Overlay (Caption + Tags overlaid on photo; tap photo -> pure clean photo) */
+/* Feed Photo Card Overlay (Caption + Tags overlaid on photo; tap text -> read cleanly without photo; tap photo -> pure photo) */
 .v2-feed-photo-overlay {
   position: absolute;
   left: 0;
@@ -3375,7 +3375,8 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
   z-index: 3;
   padding: 12px 14px 22px;
   background: linear-gradient(180deg, rgba(15, 23, 42, 0.72) 0%, rgba(15, 23, 42, 0.35) 70%, transparent 100%);
-  pointer-events: none;
+  cursor: pointer;
+  transition: all 0.2s ease;
 }
 .v2-feed-photo-overlay-text {
   font-size: 14px;
@@ -3387,7 +3388,70 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
 .v2-feed-photo-overlay-text a,
 .v2-feed-photo-overlay-text .v2-tag-inline {
   color: #93c5fd;
-  pointer-events: auto;
+}
+/* Space Feed Text-Focus Mode: tap overlay text -> photo disappears, readable text remains; tap again -> photo returns */
+.v2-post-media.v2-feed-text-focus .v2-space-media-card {
+  min-height: 110px;
+  background: var(--v2-surface-lowest);
+  cursor: pointer;
+}
+.v2-post-media.v2-feed-text-focus .v2-space-media-card img {
+  display: none !important;
+}
+.v2-post-media.v2-feed-text-focus .v2-feed-photo-overlay {
+  position: relative;
+  background: none;
+  padding: 16px 14px;
+  width: 100%;
+}
+.v2-post-media.v2-feed-text-focus .v2-feed-photo-overlay-text {
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--v2-text);
+  text-shadow: none;
+}
+/* Composer Icon-Only Send Button & Clickable Name Identity Switcher (v64) */
+.v2-compose-send-icon {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.v2-id-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px 2px 0;
+  margin-left: 0;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  color: var(--v2-text);
+  font-weight: 600;
+  font-size: 13.5px;
+  cursor: default;
+  max-width: 100%;
+}
+.v2-id-trigger.v2-id-switchable {
+  cursor: pointer;
+  padding: 2px 7px;
+  margin-left: -7px;
+  transition: background 0.15s ease;
+}
+.v2-id-trigger.v2-id-switchable:hover {
+  background: var(--v2-surface-high);
+}
+.v2-id-chev {
+  font-size: 16px;
+  color: var(--v2-primary);
+}
+.v2-id-chev[hidden],
+#post-identity[hidden] {
+  display: none !important;
 }
 /* Green Post Icon in Reels Right Rail (directly below Share) */
 .v2-reel-post-fab .v2-reel-act-ico {
