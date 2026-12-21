@@ -3399,6 +3399,116 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
   color: #34d399;
   font-weight: 700;
 }
+/* Reels Top-Right Info Icon & Post/Photo Info Sheet (v63) */
+.v2-reel-info-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 42, 0.52);
+  color: rgba(255, 255, 255, 0.94);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.v2-reel-info-btn:hover {
+  background: rgba(15, 23, 42, 0.78);
+}
+.v2-reel-info-btn .material-symbols-outlined {
+  font-size: 19px;
+}
+.v2-info-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.v2-info-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+}
+.v2-info-banner strong {
+  display: block;
+  font-size: 13px;
+}
+.v2-info-banner.beta {
+  background: color-mix(in srgb, #f59e0b 12%, var(--v2-surface-lowest));
+  border: 1px solid color-mix(in srgb, #f59e0b 38%, var(--v2-border-subtle));
+  color: var(--v2-text);
+}
+.v2-info-banner.beta .material-symbols-outlined {
+  color: #f59e0b;
+}
+.v2-info-banner.chain {
+  background: color-mix(in srgb, #10b981 12%, var(--v2-surface-lowest));
+  border: 1px solid color-mix(in srgb, #10b981 38%, var(--v2-border-subtle));
+  color: var(--v2-text);
+}
+.v2-info-banner.chain .material-symbols-outlined {
+  color: #10b981;
+}
+.v2-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.v2-info-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: var(--v2-surface-lowest);
+  border: 1px solid var(--v2-border-subtle);
+}
+.v2-info-tile span {
+  font-size: 11px;
+  color: var(--v2-text-muted);
+}
+.v2-info-tile strong {
+  font-size: 13.5px;
+  color: var(--v2-text);
+}
+.v2-info-tile small {
+  font-size: 10.5px;
+  color: var(--v2-text-muted);
+}
+.v2-info-rows {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  background: var(--v2-surface-lowest);
+  border: 1px solid var(--v2-border-subtle);
+  overflow: hidden;
+}
+.v2-info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--v2-border-subtle);
+}
+.v2-info-row:last-child {
+  border-bottom: none;
+}
+.v2-info-row span {
+  color: var(--v2-text-muted);
+}
+.v2-info-row strong {
+  color: var(--v2-text);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* In-Place Clean Photo Mode for Space Feed Cards */
 .v2-post-media.v2-photo-clean-mode {
   padding: 6px;

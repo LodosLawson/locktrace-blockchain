@@ -2035,10 +2035,9 @@
                 </div>
                 <div class="v2-reel-top v2-reel-hideable">
                   <span class="v2-reel-pill mono">${idx + 1} / ${totalCnt}</span>
-                  <div class="v2-row" style="gap:6px;">
-                    <span class="v2-pb-beta-chip">PHOTO · BETA</span>
-                    <span class="v2-reel-pill mono">${V2.esc(codecLabel)} · ${V2.esc(kbLabel)}</span>
-                  </div>
+                  <button type="button" class="v2-reel-info-btn" data-open-reel-info="${V2.esc(p.id)}" aria-label="Post & Photo Info" title="Post & Photo Info">
+                    <span class="material-symbols-outlined">info</span>
+                  </button>
                 </div>
                 ${fullTweetText ? `
                   <div class="v2-reel-tweet-overlay v2-reel-hideable" data-toggle-reel-text-focus="1" role="button" tabindex="0" title="Tap text to read on clean background">
@@ -2112,8 +2111,8 @@
                 <span class="v2-reel-pill mono">${idx + 1} / ${totalCnt}</span>
                 <div class="v2-row" style="gap:6px;">
                   ${earned > 0 ? `<span class="v2-earn-chip mono"><span class="material-symbols-outlined">toll</span><span>+${V2.esc(V2.fmtNum(earned, 4))} BCT</span></span>` : ''}
-                  <button type="button" class="v2-reel-pill v2-reel-history" data-open-post="${V2.esc(pid)}" data-history aria-label="Post history" title="Post history">
-                    <span class="material-symbols-outlined">history</span>${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}
+                  <button type="button" class="v2-reel-info-btn" data-open-reel-info="${V2.esc(pid)}" aria-label="Post & Block Info" title="Post & Block Info">
+                    <span class="material-symbols-outlined">info</span>
                   </button>
                 </div>
               </div>
@@ -2170,6 +2169,13 @@
             </article>
           `;
         };
+
+        const reelItemsById = new Map();
+        posts.forEach((p) => {
+          const k = String(p._isBetaPhoto ? p.id : (p.id || p.post_id || ''));
+          if (k) reelItemsById.set(k, p);
+        });
+        contentEl._reelItemsById = reelItemsById;
 
         let renderedCount = posts.length;
         contentEl.innerHTML = `
@@ -2873,6 +2879,144 @@
         runActiveTab();
         return;
       }
+      const infoBtn = ev.target.closest('[data-open-reel-info]');
+      if (infoBtn && V2.openModal) {
+        ev.stopPropagation();
+        const key = infoBtn.getAttribute('data-open-reel-info') || '';
+        const item = contentEl._reelItemsById ? contentEl._reelItemsById.get(key) : null;
+        if (!item) return;
+        if (item._isBetaPhoto) {
+          const raw = item._rawBeta || item;
+          const kb = V2.photoBeta ? V2.photoBeta.fmtKB(raw.envelope_bytes) : `${Math.round((raw.envelope_bytes || 0) / 1024)} KB`;
+          const origKb = V2.photoBeta ? V2.photoBeta.fmtKB(raw.original_bytes) : '—';
+          const codec = String(raw.codec || 'jpeg').toUpperCase();
+          const tierMap = { tier_60: '60 KB Compact', tier_120: '120 KB Standard', tier_256: '256 KB High' };
+          const tierLbl = tierMap[raw.tier_id] || raw.tier_id || '60 KB Compact';
+          const demoFee = Number(raw.demo_fee_bct || 25);
+          const authorDisp = (raw.author && raw.author.startsWith('BCT')) ? V2.shortAddr(raw.author) : (raw.author || 'BETA-GUEST');
+          const createdStr = raw.created_at ? new Date(Number(raw.created_at) * 1000).toLocaleString() : '—';
+          const body = `
+            <div class="v2-info-sheet">
+              <div class="v2-info-banner beta">
+                <span class="material-symbols-outlined">science</span>
+                <div>
+                  <strong>BETA Sandbox · Off-Chain</strong>
+                  <div>Not written to mainnet blocks yet · 0 real BCT charged</div>
+                </div>
+              </div>
+              <div class="v2-info-grid">
+                <div class="v2-info-tile">
+                  <span>Format & Size</span>
+                  <strong class="mono">${V2.esc(codec)} · ${V2.esc(kb)}</strong>
+                  <small>${V2.esc(raw.width || '?')} × ${V2.esc(raw.height || '?')} px</small>
+                </div>
+                <div class="v2-info-tile">
+                  <span>Compression</span>
+                  <strong class="mono">${raw.savings_pct ? '-' + V2.esc(raw.savings_pct) + '%' : 'Binary'}</strong>
+                  <small>${V2.esc(origKb)} → ${V2.esc(kb)}</small>
+                </div>
+                <div class="v2-info-tile">
+                  <span>Tier & Fee</span>
+                  <strong>${V2.esc(tierLbl)}</strong>
+                  <small class="mono">${V2.esc(demoFee)} BCT demo (0 BCT)</small>
+                </div>
+                <div class="v2-info-tile">
+                  <span>Block & Chunks</span>
+                  <strong>BETA Pending</strong>
+                  <small class="mono">${V2.esc(raw.chunk_count_32k || 1)} × 32 KB chunks</small>
+                </div>
+              </div>
+              <div class="v2-info-rows">
+                <div class="v2-info-row"><span>Author</span><strong class="mono">${V2.esc(authorDisp)}</strong></div>
+                <div class="v2-info-row"><span>Media ID</span><strong class="mono">${V2.esc(String(raw.media_id || '').slice(0, 16))}…</strong></div>
+                <div class="v2-info-row"><span>Envelope</span><strong class="mono">${V2.esc(raw.envelope_byte_hex || '0x83')} (${raw.deflate_used ? 'Deflate-Raw' : 'Raw'})</strong></div>
+                <div class="v2-info-row"><span>EXIF / GPS</span><strong>Stripped</strong></div>
+                <div class="v2-info-row"><span>Published</span><strong>${V2.esc(createdStr)}</strong></div>
+              </div>
+              <div class="v2-row between wrap" style="gap:8px;margin-top:4px;">
+                <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-info-open-explorer">
+                  <span class="material-symbols-outlined" style="font-size:16px;">explore</span>
+                  <span>Explorer</span>
+                </button>
+                <button type="button" class="v2-btn v2-btn-primary sm" id="v2-info-open-inspector">
+                  <span class="material-symbols-outlined" style="font-size:16px;">biotech</span>
+                  <span>Photo Inspector</span>
+                </button>
+              </div>
+            </div>
+          `;
+          V2.openModal('Photo & Protocol Info', body);
+          const mb = document.getElementById('v2-modal-body');
+          mb?.querySelector('#v2-info-open-explorer')?.addEventListener('click', () => { V2.closeModal?.(); V2.navigate('explorer'); });
+          mb?.querySelector('#v2-info-open-inspector')?.addEventListener('click', () => { V2.closeModal?.(); V2.navigate('photo-beta'); });
+        } else {
+          const pid = String(item.id || item.post_id || '');
+          const authorAddr = item.author || item.address || '';
+          const authorDisp = item.author_bns || item.author_name || V2.shortAddr(authorAddr);
+          const royaltyOwner = item.royalty_owner || authorAddr;
+          const earned = Number(item.author_earnings || 0);
+          const likeCnt = item.likes_count ?? (Array.isArray(item.likes) ? item.likes.length : (item.likes || 0));
+          const commentCnt = item.comments_count ?? item.comment_count ?? (Array.isArray(item.comments) ? item.comments.length : 0);
+          const blkIdx = item.block_index ?? item.block ?? null;
+          const tsVal = item.timestamp || item.created_at;
+          const createdStr = tsVal ? new Date(Number(tsVal) * 1000).toLocaleString() : '—';
+          const body = `
+            <div class="v2-info-sheet">
+              <div class="v2-info-banner chain">
+                <span class="material-symbols-outlined">verified</span>
+                <div>
+                  <strong>Confirmed On-Chain · LockTrace Mainnet</strong>
+                  <div>Immutably sealed with 20% creator royalty rights</div>
+                </div>
+              </div>
+              <div class="v2-info-grid">
+                <div class="v2-info-tile">
+                  <span>Block</span>
+                  <strong class="mono">${blkIdx !== null ? '#' + V2.esc(blkIdx) : 'Confirmed'}</strong>
+                  <small>Layer-1 Mainnet</small>
+                </div>
+                <div class="v2-info-tile">
+                  <span>Publish Fee</span>
+                  <strong class="mono">0.10 BCT</strong>
+                  <small>80% Treasury · 20% Pool</small>
+                </div>
+                <div class="v2-info-tile">
+                  <span>Creator Earned</span>
+                  <strong class="mono">+${V2.esc(V2.fmtNum(earned, 4))} BCT</strong>
+                  <small>20% on-chain royalty</small>
+                </div>
+                <div class="v2-info-tile">
+                  <span>Engagement</span>
+                  <strong class="mono">${V2.esc(likeCnt)} ♥ · ${V2.esc(commentCnt)} 💬</strong>
+                  <small>Verified interactions</small>
+                </div>
+              </div>
+              <div class="v2-info-rows">
+                <div class="v2-info-row"><span>Author</span><strong class="mono">${V2.esc(authorDisp)}</strong></div>
+                <div class="v2-info-row"><span>Royalty Holder</span><strong class="mono">${V2.esc(V2.shortAddr(royaltyOwner))}</strong></div>
+                <div class="v2-info-row"><span>Post ID</span><strong class="mono">${V2.esc(pid.slice(0, 18))}${pid.length > 18 ? '…' : ''}</strong></div>
+                <div class="v2-info-row"><span>Published</span><strong>${V2.esc(createdStr)}</strong></div>
+              </div>
+              <div class="v2-row between wrap" style="gap:8px;margin-top:4px;">
+                <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-info-open-explorer">
+                  <span class="material-symbols-outlined" style="font-size:16px;">explore</span>
+                  <span>View in Explorer</span>
+                </button>
+                <button type="button" class="v2-btn v2-btn-primary sm" id="v2-info-open-history">
+                  <span class="material-symbols-outlined" style="font-size:16px;">history</span>
+                  <span>Post History</span>
+                </button>
+              </div>
+            </div>
+          `;
+          V2.openModal('Post & Block Info', body);
+          const mb = document.getElementById('v2-modal-body');
+          mb?.querySelector('#v2-info-open-explorer')?.addEventListener('click', () => { V2.closeModal?.(); V2.navigate('explorer'); });
+          mb?.querySelector('#v2-info-open-history')?.addEventListener('click', () => { V2.closeModal?.(); V2.navigate('post', { postId: pid, history: true, reels: true }); });
+        }
+        return;
+      }
+
       const betaSocialBtn = ev.target.closest('[data-beta-social]');
       if (betaSocialBtn) {
         ev.stopPropagation();
