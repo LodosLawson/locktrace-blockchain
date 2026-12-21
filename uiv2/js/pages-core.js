@@ -2021,8 +2021,15 @@
             const kbLabel = V2.photoBeta ? V2.photoBeta.fmtKB(p.envelope_bytes) : `${Math.round((p.envelope_bytes || 0) / 1024)} KB`;
             const codecLabel = String(p.codec || 'jpeg').toUpperCase();
             const uniqueBg = reelUniqueBg(p.id, p.author || 'BETA');
+            const inlineTagStr = (p.tags && p.tags.length)
+              ? p.tags.filter((t) => !(p.caption || '').toLowerCase().includes(String(t).toLowerCase())).join(' ')
+              : '';
+            const fullTweetText = [p.caption || '', inlineTagStr].filter(Boolean).join(' ').trim();
             return `
               <article class="v2-reel-slide v2-reel-photo-slide" data-reel-idx="${idx}" data-reel-post="${V2.esc(p.id)}" style="background:${uniqueBg};">
+                <div class="v2-reel-photo-bg" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace BETA photo')}" data-toggle-photo-clean="1" title="Tap photo for full clean view">
+                  <div class="v2-pb-img-loading" style="color:rgba(255,255,255,0.8);">Loading photo…</div>
+                </div>
                 <div class="v2-reel-top v2-reel-hideable">
                   <span class="v2-reel-pill mono">${idx + 1} / ${totalCnt}</span>
                   <div class="v2-row" style="gap:6px;">
@@ -2030,17 +2037,11 @@
                     <span class="v2-reel-pill mono">${V2.esc(codecLabel)} · ${V2.esc(kbLabel)}</span>
                   </div>
                 </div>
-                <div class="v2-reel-stage" style="flex-direction:column;padding:12px 16px;">
-                  ${(p.caption || (p.tags && p.tags.length)) ? `
-                    <div class="v2-reel-photo-head v2-reel-hideable">
-                      ${p.caption ? `<div class="v2-reel-photo-cap">${formatReelText(p.caption)}</div>` : ''}
-                      ${p.tags && p.tags.length ? `<div class="v2-row wrap" style="gap:5px;justify-content:center;margin-top:6px;">${p.tags.map((t) => `<button type="button" class="v2-tag-chip" data-filter-tag="${V2.esc(t)}" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.22);">${V2.esc(t)}</button>`).join('')}</div>` : ''}
-                    </div>
-                  ` : ''}
-                  <div class="v2-reel-photo-wrap" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace BETA photo')}" data-toggle-photo-clean="1">
-                    <div class="v2-pb-img-loading" style="color:rgba(255,255,255,0.8);">Loading photo…</div>
+                ${fullTweetText ? `
+                  <div class="v2-reel-tweet-overlay v2-reel-hideable" data-toggle-reel-text-focus="1" role="button" tabindex="0" title="Tap text to read on clean background">
+                    <div class="v2-reel-tweet-text">${formatReelText(fullTweetText)}</div>
                   </div>
-                </div>
+                ` : ''}
                 <div class="v2-reel-rail v2-reel-hideable">
                   <button type="button" class="v2-reel-act" data-beta-social="like" data-beta-mid="${V2.esc(p.media_id)}" aria-pressed="false" aria-label="Like (BETA)" title="Like (BETA preview)">
                     <span class="v2-reel-act-ico"><span class="material-symbols-outlined">favorite</span></span>
@@ -2879,12 +2880,27 @@
         return;
       }
 
+      const textFocusBtn = ev.target.closest('[data-toggle-reel-text-focus]');
+      if (textFocusBtn) {
+        ev.stopPropagation();
+        const host = textFocusBtn.closest('.v2-reel-photo-slide');
+        if (host) {
+          host.classList.remove('v2-photo-clean-mode');
+          host.classList.toggle('v2-reel-text-focus');
+        }
+        return;
+      }
+
       const cleanPhotoBtn = ev.target.closest('[data-toggle-photo-clean]');
       if (cleanPhotoBtn) {
         ev.stopPropagation();
         const host = cleanPhotoBtn.closest('.v2-reel-photo-slide, .v2-post-media');
         if (host) {
-          host.classList.toggle('v2-photo-clean-mode');
+          if (host.classList.contains('v2-reel-text-focus')) {
+            host.classList.remove('v2-reel-text-focus');
+          } else {
+            host.classList.toggle('v2-photo-clean-mode');
+          }
         }
         return;
       }

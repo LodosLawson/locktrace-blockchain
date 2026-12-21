@@ -3283,7 +3283,90 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
   text-align: center;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
-/* In-Place Clean Photo Mode (Tap photo -> hides EVERYTHING including rail, expands pure photo) */
+/* Full-Bleed Reels Photo Stage + 3-State Tap UX (Normal / Pure Photo / Text Focus) */
+.v2-reel-photo-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: opacity 0.24s ease, transform 0.24s ease;
+}
+.v2-reel-photo-bg img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.v2-reel-photo-slide .v2-reel-top,
+.v2-reel-photo-slide .v2-reel-rail,
+.v2-reel-photo-slide .v2-reel-bottom {
+  z-index: 4;
+  transition: opacity 0.2s ease;
+}
+.v2-reel-tweet-overlay {
+  position: absolute;
+  left: 14px;
+  right: 68px;
+  top: 56px;
+  z-index: 4;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.56), rgba(15, 23, 42, 0.36));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  transition: all 0.24s ease;
+}
+.v2-reel-tweet-text {
+  font-size: 14px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.96);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+/* State 2: Tap Photo -> Hide EVERYTHING, show pure uncropped photo */
+.v2-reel-photo-slide.v2-photo-clean-mode .v2-reel-hideable {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.v2-reel-photo-slide.v2-photo-clean-mode .v2-reel-photo-bg {
+  background: #000;
+}
+.v2-reel-photo-slide.v2-photo-clean-mode .v2-reel-photo-bg img {
+  object-fit: contain;
+}
+/* State 3: Tap Tweet Text -> Hide photo, keep Reels gradient bg & expand tweet for comfortable reading */
+.v2-reel-photo-slide.v2-reel-text-focus .v2-reel-photo-bg {
+  opacity: 0;
+  pointer-events: auto;
+}
+.v2-reel-photo-slide.v2-reel-text-focus .v2-reel-tweet-overlay {
+  top: 50%;
+  left: 18px;
+  right: 68px;
+  transform: translateY(-50%);
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-color: transparent;
+  padding: 12px 4px;
+}
+.v2-reel-photo-slide.v2-reel-text-focus .v2-reel-tweet-text {
+  font-size: 18px;
+  line-height: 1.55;
+  -webkit-line-clamp: unset;
+  max-height: 62vh;
+  overflow-y: auto;
+}
+/* In-Place Clean Photo Mode for Space Feed Cards */
 .v2-post-media.v2-photo-clean-mode {
   padding: 6px;
 }
@@ -3298,25 +3381,6 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
 }
 .v2-post-media.v2-photo-clean-mode .v2-space-media-card img {
   max-height: 82vh;
-}
-.v2-reel-photo-slide.v2-photo-clean-mode .v2-reel-hideable {
-  opacity: 0 !important;
-  pointer-events: none !important;
-  max-height: 0 !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  overflow: hidden !important;
-}
-.v2-reel-photo-slide.v2-photo-clean-mode .v2-reel-photo-wrap {
-  width: 100%;
-  max-height: 86vh;
-  border-color: transparent;
-  box-shadow: none;
-  background: transparent;
-  cursor: zoom-out;
-}
-.v2-reel-photo-slide.v2-photo-clean-mode .v2-reel-photo-wrap img {
-  max-height: 86vh;
 }
 .v2-photo-lightbox-cap {
   margin-top: 12px;
