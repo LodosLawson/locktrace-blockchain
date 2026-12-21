@@ -4,7 +4,7 @@
 (() => {
   'use strict';
   const history = [
-    ["2026-12-20","0eb63ec","2.38.0","","61","New Added V4 on-chain attestation validator rewards, solo decay and 100-block epoch observers at block #2000.","New Full-bleed Reels photo mode with inline tweet/tags overlay: tap photo for pure full-frame view, tap tweet text to hide photo and read on Reels gradient.","Fix Separated Space Post/Search/Reels header actions from sort tabs to eliminate iPhone collisions."],
+    ["2026-12-20","0eb63ec","2.38.0","","62","New Added V4 on-chain attestation validator rewards, solo decay and 100-block epoch observers at block #2000.","New Overlaid caption & tags onto Space Feed photo cards (tap photo to toggle clean view) and added a green Post icon below Share in Reels.","Fix Separated Space Post/Search/Reels header actions from sort tabs to eliminate iPhone collisions."],
     ["2026-12-20","","","146","50","Fix Restored listing, repricing and delisting .bct handles for sale in UI v2."],
     ["2026-12-18","","","145","49","New Browse release notes from the first LockTrace build in Classic Pro and UI v2.","Update Search by version or feature and jump to a release on any screen."],
     ["2026-12-17","a0a3d40","","","48","New Added post history, royalty holder details and avatar previews.","Update Added date and time filters and a switch for exact wallet balances.","Fix Kept long handles and Explorer controls inside their cards."],

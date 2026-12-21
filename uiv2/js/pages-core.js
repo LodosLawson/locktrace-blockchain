@@ -1729,6 +1729,10 @@
         const tagsHtml = p.tags && p.tags.length
           ? `<div class="v2-space-photo-tags">${p.tags.map((t) => `<button type="button" class="v2-tag-chip" data-filter-tag="${V2.esc(t)}">${V2.esc(t)}</button>`).join('')}</div>`
           : '';
+        const feedInlineTags = (p.tags && p.tags.length)
+          ? p.tags.filter((t) => !(p.caption || '').toLowerCase().includes(String(t).toLowerCase())).join(' ')
+          : '';
+        const feedOverlayText = [p.caption || '', feedInlineTags].filter(Boolean).join(' ').trim();
         return `
           <article class="v2-post v2-post-media">
             <div class="v2-row between v2-media-hideable">
@@ -1743,10 +1747,9 @@
                 </div>
               </div>
             </div>
-            ${p.caption ? `<div class="v2-post-body v2-media-hideable">${postBody(p.caption)}</div>` : ''}
-            ${tagsHtml ? `<div class="v2-media-hideable">${tagsHtml}</div>` : ''}
             <div class="v2-space-media-card" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace photo')}" data-toggle-photo-clean="1" title="Tap photo to hide/show details">
               <div class="v2-pb-img-loading">Loading photo…</div>
+              ${feedOverlayText ? `<div class="v2-feed-photo-overlay v2-media-hideable"><div class="v2-feed-photo-overlay-text">${postBody(feedOverlayText)}</div></div>` : ''}
             </div>
             <div class="v2-post-actions between wrap v2-media-hideable">
               <div class="v2-row" style="gap:6px;">
@@ -2066,6 +2069,10 @@
                     <span class="v2-reel-act-ico"><span class="material-symbols-outlined">share</span></span>
                     <span class="v2-reel-act-cnt">Share</span>
                   </button>
+                  <button type="button" class="v2-reel-act v2-reel-post-fab" data-open-space-photo-composer="1" aria-label="New Space Post" title="New Space Post">
+                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined">edit_square</span></span>
+                    <span class="v2-reel-act-cnt">Post</span>
+                  </button>
                 </div>
                 <div class="v2-reel-bottom v2-reel-hideable">
                   <div class="v2-row" style="gap:10px;min-width:0;max-width:78%;">
@@ -2140,6 +2147,10 @@
                 <button type="button" class="v2-reel-act" data-share-hash="post/${V2.esc(pid)}" data-share-title="LockTrace Reel" data-share-text="${V2.esc((p.content || '').slice(0, 100))}" aria-label="Share">
                   <span class="v2-reel-act-ico"><span class="material-symbols-outlined">share</span></span>
                   <span class="v2-reel-act-cnt">Share</span>
+                </button>
+                <button type="button" class="v2-reel-act v2-reel-post-fab" data-open-space-photo-composer="1" aria-label="New Space Post" title="New Space Post">
+                  <span class="v2-reel-act-ico"><span class="material-symbols-outlined">edit_square</span></span>
+                  <span class="v2-reel-act-cnt">Post</span>
                 </button>
               </div>
 
