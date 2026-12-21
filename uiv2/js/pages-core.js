@@ -1474,10 +1474,25 @@
     const myAvBg = (w && w.avatar_bg) || 'var(--v2-surface-high)';
 
     container.innerHTML = `
-      <div class="v2-page-head">
-        <div>
-          <h1 class="v2-page-title">Space</h1>
-          <p class="v2-page-sub">On-chain social stream · 20% creator royalties</p>
+      <div class="v2-page-head v2-space-head">
+        <div class="v2-space-title-row">
+          <div style="min-width:0;">
+            <h1 class="v2-page-title">Space</h1>
+            <p class="v2-page-sub">On-chain social stream · 20% creator royalties</p>
+          </div>
+          <div class="v2-space-right-tools">
+            <button type="button" class="v2-btn v2-btn-primary xs" id="v2-space-new-post-btn" aria-label="New Space Post" title="New Post or Photo" style="gap:4px;">
+              <span class="material-symbols-outlined" style="font-size:16px;">edit_square</span>
+              <span>Post</span>
+            </button>
+            <button type="button" class="v2-icon-btn xs" id="v2-space-search-btn" aria-label="Search Space" title="Search Space">
+              <span class="material-symbols-outlined" style="font-size:18px;">search</span>
+            </button>
+            <button type="button" class="v2-reels-tab-btn active" id="v2-space-reels-toggle" aria-label="Toggle Reels Mode" aria-pressed="true" title="Toggle Reels Mode">
+              <span class="material-symbols-outlined" style="font-size:18px;">smart_display</span>
+              <span>Reels</span>
+            </button>
+          </div>
         </div>
         <div class="v2-space-topbar">
           <div class="v2-pills v2-morph-tabs" role="tablist">
@@ -1496,19 +1511,6 @@
             <button type="button" class="v2-icon-pill" data-sp-tab="tags" aria-label="Trending" title="Trending">
               <span class="material-symbols-outlined">local_fire_department</span>
               <span class="v2-ip-lbl">Trending</span>
-            </button>
-          </div>
-          <div class="v2-space-right-tools">
-            <button type="button" class="v2-btn v2-btn-primary xs" id="v2-space-new-post-btn" aria-label="New Space Post" title="New Post or Photo" style="gap:4px;">
-              <span class="material-symbols-outlined" style="font-size:16px;">edit_square</span>
-              <span>Post</span>
-            </button>
-            <button type="button" class="v2-icon-btn xs" id="v2-space-search-btn" aria-label="Search Space" title="Search Space">
-              <span class="material-symbols-outlined" style="font-size:18px;">search</span>
-            </button>
-            <button type="button" class="v2-reels-tab-btn active" id="v2-space-reels-toggle" aria-label="Toggle Reels Mode" aria-pressed="true" title="Toggle Reels Mode">
-              <span class="material-symbols-outlined" style="font-size:18px;">smart_display</span>
-              <span>Reels</span>
             </button>
           </div>
         </div>

@@ -988,14 +988,59 @@ body.v2-guest-shared .v2-main {
   border: 1px solid var(--v2-border);
 }
 
-/* ── Space Split Topbar (Left Feed Tabs + Right Search & Reels) ── */
-.v2-space-topbar {
+/* ── Space Split Topbar (Row 1: Title + Post/Search/Reels | Row 2: Full-Width Sort Tabs) ── */
+.v2-space-head {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+.v2-space-title-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.v2-space-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
   gap: 8px;
   width: 100%;
   min-width: 0;
+}
+.v2-space-topbar .v2-morph-tabs {
+  max-width: 100%;
+}
+@media (max-width: 640px) {
+  .v2-space-head {
+    gap: 8px;
+  }
+  .v2-space-title-row .v2-page-sub {
+    display: none;
+  }
+  .v2-space-topbar .v2-morph-tabs {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .v2-space-topbar .v2-morph-tabs .v2-icon-pill {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .v2-space-right-tools {
+    gap: 6px;
+  }
+  #v2-space-new-post-btn {
+    height: 36px;
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+  #v2-space-search-btn,
+  #v2-space-reels-toggle {
+    height: 36px;
+    min-width: 36px;
+  }
 }
 
 .v2-space-right-tools {
