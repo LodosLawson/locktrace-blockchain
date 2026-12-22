@@ -22,8 +22,8 @@
   /* ── Prices and status ── */
   let config = DEFAULTS;
   let configAt = 0;
-  async function loadConfig() {
-    if (Date.now() - configAt < 60000) return config;
+  async function loadConfig(fresh = false) {
+    if (!fresh && Date.now() - configAt < 60000) return config;
     try {
       const res = await V2.apiGet('/api/v1/photos/config', { force: true, ttl: 0 });
       config = { ...DEFAULTS, ...(res.data || {}) };
@@ -307,6 +307,7 @@
     };
     const choose = async file => {
       if (!file) return;
+      await loadConfig();
       if (!config.open) return V2.toast('Photo publishing is not open yet.', true);
       if (file.size > MAX_SOURCE_BYTES) return V2.toast('This file is larger than 30 MB.', true);
       const mine = ++run;
@@ -348,13 +349,19 @@
         if (name === 'drop') void choose(ev.dataTransfer?.files?.[0]);
       });
     }
-    void loadConfig().then(() => {
-      if (config.open || !host.isConnected) return;
-      input.disabled = true;
-      el('drop').classList.add('closed');
-      el('drop-title').textContent = 'Photos open soon';
-      el('drop-sub').textContent = 'Photo publishing is not open on this node yet';
+    const showStatus = () => {
+      input.disabled = !config.open;
+      el('drop').classList.toggle('closed', !config.open);
+      el('drop-title').textContent = config.open ? 'Add a photo' : 'Photos open soon';
+      el('drop-sub').textContent = config.open ? 'Choose from your device or drop it here' : 'Tap to check again';
+    };
+    el('drop').addEventListener('click', async () => {
+      if (!input.disabled) return;
+      await loadConfig(true);
+      showStatus();
+      V2.toast(config.open ? 'Photos are open now. Tap again to choose one.' : 'Photo publishing is not open yet. Please try again later.', !config.open);
     });
+    void loadConfig().then(() => { if (host.isConnected) showStatus(); });
     return {
       pick: () => input.click(), clear, syncCaption,
       selected: () => Boolean(source), photo: () => photo, cost: () => (photo ? photoCost(photo.bytes.length) : 0)

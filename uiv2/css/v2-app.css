@@ -981,11 +981,6 @@ body.v2-guest-shared .v2-main {
   .v2-space-right-tools {
     gap: 6px;
   }
-  #v2-space-new-post-btn {
-    height: 36px;
-    padding: 0 11px;
-    font-size: 12.5px;
-  }
   #v2-space-search-btn,
   #v2-space-reels-toggle {
     height: 36px;
@@ -1223,11 +1218,19 @@ body.v2-guest-shared .v2-main {
 .v2-reel-swipe-hint {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.65);
+  gap: 5px;
+  align-self: center;
+  margin-top: 10px;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.35);
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+  transition: opacity 0.25s ease, visibility 0.25s;
   animation: v2-reel-bounce 1.8s ease-in-out infinite;
 }
+.v2-reel-swipe-hint.gone { opacity: 0; visibility: hidden; animation: none; }
 
 @keyframes v2-reel-bounce {
   0%, 100% { transform: translateY(0); }
@@ -2553,7 +2556,7 @@ details > summary > .material-symbols-outlined:last-child { transition: transfor
   .v2-bottom-btn > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .v2-reel-stage { align-items: safe center; min-height: 0; }
   .v2-reel-body { overflow-wrap: anywhere; min-width: 0; }
-  .v2-reel-swipe-hint { flex-shrink: 0; max-width: 43%; }
+  .v2-reel-swipe-hint { flex-shrink: 0; }
   .v2-reel-bottom [data-open-profile] { flex: 1; }
 
   @media (max-width: 480px) {

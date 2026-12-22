@@ -55,6 +55,7 @@
       const data = response.data;
       if (data?.post_id !== pid) throw new Error('Like status unavailable. Refresh before retrying.');
       liked.add('post:' + pid);
+      V2.hideReelHint?.();
       if (V2.state.wallet?.address !== address) return false;
       void V2.refreshBalance(true);
       const confirmed = data.status === 'confirmed';

@@ -9,6 +9,11 @@
   const V2 = global.LTv2;
   const P = (V2.pages = V2.pages || {});
 
+  /** The hint on the first post goes away with the first like or swipe and stays away until the app is reopened. */
+  V2.hideReelHint = function () {
+    V2.reelHintDone = true;
+    document.querySelector?.('.v2-reel-swipe-hint')?.classList.add('gone');
+  };
   // Pointer events precede synthesized clicks, which the mobile zoom guard may suppress.
   V2.bindReelLikes = function (viewport) {
     let down = null;
@@ -1303,10 +1308,6 @@
             <p class="v2-page-sub">On-chain social stream · <span data-royalty>${V2.photos.royaltyPercent()}</span>% creator royalties</p>
           </div>
           <div class="v2-space-right-tools">
-            <button type="button" class="v2-btn v2-btn-primary xs" id="v2-space-new-post-btn" aria-label="New photo or post" title="New photo or post" style="gap:4px;">
-              <span class="material-symbols-outlined" style="font-size:17px;">add_a_photo</span>
-              <span>Post</span>
-            </button>
             <button type="button" class="v2-icon-btn xs" id="v2-space-search-btn" aria-label="Search Space" title="Search Space">
               <span class="material-symbols-outlined" style="font-size:18px;">search</span>
             </button>
@@ -1667,7 +1668,7 @@
         const displayTotal = Math.max(first.total || 0, posts.length);
         if (!posts.length) {
           if (hasMore && first.posts.length) return continueSearch(offset, n => loadReels(tagFilter, n));
-          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">smart_display</span><div class="v2-empty-title">${filteredFeed() ? 'No matching reels' : (currentSort === 'mine' ? 'No posts from your wallet yet' : 'No reels yet')}</div><div class="v2-empty-desc">${filteredFeed() ? 'Adjust your filters or clear search.' : 'Publish a post on Space to start the vertical Reels stream.'}</div></div>`;
+          contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">smart_display</span><div class="v2-empty-title">${filteredFeed() ? 'No matching reels' : (currentSort === 'mine' ? 'No posts from your wallet yet' : 'No reels yet')}</div><div class="v2-empty-desc">${filteredFeed() ? 'Adjust your filters or clear search.' : 'Publish a post on Space to start the vertical Reels stream.'}</div>${w && !filteredFeed() ? '<button type="button" class="v2-btn v2-btn-primary sm" data-open-space-photo-composer="1">New post</button>' : ''}</div>`;
           return;
         }
         const formatReelText = (raw) => {
@@ -1702,6 +1703,7 @@
                 ${earned > 0 ? `<span class="v2-earn-chip mono"><span class="material-symbols-outlined">toll</span><span>+${V2.esc(V2.fmtNum(earned, 4))} BCT</span></span>` : ''}
               </div>
 
+              ${idx === 0 && !p.media && !V2.reelHintDone && (V2.doubleTapLike || totalCnt > 1) ? `<div class="v2-reel-swipe-hint"><span class="material-symbols-outlined" style="font-size:15px;">${V2.doubleTapLike ? 'favorite' : 'keyboard_arrow_down'}</span><span data-reel-hint>${V2.doubleTapLike ? 'Double-tap to like · 0.01 BCT' : 'Swipe up'}</span></div>` : ''}
               ${p.media ? (p.content ? `
                 <div class="v2-reel-tweet-overlay v2-reel-hideable" data-toggle-reel-text-focus="1" role="button" tabindex="0" title="Tap the text to read it without the photo">
                   <div class="v2-reel-tweet-text">${formatReelText(p.content)}</div>
@@ -1753,7 +1755,6 @@
                     <div class="mono v2-truncate" style="font-size:11px;color:rgba(255,255,255,0.7);">${V2.esc(V2.shortAddr(authorAddr, 8, 6))}</div>
                   </div>
                 </button>
-                ${idx === 0 && !p.media && (V2.doubleTapLike || totalCnt > 1) ? `<div class="v2-reel-swipe-hint"><span class="material-symbols-outlined" style="font-size:15px;">${V2.doubleTapLike ? 'favorite' : 'keyboard_arrow_down'}</span><span data-reel-hint>${V2.doubleTapLike ? 'Double-tap to like · 0.01 BCT' : 'Swipe up'}</span></div>` : ''}
               </div>
             </article>
           `;
@@ -1866,6 +1867,7 @@
             contentEl.append(more);
           }
           vp.addEventListener('scroll', () => {
+            if (vp.scrollTop > 8 && !V2.reelHintDone) V2.hideReelHint();
             if (!hasMore || loadingMore) return;
             const remaining = vp.scrollHeight - vp.scrollTop - vp.clientHeight;
             if (remaining < vp.clientHeight * 4) {
@@ -1898,7 +1900,6 @@
 
     const composeBox = container.querySelector('#v2-space-compose');
     const composeSub = container.querySelector('#v2-space-compose-sub');
-    const newPostTopBtn = container.querySelector('#v2-space-new-post-btn');
     const studioHost = container.querySelector('#v2-sp-studio');
     let studio = null;
     function refreshInlineComposer() {
@@ -1920,16 +1921,6 @@
       });
     }
 
-    if (newPostTopBtn) {
-      newPostTopBtn.addEventListener('click', () => {
-        if (composeBox && !composeBox.hidden && !reelsMode) {
-          composeBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          container.querySelector('#v2-space-text')?.focus();
-        } else {
-          openUnifiedPostModal();
-        }
-      });
-    }
     const reelsToggleBtn = container.querySelector('#v2-space-reels-toggle');
     const searchBtn = container.querySelector('#v2-space-search-btn');
     const searchBar = container.querySelector('#v2-space-search-bar');
