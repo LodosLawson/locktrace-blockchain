@@ -88,6 +88,7 @@ def clean_markdown_inline(text: str) -> str:
     t = re.sub(r'\\text\{([^}]+)\}', r'\1', t)
     t = re.sub(r'\\ne', r'&ne;', t)
     t = re.sub(r'\\times', r'&times;', t)
+    t = t.replace('\\%', '%')
     t = re.sub(r'\\ge', r'&ge;', t)
     t = re.sub(r'\\le', r'&le;', t)
     t = re.sub(r'\\approx', r'&asymp;', t)

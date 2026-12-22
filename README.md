@@ -57,9 +57,11 @@
 
 BlocTag embeds social interactions directly into the Layer-1 transaction graph. Thoughts, likes, and comments are decentralized financial interactions where creators receive direct micro-royalties without intermediaries:
 
-- **Publish Post (`space_post`):** Cost is **0.10 BCT** to prevent spam and ensure content permanence. Content is permanently stored across blockchain blocks (80% Treasury pool, 20% fee pool).
-- **Like Royalty (`space_like`):** Cost is **0.01 BCT**. **+0.002 BCT is instantly paid on-chain to the post creator's wallet** as creator royalty (70% Treasury, 10% fee pool).
-- **Comment Royalty (`space_comment`):** Cost is **0.02 BCT**. **+0.004 BCT is transferred directly to the thread author's wallet** (70% Treasury, 10% fee pool).
+- **Publish Post (`space_post`):** Cost is **0.10 BCT**: 50% treasury, 40% node operators, 10% observers. Content is stored in blockchain blocks.
+- **Publish Photo (`space_photo`):** Cost is **0.10 BCT + 1 BCT per started KB**, split like a post. The photo itself (up to 256 KB) is part of the block. A local AI model checks it before it is published.
+- **Like Royalty (`space_like`):** Cost is **0.01 BCT**, on photos **0.05 BCT**. **80% goes to the owner of the post**, 16% to node operators, 4% to observers.
+- **Comment Royalty (`space_comment`):** Cost is **0.02 BCT**, on photos **0.07 BCT**, split like a like.
+- **Report Photo (`photo_report`):** Cost is **2 BCT**. Reports from three wallets blur the photo; it is not deleted.
 - **Follow Creator (`space_follow`):** Cost is **1.00 BCT**. **+0.50 BCT is transferred directly to the creator's wallet** (30% miner/quorum pool, 20% Treasury).
 - **Anti-Spam Action Cooldowns:** Enforced per-wallet cooldowns to prevent spam and double-spend race conditions (Transfer: 3s, Post: 10s, Like: 0s Instant, Comment: 5s, Follow: 3s, BNS Register: 10s).
 - **Tip Royalty (`space_tip`):** Readers can tip creators directly in any custom amount of BCT with 0% intermediary commission.
@@ -259,7 +261,7 @@ curl -s "https://locktrace.space/api/v1/health"
   "data": {
     "status": "healthy",
     "network": "mainnet",
-    "version": "2.37.1",
+    "version": "2.39.0",
     "chain_valid": true,
     "consensus": "pow-v2-merkle-quorum",
     "storage_engine": "sqlite-wal",
@@ -332,7 +334,7 @@ curl -s "https://locktrace.space/api/v1/validator/telemetry/BCT3fec00e39c728050c
       "last_seen_seconds_ago": 0,
       "is_online": true,
       "hashrate_hs": 59369.73,
-      "version": "2.37.1"
+      "version": "2.39.0"
     },
     "blocks_produced": 139,
     "rewards_earned": 157.6394503
@@ -372,6 +374,19 @@ GET /api/v1/nodes
 ```bash
 curl -s "https://locktrace.space/api/v1/nodes"
 ```
+
+### 11. On-Chain Photos
+```http
+GET  /api/v1/photos/config            prices, limits and whether uploads are open
+POST /api/v1/photos                   multipart: photo, author, content, bns_name + wallet signature
+GET  /api/v1/photos/<media_id>        the photo exactly as stored in the blockchain
+POST /api/v1/photos/<post_id>/report  2 BCT
+```
+```bash
+curl -s "https://locktrace.space/api/v1/photos/config"
+```
+The signed text of an upload is `SPACE_PHOTO:<network>:<author>:<sha256 of the file>:<bytes>:<codec>:<w>x<h>:<amount, 8 decimals>:<sha256 of "bns_name\ncontent">:<timestamp>:<nonce>`.
+JPEG and WebP up to 256 KB and 3 megapixels are accepted. Files with camera or location data, comments or bytes after the picture are refused, because they could never be deleted. Transparent and animated photos are refused too.
 
 ---
 
@@ -674,6 +689,15 @@ MIT License. Built for decentralization, transparency, and sovereign peer-to-pee
 - **Frontend XSS Defense, Nginx & Stitch Day/Night Theme Suite (`frontend/`, `templates/`, `deploy/nginx_ssl.conf`):**
   - **Stitch Night/Day Theme across Web, Pro Mobile & Simple Mode:** Full Day/Light & Night/Dark Stitch theme engine with desktop top-bar toggle, Pro Mode Preferences & PWA settings toggle, Simple Mode frame/header/glass-solid bottom nav contrast overrides, and Day/Night adaptation for toast popups, notification drawer, and modals.
   - Replaced inline `onclick` `esc()`/`escapeHtml()` sinks with `sanitizeJsAttr()`, validated `basescan_tx_url` (`https://basescan.org/tx/0x...`), `/avatars/` image paths, and `#RRGGBB` hex colors, added `server_tokens off` + HSTS `preload` in `nginx_ssl.conf`, synced pinned CSP/SRI hashes, and verified **58/58 automated local security & consensus tests passing**.
+
+### v2.39.0 Release: On-Chain Photos, 80% Royalties & BlocTag Home
+- **On-chain photos (`SOCIAL_SPLIT_HEIGHT` = block 1509):** photo bytes are a mandatory part of the block and are saved in the same database transaction. New transactions: `space_photo`, `photo_penalty`, `photo_report`. At most 3 photos per block. Design: `docs/ONCHAIN_PHOTO_DESIGN.md`.
+- **Photo check:** a separate local service (`core/photo_ai_service.py`, `scripts/deploy_photo_ai.py`) checks each photo. Pornography is refused, gore is blurred. The first 5 refusals of a wallet are free. A block accepts a photo only with the signed result of an allowed node.
+- **Fee split from the same height:** posts and photos 50% treasury, 40% node operators, 10% observers. Likes and comments 80% royalty owner. Royalties can only be paid to the current owner. The exact 40/10 share needs V4 (block 2000); until then nodes and observers share their half by the older rule.
+- **Nodes:** `node_runner.py` downloads, checks and serves photos. A node does not attest a block whose photos it lacks.
+- **Full sync:** a new node can again sync the whole chain from genesis. Earlier versions stopped at block 6, because old blocks were checked against today's difficulty, and at 21 historical blocks, which are now pinned by hash.
+- **Fixes:** a block that could not be saved is no longer announced; stale royalty payments are dropped from block templates; signed texts with surrounding spaces are refused.
+- **UI v2 v65:** BlocTag brand, new Home page, photo quality control with live price in Space. The BETA photo page and its database are removed.
 
 ### v2.38.0 Release: V4 On-Chain Attestation Rewards (`#2000`), 100-Block Epoch Observers, Storage/API Perf & UI v2 BETA Photo Share
 - **V4 On-Chain Consensus Rewards (`V4_CONSENSUS_HEIGHT = 2000`, `config.py`, `core/blockchain.py`, `node_runner.py`):**

@@ -220,6 +220,9 @@
     if (t === 'room_create') return { icon: 'forum', label: 'Room creation', color: '#818cf8' };
     if (t.includes('like')) return { icon: 'favorite', label: 'Like', color: '#f43f5e' };
     if (t.includes('comment') || t.includes('reply')) return { icon: 'chat_bubble', label: 'Comment', color: '#60a5fa' };
+    if (t === 'space_photo') return { icon: 'photo_camera', label: 'Photo', color: 'var(--v2-primary)' };
+    if (t === 'photo_penalty') return { icon: 'block', label: 'Refused photo fee', color: 'var(--v2-warning)' };
+    if (t === 'photo_report') return { icon: 'flag', label: 'Photo report', color: 'var(--v2-text-muted)' };
     if (t.includes('space_post') || t.includes('post')) return { icon: 'edit_note', label: 'Space Post', color: 'var(--v2-primary)' };
     if (t.includes('follow')) return { icon: 'person_add', label: 'Follow', color: '#a78bfa' };
     if (t.includes('reward') || t.includes('mining') || t.includes('royalty') || t.includes('bonus')) return { icon: 'emoji_events', label: 'Reward', color: '#f59e0b' };
@@ -233,205 +236,6 @@
       ? { icon: 'north_east', label: 'Sent', color: 'var(--v2-text)' }
       : { icon: 'south_west', label: 'Received', color: 'var(--v2-primary)' };
   }
-
-  /* ── 1. HOME ── */
-  P.home = async function renderHome(container) {
-    container.className = 'v2-container';
-    container.innerHTML = `
-      <div id="v2-home-hero"></div>
-
-      <div class="v2-grid-4 v2-compact-stats" id="v2-home-stats">
-        <div class="v2-stat"><span class="v2-stat-lbl">Block Height</span><span class="v2-stat-val mono">—</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">BCT Price</span><span class="v2-stat-val mono">—</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">Total Wallets</span><span class="v2-stat-val mono">—</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">Transactions</span><span class="v2-stat-val mono">—</span></div>
-      </div>
-
-      <div class="v2-grid-4 v2-home-shortcuts" style="gap:10px;">
-        <button type="button" class="v2-list-item clickable" data-nav="bns" style="width:100%;text-align:left;">
-          <div class="v2-row" style="min-width:0;">
-            <span class="v2-avatar"><span class="material-symbols-outlined">alternate_email</span></span>
-            <div style="min-width:0;">
-              <div class="v2-truncate" style="font-weight:600;">BNS (.bct)</div>
-              <div class="v2-truncate" style="font-size:11.5px;color:var(--v2-text-muted);">Register, trade &amp; bid</div>
-            </div>
-          </div>
-          <span class="material-symbols-outlined" style="color:var(--v2-text-muted);">chevron_right</span>
-        </button>
-        <button type="button" class="v2-list-item clickable" data-nav="bridge" style="width:100%;text-align:left;">
-          <div class="v2-row" style="min-width:0;">
-            <span class="v2-avatar"><span class="material-symbols-outlined">sync_alt</span></span>
-            <div style="min-width:0;">
-              <div class="v2-truncate" style="font-weight:600;">Bridge</div>
-              <div class="v2-truncate" style="font-size:11.5px;color:var(--v2-text-muted);">BCT ↔ Base wBCT</div>
-            </div>
-          </div>
-          <span class="material-symbols-outlined" style="color:var(--v2-text-muted);">chevron_right</span>
-        </button>
-        <button type="button" class="v2-list-item clickable" data-nav="explorer" style="width:100%;text-align:left;">
-          <div class="v2-row" style="min-width:0;">
-            <span class="v2-avatar"><span class="material-symbols-outlined">explore</span></span>
-            <div style="min-width:0;">
-              <div class="v2-truncate" style="font-weight:600;">Explorer</div>
-              <div class="v2-truncate" style="font-size:11.5px;color:var(--v2-text-muted);">Live blocks &amp; txs</div>
-            </div>
-          </div>
-          <span class="material-symbols-outlined" style="color:var(--v2-text-muted);">chevron_right</span>
-        </button>
-        <div class="v2-list-item v2-home-orbs-card" aria-label="Mode and Theme Controls">
-          <button type="button" class="v2-orb-item" data-switch-classic="pro" title="Switch to Pro Mode">
-            <span class="v2-orb-btn"><span class="material-symbols-outlined">terminal</span></span>
-            <span class="v2-orb-lbl">Pro</span>
-          </button>
-          <button type="button" class="v2-orb-item" data-switch-classic="simple" title="Switch to Simple Mode">
-            <span class="v2-orb-btn"><span class="material-symbols-outlined">bolt</span></span>
-            <span class="v2-orb-lbl">Simple</span>
-          </button>
-          <button type="button" class="v2-orb-item" data-toggle-theme title="Toggle Light / Dark Theme">
-            <span class="v2-orb-btn"><span class="material-symbols-outlined" data-theme-ico>${(document.documentElement.getAttribute('data-theme') || 'light') === 'dark' ? 'light_mode' : 'dark_mode'}</span></span>
-            <span class="v2-orb-lbl" data-theme-lbl>${(document.documentElement.getAttribute('data-theme') || 'light') === 'dark' ? 'Light' : 'Dark'}</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="v2-grid-2 v2-home-shortcuts" style="gap:10px;">
-        <button type="button" class="v2-hub-tile" data-nav="system-wallets">
-          <span class="material-symbols-outlined">account_balance</span>
-          <span>System Wallets</span>
-        </button>
-        <button type="button" class="v2-hub-tile" data-nav="nodes">
-          <span class="material-symbols-outlined">dns</span>
-          <span>Nodes &amp; Staking</span>
-        </button>
-        <button type="button" class="v2-hub-tile" data-nav="api-docs">
-          <span class="material-symbols-outlined">code</span>
-          <span>API &amp; Dev</span>
-        </button>
-        <button type="button" class="v2-hub-tile" data-nav="settings">
-          <span class="material-symbols-outlined">tune</span>
-          <span>Security &amp; Settings</span>
-        </button>
-      </div>
-
-      <section class="v2-card">
-        <div class="v2-card-head">
-          <h2 class="v2-card-title">Recent Network Activity</h2>
-          <button type="button" class="v2-btn v2-btn-ghost xs" data-nav="explorer">View All</button>
-        </div>
-        <div class="v2-stack" id="v2-home-txs">${V2.skeletonRows(4)}</div>
-      </section>
-
-      <section class="v2-card v2-stack">
-        <div class="v2-row between wrap">
-          <div class="v2-row">
-            <span class="material-symbols-outlined" style="color:var(--v2-primary);">verified_user</span>
-            <span class="v2-card-title">Official Verification &amp; Anti-Scam Notice</span>
-          </div>
-          <span class="v2-chip ok">locktrace.space</span>
-        </div>
-        <p class="v2-page-sub" style="margin:0;">LockTrace has <strong>NO token on pump.fun</strong> or third-party launchpads. The only verified external token is <strong>wBCT on Base Mainnet (Chain ID 8453)</strong>. Fixed cap: 1T BCT · Consensus: 50% PoW / 40% Validator / 10% Observer.</p>
-        <div class="v2-list-item">
-          <div style="min-width:0;">
-            <div style="font-size:11px;color:var(--v2-text-muted);">Official Base wBCT Contract</div>
-            <div class="mono" style="font-size:11.5px;word-break:break-all;">0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28</div>
-          </div>
-          <div class="v2-row">
-            <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28">Copy</button>
-            <a href="https://basescan.org/token/0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">BaseScan</a>
-          </div>
-        </div>
-        <div class="v2-row wrap">
-          <a href="/docs/LockTrace_Whitepaper.pdf" target="_blank" rel="noopener" class="v2-btn v2-btn-secondary xs">Whitepaper</a>
-          <a href="https://x.com/bloctag" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">X (@bloctag)</a>
-          <a href="https://t.me/LOCKTRACESPACE" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">Telegram</a>
-          <a href="https://github.com/LodosLawson/locktrace-blockchain" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">GitHub</a>
-          <a href="https://app.uniswap.org/#/swap?chain=base&outputCurrency=0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">Uniswap</a>
-          <a href="https://dexscreener.com/base/0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">DexScreener</a>
-        </div>
-      </section>
-    `;
-
-    const heroEl = container.querySelector('#v2-home-hero');
-    const w = V2.state.wallet;
-    if (w) {
-      await V2.refreshBalance();
-
-      const usd = !V2.state.hideBalance && V2.state.balance != null ? V2.fmtUsd(V2.state.balance) : '';
-      heroEl.innerHTML = `
-        <section class="v2-card hero">
-          <div class="v2-row between wrap">
-            <div>
-              <span class="v2-card-label">Active Wallet Balance ${w.is_burned ? '· BURNED' : ''}</span>
-              <div class="v2-balance-amount" style="text-align:left;margin-top:4px;">${V2.balanceDisplay()}</div>
-              <div class="v2-balance-sub"><span data-balance-usd>${V2.esc(usd)}</span> · ${V2.esc(w.primary_bns || V2.shortAddr(w.address))}</div>
-            </div>
-            <div class="v2-row wrap" style="gap:8px;">
-              <button type="button" class="v2-btn v2-btn-secondary sm" data-nav="wallet">Open Wallet</button>
-              <button type="button" class="v2-btn v2-btn-primary sm" data-nav="send">
-                <span class="material-symbols-outlined" style="font-size:16px;">north_east</span>
-                <span>Send BCT</span>
-              </button>
-              <button type="button" class="v2-btn v2-btn-secondary sm" data-action="open-receive">Receive</button>
-            </div>
-          </div>
-        </section>
-      `;
-    } else {
-      heroEl.innerHTML = `
-        <section class="v2-card hero">
-          <div class="v2-row between wrap">
-            <div style="max-width:480px;">
-              <span class="v2-chip ok">Non-Custodial · Simple</span>
-              <h2 class="v2-card-title" style="font-size:19px;margin-top:8px;">No wallet connected yet</h2>
-              <p class="v2-page-sub" style="margin-top:4px;">Generate a 12-word wallet locally on your device or import your existing wallet.</p>
-            </div>
-            <button type="button" class="v2-btn v2-btn-primary" data-nav="create-wallet">Create / Import Wallet</button>
-          </div>
-        </section>
-      `;
-    }
-
-    await V2.refreshNetwork();
-    const st = V2.state.stats || {};
-    const statsEl = container.querySelector('#v2-home-stats');
-    if (statsEl) {
-      const priceText = V2.state.priceUsd ? ('$' + Number(V2.state.priceUsd).toFixed(4)) : '—';
-      statsEl.innerHTML = `
-        <div class="v2-stat"><span class="v2-stat-lbl">Block Height</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.total_blocks ?? 0, 0))}</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">BCT Price</span><span class="v2-stat-val mono">${V2.esc(priceText)}</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">Total Wallets</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.total_wallets ?? 0, 0))}</span></div>
-        <div class="v2-stat"><span class="v2-stat-lbl">Transactions</span><span class="v2-stat-val mono">${V2.esc(V2.fmtNum(st.total_transactions ?? 0, 0))}</span></div>
-      `;
-    }
-
-    const txBox = container.querySelector('#v2-home-txs');
-    try {
-      const res = await V2.apiGet('/api/v1/transactions/latest?limit=5');
-      const list = V2.unwrapList(res, 'transactions');
-      if (!list.length) {
-        txBox.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">receipt_long</span><div class="v2-empty-title">No transactions yet</div></div>`;
-      } else {
-        txBox.innerHTML = list.slice(0, 5).map((tx) => {
-          const toAddr = tx.receiver || tx.recipient || tx.to || '';
-          const tType = String(tx.tx_type || tx.type || 'transfer').toUpperCase();
-          return `
-            <button type="button" class="v2-list-item clickable" data-open-tx="${V2.esc(tx.tx_hash || tx.hash || '')}" style="width:100%;text-align:left;">
-              <div class="v2-row" style="min-width:0;">
-                <span class="v2-avatar"><span class="material-symbols-outlined">swap_horiz</span></span>
-                <div style="min-width:0;">
-                  <div class="mono" style="font-size:12.5px;font-weight:600;">${V2.esc(V2.shortAddr(tx.sender || tx.from))} → ${V2.esc(V2.shortAddr(toAddr))}</div>
-                  <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(tType)} · ${V2.esc(V2.timeAgo(tx.timestamp))}</div>
-                </div>
-              </div>
-              <div class="mono" style="font-weight:600;color:var(--v2-primary);white-space:nowrap;">${V2.esc(V2.fmtBct(tx.amount || 0))}</div>
-            </button>
-          `;
-        }).join('');
-      }
-    } catch (_e) {
-      txBox.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Unable to load transactions.</div></div>`;
-    }
-  };
 
   /* ── 2. WALLET ── */
   P.wallet = async function renderWallet(container) {
@@ -1496,11 +1300,11 @@
         <div class="v2-space-title-row">
           <div style="min-width:0;">
             <h1 class="v2-page-title">Space</h1>
-            <p class="v2-page-sub">On-chain social stream · 20% creator royalties</p>
+            <p class="v2-page-sub">On-chain social stream · <span data-royalty>${V2.photos.royaltyPercent()}</span>% creator royalties</p>
           </div>
           <div class="v2-space-right-tools">
-            <button type="button" class="v2-btn v2-btn-primary xs" id="v2-space-new-post-btn" aria-label="New Space Post" title="New Post or Photo" style="gap:4px;">
-              <span class="material-symbols-outlined" style="font-size:16px;">edit_square</span>
+            <button type="button" class="v2-btn v2-btn-primary xs" id="v2-space-new-post-btn" aria-label="New photo or post" title="New photo or post" style="gap:4px;">
+              <span class="material-symbols-outlined" style="font-size:17px;">add_a_photo</span>
               <span>Post</span>
             </button>
             <button type="button" class="v2-icon-btn xs" id="v2-space-search-btn" aria-label="Search Space" title="Search Space">
@@ -1565,42 +1369,8 @@
             <span class="mono" id="v2-space-char" style="font-size:11.5px;color:var(--v2-text-muted);">0 / 280</span>
           </div>
           <div class="v2-row" id="post-identity" hidden></div>
-          <textarea class="v2-composer-textarea" id="v2-space-text" maxlength="560" placeholder="Share a thought or photo on LockTrace…"></textarea>
-          <input type="file" id="v2-sp-photo-file" class="v2-sr-file" accept="image/*">
-          <div class="v2-photo-studio" id="v2-sp-photo-preview" hidden>
-            <div class="v2-row between wrap" style="gap:6px;">
-              <div class="v2-ps-mode-seg" id="v2-sp-prev-mode" role="tablist" aria-label="Preview mode">
-                <button type="button" class="active" data-prev-mode="feed">Feed Preview</button>
-                <button type="button" data-prev-mode="reels">Reels Preview</button>
-              </div>
-              <button type="button" class="v2-btn v2-btn-ghost xs" id="v2-sp-photo-remove" aria-label="Remove photo">
-                <span class="material-symbols-outlined" style="font-size:15px;">close</span>
-                <span>Remove</span>
-              </button>
-            </div>
-            <div class="v2-ps-stage" id="v2-sp-stage">
-              <img id="v2-sp-photo-preview-img" alt="Attached photo preview">
-              <div class="v2-ps-reel-overlay" id="v2-sp-reel-overlay" hidden>
-                <div class="v2-ps-reel-cap" id="v2-sp-reel-cap"></div>
-                <div class="v2-ps-reel-author">${V2.esc(w ? (w.primary_bns || V2.shortAddr(w.address)) : 'BETA-GUEST')} · BETA</div>
-              </div>
-            </div>
-            <div class="v2-ps-tiers" id="v2-sp-photo-tiers" role="radiogroup" aria-label="Quality and fee tier">
-              <button type="button" class="v2-ps-tier active" data-sp-tier="tier_60" data-sp-budget="61440" data-sp-fee="25">
-                <span class="v2-ps-tier-top"><strong>60 KB</strong><em>Compact</em></span>
-                <span class="v2-ps-tier-fee mono">25 BCT · 0 BETA</span>
-              </button>
-              <button type="button" class="v2-ps-tier" data-sp-tier="tier_120" data-sp-budget="122880" data-sp-fee="150">
-                <span class="v2-ps-tier-top"><strong>120 KB</strong><em>Standard</em></span>
-                <span class="v2-ps-tier-fee mono">150 BCT · 0 BETA</span>
-              </button>
-              <button type="button" class="v2-ps-tier" data-sp-tier="tier_256" data-sp-budget="262144" data-sp-fee="1000">
-                <span class="v2-ps-tier-top"><strong>256 KB</strong><em>High</em></span>
-                <span class="v2-ps-tier-fee mono">1000 BCT · 0 BETA</span>
-              </button>
-            </div>
-            <div class="v2-ps-stat-line mono" id="v2-sp-photo-pill">Compressing…</div>
-          </div>
+          <div id="v2-sp-studio"></div>
+          <textarea class="v2-composer-textarea" id="v2-space-text" maxlength="560" placeholder="Share a photo or a thought…"></textarea>
           <div class="v2-row wrap" id="v2-space-selected-tags" hidden></div>
           <div class="v2-row" id="v2-space-tag-drawer" hidden style="gap:6px;">
             <input class="v2-input mono" id="v2-space-tag-input" type="text" maxlength="24" placeholder="Type tag (e.g. LockTrace)" style="flex:1;padding:7px 10px;font-size:16px;">
@@ -1608,9 +1378,6 @@
           </div>
           <div class="v2-composer-bar">
             <div class="v2-row wrap" style="gap:6px;">
-              <label class="v2-icon-btn xs v2-compose-photo-ico" for="v2-sp-photo-file" id="v2-space-compose-photo-btn" aria-label="Attach photo (BETA)" title="Attach Photo (BETA)">
-                <span class="material-symbols-outlined" style="font-size:19px;">image</span>
-              </label>
               <button type="button" class="v2-tag-chip" id="v2-space-hash-btn" style="color:var(--v2-primary);border-color:var(--v2-outline-variant);"># Tag</button>
               <button type="button" class="v2-tag-chip" data-insert-tag="$BCT">$BCT</button>
               <button type="button" class="v2-tag-chip" data-insert-tag="#LockTrace">#LockTrace</button>
@@ -1634,13 +1401,8 @@
 
     let feedObserver;
     let tabGeneration = 0;
-    const betaPhotoUrls = new Set();
-    let betaAbort = null;
     function cleanupTab() {
       ++tabGeneration;
-      if (betaAbort) { try { betaAbort.abort(); } catch (_) {} betaAbort = null; }
-      betaPhotoUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (_) {} });
-      betaPhotoUrls.clear();
       feedObserver?.disconnect();
       disposeReels?.();
     }
@@ -1677,131 +1439,7 @@
       return { posts: rawPosts, total, hasMore };
     };
 
-    const fetchBetaPhotoPosts = async (tagFilter) => {
-      if (!V2.photoBeta || typeof V2.photoBeta.fetchItems !== 'function') return [];
-      if (Number.isFinite(fromDate) || Number.isFinite(toDate)) return [];
-      if (betaAbort) { try { betaAbort.abort(); } catch (_) {} }
-      betaAbort = new AbortController();
-      const rawItems = await V2.photoBeta.fetchItems(15, betaAbort.signal);
-      if (!Array.isArray(rawItems) || !rawItems.length) return [];
-      const cleanTag = String(tagFilter || '').trim().toLowerCase();
-      const cleanQuery = String(searchQuery || '').trim().toLowerCase();
-      const myAddr = (w && w.address) ? w.address.toLowerCase() : '';
-      return rawItems
-        .filter((it) => {
-          if (!it || !it.media_id) return false;
-          const itAuthor = String(it.author || '').toLowerCase();
-          if (currentSort === 'mine' && (!myAddr || itAuthor !== myAddr)) return false;
-          if (cleanTag && cleanTag !== '$' && cleanTag !== '@') {
-            const tags = Array.isArray(it.tags) ? it.tags.map((t) => String(t).toLowerCase()) : [];
-            const cap = String(it.caption || '').toLowerCase();
-            const needle = cleanTag.startsWith('#') ? cleanTag : ('#' + cleanTag);
-            if (!tags.includes(needle) && !cap.includes(cleanTag)) return false;
-          }
-          if (cleanQuery) {
-            const hay = `${it.caption || ''} ${(it.tags || []).join(' ')} ${it.author || ''}`.toLowerCase();
-            if (!hay.includes(cleanQuery)) return false;
-          }
-          return true;
-        })
-        .map((it) => ({
-          _isBetaPhoto: true,
-          id: 'beta-photo-' + it.media_id,
-          media_id: it.media_id,
-          author: it.author || 'BETA-GUEST',
-          caption: it.caption || '',
-          tags: Array.isArray(it.tags) ? it.tags : [],
-          codec: it.codec || 'jpeg',
-          width: it.width || 0,
-          height: it.height || 0,
-          envelope_bytes: it.envelope_bytes || 0,
-          savings_pct: it.savings_pct || 0,
-          tier_id: it.tier_id || 'tier_60',
-          timestamp: it.created_at || 0,
-          created_at: it.created_at || 0,
-          _rawBeta: it,
-        }));
-    };
-
-    const mergeWithBetaPhotos = (spacePosts, betaPosts) => {
-      if (!betaPosts || !betaPosts.length) return spacePosts;
-      if (currentSort === 'latest') {
-        return [...betaPosts, ...spacePosts].sort((a, b) => Number(b.timestamp || b.created_at || 0) - Number(a.timestamp || a.created_at || 0));
-      }
-      // For You / My Posts: place newest BETA photo near top and interleave cleanly
-      const out = [];
-      let bi = 0;
-      if (betaPosts.length) out.push(betaPosts[bi++]);
-      for (let i = 0; i < spacePosts.length; i++) {
-        out.push(spacePosts[i]);
-        if (bi < betaPosts.length && (i === 1 || (i > 1 && i % 4 === 1))) {
-          out.push(betaPosts[bi++]);
-        }
-      }
-      while (bi < betaPosts.length) out.push(betaPosts[bi++]);
-      return out;
-    };
-
     const renderFeedCardHtml = (p) => {
-      if (p && p._isBetaPhoto) {
-        const isWalletAuthor = Boolean(p.author && p.author.startsWith('BCT'));
-        const authorLabel = isWalletAuthor ? V2.shortAddr(p.author) : (p.author || 'BETA-GUEST');
-        const initials = isWalletAuthor ? p.author.slice(3, 5).toUpperCase() : 'LT';
-        const kbLabel = V2.photoBeta ? V2.photoBeta.fmtKB(p.envelope_bytes) : `${Math.round((p.envelope_bytes || 0) / 1024)} KB`;
-        const tagsHtml = p.tags && p.tags.length
-          ? `<div class="v2-space-photo-tags">${p.tags.map((t) => `<button type="button" class="v2-tag-chip" data-filter-tag="${V2.esc(t)}">${V2.esc(t)}</button>`).join('')}</div>`
-          : '';
-        const feedInlineTags = (p.tags && p.tags.length)
-          ? p.tags.filter((t) => !(p.caption || '').toLowerCase().includes(String(t).toLowerCase())).join(' ')
-          : '';
-        const feedOverlayText = [p.caption || '', feedInlineTags].filter(Boolean).join(' ').trim();
-        return `
-          <article class="v2-post v2-post-media">
-            <div class="v2-row between v2-media-hideable">
-              <div class="v2-row" style="min-width:0;gap:10px;">
-                <span class="v2-avatar" style="background:var(--v2-surface-high);font-weight:700;">${V2.esc(initials)}</span>
-                <div style="min-width:0;">
-                  <div class="v2-row" style="gap:6px;">
-                    <span class="v2-truncate" style="font-weight:600;font-size:14px;">${V2.esc(authorLabel)}</span>
-                    <span class="v2-media-beta-tag">BETA</span>
-                  </div>
-                  <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.created_at))} · <span class="mono">${V2.esc(kbLabel)}</span></div>
-                </div>
-              </div>
-            </div>
-            <div class="v2-space-media-card" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace photo')}" data-toggle-photo-clean="1" title="Tap photo for pure photo view">
-              <div class="v2-pb-img-loading">Loading photo…</div>
-              ${feedOverlayText ? `<div class="v2-feed-photo-overlay v2-media-hideable" data-toggle-feed-text-focus="1" role="button" tabindex="0" title="Tap text to read cleanly without photo"><div class="v2-feed-photo-overlay-text">${postBody(feedOverlayText)}</div></div>` : ''}
-            </div>
-            <div class="v2-post-actions between wrap v2-media-hideable">
-              <div class="v2-row" style="gap:6px;">
-                <button type="button" class="v2-btn v2-btn-ghost xs" data-beta-social="comment" data-beta-mid="${V2.esc(p.media_id)}" title="Comments (BETA preview)">
-                  <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
-                  <span>0</span>
-                </button>
-                <button type="button" class="v2-like-pill" data-beta-social="like" data-beta-mid="${V2.esc(p.media_id)}" aria-pressed="false" title="Like (BETA preview)">
-                  <span class="material-symbols-outlined">favorite</span>
-                  <span data-beta-like-cnt>0</span>
-                </button>
-              </div>
-              <div class="v2-row" style="gap:4px;">
-                ${isWalletAuthor && (!w || p.author.toLowerCase() !== w.address.toLowerCase()) ? `
-                  <button type="button" class="v2-icon-btn xs" data-tip-addr="${V2.esc(p.author)}" data-tip-label="${V2.esc(authorLabel)}" aria-label="Tip Creator" title="Tip Creator">
-                    <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-primary);">payments</span>
-                  </button>
-                ` : `
-                  <button type="button" class="v2-icon-btn xs" data-beta-social="tip" data-beta-mid="${V2.esc(p.media_id)}" aria-label="Tip (BETA)" title="Tip Creator (BETA)">
-                    <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-primary);">payments</span>
-                  </button>
-                `}
-                <button type="button" class="v2-icon-btn xs" data-share-hash="space" data-share-title="LockTrace Photo (BETA)" data-share-text="${V2.esc((p.caption || 'LockTrace BETA Photo').slice(0, 100))}" aria-label="Share" title="Share">
-                  <span class="material-symbols-outlined" style="font-size:16px;">share</span>
-                </button>
-              </div>
-            </div>
-          </article>
-        `;
-      }
       const author = p.author_bns || p.author_name || V2.shortAddr(p.author || p.address);
       const pid = p.id || p.post_id || '';
       const authorAddr = p.author || p.address || '';
@@ -1821,8 +1459,8 @@
         || (w && V2.hasAddress && V2.hasAddress(p.likes, w.address))
       );
       return `
-        <article class="v2-post">
-          <div class="v2-row between">
+        <article class="v2-post ${p.media ? 'v2-post-media' : ''}">
+          <div class="v2-row between v2-media-hideable">
             <button type="button" class="v2-row" data-open-profile="${V2.esc(authorAddr)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;min-width:0;">
               <span class="v2-avatar" style="background:${V2.esc(avBg)};">${avatarHtml}</span>
               <div style="min-width:0;">
@@ -1830,7 +1468,7 @@
                   <span class="v2-truncate" style="font-weight:600;font-size:14px;">${V2.esc(author)}</span>
                   ${p.author_is_validator ? `<span class="v2-chip ok" style="font-size:10px;padding:1px 6px;">Validator</span>` : ''}
                 </div>
-                <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>
+                <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}${p.status === 'mempool' ? ' · Waiting for a block' : ''}</div>
               </div>
             </button>
             ${earned > 0 ? `
@@ -1840,19 +1478,25 @@
               </span>
             ` : ''}
           </div>
-          <div class="v2-post-body clickable" data-open-post="${V2.esc(pid)}" style="cursor:pointer;">${postBody(p.content || p.text || '')}</div>${V2.postPreview(p.content || p.text)}
-          <div class="v2-post-actions between wrap">
+          ${p.media ? `
+            <div class="v2-space-media-card" data-toggle-photo-clean="1" title="Tap the photo to see it alone">
+              ${V2.photos.imageHtml(p)}
+              ${p.content ? `<div class="v2-feed-photo-overlay v2-media-hideable" data-toggle-feed-text-focus="1" role="button" tabindex="0" title="Tap the text to read it without the photo"><div class="v2-feed-photo-overlay-text">${postBody(p.content)}</div></div>` : ''}
+            </div>
+          ` : `<div class="v2-post-body clickable" data-open-post="${V2.esc(pid)}" style="cursor:pointer;">${postBody(p.content || p.text || '')}</div>${V2.postPreview(p.content || p.text)}`}
+          <div class="v2-post-actions between wrap v2-media-hideable">
             <div class="v2-row" style="gap:6px;">
               <button type="button" class="v2-btn v2-btn-ghost xs" data-open-post="${V2.esc(pid)}" title="View Post & Comments">
                 <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
                 <span>${V2.esc(commentCnt)}</span>
               </button>
-              <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-pressed="${isLiked}" aria-label="Like post for 0.01 BCT" title="Like Post">
+              <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-pressed="${isLiked}" aria-label="Like for ${V2.photos.likeFee(pid)} BCT" title="Like · ${V2.photos.likeFee(pid)} BCT">
                 <span class="material-symbols-outlined">favorite</span>
                 <span data-like-cnt>${V2.esc(likeCnt)}</span>
               </button>
             </div>
             <div class="v2-row" style="gap:4px;">
+              ${p.media && !isRoyaltyOwner ? V2.photos.reportButton(pid) : ''}
               <button type="button" class="v2-icon-btn xs" data-open-post="${V2.esc(pid)}" data-history aria-label="Post history" title="Post history"><span class="material-symbols-outlined">history</span></button>
               ${(!w || royaltyOwner.toLowerCase() !== w.address.toLowerCase()) ? `
                 <button type="button" class="v2-icon-btn xs" data-tip-addr="${V2.esc(royaltyOwner)}" data-tip-label="${V2.esc(author)}" aria-label="Tip Creator" title="Tip Creator">
@@ -1864,7 +1508,7 @@
                   <span class="material-symbols-outlined" style="font-size:16px;">swap_horiz</span>
                 </button>
               ` : ''}
-              <button type="button" class="v2-icon-btn xs" data-share-hash="post/${V2.esc(pid)}" data-share-title="LockTrace Space Post" data-share-text="${V2.esc((p.content || '').slice(0, 100))}" aria-label="Share Post" title="Share Post">
+              <button type="button" class="v2-icon-btn xs" data-share-hash="post/${V2.esc(pid)}" data-share-title="BlocTag post" data-share-text="${V2.esc((p.content || '').slice(0, 100))}" aria-label="Share Post" title="Share Post">
                 <span class="material-symbols-outlined" style="font-size:16px;">share</span>
               </button>
             </div>
@@ -1891,14 +1535,11 @@
         let offset = 0;
         let hasMore = false;
         let loadingMore = false;
-        const [first, betaPosts] = await Promise.all([
-          fetchFeedPage(start, tagFilter),
-          start === 0 ? fetchBetaPhotoPosts(tagFilter) : Promise.resolve([]),
-        ]);
+        const [first] = await Promise.all([fetchFeedPage(start, tagFilter), V2.photos.loadConfig()]);
         if (generation !== tabGeneration) return;
         offset = start + first.posts.length;
         hasMore = first.hasMore;
-        const initialPosts = start === 0 ? mergeWithBetaPhotos(first.posts, betaPosts) : first.posts;
+        const initialPosts = first.posts;
         if (!initialPosts.length) {
           if (hasMore && first.posts.length) return continueSearch(offset, n => loadFeed(tagFilter, n));
           contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts found</div></div>`;
@@ -1910,9 +1551,6 @@
             <button type="button" class="v2-btn v2-btn-soft sm" id="v2-feed-load-more">Load More Posts</button>
           </div>
         `;
-        if (V2.photoBeta && betaPosts.length) {
-          V2.photoBeta.hydrateImages(contentEl, betaPhotoUrls, betaAbort ? betaAbort.signal : undefined);
-        }
         const listEl = contentEl.querySelector('#v2-feed-list');
         const sentinelEl = contentEl.querySelector('#v2-feed-sentinel');
         const moreBtn = contentEl.querySelector('#v2-feed-load-more');
@@ -2021,15 +1659,12 @@
         let offset = 0;
         let hasMore = false;
         let loadingMore = false;
-        const [first, betaPosts] = await Promise.all([
-          fetchFeedPage(start, tagFilter),
-          start === 0 ? fetchBetaPhotoPosts(tagFilter) : Promise.resolve([]),
-        ]);
+        const [first] = await Promise.all([fetchFeedPage(start, tagFilter), V2.photos.loadConfig()]);
         if (generation !== tabGeneration) return;
         offset = start + first.posts.length;
         hasMore = first.hasMore;
-        const posts = start === 0 ? mergeWithBetaPhotos(first.posts, betaPosts) : first.posts;
-        const displayTotal = Math.max((first.total || 0) + (start === 0 ? betaPosts.length : 0), posts.length);
+        const posts = first.posts;
+        const displayTotal = Math.max(first.total || 0, posts.length);
         if (!posts.length) {
           if (hasMore && first.posts.length) return continueSearch(offset, n => loadReels(tagFilter, n));
           contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">smart_display</span><div class="v2-empty-title">${filteredFeed() ? 'No matching reels' : (currentSort === 'mine' ? 'No posts from your wallet yet' : 'No reels yet')}</div><div class="v2-empty-desc">${filteredFeed() ? 'Adjust your filters or clear search.' : 'Publish a post on Space to start the vertical Reels stream.'}</div></div>`;
@@ -2039,75 +1674,6 @@
           return V2.esc(raw || '').replace(/(#[a-zA-Z0-9_]+|\$[A-Za-z0-9_]+)/g, '<span class="v2-reel-tag">$1</span>');
         };
         const renderReelSlideHtml = (p, idx, totalCnt) => {
-          if (p && p._isBetaPhoto) {
-            const isWalletAuthor = Boolean(p.author && p.author.startsWith('BCT'));
-            const authorLabel = isWalletAuthor ? V2.shortAddr(p.author) : (p.author || 'BETA-GUEST');
-            const initials = isWalletAuthor ? p.author.slice(3, 5).toUpperCase() : 'BP';
-            const kbLabel = V2.photoBeta ? V2.photoBeta.fmtKB(p.envelope_bytes) : `${Math.round((p.envelope_bytes || 0) / 1024)} KB`;
-            const codecLabel = String(p.codec || 'jpeg').toUpperCase();
-            const uniqueBg = reelUniqueBg(p.id, p.author || 'BETA');
-            const inlineTagStr = (p.tags && p.tags.length)
-              ? p.tags.filter((t) => !(p.caption || '').toLowerCase().includes(String(t).toLowerCase())).join(' ')
-              : '';
-            const fullTweetText = [p.caption || '', inlineTagStr].filter(Boolean).join(' ').trim();
-            return `
-              <article class="v2-reel-slide v2-reel-photo-slide" data-reel-idx="${idx}" data-reel-post="${V2.esc(p.id)}" style="background:${uniqueBg};">
-                <div class="v2-reel-photo-bg" data-beta-media-id="${V2.esc(p.media_id)}" data-beta-alt="${V2.esc(p.caption || 'LockTrace BETA photo')}" data-toggle-photo-clean="1" title="Tap photo for full clean view">
-                  <div class="v2-pb-img-loading" style="color:rgba(255,255,255,0.8);">Loading photo…</div>
-                </div>
-                <div class="v2-reel-top v2-reel-hideable">
-                  <button type="button" class="v2-reel-info-btn" data-open-reel-info="${V2.esc(p.id)}" data-reel-pos="${idx + 1} / ${totalCnt}" aria-label="Post & Photo Info" title="Post & Photo Info">
-                    <span class="material-symbols-outlined">info</span>
-                  </button>
-                </div>
-                ${fullTweetText ? `
-                  <div class="v2-reel-tweet-overlay v2-reel-hideable" data-toggle-reel-text-focus="1" role="button" tabindex="0" title="Tap text to read on clean background">
-                    <div class="v2-reel-tweet-text">${formatReelText(fullTweetText)}</div>
-                  </div>
-                ` : ''}
-                <div class="v2-reel-rail v2-reel-hideable">
-                  <button type="button" class="v2-reel-act" data-beta-social="like" data-beta-mid="${V2.esc(p.media_id)}" aria-pressed="false" aria-label="Like (BETA)" title="Like (BETA preview)">
-                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined">favorite</span></span>
-                    <span class="v2-reel-act-cnt" data-beta-like-cnt>0</span>
-                  </button>
-                  <button type="button" class="v2-reel-act" data-beta-social="comment" data-beta-mid="${V2.esc(p.media_id)}" aria-label="Comments (BETA)">
-                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined">chat_bubble</span></span>
-                    <span class="v2-reel-act-cnt">0</span>
-                  </button>
-                  ${isWalletAuthor && (!w || p.author.toLowerCase() !== w.address.toLowerCase()) ? `
-                    <button type="button" class="v2-reel-act" data-tip-addr="${V2.esc(p.author)}" data-tip-label="${V2.esc(authorLabel)}" aria-label="Tip Creator">
-                      <span class="v2-reel-act-ico"><span class="material-symbols-outlined" style="color:var(--v2-primary);">payments</span></span>
-                      <span class="v2-reel-act-cnt">Tip</span>
-                    </button>
-                  ` : `
-                    <button type="button" class="v2-reel-act" data-beta-social="tip" data-beta-mid="${V2.esc(p.media_id)}" aria-label="Tip (BETA)">
-                      <span class="v2-reel-act-ico"><span class="material-symbols-outlined" style="color:var(--v2-primary);">payments</span></span>
-                      <span class="v2-reel-act-cnt">Tip</span>
-                    </button>
-                  `}
-                  <button type="button" class="v2-reel-act" data-share-hash="space" data-share-title="LockTrace Photo (BETA)" data-share-text="${V2.esc((p.caption || 'LockTrace BETA Photo').slice(0, 100))}" aria-label="Share">
-                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined">share</span></span>
-                    <span class="v2-reel-act-cnt">Share</span>
-                  </button>
-                  <button type="button" class="v2-reel-act v2-reel-post-fab" data-open-space-photo-composer="1" aria-label="New Space Post" title="New Space Post">
-                    <span class="v2-reel-act-ico"><span class="material-symbols-outlined">edit_square</span></span>
-                    <span class="v2-reel-act-cnt">Post</span>
-                  </button>
-                </div>
-                <div class="v2-reel-bottom v2-reel-hideable">
-                  <div class="v2-row" style="gap:10px;min-width:0;max-width:78%;">
-                    <span class="v2-avatar" style="width:40px;height:40px;background:rgba(245,158,11,0.22);color:#fbbf24;border:2px solid rgba(245,158,11,0.45);font-weight:700;">${V2.esc(initials)}</span>
-                    <div style="min-width:0;">
-                      <div class="v2-row" style="gap:5px;">
-                        <span class="v2-truncate" style="font-weight:700;font-size:14.5px;color:#fff;">${V2.esc(authorLabel)}</span>
-                      </div>
-                      <div class="mono v2-truncate" style="font-size:11px;color:rgba(255,255,255,0.72);">${V2.esc(V2.timeAgo(p.created_at))} · Off-Chain BETA</div>
-                    </div>
-                  </div>
-                </div>
-              </article>
-            `;
-          }
           const authorAddr = p.author || p.address || '';
           const author = p.author_bns || p.author_name || V2.shortAddr(authorAddr);
           const avUrl = V2.safeAvatarUrl((p.author_avatar && p.author_avatar.image_url) || p.avatar_url || '');
@@ -2127,21 +1693,26 @@
           );
           const uniqueBg = reelUniqueBg(pid, authorAddr);
           return `
-            <article class="v2-reel-slide" data-reel-idx="${idx}" data-reel-post="${V2.esc(pid)}" style="background:${uniqueBg};">
-              <div class="v2-reel-top">
+            <article class="v2-reel-slide ${p.media ? 'v2-reel-photo-slide' : ''}" data-reel-idx="${idx}" data-reel-post="${V2.esc(pid)}" style="background:${uniqueBg};">
+              ${p.media ? `<div class="v2-reel-photo-bg" data-toggle-photo-clean="1" title="Tap the photo to see it alone">${V2.photos.imageHtml(p)}</div>` : ''}
+              <div class="v2-reel-top v2-reel-hideable">
                 <button type="button" class="v2-reel-info-btn" data-open-reel-info="${V2.esc(pid)}" data-reel-pos="${idx + 1} / ${totalCnt}" aria-label="Post & Block Info" title="Post & Block Info">
                   <span class="material-symbols-outlined">info</span>
                 </button>
                 ${earned > 0 ? `<span class="v2-earn-chip mono"><span class="material-symbols-outlined">toll</span><span>+${V2.esc(V2.fmtNum(earned, 4))} BCT</span></span>` : ''}
               </div>
 
+              ${p.media ? (p.content ? `
+                <div class="v2-reel-tweet-overlay v2-reel-hideable" data-toggle-reel-text-focus="1" role="button" tabindex="0" title="Tap the text to read it without the photo">
+                  <div class="v2-reel-tweet-text">${formatReelText(p.content)}</div>
+                </div>` : '') : `
               <div class="v2-reel-stage" data-reel-dbl="${V2.esc(pid)}">
                 <div class="v2-reel-body">${formatReelText(p.content || p.text || '')}</div>
                 <span class="v2-reel-heart-burst" aria-hidden="true"><span class="material-symbols-outlined">favorite</span></span>
-              </div>
+              </div>`}
 
-              <div class="v2-reel-rail">
-                <button type="button" class="v2-reel-act ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-pressed="${isLiked}" aria-label="Like post for 0.01 BCT" title="Like · 0.01 BCT">
+              <div class="v2-reel-rail v2-reel-hideable">
+                <button type="button" class="v2-reel-act ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-pressed="${isLiked}" aria-label="Like for ${V2.photos.likeFee(pid)} BCT" title="Like · ${V2.photos.likeFee(pid)} BCT">
                   <span class="v2-reel-act-ico"><span class="material-symbols-outlined">favorite</span></span>
                   <span class="v2-reel-act-cnt" data-like-cnt>${V2.esc(likeCnt)}</span>
                 </button>
@@ -2161,7 +1732,7 @@
                     <span class="v2-reel-act-cnt">Send</span>
                   </button>
                 ` : ''}
-                <button type="button" class="v2-reel-act" data-share-hash="post/${V2.esc(pid)}" data-share-title="LockTrace Reel" data-share-text="${V2.esc((p.content || '').slice(0, 100))}" aria-label="Share">
+                <button type="button" class="v2-reel-act" data-share-hash="post/${V2.esc(pid)}" data-share-title="BlocTag Reel" data-share-text="${V2.esc((p.content || '').slice(0, 100))}" aria-label="Share">
                   <span class="v2-reel-act-ico"><span class="material-symbols-outlined">share</span></span>
                   <span class="v2-reel-act-cnt">Share</span>
                 </button>
@@ -2171,7 +1742,7 @@
                 </button>
               </div>
 
-              <div class="v2-reel-bottom">
+              <div class="v2-reel-bottom v2-reel-hideable">
                 <button type="button" class="v2-row" data-open-profile="${V2.esc(authorAddr)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;min-width:0;max-width:78%;">
                   <span class="v2-avatar" style="width:40px;height:40px;background:${V2.esc(avBg)};border:2px solid rgba(255,255,255,0.22);">${avHtml}</span>
                   <div style="min-width:0;">
@@ -2182,7 +1753,7 @@
                     <div class="mono v2-truncate" style="font-size:11px;color:rgba(255,255,255,0.7);">${V2.esc(V2.shortAddr(authorAddr, 8, 6))}</div>
                   </div>
                 </button>
-                ${idx === 0 && (V2.doubleTapLike || totalCnt > 1) ? `<div class="v2-reel-swipe-hint"><span class="material-symbols-outlined" style="font-size:15px;">${V2.doubleTapLike ? 'favorite' : 'keyboard_arrow_down'}</span><span data-reel-hint>${V2.doubleTapLike ? 'Double-tap to like · 0.01 BCT' : 'Swipe up'}</span></div>` : ''}
+                ${idx === 0 && !p.media && (V2.doubleTapLike || totalCnt > 1) ? `<div class="v2-reel-swipe-hint"><span class="material-symbols-outlined" style="font-size:15px;">${V2.doubleTapLike ? 'favorite' : 'keyboard_arrow_down'}</span><span data-reel-hint>${V2.doubleTapLike ? 'Double-tap to like · 0.01 BCT' : 'Swipe up'}</span></div>` : ''}
               </div>
             </article>
           `;
@@ -2190,7 +1761,7 @@
 
         const reelItemsById = new Map();
         posts.forEach((p) => {
-          const k = String(p._isBetaPhoto ? p.id : (p.id || p.post_id || ''));
+          const k = String(p.id || p.post_id || '');
           if (k) reelItemsById.set(k, p);
         });
         contentEl._reelItemsById = reelItemsById;
@@ -2213,9 +1784,6 @@
             ` : ''}
           </div>
         `;
-        if (V2.photoBeta && betaPosts.length) {
-          V2.photoBeta.hydrateImages(contentEl, betaPhotoUrls, betaAbort ? betaAbort.signal : undefined);
-        }
 
         const vp = contentEl.querySelector('#v2-reels-vp');
         if (!vp?.isConnected) return;
@@ -2330,352 +1898,26 @@
 
     const composeBox = container.querySelector('#v2-space-compose');
     const composeSub = container.querySelector('#v2-space-compose-sub');
-    const postBtnIco = container.querySelector('#v2-space-post-ico');
-    const postBtnLbl = container.querySelector('#v2-space-post-lbl');
     const newPostTopBtn = container.querySelector('#v2-space-new-post-btn');
-    const composePhotoBtn = container.querySelector('#v2-space-compose-photo-btn');
-    const spPhotoFile = container.querySelector('#v2-sp-photo-file');
-    const spPhotoPreview = container.querySelector('#v2-sp-photo-preview');
-    const spPhotoPreviewImg = container.querySelector('#v2-sp-photo-preview-img');
-    const spPhotoRemove = container.querySelector('#v2-sp-photo-remove');
-    const spPhotoPill = container.querySelector('#v2-sp-photo-pill');
-    const spPhotoTiers = container.querySelector('#v2-sp-photo-tiers');
-    const spPrevMode = container.querySelector('#v2-sp-prev-mode');
-    const spStage = container.querySelector('#v2-sp-stage');
-    const spReelOverlay = container.querySelector('#v2-sp-reel-overlay');
-    const spReelCap = container.querySelector('#v2-sp-reel-cap');
-
-    let spSelectedTier = 'tier_60';
-    let spSelectedBudget = 61440;
-    let spSelectedFee = 25;
-    let spSelectedFile = null;
-    let spCompressed = null;
-    let spPreviewUrl = null;
-
-    function syncInlineReelCaption() {
-      if (!spReelCap) return;
-      const txt = (container.querySelector('#v2-space-text')?.value || '').trim();
-      const tagStr = composerTags.join(' ');
-      spReelCap.textContent = [txt, tagStr].filter(Boolean).join(' ') || 'Your caption & tags appear here in Reels…';
-    }
-
-    if (spPrevMode && spStage && spReelOverlay) {
-      spPrevMode.addEventListener('click', (ev) => {
-        const b = ev.target.closest('[data-prev-mode]');
-        if (!b) return;
-        const isReels = b.getAttribute('data-prev-mode') === 'reels';
-        spPrevMode.querySelectorAll('[data-prev-mode]').forEach((x) => x.classList.toggle('active', x === b));
-        spStage.classList.toggle('reels-sim', isReels);
-        spReelOverlay.hidden = !isReels;
-        syncInlineReelCaption();
-      });
-    }
-    const inlineTextEl = container.querySelector('#v2-space-text');
-    if (inlineTextEl) inlineTextEl.addEventListener('input', syncInlineReelCaption);
-
-    function clearInlinePhoto() {
-      spSelectedFile = null;
-      spCompressed = null;
-      if (spPreviewUrl) {
-        try { URL.revokeObjectURL(spPreviewUrl); } catch (_) {}
-        spPreviewUrl = null;
+    const studioHost = container.querySelector('#v2-sp-studio');
+    let studio = null;
+    function refreshInlineComposer() {
+      const selected = Boolean(studio && studio.selected());
+      if (composeSub) {
+        composeSub.textContent = !selected ? '0.10 BCT · On-chain'
+          : studio.photo() ? studio.cost().toFixed(2) + ' BCT · Stored permanently' : 'Preparing your photo…';
       }
-      if (spPhotoFile) spPhotoFile.value = '';
-      if (spPhotoPreviewImg) spPhotoPreviewImg.removeAttribute('src');
-      if (spPhotoPreview) spPhotoPreview.hidden = true;
-      if (composeSub) composeSub.textContent = '0.10 BCT · On-chain';
-      if (postBtnIco) postBtnIco.textContent = 'send';
-      if (postBtnLbl) postBtnLbl.textContent = 'Publish';
-      if (composePhotoBtn) composePhotoBtn.classList.remove('active');
     }
-
-    async function compressSpacePhoto(file) {
-      if (!file || !V2.photoBeta || typeof V2.photoBeta.compressPhoto !== 'function') return;
-      spSelectedFile = file;
-      spCompressed = null;
-      if (spPreviewUrl) { try { URL.revokeObjectURL(spPreviewUrl); } catch (_) {} }
-      spPreviewUrl = URL.createObjectURL(file);
-      betaPhotoUrls.add(spPreviewUrl);
-      if (spPhotoPreviewImg) spPhotoPreviewImg.src = spPreviewUrl;
-      if (spPhotoPreview) spPhotoPreview.hidden = false;
-      syncInlineReelCaption();
-      if (spPhotoPill) spPhotoPill.textContent = 'Compressing binary envelope…';
-      if (composeSub) composeSub.textContent = `Photo BETA · Demo ${spSelectedFee} BCT (0 BCT charged)`;
-      if (postBtnIco) postBtnIco.textContent = 'verified_user';
-      if (postBtnLbl) postBtnLbl.textContent = w ? 'Sign & Publish' : 'Publish Photo';
-      if (composePhotoBtn) composePhotoBtn.classList.add('active');
-      try {
-        const res = await V2.photoBeta.compressPhoto(file, spSelectedBudget);
-        spCompressed = res;
-        if (res.previewBytes) {
-          if (spPreviewUrl) { try { URL.revokeObjectURL(spPreviewUrl); } catch (_) {} }
-          spPreviewUrl = URL.createObjectURL(new Blob([res.previewBytes], { type: res.codec.mime }));
-          betaPhotoUrls.add(spPreviewUrl);
-          if (spPhotoPreviewImg) spPhotoPreviewImg.src = spPreviewUrl;
-        }
-        const origKb = V2.photoBeta.fmtKB(res.originalBytes);
-        const envKb = V2.photoBeta.fmtKB(res.envelopeBytes);
-        const sav = res.originalBytes > 0 ? Math.max(0, Math.round((1 - res.envelopeBytes / res.originalBytes) * 1000) / 10) : 0;
-        if (spPhotoPill) spPhotoPill.textContent = `${origKb} → ${envKb} (-${sav}%) · ${res.codec.label} ${res.width}×${res.height} · EXIF stripped`;
-      } catch (err) {
-        clearInlinePhoto();
-        V2.toast((err && err.message) || 'Could not compress photo', true);
-      }
+    if (studioHost) {
+      studio = V2.photos.mountStudio(studioHost, { onChange: () => refreshInlineComposer(), caption: () => postContent() });
+      container.querySelector('#v2-space-text')?.addEventListener('input', () => studio.syncCaption());
     }
 
     function openUnifiedPostModal() {
-      if (!V2.openModal) return;
-      let mTier = 'tier_60';
-      let mBudget = 61440;
-      let mFee = 25;
-      let mFile = null;
-      let mComp = null;
-      let mUrl = null;
-      const mTags = ['#LockTrace'];
-      const body = `
-        <form class="v2-stack" id="v2-quick-post-form" style="gap:12px;">
-          <div class="v2-row between">
-            <span style="font-size:12px;color:var(--v2-text-muted);" id="v2-qm-mode-sub">${w ? '0.10 BCT · On-chain Space post' : 'Photo BETA · Guest sandbox'}</span>
-            <span class="mono" id="v2-qm-char" style="font-size:11.5px;color:var(--v2-text-muted);">0 / 280</span>
-          </div>
-          <textarea class="v2-composer-textarea" id="v2-qm-cap" maxlength="280" placeholder="${w ? 'Write a post or caption for your photo…' : 'Write a caption for your BETA photo…'}"></textarea>
-
-          <div class="v2-row wrap" id="v2-qm-tags-list" style="gap:6px;"></div>
-          <div class="v2-row" style="gap:6px;">
-            <input class="v2-input mono" id="v2-qm-tag-in" type="text" maxlength="24" placeholder="Add #tag…" style="flex:1;padding:6px 10px;font-size:13px;">
-            <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-qm-tag-add">+ Tag</button>
-            <button type="button" class="v2-tag-chip" data-qm-quick="$BCT">$BCT</button>
-          </div>
-
-          <input type="file" id="v2-qm-file" class="v2-sr-file" accept="image/*">
-          <div class="v2-photo-studio" id="v2-qm-prev" hidden>
-            <div class="v2-row between wrap" style="gap:6px;">
-              <div class="v2-ps-mode-seg" id="v2-qm-prev-mode">
-                <button type="button" class="active" data-qm-pmode="feed">Feed Preview</button>
-                <button type="button" data-qm-pmode="reels">Reels Preview</button>
-              </div>
-              <button type="button" class="v2-btn v2-btn-ghost xs" id="v2-qm-rm">
-                <span class="material-symbols-outlined" style="font-size:15px;">close</span>
-                <span>Remove</span>
-              </button>
-            </div>
-            <div class="v2-ps-stage" id="v2-qm-stage">
-              <img id="v2-qm-img" alt="Selected photo">
-              <div class="v2-ps-reel-overlay" id="v2-qm-reel-ov" hidden>
-                <div class="v2-ps-reel-cap" id="v2-qm-reel-cap"></div>
-                <div class="v2-ps-reel-author">${V2.esc(w ? (w.primary_bns || V2.shortAddr(w.address)) : 'BETA-GUEST')} · BETA</div>
-              </div>
-            </div>
-            <div class="v2-ps-tiers" id="v2-qm-tiers">
-              <button type="button" class="v2-ps-tier active" data-qm-tier="tier_60" data-qm-budget="61440" data-qm-fee="25">
-                <span class="v2-ps-tier-top"><strong>60 KB</strong><em>Compact</em></span>
-                <span class="v2-ps-tier-fee mono">25 BCT · 0 BETA</span>
-              </button>
-              <button type="button" class="v2-ps-tier" data-qm-tier="tier_120" data-qm-budget="122880" data-qm-fee="150">
-                <span class="v2-ps-tier-top"><strong>120 KB</strong><em>Standard</em></span>
-                <span class="v2-ps-tier-fee mono">150 BCT · 0 BETA</span>
-              </button>
-              <button type="button" class="v2-ps-tier" data-qm-tier="tier_256" data-qm-budget="262144" data-qm-fee="1000">
-                <span class="v2-ps-tier-top"><strong>256 KB</strong><em>High</em></span>
-                <span class="v2-ps-tier-fee mono">1000 BCT · 0 BETA</span>
-              </button>
-            </div>
-            <div class="v2-ps-stat-line mono" id="v2-qm-stat">Compressing…</div>
-          </div>
-
-          <div class="v2-row between wrap" style="gap:8px;padding-top:4px;">
-            <label class="v2-btn v2-btn-secondary sm" for="v2-qm-file" style="gap:6px;cursor:pointer;">
-              <span class="material-symbols-outlined" style="font-size:18px;">add_photo_alternate</span>
-              <span id="v2-qm-pick-lbl">Add Photo</span>
-              <span class="v2-media-beta-tag">BETA</span>
-            </label>
-            <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-qm-pub">
-              <span class="material-symbols-outlined" style="font-size:16px;" id="v2-qm-pub-ico">send</span>
-              <span id="v2-qm-pub-lbl">${w ? 'Publish' : 'Publish Photo'}</span>
-            </button>
-          </div>
-        </form>
-      `;
-      V2.openModal('New Space Post', body);
-      const root = document.getElementById('v2-modal-body');
-      if (!root) return;
-      const form = root.querySelector('#v2-quick-post-form');
-      const fIn = root.querySelector('#v2-qm-file');
-      const pickLbl = root.querySelector('#v2-qm-pick-lbl');
-      const prev = root.querySelector('#v2-qm-prev');
-      const stage = root.querySelector('#v2-qm-stage');
-      const reelOv = root.querySelector('#v2-qm-reel-ov');
-      const reelCap = root.querySelector('#v2-qm-reel-cap');
-      const prevMode = root.querySelector('#v2-qm-prev-mode');
-      const img = root.querySelector('#v2-qm-img');
-      const rm = root.querySelector('#v2-qm-rm');
-      const stat = root.querySelector('#v2-qm-stat');
-      const tiers = root.querySelector('#v2-qm-tiers');
-      const cap = root.querySelector('#v2-qm-cap');
-      const charEl = root.querySelector('#v2-qm-char');
-      const subEl = root.querySelector('#v2-qm-mode-sub');
-      const pub = root.querySelector('#v2-qm-pub');
-      const pubIco = root.querySelector('#v2-qm-pub-ico');
-      const pubLbl = root.querySelector('#v2-qm-pub-lbl');
-      const tagsListEl = root.querySelector('#v2-qm-tags-list');
-      const tagIn = root.querySelector('#v2-qm-tag-in');
-      const tagAdd = root.querySelector('#v2-qm-tag-add');
-
-      function syncModalReelCap() {
-        const txt = (cap.value || '').trim();
-        reelCap.textContent = [txt, mTags.join(' ')].filter(Boolean).join(' ') || 'Your caption & tags appear here in Reels…';
-      }
-
-      function renderModalTags() {
-        tagsListEl.innerHTML = mTags.map((t, i) => `
-          <span class="v2-tag-chip" style="gap:4px;">
-            <span>${V2.esc(t)}</span>
-            <button type="button" data-rm-mtag="${i}" aria-label="Remove tag" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;line-height:1;">×</button>
-          </span>
-        `).join('');
-        tagsListEl.querySelectorAll('[data-rm-mtag]').forEach((b) => {
-          b.addEventListener('click', () => {
-            mTags.splice(Number(b.getAttribute('data-rm-mtag')), 1);
-            renderModalTags();
-          });
-        });
-        syncModalReelCap();
-      }
-      renderModalTags();
-
-      function addModalTag(raw) {
-        const clean = String(raw || '').trim().replace(/^[#$]+/, '');
-        if (!/^[a-zA-Z0-9_]{1,24}$/.test(clean)) return V2.toast('Use 1–24 letters, numbers, or underscores.', true);
-        if (mTags.length >= 5) return V2.toast('Maximum 5 tags.', true);
-        const prefix = String(raw || '').trim().startsWith('$') ? '$' : '#';
-        const formatted = prefix + clean;
-        if (!mTags.some((x) => x.toLowerCase() === formatted.toLowerCase())) {
-          mTags.push(formatted);
-          renderModalTags();
-        }
-      }
-
-      tagAdd.addEventListener('click', () => { addModalTag(tagIn.value); tagIn.value = ''; });
-      root.querySelectorAll('[data-qm-quick]').forEach((b) => {
-        b.addEventListener('click', () => addModalTag(b.getAttribute('data-qm-quick')));
+      V2.openModal('New post', '<div id="v2-composer-host"></div>');
+      V2.mountComposer(document.getElementById('v2-composer-host'), {
+        onPublished: () => { V2.closeModal(); if (contentEl.isConnected) runActiveTab(); }
       });
-
-      prevMode.addEventListener('click', (ev) => {
-        const b = ev.target.closest('[data-qm-pmode]');
-        if (!b) return;
-        const isReels = b.getAttribute('data-qm-pmode') === 'reels';
-        prevMode.querySelectorAll('[data-qm-pmode]').forEach((x) => x.classList.toggle('active', x === b));
-        stage.classList.toggle('reels-sim', isReels);
-        reelOv.hidden = !isReels;
-        syncModalReelCap();
-      });
-
-      function resetModalPhoto() {
-        mFile = null;
-        mComp = null;
-        fIn.value = '';
-        img.removeAttribute('src');
-        prev.hidden = true;
-        pickLbl.textContent = 'Add Photo';
-        subEl.textContent = w ? '0.10 BCT · On-chain Space post' : 'Photo BETA · Guest sandbox';
-        pubIco.textContent = 'send';
-        pubLbl.textContent = w ? 'Publish' : 'Publish Photo';
-      }
-
-      async function runComp(file) {
-        if (!file || !V2.photoBeta || typeof V2.photoBeta.compressPhoto !== 'function') return;
-        mFile = file;
-        mComp = null;
-        if (mUrl) { try { URL.revokeObjectURL(mUrl); } catch (_) {} }
-        mUrl = URL.createObjectURL(file);
-        betaPhotoUrls.add(mUrl);
-        img.src = mUrl;
-        prev.hidden = false;
-        pickLbl.textContent = 'Change Photo';
-        syncModalReelCap();
-        stat.textContent = 'Compressing binary envelope…';
-        subEl.textContent = `Photo BETA · Demo ${mFee} BCT (0 BCT charged)`;
-        pubIco.textContent = 'verified_user';
-        pubLbl.textContent = w ? 'Sign & Publish' : 'Publish Photo';
-        pub.disabled = true;
-        try {
-          const res = await V2.photoBeta.compressPhoto(file, mBudget);
-          mComp = res;
-          if (res.previewBytes) {
-            if (mUrl) { try { URL.revokeObjectURL(mUrl); } catch (_) {} }
-            mUrl = URL.createObjectURL(new Blob([res.previewBytes], { type: res.codec.mime }));
-            betaPhotoUrls.add(mUrl);
-            img.src = mUrl;
-          }
-          const origKb = V2.photoBeta.fmtKB(res.originalBytes);
-          const envKb = V2.photoBeta.fmtKB(res.envelopeBytes);
-          const sav = res.originalBytes > 0 ? Math.max(0, Math.round((1 - res.envelopeBytes / res.originalBytes) * 1000) / 10) : 0;
-          stat.textContent = `${origKb} → ${envKb} (-${sav}%) · ${res.codec.label} ${res.width}×${res.height} · EXIF stripped`;
-          pub.disabled = false;
-        } catch (err) {
-          resetModalPhoto();
-          pub.disabled = false;
-          V2.toast((err && err.message) || 'Compression failed', true);
-        }
-      }
-
-      cap.addEventListener('input', () => {
-        charEl.textContent = `${cap.value.length} / 280`;
-        syncModalReelCap();
-      });
-      fIn.addEventListener('change', () => { if (fIn.files && fIn.files[0]) runComp(fIn.files[0]); });
-      rm.addEventListener('click', resetModalPhoto);
-      tiers.addEventListener('click', (ev) => {
-        const b = ev.target.closest('[data-qm-tier]');
-        if (!b) return;
-        mTier = b.getAttribute('data-qm-tier') || 'tier_60';
-        mBudget = Number(b.getAttribute('data-qm-budget') || 61440);
-        mFee = Number(b.getAttribute('data-qm-fee') || 25);
-        tiers.querySelectorAll('[data-qm-tier]').forEach((x) => x.classList.toggle('active', x === b));
-        subEl.textContent = `Photo BETA · Demo ${mFee} BCT (0 BCT charged)`;
-        if (mFile) runComp(mFile);
-      });
-      form.addEventListener('submit', async (ev) => {
-        ev.preventDefault();
-        if (mFile) {
-          if (!mComp) return V2.toast('Wait for photo compression to finish.', true);
-          pub.disabled = true;
-          try {
-            if (w && typeof V2.signAction === 'function') {
-              await V2.signAction(`SPACE_PHOTO_BETA:${w.address}:${mComp.mediaIdHex || 'beta'}:${mTier}`, true);
-            }
-            await V2.photoBeta.uploadEnvelope(mComp, { tierId: mTier, caption: (cap.value || '').trim(), tags: mTags });
-            if (V2.closeModal) V2.closeModal();
-            V2.toast(w ? 'Signed & published to Space (BETA)!' : 'Photo published to Space (BETA)!');
-            runActiveTab();
-          } catch (err) {
-            V2.toast((err && err.message) || 'Signing or upload cancelled', true);
-            pub.disabled = false;
-          }
-          return;
-        }
-        if (!w) return V2.toast('Connect a wallet to publish text posts, or attach a BETA photo.', true);
-        const text = [cap.value.trim(), ...mTags.filter((t) => !cap.value.includes(t))].filter(Boolean).join(' ').trim();
-        const len = Array.from(text).length;
-        if (len < 3 || len > 280) return V2.toast('Use 3 to 280 characters.', true);
-        pub.disabled = true;
-        try {
-          const auth = await V2.signAction(`SPACE_POST:${w.address}:${text}`, true);
-          const res = await V2.apiPost('/api/v1/space/post', { author: w.address, content: text, ...auth });
-          if (res.success === false) throw new Error(res.message || 'Publish failed');
-          if (V2.closeModal) V2.closeModal();
-          void V2.refreshBalance(true);
-          V2.toast('Published to Space!');
-          runActiveTab();
-        } catch (err) {
-          V2.toast((err && err.message) || 'Publish failed', true);
-          pub.disabled = false;
-        }
-      });
-    }
-
-    function toggleSpacePhotoComposer() {
-      openUnifiedPostModal();
     }
 
     if (newPostTopBtn) {
@@ -2688,25 +1930,6 @@
         }
       });
     }
-    if (spPhotoRemove) spPhotoRemove.addEventListener('click', clearInlinePhoto);
-    if (spPhotoFile) {
-      spPhotoFile.addEventListener('change', () => {
-        if (spPhotoFile.files && spPhotoFile.files[0]) compressSpacePhoto(spPhotoFile.files[0]);
-      });
-    }
-    if (spPhotoTiers) {
-      spPhotoTiers.addEventListener('click', (ev) => {
-        const btn = ev.target.closest('[data-sp-tier]');
-        if (!btn) return;
-        spSelectedTier = btn.getAttribute('data-sp-tier') || 'tier_60';
-        spSelectedBudget = Number(btn.getAttribute('data-sp-budget') || 61440);
-        spSelectedFee = Number(btn.getAttribute('data-sp-fee') || 25);
-        spPhotoTiers.querySelectorAll('[data-sp-tier]').forEach((b) => b.classList.toggle('active', b === btn));
-        if (composeSub) composeSub.textContent = `Photo BETA · Demo ${spSelectedFee} BCT (0 BCT charged)`;
-        if (spSelectedFile) compressSpacePhoto(spSelectedFile);
-      });
-    }
-
     const reelsToggleBtn = container.querySelector('#v2-space-reels-toggle');
     const searchBtn = container.querySelector('#v2-space-search-btn');
     const searchBar = container.querySelector('#v2-space-search-bar');
@@ -2904,72 +2127,7 @@
         const reelPos = infoBtn.getAttribute('data-reel-pos') || '—';
         const item = contentEl._reelItemsById ? contentEl._reelItemsById.get(key) : null;
         if (!item) return;
-        if (item._isBetaPhoto) {
-          const raw = item._rawBeta || item;
-          const kb = V2.photoBeta ? V2.photoBeta.fmtKB(raw.envelope_bytes) : `${Math.round((raw.envelope_bytes || 0) / 1024)} KB`;
-          const origKb = V2.photoBeta ? V2.photoBeta.fmtKB(raw.original_bytes) : '—';
-          const codec = String(raw.codec || 'jpeg').toUpperCase();
-          const tierMap = { tier_60: '60 KB Compact', tier_120: '120 KB Standard', tier_256: '256 KB High' };
-          const tierLbl = tierMap[raw.tier_id] || raw.tier_id || '60 KB Compact';
-          const demoFee = Number(raw.demo_fee_bct || 25);
-          const authorDisp = (raw.author && raw.author.startsWith('BCT')) ? V2.shortAddr(raw.author) : (raw.author || 'BETA-GUEST');
-          const createdStr = raw.created_at ? new Date(Number(raw.created_at) * 1000).toLocaleString() : '—';
-          const body = `
-            <div class="v2-info-sheet">
-              <div class="v2-info-banner beta">
-                <span class="material-symbols-outlined">science</span>
-                <div>
-                  <strong>BETA Sandbox · Off-Chain</strong>
-                  <div>Not written to mainnet blocks yet · 0 real BCT charged</div>
-                </div>
-              </div>
-              <div class="v2-info-grid">
-                <div class="v2-info-tile">
-                  <span>Format & Size</span>
-                  <strong class="mono">${V2.esc(codec)} · ${V2.esc(kb)}</strong>
-                  <small>${V2.esc(raw.width || '?')} × ${V2.esc(raw.height || '?')} px</small>
-                </div>
-                <div class="v2-info-tile">
-                  <span>Compression</span>
-                  <strong class="mono">${raw.savings_pct ? '-' + V2.esc(raw.savings_pct) + '%' : 'Binary'}</strong>
-                  <small>${V2.esc(origKb)} → ${V2.esc(kb)}</small>
-                </div>
-                <div class="v2-info-tile">
-                  <span>Tier & Fee</span>
-                  <strong>${V2.esc(tierLbl)}</strong>
-                  <small class="mono">${V2.esc(demoFee)} BCT demo (0 BCT)</small>
-                </div>
-                <div class="v2-info-tile">
-                  <span>Block & Chunks</span>
-                  <strong>BETA Pending</strong>
-                  <small class="mono">${V2.esc(raw.chunk_count_32k || 1)} × 32 KB chunks</small>
-                </div>
-              </div>
-              <div class="v2-info-rows">
-                <div class="v2-info-row"><span>Stream Index</span><strong class="mono">${V2.esc(reelPos)}</strong></div>
-                <div class="v2-info-row"><span>Author</span><strong class="mono">${V2.esc(authorDisp)}</strong></div>
-                <div class="v2-info-row"><span>Media ID</span><strong class="mono">${V2.esc(String(raw.media_id || '').slice(0, 16))}…</strong></div>
-                <div class="v2-info-row"><span>Envelope</span><strong class="mono">${V2.esc(raw.envelope_byte_hex || '0x83')} (${raw.deflate_used ? 'Deflate-Raw' : 'Raw'})</strong></div>
-                <div class="v2-info-row"><span>EXIF / GPS</span><strong>Stripped</strong></div>
-                <div class="v2-info-row"><span>Published</span><strong>${V2.esc(createdStr)}</strong></div>
-              </div>
-              <div class="v2-row between wrap" style="gap:8px;margin-top:4px;">
-                <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-info-open-explorer">
-                  <span class="material-symbols-outlined" style="font-size:16px;">explore</span>
-                  <span>Explorer</span>
-                </button>
-                <button type="button" class="v2-btn v2-btn-primary sm" id="v2-info-open-inspector">
-                  <span class="material-symbols-outlined" style="font-size:16px;">biotech</span>
-                  <span>Photo Inspector</span>
-                </button>
-              </div>
-            </div>
-          `;
-          V2.openModal('Photo & Protocol Info', body);
-          const mb = document.getElementById('v2-modal-body');
-          mb?.querySelector('#v2-info-open-explorer')?.addEventListener('click', () => { V2.closeModal?.(); V2.navigate('explorer'); });
-          mb?.querySelector('#v2-info-open-inspector')?.addEventListener('click', () => { V2.closeModal?.(); V2.navigate('photo-beta'); });
-        } else {
+        {
           const pid = String(item.id || item.post_id || '');
           const authorAddr = item.author || item.address || '';
           const authorDisp = item.author_bns || item.author_name || V2.shortAddr(authorAddr);
@@ -2985,25 +2143,25 @@
               <div class="v2-info-banner chain">
                 <span class="material-symbols-outlined">verified</span>
                 <div>
-                  <strong>Confirmed On-Chain · LockTrace Mainnet</strong>
-                  <div>Immutably sealed with 20% creator royalty rights</div>
+                  <strong>${item.status === 'mempool' ? 'Waiting for the next block' : 'Confirmed on-chain · LockTrace Mainnet'}</strong>
+                  <div>Likes and comments pay ${V2.photos.royaltyPercent()}% to the royalty holder</div>
                 </div>
               </div>
               <div class="v2-info-grid">
                 <div class="v2-info-tile">
                   <span>Block</span>
-                  <strong class="mono">${blkIdx !== null ? '#' + V2.esc(blkIdx) : 'Confirmed'}</strong>
+                  <strong class="mono">${item.status === 'mempool' ? 'Pending' : blkIdx !== null ? '#' + V2.esc(blkIdx) : 'Confirmed'}</strong>
                   <small>Layer-1 Mainnet</small>
                 </div>
                 <div class="v2-info-tile">
                   <span>Publish Fee</span>
-                  <strong class="mono">0.10 BCT</strong>
-                  <small>80% Treasury · 20% Pool</small>
+                  <strong class="mono">${V2.esc((item.media ? V2.photos.photoCost(item.media.bytes) : 0.1).toFixed(2))} BCT</strong>
+                  <small>${V2.photos.config().new_split_active ? '50% treasury · 40% nodes · 10% observers' : '80% treasury · 20% nodes and observers'}</small>
                 </div>
                 <div class="v2-info-tile">
                   <span>Creator Earned</span>
                   <strong class="mono">+${V2.esc(V2.fmtNum(earned, 4))} BCT</strong>
-                  <small>20% on-chain royalty</small>
+                  <small>${V2.photos.royaltyPercent()}% of new likes and comments</small>
                 </div>
                 <div class="v2-info-tile">
                   <span>Engagement</span>
@@ -3017,12 +2175,18 @@
                 <div class="v2-info-row"><span>Royalty Holder</span><strong class="mono">${V2.esc(V2.shortAddr(royaltyOwner))}</strong></div>
                 <div class="v2-info-row"><span>Post ID</span><strong class="mono">${V2.esc(pid.slice(0, 18))}${pid.length > 18 ? '…' : ''}</strong></div>
                 <div class="v2-info-row"><span>Published</span><strong>${V2.esc(createdStr)}</strong></div>
+                ${item.media ? `
+                  <div class="v2-info-row"><span>Photo</span><strong class="mono">${V2.esc(V2.photos.kb(item.media.bytes))} · ${V2.esc(item.media.w)} × ${V2.esc(item.media.h)} · ${V2.esc(String(item.media.codec).toUpperCase())}</strong></div>
+                  <div class="v2-info-row"><span>Fingerprint</span><strong class="mono">${V2.esc(item.media.id.slice(0, 16))}…</strong></div>
+                  <div class="v2-info-row"><span>Reports</span><strong class="mono">${V2.esc(item.reports_count || 0)}</strong></div>
+                ` : ''}
               </div>
               <div class="v2-row between wrap" style="gap:8px;margin-top:4px;">
                 <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-info-open-explorer">
                   <span class="material-symbols-outlined" style="font-size:16px;">explore</span>
                   <span>View in Explorer</span>
                 </button>
+                ${item.media ? V2.photos.reportButton(pid, 'v2-btn v2-btn-ghost sm') : ''}
                 <button type="button" class="v2-btn v2-btn-primary sm" id="v2-info-open-history">
                   <span class="material-symbols-outlined" style="font-size:16px;">history</span>
                   <span>Post History</span>
@@ -3030,28 +2194,10 @@
               </div>
             </div>
           `;
-          V2.openModal('Post & Block Info', body);
+          V2.openModal(item.media ? 'Photo & block info' : 'Post & Block Info', body);
           const mb = document.getElementById('v2-modal-body');
           mb?.querySelector('#v2-info-open-explorer')?.addEventListener('click', () => { V2.closeModal?.(); V2.navigate('explorer'); });
           mb?.querySelector('#v2-info-open-history')?.addEventListener('click', () => { V2.closeModal?.(); V2.navigate('post', { postId: pid, history: true, reels: true }); });
-        }
-        return;
-      }
-
-      const betaSocialBtn = ev.target.closest('[data-beta-social]');
-      if (betaSocialBtn) {
-        ev.stopPropagation();
-        const act = betaSocialBtn.getAttribute('data-beta-social');
-        if (act === 'like') {
-          const liked = betaSocialBtn.classList.toggle('v2-liked');
-          betaSocialBtn.setAttribute('aria-pressed', liked ? 'true' : 'false');
-          const cntEl = betaSocialBtn.querySelector('[data-beta-like-cnt]');
-          if (cntEl) cntEl.textContent = liked ? '1' : '0';
-          V2.toast(liked ? 'Liked (BETA preview · 0 BCT)' : 'Like removed (BETA preview)');
-        } else if (act === 'comment') {
-          V2.toast('Comments for photo posts will activate with full on-chain launch (BETA).');
-        } else if (act === 'tip') {
-          V2.toast('Connect a wallet and publish with your address to receive on-chain tips (BETA).');
         }
         return;
       }
@@ -3098,14 +2244,7 @@
       const openPhotoCompBtn = ev.target.closest('[data-open-space-photo-composer]');
       if (openPhotoCompBtn) {
         ev.stopPropagation();
-        toggleSpacePhotoComposer(true);
-        return;
-      }
-
-      const betaPhotoBtn = ev.target.closest('[data-open-beta-photo]');
-      if (betaPhotoBtn && V2.photoBeta && typeof V2.photoBeta.openLightbox === 'function') {
-        ev.stopPropagation();
-        V2.photoBeta.openLightbox(betaPhotoBtn.getAttribute('data-open-beta-photo'));
+        openUnifiedPostModal();
         return;
       }
 
@@ -3141,27 +2280,21 @@
       composeForm.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         const btn = container.querySelector('#v2-space-post-btn');
-        if (spSelectedFile) {
-          if (!spCompressed || !V2.photoBeta || typeof V2.photoBeta.uploadEnvelope !== 'function') {
-            return V2.toast('Wait for photo compression to finish.', true);
-          }
+        if (studio?.selected()) {
+          if (!studio.photo()) return V2.toast('Your photo is still being prepared.', true);
+          if (Array.from(postContent()).length > 280) return V2.toast('Use at most 280 characters including tags.', true);
           btn.disabled = true;
           try {
-            if (w && typeof V2.signAction === 'function') {
-              await V2.signAction(`SPACE_PHOTO_BETA:${w.address}:${spCompressed.mediaIdHex || 'beta'}:${spSelectedTier}`, true);
-            }
-            const cap = (container.querySelector('#v2-space-text')?.value || '').trim();
-            const tags = composerTags.length ? composerTags.slice() : ['#LockTrace'];
-            await V2.photoBeta.uploadEnvelope(spCompressed, { tierId: spSelectedTier, caption: cap, tags });
+            const bns = container.querySelector('#post-identity select')?.value || w.primary_bns || '';
+            await V2.photos.publish(studio.photo(), postContent(), bns);
             container.querySelector('#v2-space-text').value = '';
             composerTags.length = 0;
+            studio.clear();
             renderSelectedTags();
-            if (spChar) spChar.textContent = '0 / 280';
-            clearInlinePhoto();
-            V2.toast(w ? 'Signed & published to Space (BETA)!' : 'Photo published to Space (BETA)!');
+            V2.toast('Your photo is waiting for the next block.');
             runActiveTab();
           } catch (err) {
-            V2.toast((err && err.message) || 'Photo upload failed', true);
+            if (!err.shown) V2.toast(err.message || 'The photo was not published.', true);
           } finally {
             btn.disabled = false;
           }
@@ -3192,6 +2325,10 @@
     }
 
     void addIdentity(container.querySelector('#post-identity'), w, container.querySelector('#v2-space-id-trigger'));
+    void V2.photos.loadConfig().then(() => {
+      const royalty = container.querySelector('[data-royalty]');
+      if (royalty) royalty.textContent = V2.photos.royaltyPercent();
+    });
     if (composeBox) {
       const voices = document.createElement('button');
       voices.type = 'button';
@@ -3307,10 +2444,7 @@
               <div class="v2-row between wrap" style="gap:8px;">
                 <div class="v2-row" style="gap:8px;">
                   <span class="v2-brand-icon" style="width:28px;height:28px;border-radius:8px;">
-                    <svg width="15" height="15" viewBox="0 0 36 36" fill="none">
-                      <path d="M18 4L30 11V25L18 32L6 25V11L18 4Z" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"></path>
-                      <circle cx="18" cy="18" r="3.4" fill="currentColor"></circle>
-                    </svg>
+                    <img src="/icons/icon-192.png" width="28" height="28" alt="" style="border-radius:8px;">
                   </span>
                   <div>
                     <div style="font-weight:700;font-size:13.5px;line-height:1.2;">BlocTag · LockTrace MainNet</div>
@@ -3341,17 +2475,19 @@
               </div>
               <span class="v2-earn-chip mono">${V2.esc(V2.fmtNum(earned, 4))} BCT earned</span>
             </div>
-            <div class="v2-post-body" style="font-size:15.5px;line-height:1.6;">${postBody(p.content || p.text || '')}</div>${V2.postPreview(p.content || p.text)}
+            ${p.media ? `<div class="v2-space-media-card v2-ph-full">${V2.photos.imageHtml(p)}</div>` : ''}
+            ${p.content || p.text ? `<div class="v2-post-body" style="font-size:15.5px;line-height:1.6;">${postBody(p.content || p.text)}</div>${V2.postPreview(p.content || p.text)}` : ''}
             ${original !== authorAddr && !p.is_anonymous ? `<small>Originally by ${personLink(original,originalName)}</small>` : ''}
             <div class="v2-post-actions between wrap" style="padding-top:10px;border-top:1px solid var(--v2-border-subtle);">
               <div class="v2-row" style="gap:8px;">
-                <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" id="v2-pd-like-btn" aria-pressed="${isLiked}" aria-label="Like post for 0.01 BCT">
+                <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" id="v2-pd-like-btn" aria-pressed="${isLiked}" aria-label="Like for ${V2.photos.likeFee(postId)} BCT" title="Like · ${V2.photos.likeFee(postId)} BCT">
                   <span class="material-symbols-outlined">favorite</span>
                   <span data-like-cnt>${V2.esc(likeCnt)}</span>
                 </button>
                 ${w ? '<button type="button" class="v2-btn v2-btn-secondary xs" id="quote-post">Quote</button>' : ''}
               </div>
               <div class="v2-row" style="gap:6px;">
+                ${p.media && !isRoyaltyOwner ? V2.photos.reportButton(postId, 'v2-btn v2-btn-ghost xs') : ''}
                 ${(!w || royaltyOwner.toLowerCase() !== w.address.toLowerCase()) ? `
                   <button type="button" class="v2-btn v2-btn-secondary xs" data-tip-addr="${V2.esc(royaltyOwner)}" data-tip-label="${V2.esc(authorName)}">
                     <span class="material-symbols-outlined" style="font-size:15px;color:var(--v2-primary);">payments</span>
@@ -3364,7 +2500,7 @@
                     <span>Transfer</span>
                   </button>
                 ` : ''}
-                <button type="button" class="v2-btn v2-btn-secondary xs" data-share-hash="post/${V2.esc(postId)}" data-share-title="LockTrace Space Post" data-share-text="${V2.esc((p.content || '').slice(0, 100))}">
+                <button type="button" class="v2-btn v2-btn-secondary xs" data-share-hash="post/${V2.esc(postId)}" data-share-title="BlocTag post" data-share-text="${V2.esc((p.content || '').slice(0, 100))}">
                   <span class="material-symbols-outlined" style="font-size:15px;">share</span>
                   <span>Share</span>
                 </button>
@@ -3411,7 +2547,7 @@
                 <div class="v2-row wrap" id="comment-identity"></div>
                 <textarea class="v2-textarea" id="v2-pd-comment-input" maxlength="300" rows="2" aria-label="Write a comment" placeholder="Write a comment…" required></textarea>
                 <div class="v2-row between">
-                  <small><span id="comment-size">0</span>/300 · 0.02 BCT</small>
+                  <small><span id="comment-size">0</span>/300 · ${V2.photos.commentFee(postId)} BCT</small>
                   <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-pd-comment-btn">Send</button>
                 </div>
               </form>` : ''}
@@ -3426,10 +2562,10 @@
                 <span class="material-symbols-outlined">install_mobile</span>
                 <span>Shared Post · Guest Preview</span>
               </div>
-              <p class="v2-page-sub" style="margin:0;max-width:360px;">Install the LockTrace App (PWA) to like, comment, tip creators, and explore the full LockTrace Space &amp; Wallet.</p>
+              <p class="v2-page-sub" style="margin:0;max-width:360px;">Install the BlocTag app to like, comment, tip creators, and explore the full BlocTag Space &amp; Wallet.</p>
               <button type="button" class="v2-btn v2-btn-primary sm" id="v2-pd-pwa-cta">
                 <span class="material-symbols-outlined">download</span>
-                <span>Install LockTrace App</span>
+                <span>Install BlocTag</span>
               </button>
             </section>
           ` : ''}
@@ -3469,7 +2605,7 @@
         if (lBtn) {
           lBtn.addEventListener('click', async () => {
             if (V2.isGuestSharedLocked && V2.isGuestSharedLocked()) {
-              V2.openPwaGateModal('Install the LockTrace App (PWA) to like posts and earn rewards.');
+              V2.openPwaGateModal('Install the BlocTag app to like posts and earn rewards.');
               return;
             }
             if (await V2.likePost(lBtn, postId)) wrap.querySelector('[data-thread=likes]').textContent = 'Likes ' + lBtn.querySelector('[data-like-cnt]').textContent;

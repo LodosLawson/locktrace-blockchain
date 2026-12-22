@@ -1,7 +1,7 @@
-# BlocTag (BCT) Technical Whitepaper — v2.38.0
+# BlocTag (BCT) Technical Whitepaper — v2.39.0
 **A High-Throughput Hybrid Proof-of-Work, 3-Phase Atomic CAS Sequencer & Quorum-Attested Layer-1 Blockchain for Censorship-Resistant SocialFi, Decentralized Naming (.bct), and Self-Sovereign Cross-Chain DeFi**
 
-*Version 2.38.0 — December 2026*
+*Version 2.39.0 — December 2026*
 *Developed by LockTrace — Core Architecture Team & Decentralized Validator Community*  
 *Official Mainnet Explorer:* [https://www.locktrace.space](https://www.locktrace.space)  
 *Official Socials:* X: [@bloctag](https://x.com/bloctag) | Telegram Channel: [@LOCKTRACESPACE](https://t.me/LOCKTRACESPACE) | Community: [t.me/+boFrw-gPj0g5ODEy](https://t.me/+boFrw-gPj0g5ODEy) | Instagram: [@bloctag](https://www.instagram.com/bloctag) | YouTube: [@bloctag](https://youtube.com/@bloctag) | TikTok: [@bloctag](https://www.tiktok.com/@bloctag)  
@@ -20,7 +20,9 @@ Modern digital communication, identity naming, and financial settlement remain h
 
 **BlocTag (Ticker: BCT)**, developed by LockTrace, introduces a mathematically provable, high-concurrency Layer-1 blockchain protocol engineered from the ground up to unify **censorship-resistant on-chain social networking (BlocTag Space)**, **sovereign decentralized identity (`.bct` Blockchain Naming System)**, and **non-custodial decentralized finance (DeFi)** within a single zero-trust state machine.
 
-In **Version 2.36.1**, LockTrace builds on v2.36.0's full English UI/API standardization and canonical 40% Validator Quorum APR telemetry with hardened VPS edge security (port 443 `default_server` 444 drop, single-layer Nginx CSP/security headers, Fail2ban Nginx jails, and public domain Genesis node endpoint). In **Version 2.36.0**, LockTrace delivers full English UI/API standardization, canonical 40% Validator Quorum APR telemetry, 24-hour staking unbonding, multi-RPC Base bridge quorum, and continuous protocol evolution:
+In **Version 2.39.0**, photos become part of the blockchain itself: the photo bytes are a mandatory part of the block, a local AI model checks each photo before it is published, and creators receive 80% of every like and comment (Section 6.3).
+
+**Version 2.36.1** built on v2.36.0's full English UI/API standardization and canonical 40% Validator Quorum APR telemetry with hardened VPS edge security (port 443 `default_server` 444 drop, single-layer Nginx CSP/security headers, Fail2ban Nginx jails, and public domain Genesis node endpoint). In **Version 2.36.0**, LockTrace delivers full English UI/API standardization, canonical 40% Validator Quorum APR telemetry, 24-hour staking unbonding, multi-RPC Base bridge quorum, and continuous protocol evolution:
 0. **Burned-Wallet Royalty Redirection & Space Post Royalty Transfer (v2.14.0):** Enforced consensus-level redirection of all Space and Protocol Rooms royalties destined for permanently burned wallets directly into the Protocol Treasury (`TREASURY_ADDRESS`) with zero atomic-unit drift. Added ECDSA-signed Space Post Royalty Transfer (`space_royalty_transfer`, `0.50 BCT`, rolling 365-day cap of max **3 transfers per post**, previous-holder revocation, mempool double-transfer guard, and burned/system target rejection), plus Adaptive Abuse Shield auto-jailing and Tor exit write protection.
 0. **Protocol Rooms — On-Chain Reddit-Style Public Spaces, Immutable Avatars & Creator Royalties (v2.13.0):** Launched on-chain public rooms with deterministic Special IDs (`RM-XXXXXXXX`), homoglyph-resistant unique slugs, tiered anti-squatting creation pricing (`10 / 25 / 50 BCT`), consensus-enforced one-time immutable room avatars (`+2.00 BCT`), Reddit-style Topics (`0.25 BCT`, 30% Room Creator royalty), nested Replies (`0.05 BCT`, 20% Topic Author + 20% Room Creator royalty), and Topic Upvotes (`0.01 BCT`) with exact atomic-unit conservation.
 0. **Simple Mode Stitch Follower/Following Screens & Navigation, Multi-Language Internationalization & Protocol Parity (v2.12.3):** Connected dedicated Followers (`Space - Takipçiler`) and Following (`Space - Takip Edilenler`) mobile screens from Stitch project `Modern Crypto Wallet App` with real-time in-place tab switching, multi-filter carousels (All/Mutual/Verified), live username/address search, on-chain creator follow actions, profile routing, and full 8-language internationalization.
@@ -272,17 +274,17 @@ BlocTag embeds social interactions directly into the Layer-1 state machine, guar
 
 1. **Publish Post (`space_post`):**
    - Protocol Fee: $0.10\text{ BCT}$
-   - Distribution: $80\%$ ($0.08\text{ BCT}$) returns to Treasury Vault; $20\%$ ($0.02\text{ BCT}$) distributed to miners and validators.
+   - Distribution: $50\%$ treasury, $40\%$ node operators, $10\%$ observers. A photo costs $0.10\text{ BCT}$ plus $1\text{ BCT}$ per started KB.
    - Canonical Signature Template: `{author_address}:{content}`
 
 2. **Like Creator (`space_like`):**
    - Cost: $0.01\text{ BCT}$
-   - Distribution: $+0.002\text{ BCT}$ ($20\%$) paid directly to the post author's wallet; $0.007\text{ BCT}$ ($70\%$) returns to Treasury; $0.001\text{ BCT}$ ($10\%$) rewards validators.
+   - Distribution: $80\%$ to the current royalty owner of the post, $16\%$ to node operators, $4\%$ to observers. A like on a photo costs $0.05\text{ BCT}$.
    - Canonical Signature Template: `{liker_address}:{post_id}`
 
 3. **Comment Royalty (`space_comment`):**
    - Cost: $0.02\text{ BCT}$
-   - Distribution: $+0.004\text{ BCT}$ ($20\%$) paid directly to the original author; $0.014\text{ BCT}$ ($70\%$) returns to Treasury; $0.002\text{ BCT}$ ($10\%$) rewards validators.
+   - Distribution: $80\%$ to the royalty owner, $16\%$ to node operators, $4\%$ to observers. A comment on a photo costs $0.07\text{ BCT}$.
    - Canonical Signature Template: `{commenter_address}:{post_id}:{content}`
 
 4. **Follow Creator (`space_follow`):**
@@ -297,6 +299,17 @@ LockTrace natively supports non-transferable, non-sellable (**Soulbound**) profi
 - **Equip / Unequip (`avatar_equip`):** $0.20\text{ BCT}$ per on-chain equip or unequip action.
 - **Avatar Swap (`avatar_equip`):** $0.40\text{ BCT}$ to replace an already-equipped avatar ($0.20\text{ BCT}$ unequip + $0.20\text{ BCT}$ equip).
 - **Revenue Split:** $30\%$ returns to the Genesis Treasury Vault; $70\%$ flows to the Block Reward Pool ($50\%$ PoW Miner, $40\%$ Active Validator Quorum, $10\%$ Observer Stakers).
+
+### 6.3 On-Chain Photos (v2.39.0)
+
+Photos are blockchain data, not links to an outside server.
+- **Storage:** the transaction `space_photo` carries the SHA-256 hash, size and dimensions of the photo. The Merkle root commits the hash, and a block is saved only together with the matching bytes. Limits: 256 KB and 3 megapixels per photo, 3 photos and 800 KB per block.
+- **Price:** $0.10\text{ BCT} + 1\text{ BCT}$ per started KB. The user chooses the quality and sees the price before signing. The fee is split $50\%$ treasury, $40\%$ node operators, $10\%$ observers.
+- **Photo check:** a local AI model on the gate node checks every photo. Pornography is refused and never stored; gore is published blurred. AI scores can differ between processors, so consensus does not check the score. It checks the gate node's signature over the result and the user's signed upload. There is one gate node at launch; more keys can be added by a later version.
+- **Refused photos (`photo_penalty`):** the first 5 refusals of a wallet are free. After that the photo fee is charged and uploads pause for 15 minutes, then for 1 day.
+- **Reports (`photo_report`):** $2\text{ BCT}$, once per wallet and photo. Reports from 3 wallets blur the photo. It is not deleted. An operator can decline to serve a photo from their own node; the chain does not change.
+- **Royalties:** likes ($0.05\text{ BCT}$) and comments ($0.07\text{ BCT}$) on photos pay $80\%$ to the current royalty owner. A block that pays anyone else is invalid.
+- **Nodes:** nodes download photos separately and check them by hash. A node that lacks a photo of the latest block does not attest it, and so earns no validator reward for it.
 
 ---
 
@@ -426,6 +439,7 @@ LockTrace incorporates multiple interlocking cyber defense shields:
 - **Warp Fast Sync Mode:** `python node_runner.py --local --sync-mode snapshot --open`
 - **GPU Mining Node:** `python node_runner.py --server --port 5050 --gpu --wallet BCT...`
 - **Public Validator RPC:** `python node_runner.py --server --port 5050 --wallet BCT...`
+- **Photos (v2.39.0):** the node downloads, verifies, stores and serves the photos of the chain.
 
 ---
 
@@ -498,7 +512,8 @@ LockTrace incorporates multiple interlocking cyber defense shields:
 - **v2.35.0 (Completed):** Full-Stack 3-Wave Deep Security & Reliability Remediation — Wave 1: Block v3/v4 consensus & PoW 7-field canonical header parity, `validator_slash` dedup/vault protection & priority mempool preemption, `escrow_refunds` strict consensus verification, Rust `compact.rs` serde alignment, IndexedDB non-extractable DeviceKeyStore race/fallback/epoch hardening, PIN unlock mutex & exponential backoff, Service Worker Network-First SRI/vendor protection & open-redirect defense; Wave 2: Space domain-separated ECDSA signing (`SPACE_POST:`/`LIKE:`/`COMMENT:`), pre-auth replay-burn elimination, IPv6 `/64` rate-limit normalization, RFC 6979 deterministic `Wallet.sign()`, persisted SQLite equivocation proofs & `mempool_tombstones`, full state snapshot root parity, Base Mainnet `WrappedBlocTag.sol` ABI/bytes32 relayer alignment + RPC failover, fail-closed Uniswap V4 `getSlot0()` market maker, hardened Nginx & private-staging deploy scripts; Wave 3: BNS Escrow disclosure + TTL selector + zero-fee expired escrow reclaim UI, fail-closed local SHA-256 `verifyFrontendIntegrityState()`, BIP-39 4-bit checksum validation, active-escrow `burn_wallet` protection, and Simple Mode Day-Mode/UX polish.
 - **v2.36.0 (Completed):** Full English UI/API/Notification standardization across backend (`server.py`, `core/blockchain.py`) and frontend (`index.html`, `simple-mode.js`), Validator Staking APR 40% Quorum Pool calculation fix (`86.4 BCT/day`, `31,536 BCT/year`), `UNSTAKE_UNBONDING_SECONDS = 86400` (24h unbonding) SSOT alignment, Multi-RPC Base burn quorum verification, Thirdweb removal, and complete documentation/version parity.
 - **v2.37.1 (Completed):** Corrected wallet activity, room proceeds, sender-paid transfer display, Space search, and BNS tier display.
-- **v2.38.0 (Completed):** V4 On-Chain Consensus Rewards (`V4_CONSENSUS_HEIGHT = 2000`) — on-chain ECDSA validator attestation proofs (`[N-3..N-1]`, anti-replay), solo-validator `40% → 25%` decay with 1-week (`30,240`-block) reset lock, `45% + 5%` proposer attestation inclusion bonus (undistributed shares stay unminted in `TREASURY_ADDRESS`), and deterministic 100-block epoch (`min 10 blocks`) observer pool; incremental wallet/block storage persistence & batched concurrent balance reads; UI v2 BNS handle listing consensus signing (v50) and isolated off-chain BETA binary photo share protocol (v51).
+- **v2.38.0 (Completed):** V4 On-Chain Consensus Rewards (`V4_CONSENSUS_HEIGHT = 2000`) — on-chain ECDSA validator attestation proofs (`[N-3..N-1]`, anti-replay), solo-validator `40% → 25%` decay with 1-week (`30,240`-block) reset lock, `45% + 5%` proposer attestation inclusion bonus (undistributed shares stay unminted in `TREASURY_ADDRESS`), and deterministic 100-block epoch (`min 10 blocks`) observer pool; incremental wallet/block storage persistence & batched concurrent balance reads; UI v2 BNS handle listing consensus signing (v50) and isolated off-chain BETA binary photo share protocol (v51).
+- **v2.39.0 (Completed):** On-chain photos with a local AI check, 80% royalties on likes and comments, 50/40/10 split of post and photo fees, photo download and serving in `node_runner.py`, and the BlocTag Home page in UI v2.
 - **v2.37.0** — Wallet balance consistency, sender-paid fee previews, bridge claim compatibility and PWA cache isolation. No change to monetary rules.
 - **v2.36.1:** VPS & Nginx edge security hardening (port 443 `default_server` `return 444` direct-IP drop, `proxy_hide_header` single-layer security/CSP alignment, Fail2ban `nginx-limit-req` + `nginx-botsearch` jails, `BCT_CORS_ORIGINS` deduplication, `https://locktrace.space` Genesis node endpoint) and documented historical Block `#476` → `#1098` solvency audit trail.
 - **v3.0+ (Future Research):** Optional zk-SNARK shielded transfers, decentralized encrypted direct messaging (E2EE ECDH over SECP256k1), and native cross-chain HTLC atomic swaps.

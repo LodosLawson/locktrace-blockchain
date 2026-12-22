@@ -1,0 +1,207 @@
+/* BlocTag UI v2 — Home: introduction, live numbers, earnings and shortcuts. No inline handlers. */
+(function (global) {
+  'use strict';
+
+  const V2 = global.LTv2;
+  if (!V2) return;
+  const P = (V2.pages = V2.pages || {});
+  const WBCT = '0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28';
+  const icon = (name, size = 20) => `<span class="material-symbols-outlined" style="font-size:${size}px;" aria-hidden="true">${name}</span>`;
+  const bct = n => String(Number(Number(n).toFixed(4)));
+
+  function heroHtml(w) {
+    return `
+      <section class="v2-land-hero">
+        <div class="v2-land-copy">
+          <h1>Share it. Own it.<br><em>Get paid for it.</em></h1>
+          <p>BlocTag is a social network on its own blockchain. Your posts and photos are written into blocks, and every like and comment pays you directly.</p>
+          <div class="v2-row wrap" style="gap:10px;">
+            ${w ? `<button type="button" class="v2-btn v2-btn-primary" data-home-post>${icon('add_a_photo')}<span>Share a photo</span></button>`
+              : `<button type="button" class="v2-btn v2-btn-primary" data-nav="create-wallet">${icon('account_balance_wallet')}<span>Create or import a wallet</span></button>`}
+            <button type="button" class="v2-btn v2-btn-secondary" data-nav="space">Explore Space</button>
+          </div>
+        </div>
+        <div class="v2-land-shots" data-shots hidden></div>
+      </section>`;
+  }
+
+  function balanceHtml(w) {
+    const usd = !V2.state.hideBalance && V2.state.balance != null ? V2.fmtUsd(V2.state.balance) : '';
+    return `
+      <section class="v2-card v2-row between wrap" style="gap:14px;">
+        <div style="min-width:0;">
+          <span class="v2-card-label">Your balance${w.is_burned ? ' · Closed wallet' : ''}</span>
+          <div class="v2-balance-amount" style="text-align:left;margin-top:4px;">${V2.balanceDisplay()}</div>
+          <div class="v2-balance-sub"><span data-balance-usd>${V2.esc(usd)}</span> · ${V2.esc(w.primary_bns || V2.shortAddr(w.address))}</div>
+        </div>
+        <div class="v2-row wrap" style="gap:8px;">
+          <button type="button" class="v2-btn v2-btn-primary sm" data-nav="send">${icon('north_east', 16)}<span>Send</span></button>
+          <button type="button" class="v2-btn v2-btn-secondary sm" data-action="open-receive">Receive</button>
+          <button type="button" class="v2-btn v2-btn-secondary sm" data-nav="wallet">Open wallet</button>
+        </div>
+      </section>`;
+  }
+
+  /* What one like or comment pays the owner of a post. Prices and royalty come from the network. */
+  function earningsHtml() {
+    const c = V2.photos.config();
+    const share = V2.photos.royaltyPercent() / 100;
+    const rows = [
+      ['favorite', 'Like on a photo', c.like_fee_bct], ['chat_bubble', 'Comment on a photo', c.comment_fee_bct],
+      ['favorite', 'Like on a text post', 0.01], ['chat_bubble', 'Comment on a text post', 0.02]
+    ].filter((_, i) => c.new_split_active || i > 1);
+    return `
+      <h2 class="v2-land-h2">You keep ${V2.photos.royaltyPercent()}% of every like and comment</h2>
+      <div class="v2-land-earn" role="table" aria-label="Earnings per like and comment">
+        ${rows.map(([ico, name, fee]) => `
+          <div role="row">
+            <span role="cell">${icon(ico, 18)} ${name}</span>
+            <span role="cell" class="mono">${bct(fee)} BCT</span>
+            <strong role="cell" class="mono">+${bct(fee * share)} for you</strong>
+          </div>`).join('')}
+      </div>
+      <p class="v2-page-sub">The rest goes to the people who run the network${c.new_split_active ? '' : ' and to the treasury'}.</p>`;
+  }
+
+  const STEPS = [
+    ['Create your wallet', 'You get 12 secret words. They stay on your device: no email, no phone number.'],
+    ['Share in Space', 'Post a thought or a photo. You see the price before you sign.'],
+    ['Earn from your audience', 'Royalties arrive in your wallet with each like and comment.']
+  ];
+  const SHORTCUTS = [
+    ['bns', 'alternate_email', 'BNS names', 'Your own .bct name'], ['bridge', 'sync_alt', 'Bridge', 'BCT to wBCT on Base'],
+    ['nodes', 'dns', 'Nodes & staking', 'Run the network and earn'], ['explorer', 'explore', 'Explorer', 'Blocks and transactions'],
+    ['system-wallets', 'account_balance', 'System wallets', 'Treasury and vaults'], ['settings', 'tune', 'Settings', 'Security and app']
+  ];
+
+  P.home = async function renderHome(container) {
+    container.className = 'v2-container v2-land';
+    const w = V2.state.wallet;
+    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    container.innerHTML = `
+      ${heroHtml(w)}
+      <div data-balance>${w ? balanceHtml(w) : ''}</div>
+      <div class="v2-grid-4 v2-compact-stats" data-stats aria-label="Network now"></div>
+
+      <section class="v2-land-split">
+        <div data-earn>${earningsHtml()}</div>
+        <div>
+          <h2 class="v2-land-h2">Start in three steps</h2>
+          <ol class="v2-land-steps">${STEPS.map(([title, text]) => `<li><strong>${title}</strong><span>${text}</span></li>`).join('')}</ol>
+        </div>
+      </section>
+
+      <section class="v2-card v2-stack" data-avatars hidden>
+        <div class="v2-card-head">
+          <div><h2 class="v2-card-title">Animal avatars</h2><p class="v2-page-sub" style="margin:2px 0 0;">Pick a companion and a color. New color combinations start at 0.10 BCT.</p></div>
+          <button type="button" class="v2-btn v2-btn-secondary xs" data-nav="profile">Avatar studio</button>
+        </div>
+        <div class="v2-land-avatars" data-avatar-row></div>
+      </section>
+
+      <div class="v2-land-links">
+        ${SHORTCUTS.map(([page, ico, title, text]) => `
+          <button type="button" class="v2-list-item clickable" data-nav="${page}">
+            <span class="v2-avatar">${icon(ico)}</span>
+            <span style="min-width:0;text-align:left;flex:1;"><strong class="v2-truncate">${title}</strong><small class="v2-truncate">${text}</small></span>
+          </button>`).join('')}
+      </div>
+
+      <section class="v2-card">
+        <div class="v2-card-head">
+          <h2 class="v2-card-title">Latest on the network</h2>
+          <button type="button" class="v2-btn v2-btn-ghost xs" data-nav="explorer">View all</button>
+        </div>
+        <div class="v2-stack" data-txs>${V2.skeletonRows(4)}</div>
+      </section>
+
+      <section class="v2-card v2-stack">
+        <div class="v2-row between wrap">
+          <h2 class="v2-card-title">Check that you are on the real site</h2>
+          <button type="button" class="v2-btn v2-btn-secondary xs" data-nav="site-security">Verify this site</button>
+        </div>
+        <p class="v2-page-sub" style="margin:0;">Only <strong>locktrace.space</strong> and <strong>bloctag.space</strong> are official. We have <strong>no token on pump.fun</strong> or similar sites. The only external token is wBCT on Base. Never type your 12 words into another site.</p>
+        <div class="v2-list-item wrap">
+          <div style="min-width:0;"><small style="color:var(--v2-text-muted);">Official wBCT contract on Base</small><div class="mono" style="font-size:11.5px;word-break:break-all;">${WBCT}</div></div>
+          <div class="v2-row"><button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${WBCT}">Copy</button><a href="https://basescan.org/token/${WBCT}" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost xs">BaseScan</a></div>
+        </div>
+      </section>
+
+      <footer class="v2-land-foot">
+        <div class="v2-row wrap" style="gap:4px;">
+          <a href="/docs/LockTrace_Whitepaper.pdf" target="_blank" rel="noopener">Whitepaper</a>
+          <a href="https://x.com/bloctag" target="_blank" rel="noopener">X</a>
+          <a href="https://t.me/LOCKTRACESPACE" target="_blank" rel="noopener">Telegram</a>
+          <a href="https://github.com/LodosLawson/locktrace-blockchain" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://app.uniswap.org/#/swap?chain=base&outputCurrency=${WBCT}" target="_blank" rel="noopener">Uniswap</a>
+          <a href="https://dexscreener.com/base/${WBCT}" target="_blank" rel="noopener">DexScreener</a>
+        </div>
+        <div class="v2-row wrap" style="gap:4px;">
+          <button type="button" data-switch-classic="pro">Pro view</button>
+          <button type="button" data-switch-classic="simple">Simple view</button>
+          <button type="button" data-toggle-theme><span data-theme-lbl>${dark ? 'Light' : 'Dark'}</span></button>
+        </div>
+      </footer>
+    `;
+    const el = key => container.querySelector('[data-' + key + ']');
+    el('home-post')?.addEventListener('click', () => {
+      V2.openModal('New post', '<div id="v2-composer-host"></div>');
+      V2.mountComposer(document.getElementById('v2-composer-host'), { onPublished: () => { V2.closeModal(); V2.navigate('space'); } });
+    });
+
+    const stats = () => {
+      const st = V2.state.stats || {};
+      const cell = (label, value) => `<div class="v2-stat"><span class="v2-stat-lbl">${label}</span><span class="v2-stat-val mono">${V2.esc(value)}</span></div>`;
+      const count = n => (n == null ? '—' : V2.fmtNum(n, 0));
+      el('stats').innerHTML = cell('Blocks', count(st.total_blocks)) + cell('BCT price', V2.state.priceUsd ? '$' + Number(V2.state.priceUsd).toFixed(4) : '—') +
+        cell('Wallets', count(st.total_wallets)) + cell('Transactions', count(st.total_transactions));
+    };
+    stats();
+
+    const load = async (task) => { try { await task(); } catch (_) { /* The rest of the page stays usable. */ } };
+    await Promise.all([
+      load(async () => { if (w) { await V2.refreshBalance(); if (container.isConnected) el('balance').innerHTML = balanceHtml(w); } }),
+      load(async () => { await V2.refreshNetwork(); if (container.isConnected) stats(); }),
+      load(async () => { await V2.photos.loadConfig(); if (container.isConnected) el('earn').innerHTML = earningsHtml(); }),
+      load(async () => {
+        const res = await V2.apiGet('/api/v1/space/feed?limit=30&feed_type=latest');
+        const shots = (res.data?.posts || []).filter(p => p.media && !p.blurred).slice(0, 3);
+        if (!shots.length || !container.isConnected) return;
+        el('shots').hidden = false;
+        el('shots').innerHTML = shots.map(p => `
+          <button type="button" class="v2-land-shot" data-home-photo="${V2.esc(p.post_id)}" aria-label="Open photo${p.content ? ': ' + V2.esc(p.content) : ''}">
+            ${V2.photos.imageHtml(p)}
+            <span class="mono">${icon('favorite', 14)} ${V2.esc(p.likes_count ?? 0)}</span>
+          </button>`).join('');
+        el('shots').addEventListener('click', ev => {
+          const shot = ev.target.closest('[data-home-photo]');
+          if (shot) V2.navigate('post', { postId: shot.dataset.homePhoto });
+        });
+      }),
+      load(async () => {
+        const res = await V2.apiGet('/api/v1/avatars/catalog');
+        const list = (res.data?.catalog || []).filter(a => V2.safeAvatarUrl(a.image_url));
+        if (!list.length || !container.isConnected) return;
+        el('avatars').hidden = false;
+        el('avatar-row').innerHTML = list.map(a => `<button type="button" data-nav="profile" title="${V2.esc(a.name)}"><img src="${V2.esc(V2.safeAvatarUrl(a.image_url))}" width="52" height="52" loading="lazy" alt=""><small>${V2.esc(a.name)}</small></button>`).join('');
+      }),
+      (async () => {
+        let html;
+        try {
+          const list = V2.unwrapList(await V2.apiGet('/api/v1/transactions/latest?limit=5'), 'transactions').slice(0, 5);
+          html = list.map(tx => `
+            <button type="button" class="v2-list-item clickable" data-open-tx="${V2.esc(tx.tx_hash || tx.hash || '')}" style="width:100%;text-align:left;">
+              <div style="min-width:0;">
+                <div style="font-size:13.5px;font-weight:600;">${V2.esc(V2.activity(tx, tx.sender || '').label)}</div>
+                <div class="mono v2-truncate" style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(tx.sender || tx.from))} · ${V2.esc(V2.timeAgo(tx.timestamp))}</div>
+              </div>
+              <div class="mono" style="font-weight:600;white-space:nowrap;">${V2.esc(V2.fmtBct(tx.amount || 0))}</div>
+            </button>`).join('') || '<p class="v2-page-sub">No transactions yet.</p>';
+        } catch (_) {
+          html = '<p class="v2-page-sub">Transactions could not be loaded. Check your connection.</p>';
+        }
+        if (container.isConnected) el('txs').innerHTML = html;
+      })()
+    ]);
+  };
+})(window);

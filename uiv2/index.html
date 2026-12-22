@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#f4f6f8">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="LockTrace v2">
+  <meta name="apple-mobile-web-app-title" content="BlocTag">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="description" content="LockTrace (BCT) UI v2 — Minimalist Web, Android &amp; iOS PWA for Wallet, Space, Rooms, BNS, Explorer, Staking &amp; Bridge.">
-  <title>LockTrace v2 — Minimal Web3 Wallet &amp; Space</title>
+  <meta name="description" content="BlocTag by LockTrace — share posts and photos on the blockchain and earn from every like and comment.">
+  <title>BlocTag by LockTrace</title>
 
   <link rel="manifest" href="/uiv2/manifest.json">
   <link rel="icon" type="image/png" href="/icons/icon-32.png">
@@ -19,10 +19,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Material+Symbols+Outlined:wght,FILL@300..600,0..1&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="/uiv2/css/v2-tokens.css?v=64">
-  <link rel="stylesheet" href="/uiv2/css/v2-app.css?v=64">
-  <link rel="stylesheet" href="/vendor/locktrace-notes.css?v=64" integrity="sha256-SiGeek+BH369DJXtOG7JjfOa8Sp9ank3Q6vJRGVb+DI=" crossorigin="anonymous">
-  <script src="/vendor/locktrace-notes.js?v=64" integrity="sha256-un/YD2Rn4NDeAE4mRvw7IXY2nFacz72DeRfIInLtP8A=" crossorigin="anonymous" defer></script>
+  <link rel="stylesheet" href="/uiv2/css/v2-tokens.css?v=65">
+  <link rel="stylesheet" href="/uiv2/css/v2-app.css?v=65">
+  <link rel="stylesheet" href="/vendor/locktrace-notes.css?v=65" integrity="sha256-SiGeek+BH369DJXtOG7JjfOa8Sp9ank3Q6vJRGVb+DI=" crossorigin="anonymous">
+  <script src="/vendor/locktrace-notes.js?v=65" integrity="sha256-uBU5uWMb8Na+CabziWvRF0ryI6Q4xesIk+S22191Z7c=" crossorigin="anonymous" defer></script>
 </head>
 <body>
   <div class="v2-shell">
@@ -31,17 +31,12 @@
       <div>
         <div class="v2-brand-row">
           <button type="button" class="v2-brand" data-nav="home">
-            <span class="v2-brand-icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 36 36" fill="none">
-                <path d="M18 4L30 11V25L18 32L6 25V11L18 4Z" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"></path>
-                <circle cx="18" cy="18" r="3.2" fill="currentColor"></circle>
-              </svg>
-            </span>
-            <span class="v2-brand-name">LockTrace</span>
+            <img class="v2-brand-logo" src="/icons/icon-192.png" width="38" height="38" alt="">
+            <span class="v2-brand-text"><span class="v2-brand-name">BlocTag</span><span class="v2-brand-by">By LockTrace</span></span>
           </button>
           <button type="button" class="v2-header-ver-btn compact" id="v2-desktop-ver-btn" data-action="open-network-info" aria-label="Network Information" title="Tap for Network Info">
             <span class="v2-header-ver-top">UI v2</span>
-            <span class="v2-header-ver-sub" id="v2-desktop-ver-text">v2.37.1</span>
+            <span class="v2-header-ver-sub" id="v2-desktop-ver-text">v2.39.0</span>
           </button>
         </div>
 
@@ -62,11 +57,6 @@
           <button type="button" class="v2-nav-btn" data-nav="space">
             <span class="material-symbols-outlined">groups</span>
             <span>Space</span>
-          </button>
-          <button type="button" class="v2-nav-btn" data-nav="photo-beta">
-            <span class="material-symbols-outlined">add_a_photo</span>
-            <span>Photo Share</span>
-            <span class="v2-pb-beta-chip" style="margin-left:auto;">BETA</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="rooms">
             <span class="material-symbols-outlined">forum</span>
@@ -145,14 +135,12 @@
             <span class="material-symbols-outlined" style="font-size:18px;">arrow_back</span>
           </button>
           <button type="button" class="v2-avatar" id="v2-mobile-avatar-btn" data-nav="profile" aria-label="My Profile" style="width:32px;height:32px;cursor:pointer;padding:0;">
-            <svg width="16" height="16" viewBox="0 0 36 36" fill="none">
-              <path d="M18 4L30 11V25L18 32L6 25V11L18 4Z" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"></path>
-              <circle cx="18" cy="18" r="3.4" fill="currentColor"></circle>
-            </svg>
+            <span class="material-symbols-outlined" style="font-size:18px;">person</span>
           </button>
-          <button type="button" class="v2-header-ver-btn" id="v2-mobile-ver-btn" data-action="open-network-info" aria-label="Network Information" title="Tap for Network Info">
-            <span class="v2-header-ver-top">UI v2</span>
-            <span class="v2-header-ver-sub" id="v2-mobile-ver-text">v2.37.1</span>
+          <button type="button" class="v2-header-ver-btn v2-mobile-brand" id="v2-mobile-ver-btn" data-action="open-network-info" aria-label="Network Information" title="Tap for Network Info">
+            <img class="v2-brand-logo" src="/icons/icon-192.png" width="30" height="30" alt="">
+            <span class="v2-brand-text"><span class="v2-header-ver-top">BlocTag</span><span class="v2-brand-by">By LockTrace</span></span>
+            <span id="v2-mobile-ver-text" hidden></span>
           </button>
         </div>
         <div class="v2-mobile-actions">
@@ -180,7 +168,7 @@
       <div class="v2-container" id="v2-view">
         <div class="v2-empty">
           <span class="material-symbols-outlined">hourglass_top</span>
-          <div class="v2-empty-title">Loading LockTrace v2…</div>
+          <div class="v2-empty-title">Loading BlocTag…</div>
         </div>
       </div>
     </main>
@@ -229,11 +217,12 @@
   <div class="v2-toast-wrap" id="v2-toast-wrap" aria-live="polite"></div>
 
   <script src="/vendor/ethers.umd.min.js"></script>
-  <script src="/uiv2/js/api.js?v=64"></script>
-  <script src="/uiv2/js/pages-core.js?v=64"></script>
-  <script src="/uiv2/js/pages-profile.js?v=64"></script>
-  <script src="/uiv2/js/pages-pro.js?v=64"></script>
-  <script src="/uiv2/js/photo-beta.js?v=64"></script>
-  <script src="/uiv2/js/app.js?v=64"></script>
+  <script src="/uiv2/js/api.js?v=65"></script>
+  <script src="/uiv2/js/photos.js?v=65"></script>
+  <script src="/uiv2/js/pages-home.js?v=65"></script>
+  <script src="/uiv2/js/pages-core.js?v=65"></script>
+  <script src="/uiv2/js/pages-profile.js?v=65"></script>
+  <script src="/uiv2/js/pages-pro.js?v=65"></script>
+  <script src="/uiv2/js/app.js?v=65"></script>
 </body>
 </html>

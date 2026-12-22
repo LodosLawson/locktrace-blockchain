@@ -9,6 +9,7 @@ identical transaction-to-signature binding rules.
 """
 
 # >>> LOCKTRACE-SHARED-CONSENSUS-RULES BEGIN >>>
+import hashlib as _cr_hashlib
 import json as _cr_json
 import math as _cr_math
 import re as _cr_re
@@ -45,10 +46,16 @@ CR_PARAMS = {
     "bns_offer_fee": 0.05,
     "avatar_equip_fee": 0.20,
     "avatar_swap_fee": 0.40,
+    "photo_report_fee": 2.00,
+    "photo_like_fee": 0.05,
+    "photo_comment_fee": 0.07,
 }
 
 CR_USER_TX_PREFIXES = {
     "space_post": ("SPACE_POST:",),
+    "space_photo": ("SPACE_PHOTO:",),
+    "photo_penalty": ("SPACE_PHOTO:",),
+    "photo_report": ("PHOTO_REPORT:",),
     "space_like": ("SPACE_LIKE:",),
     "space_comment": ("SPACE_COMMENT:",),
     "space_follow": ("SPACE_FOLLOW:", "FOLLOW:"),
@@ -78,12 +85,138 @@ CR_USER_TX_PREFIXES = {
 }
 
 CR_TREASURY_RECEIVER_TYPES = frozenset({
-    "space_post", "space_like", "space_comment", "space_follow",
+    "space_post", "space_photo", "photo_penalty", "photo_report",
+    "space_like", "space_comment", "space_follow",
     "space_royalty_transfer", "space_royalty_transfer_all",
     "bns_register", "bns_transfer", "bns_set_price", "bns_set_primary", "bns_cancel_offer",
     "room_create", "room_set_avatar", "room_transfer", "room_topic", "room_reply", "room_upvote", "room_verify",
     "avatar_mint", "avatar_equip", "wallet_burn",
 })
+
+
+# ---------------- On-chain photos (valid from SOCIAL_SPLIT_HEIGHT) ----------------
+CR_PHOTO_TYPES = frozenset({"space_photo", "photo_penalty", "photo_report"})
+# Public keys of the nodes whose photo check is accepted. Empty: no photo can be published.
+CR_PHOTO_GATE_KEYS = (
+    "9c40df8dd3e932bcc6004f05b1d28c6875fe39c4e1d4960cf154863fdb01eaee46a962c2626500415c4faf613772c1f54debf5a9191615b5a00efe2a5e5ebc34",  # main node, locktrace.space
+)
+CR_PHOTO_POST_PREFIX = "photo_"  # reserved: text posts cannot use it
+CR_PHOTO_CODECS = frozenset({"avif", "webp", "jpeg"})
+CR_PHOTO_MAX_BYTES = 256 * 1024
+CR_PHOTO_MAX_PIXELS = 3_000_000
+CR_PHOTO_MAX_EDGE = 2560
+CR_PHOTO_BLOCK_MAX_COUNT = 3
+CR_PHOTO_BLOCK_MAX_BYTES = 800 * 1024
+CR_PHOTO_REPORTS_TO_BLUR = 3
+_CR_HEX64 = _cr_re.compile(r"[0-9a-f]{64}")
+_CR_SIGN_TAIL = _cr_re.compile(r"[0-9]{1,16}(\.[0-9]{1,9})?:[0-9]{1,12}")  # timestamp:account nonce
+
+
+def cr_photo_media(extra):
+    """The validated `media` reference of a photo transaction, or None."""
+    media = extra.get("media") if isinstance(extra, dict) else None
+    if not isinstance(media, dict) or set(media) != {"id", "bytes", "codec", "w", "h"}:
+        return None
+    if not isinstance(media["id"], str) or not _CR_HEX64.fullmatch(media["id"]):
+        return None
+    if any(type(media[k]) is not int for k in ("bytes", "w", "h")) or media["codec"] not in tuple(CR_PHOTO_CODECS):
+        return None
+    if not 0 < media["bytes"] <= CR_PHOTO_MAX_BYTES:
+        return None
+    if not (0 < media["w"] <= CR_PHOTO_MAX_EDGE and 0 < media["h"] <= CR_PHOTO_MAX_EDGE):
+        return None
+    return media if media["w"] * media["h"] <= CR_PHOTO_MAX_PIXELS else None
+
+
+def cr_photo_amount_units(size_bytes) -> int:
+    """0.10 BCT plus 1 BCT per started KB."""
+    return cr_units(CR_PARAMS["space_post_fee"]) + ((int(size_bytes) + 1023) // 1024) * 100000000
+
+
+def cr_photo_text_hash(content, bns_name="") -> str:
+    return _cr_hashlib.sha256(f"{bns_name}\n{content}".encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def cr_photo_payload(network, author, media, text_hash) -> str:
+    """What the author signs, followed by ":timestamp:nonce". The same signature backs either the photo or, if it is refused, the penalty."""
+    amt_u = cr_photo_amount_units(media["bytes"])
+    amount = f"{amt_u // 100000000}.{amt_u % 100000000:08d}"
+    photo = f"{media['id']}:{media['bytes']}:{media['codec']}:{media['w']}x{media['h']}"
+    return f"SPACE_PHOTO:{network}:{author}:{photo}:{amount}:{text_hash}"
+
+
+def cr_is_photo_post(post_id) -> bool:
+    return str(post_id or "").strip().startswith(CR_PHOTO_POST_PREFIX)
+
+
+def cr_social_fee(tx_type, post_id="") -> float:
+    """Price of a like or comment: photos cost more than text posts."""
+    kind = {"space_like": "like", "space_comment": "comment"}[tx_type]
+    return CR_PARAMS[("photo_" if cr_is_photo_post(post_id) else "space_") + kind + "_fee"]
+
+
+def cr_photo_post_id(signed_payload) -> str:
+    return CR_PHOTO_POST_PREFIX + _cr_hashlib.sha256(str(signed_payload).encode("utf-8", "surrogatepass")).hexdigest()[:32]
+
+
+def cr_photo_gate_message(network, verdict, signed_payload, signature) -> str:
+    """What a gate node signs: its verdict on exactly one signed upload."""
+    sig = str(signature or "").strip().lower()
+    sig = sig[2:] if sig.startswith("0x") else sig
+    digest = _cr_hashlib.sha256(f"{signed_payload}:{sig}".encode("utf-8", "surrogatepass")).hexdigest()
+    return f"PHOTO_GATE:{network}:{verdict}:{digest}"
+
+
+def _cr_photo_binding_ok(tt, sender, amt_u, spl, ex, net) -> bool:
+    parts = spl.split(":")
+    tail = ":".join(parts[-2:])
+    if not _CR_SIGN_TAIL.fullmatch(tail):
+        return False
+    if tt == "photo_report":
+        post_id = ex.get("post_id")
+        return (
+            isinstance(post_id, str) and amt_u == cr_units(CR_PARAMS["photo_report_fee"])
+            and spl == f"PHOTO_REPORT:{net}:{sender}:{post_id}:{tail}"
+        )
+    media = cr_photo_media(ex)
+    if media is None or len(parts) != 11 or amt_u != cr_photo_amount_units(media["bytes"]):
+        return False
+    text_hash = parts[8]
+    if tt == "space_photo":
+        content, bns_name = ex.get("content"), ex.get("bns_name", "")
+        if not isinstance(content, str) or len(content) > 280 or not isinstance(bns_name, str) or "\n" in bns_name:
+            return False
+        if text_hash != cr_photo_text_hash(content, bns_name) or ex.get("post_id") != cr_photo_post_id(spl):
+            return False
+        if cr_norm(ex.get("author", "")) != sender:
+            return False
+    elif not _CR_HEX64.fullmatch(text_hash) or "content" in ex or "post_id" in ex:
+        return False
+    return spl == cr_photo_payload(net, sender, media, text_hash) + ":" + tail
+
+
+def cr_photo_tx_allowed(tx_type, extra, signature, block_index, active_height, verify_fn, network_name=None) -> bool:
+    """Height gate for photo transactions, and the signed verdict of an allowed gate node."""
+    if tx_type not in CR_PHOTO_TYPES:
+        return True
+    if int(block_index) < int(active_height):
+        return False
+    if tx_type == "photo_report":
+        return True
+    ex = extra if isinstance(extra, dict) else {}
+    gate = ex.get("gate")
+    if not isinstance(gate, dict) or set(gate) != {"verdict", "key", "sig"}:
+        return False
+    if gate["verdict"] not in (("publish", "blur") if tx_type == "space_photo" else ("reject",)):
+        return False
+    if gate["key"] not in CR_PHOTO_GATE_KEYS or not isinstance(gate["sig"], str):
+        return False
+    net = str(network_name if network_name is not None else CR_PARAMS["network_name"]).strip().lower() or "mainnet"
+    return bool(verify_fn(gate["key"], cr_photo_gate_message(net, gate["verdict"], ex.get("signed_payload"), signature), gate["sig"]))
+
+
+def cr_photo_block_fits(count, total_bytes) -> bool:
+    return count <= CR_PHOTO_BLOCK_MAX_COUNT and total_bytes <= CR_PHOTO_BLOCK_MAX_BYTES
 
 
 def cr_units(val) -> int:
@@ -186,11 +319,13 @@ def cr_validate_social_cuts(tx_type, amount, fee, extra=None, receiver="") -> bo
         "room_upvote": P["room_upvote_fee"],
     }
     if tt in fixed:
-        if amt_u != cr_units(fixed[tt]):
+        # The photo price is only a candidate here; the caller checks it against the block height.
+        photo_price = tt in ("space_like", "space_comment") and amt_u == cr_units(cr_social_fee(tt, ex.get("post_id")))
+        if amt_u != cr_units(fixed[tt]) and not photo_price:
             return False
         if receiver and norm_rec != CR_TREASURY:
             return False
-    if tt == "space_post":
+    if tt == "space_post" or tt in CR_PHOTO_TYPES:
         return (fee_u + t_cut) <= amt_u
     if tt in ("space_like", "space_comment", "room_upvote"):
         return a_cut <= (amt_u - fee_u) and (fee_u + a_cut + t_cut) <= amt_u
@@ -204,6 +339,76 @@ def cr_validate_social_cuts(tx_type, amount, fee, extra=None, receiver="") -> bo
               "room_transfer", "bns_register", "bns_transfer", "avatar_mint", "avatar_equip"):
         return (fee_u + t_cut) <= amt_u
     return True
+
+
+# Fee split from SOCIAL_SPLIT_HEIGHT: (block reward pool %, treasury %, royalty owner %).
+CR_SPLIT_V2 = {
+    "space_post": (50, 50, 0),
+    "space_photo": (50, 50, 0),
+    "photo_penalty": (50, 50, 0),
+    "photo_report": (50, 50, 0),
+    "space_like": (20, 0, 80),
+    "space_comment": (20, 0, 80),
+}
+
+
+def cr_split_v2_units(tx_type, amount):
+    """Exact (pool fee, treasury cut, royalty cut) in atomic units, or None for types without a v2 split."""
+    pct = CR_SPLIT_V2.get(str(tx_type or ""))
+    if pct is None:
+        return None
+    amt_u = cr_units(amount)
+    pool_u = (amt_u * pct[0]) // 100
+    royalty_u = (amt_u * pct[2]) // 100
+    return pool_u, amt_u - pool_u - royalty_u, royalty_u
+
+
+def cr_validate_split_v2(tx_type, amount, fee, extra=None) -> bool:
+    """From SOCIAL_SPLIT_HEIGHT the price, the fee and every cut must equal the protocol rules exactly."""
+    if str(tx_type or "") not in CR_SPLIT_V2:
+        return True
+    amt_f = cr_parse_amount(amount)
+    fee_f = cr_parse_amount(fee)
+    if amt_f is None or fee_f is None:
+        return False
+    ex = extra if isinstance(extra, dict) else {}
+    if tx_type in ("space_like", "space_comment") and cr_units(amt_f) != cr_units(cr_social_fee(tx_type, ex.get("post_id"))):
+        return False
+    pool_u, treasury_u, royalty_u = cr_split_v2_units(tx_type, amt_f)
+    expected = {
+        "treasury_cut": treasury_u, "author_cut": royalty_u,
+        "creator_cut": 0, "room_creator_cut": 0, "topic_author_cut": 0,
+    }
+    for key, want_u in expected.items():
+        val = 0.0 if ex.get(key) is None else cr_parse_amount(ex.get(key))
+        if val is None or cr_units(val) != want_u:
+            return False
+    return cr_units(fee_f) == pool_u
+
+
+def cr_v4_reward_units(pool_u, split_fee_u, proposer_pct, validator_pct):
+    """
+    (block producer, validators, observers) shares of a V4 block's reward pool.
+    `split_fee_u` is the part of the pool paid by CR_SPLIT_V2 actions. It is shared 40/40/20, so a post pays
+    50% treasury, 40% node runners (20% producer, 20% validators) and 10% observers of the whole fee.
+    The rest of the pool keeps the V4 percentages. Shares nobody earned stay in the treasury.
+    """
+    base_u = pool_u - split_fee_u
+    return (
+        (base_u * proposer_pct) // 100 + (split_fee_u * 40) // 100,
+        (base_u * validator_pct) // 100 + (split_fee_u * validator_pct) // 100,
+        (base_u * 10) // 100 + (split_fee_u * 20) // 100,
+    )
+
+
+def cr_royalty_target_ok(paid_to, owner, owner_burned, partial) -> bool:
+    """From SOCIAL_SPLIT_HEIGHT royalties go to the on-chain owner; to the treasury only if that wallet is closed."""
+    paid = cr_norm(paid_to or "")
+    if owner is None:
+        return bool(partial)
+    if owner_burned:
+        return paid == CR_TREASURY
+    return paid == owner or bool(partial and paid == CR_TREASURY)
 
 
 def cr_verify_payload_binding(tx_type, sender, receiver, amount, fee, signed_pl, extra=None, network_name=None) -> bool:
@@ -326,6 +531,9 @@ def cr_verify_payload_binding(tx_type, sender, receiver, amount, fee, signed_pl,
         return False
     if tt in CR_TREASURY_RECEIVER_TYPES and norm_rec != CR_TREASURY:
         return False
+
+    if tt in CR_PHOTO_TYPES:
+        return _cr_photo_binding_ok(tt, norm_snd, tx_amt_u, spl, ex, net)
 
     def _tok(i):
         return parts[i].strip() if len(parts) > i else ""

@@ -1,0 +1,4 @@
+# Python 3.11. The versions the photo check was tested with.
+onnxruntime==1.32.0
+numpy==2.4.6
+pillow==13.0.0

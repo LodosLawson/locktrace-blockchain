@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * BLOCTAG & SPACE — STITCH SIMPLIFIED MOBILE UI ENGINE (v2.38.0)
+ * BLOCTAG & SPACE — STITCH SIMPLIFIED MOBILE UI ENGINE (v2.39.0)
  * ============================================================================
  * Modular, self-contained Simple Mode implementation based on the Stitch
  * "Kinetic Minimalist Crypto" mobile design system:
@@ -808,9 +808,9 @@
       post_comments_label: 'Yorum',
       post_royalties_label: 'Telif',
       post_comments_title: 'Yorumlar',
-      post_author_royalty_hint: '+0.004 BCT Yazar Telifi',
+      post_author_royalty_hint: '80% Yazar Telifi',
       post_be_first_comment: 'İlk zincir üstü yorumu aşağıdan siz yazın!',
-      post_comment_ph: 'Düşünceni yaz... (0.02 BCT)',
+      post_comment_ph: 'Düşünceni yaz...',
       post_comment_send: 'Gönder',
       profile_security_btn: 'Güvenlik',
       profile_follow_btn: 'Takip Et',
@@ -991,9 +991,9 @@
       post_comments_label: 'Şərh',
       post_royalties_label: 'Qonorar',
       post_comments_title: 'Şərhlər',
-      post_author_royalty_hint: '+0.004 BCT Müəllif Qonorarı',
+      post_author_royalty_hint: '80% Müəllif Qonorarı',
       post_be_first_comment: 'İlk zəncir üzərində şərhi aşağıdan siz yazın!',
-      post_comment_ph: 'Fikrinizi yazın... (0.02 BCT)',
+      post_comment_ph: 'Fikrinizi yazın...',
       post_comment_send: 'Göndər',
       profile_security_btn: 'Təhlükəsizlik',
       profile_follow_btn: 'İzlə',
@@ -1170,9 +1170,9 @@
       post_comments_label: 'Комментарии',
       post_royalties_label: 'Роялти',
       post_comments_title: 'Комментарии',
-      post_author_royalty_hint: '+0.004 BCT Роялти автору',
+      post_author_royalty_hint: '80% Роялти автору',
       post_be_first_comment: 'Напишите первый ончейн-комментарий ниже!',
-      post_comment_ph: 'Напишите комментарий... (0.02 BCT)',
+      post_comment_ph: 'Напишите комментарий...',
       post_comment_send: 'Отправить',
       profile_security_btn: 'Безопасность',
       profile_follow_btn: 'Читать',
@@ -1349,9 +1349,9 @@
       post_comments_label: 'Kommentare',
       post_royalties_label: 'Tantiemen',
       post_comments_title: 'Kommentare',
-      post_author_royalty_hint: '+0.004 BCT Autorentantieme',
+      post_author_royalty_hint: '80% Autorentantieme',
       post_be_first_comment: 'Schreibe den ersten On-Chain-Kommentar!',
-      post_comment_ph: 'Schreibe deine Gedanken... (0.02 BCT)',
+      post_comment_ph: 'Schreibe deine Gedanken...',
       post_comment_send: 'Senden',
       profile_security_btn: 'Sicherheit',
       profile_follow_btn: 'Folgen',
@@ -1528,9 +1528,9 @@
       post_comments_label: 'Comentarios',
       post_royalties_label: 'Regalías',
       post_comments_title: 'Comentarios',
-      post_author_royalty_hint: '+0.004 BCT Regalía al Autor',
+      post_author_royalty_hint: '80% Regalía al Autor',
       post_be_first_comment: '¡Sé el primero en dejar un comentario on-chain abajo!',
-      post_comment_ph: 'Escribe tu opinión... (0.02 BCT)',
+      post_comment_ph: 'Escribe tu opinión...',
       post_comment_send: 'Enviar',
       profile_security_btn: 'Seguridad',
       profile_follow_btn: 'Seguir',
@@ -1707,9 +1707,9 @@
       post_comments_label: 'Commentaires',
       post_royalties_label: 'Redevances',
       post_comments_title: 'Commentaires',
-      post_author_royalty_hint: '+0.004 BCT Redevance Auteur',
+      post_author_royalty_hint: '80% Redevance Auteur',
       post_be_first_comment: 'Soyez le premier à commenter on-chain ci-dessous !',
-      post_comment_ph: 'Partagez votre avis... (0.02 BCT)',
+      post_comment_ph: 'Partagez votre avis...',
       post_comment_send: 'Envoyer',
       profile_security_btn: 'Sécurité',
       profile_follow_btn: 'Suivre',
@@ -1886,9 +1886,9 @@
       post_comments_label: 'تعليقات',
       post_royalties_label: 'عوائد',
       post_comments_title: 'التعليقات',
-      post_author_royalty_hint: '+0.004 BCT عوائد الكاتب',
+      post_author_royalty_hint: '80% عوائد الكاتب',
       post_be_first_comment: 'كن أول من يكتب تعليقاً على السلسلة بالأسفل!',
-      post_comment_ph: 'اكتب رأيك... (0.02 BCT)',
+      post_comment_ph: 'اكتب رأيك...',
       post_comment_send: 'إرسال',
       profile_security_btn: 'الأمان',
       profile_follow_btn: 'متابعة',
@@ -2624,7 +2624,7 @@
           </div>
           <div class="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-[11px]">
             <span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-            <span>BlocTag Mainnet v2.38.0</span>
+            <span>BlocTag Mainnet v2.39.0</span>
           </div>
         </div>
 
@@ -3124,7 +3124,7 @@
     const isLiked = Boolean(myAddr && Array.isArray(post.likes) && post.likes.some(a => String(a || '').toLowerCase() === myAddr));
     const likesCount = Number(post.likes_count || (Array.isArray(post.likes) ? post.likes.length : 0));
     const commentsCount = Number(post.comments_count || (Array.isArray(post.comments) ? post.comments.length : 0));
-    const bodyHtml = safeFormatSimpleBody(post.content || '');
+    const bodyHtml = postBodyHtml(post);
     const profileTargetAttr = escAttr(authorAddr || authorBns);
     const avatarChar = (authorBns || authorAddr || 'B').replace(/^@/, '')[0].toUpperCase();
     const authorAvatarHtml = renderAvatarCircleHtml(post.author_avatar, avatarChar);
@@ -3172,15 +3172,15 @@
           <!-- Bottom Action Bar & Status Strip -->
           <div class="shrink-0 pt-3 border-t border-outline-variant/10 flex items-center justify-between text-on-surface-variant">
             <div class="sm-costs">
-              <small>${t('space_like', 'Like')} · 0.01 BCT</small>
-              <small>${t('space_reply', 'Comment')} · 0.02 BCT</small>
+              <small>${t('space_like', 'Like')} · ${spaceFee(post, 'like')} BCT</small>
+              <small>${t('space_reply', 'Comment')} · ${spaceFee(post, 'comment')} BCT</small>
             </div>
 
             <!-- Right Interactive Actions (TikTok / Instagram style) -->
             <div class="flex items-center gap-1.5">
               <!-- Like Button -->
               <button type="button"
-                data-simple-like-btn="${pid}" aria-pressed="${isLiked}" aria-label="${t('space_like','Like')} · 0.01 BCT · ${likesCount}" ${isLiked ? 'disabled' : ''}
+                data-simple-like-btn="${pid}" aria-pressed="${isLiked}" aria-label="${t('space_like','Like')} · ${spaceFee(post, 'like')} BCT · ${likesCount}" ${isLiked ? 'disabled' : ''}
                 data-lt-click="sm_click_7ec0b282da" data-lt-a0="${pid}"
                 class="flex items-center gap-1 min-h-[36px] py-1.5 px-2.5 rounded-full hover:bg-surface-container active:scale-90 transition-all group cursor-pointer ${isLiked ? 'text-rose-500 font-bold bg-rose-500/10' : 'text-on-surface-variant hover:text-rose-400'}">
                 <span class="material-symbols-outlined notranslate text-[20px] group-hover:scale-125 transition-transform"
@@ -3190,7 +3190,7 @@
 
               <!-- Comment Button -->
               <button type="button"
-                aria-label="${t('space_reply','Comment')} · 0.02 BCT · ${commentsCount}" data-lt-click="sm_click_3f2327996b" data-lt-a0="${pid}"
+                aria-label="${t('space_reply','Comment')} · ${spaceFee(post, 'comment')} BCT · ${commentsCount}" data-lt-click="sm_click_3f2327996b" data-lt-a0="${pid}"
                 class="flex items-center gap-1 min-h-[36px] py-1.5 px-2.5 rounded-full hover:bg-surface-container active:scale-90 text-on-surface-variant hover:text-primary transition-all group cursor-pointer">
                 <span class="material-symbols-outlined notranslate text-[20px] group-hover:scale-110 transition-transform" translate="no">chat_bubble</span>
                 <span class="text-xs font-mono tabular-nums">${commentsCount}</span>
@@ -3515,6 +3515,17 @@
     `;
   }
 
+  // Likes and comments cost more on photos.
+  function spaceFee(post, kind) {
+    const photo = String((post && (post.post_id || post.id)) || '').startsWith('photo_');
+    return kind === 'like' ? (photo ? '0.05' : '0.01') : (photo ? '0.07' : '0.02');
+  }
+
+  function postBodyHtml(post) {
+    const photo = typeof window.spacePhotoHtml === 'function' ? window.spacePhotoHtml(post) : '';
+    return photo + safeFormatSimpleBody(post.content || '');
+  }
+
   function safeFormatSimpleBody(rawContent) {
     try {
       const str = String(rawContent ?? '');
@@ -3541,7 +3552,7 @@
     const isLiked = Boolean(myAddr && Array.isArray(post.likes) && post.likes.some(a => String(a || '').toLowerCase() === myAddr));
     const likesCount = Number(post.likes_count || (Array.isArray(post.likes) ? post.likes.length : 0));
     const commentsCount = Number(post.comments_count || (Array.isArray(post.comments) ? post.comments.length : 0));
-    const bodyHtml = safeFormatSimpleBody(post.content || '');
+    const bodyHtml = postBodyHtml(post);
     const profileTargetAttr = escAttr(authorAddr || authorBns);
     const postAvatarHtml = renderAvatarCircleHtml(
       post.author_avatar,
@@ -3584,13 +3595,13 @@
         </div>
 
         <div class="sm-costs sm-costs-inline">
-          <small>${t('space_like','Like')} · 0.01 BCT</small>
-          <small>${t('space_reply','Comment')} · 0.02 BCT</small>
+          <small>${t('space_like','Like')} · ${spaceFee(post, 'like')} BCT</small>
+          <small>${t('space_reply','Comment')} · ${spaceFee(post, 'comment')} BCT</small>
         </div>
         <div class="mt-3.5 flex items-center justify-between pt-2 border-t border-outline-variant/10 text-on-surface-variant">
           <div class="flex items-center gap-2">
             <button type="button"
-              data-simple-like-btn="${pid}" aria-pressed="${isLiked}" aria-label="${t('space_like','Like')} · 0.01 BCT · ${likesCount}" ${isLiked ? 'disabled' : ''}
+              data-simple-like-btn="${pid}" aria-pressed="${isLiked}" aria-label="${t('space_like','Like')} · ${spaceFee(post, 'like')} BCT · ${likesCount}" ${isLiked ? 'disabled' : ''}
               data-lt-click="sm_click_7ec0b282da" data-lt-a0="${pid}"
               class="flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-full hover:bg-surface-container active:scale-90 transition-all group cursor-pointer ${isLiked ? 'text-rose-500 font-semibold bg-rose-500/10' : 'hover:text-rose-400'}">
               <span class="material-symbols-outlined notranslate text-[19px] group-hover:scale-110 transition-transform"
@@ -3598,7 +3609,7 @@
               <span class="text-xs font-mono tabular-nums" data-like-count="${pid}">${likesCount}</span>
             </button>
             <button type="button"
-              aria-label="${t('space_reply','Comment')} · 0.02 BCT · ${commentsCount}" data-lt-click="sm_click_3f2327996b" data-lt-a0="${pid}"
+              aria-label="${t('space_reply','Comment')} · ${spaceFee(post, 'comment')} BCT · ${commentsCount}" data-lt-click="sm_click_3f2327996b" data-lt-a0="${pid}"
               class="flex items-center gap-1.5 min-h-[36px] px-2.5 py-1.5 rounded-full hover:bg-surface-container hover:text-primary active:scale-90 transition-all cursor-pointer">
               <span class="material-symbols-outlined notranslate text-[19px]" translate="no">chat_bubble</span>
               <span class="text-xs font-mono tabular-nums">${commentsCount}</span>
@@ -3644,7 +3655,7 @@
     const comments = Array.isArray(post.comments) ? post.comments : [];
     const earned = Number(post.author_earnings || 0);
     const fullDate = typeof window.formatFullDate === 'function' ? window.formatFullDate(post.timestamp) : '';
-    const bodyHtml = safeFormatSimpleBody(post.content || '');
+    const bodyHtml = postBodyHtml(post);
     const profileTargetAttr = escAttr(authorAddr || authorBns);
 
     return `
@@ -3732,10 +3743,10 @@
 
           <!-- 4-Action Cluster -->
           <div class="grid grid-cols-4 gap-1.5 pt-1">
-            <button type="button" data-simple-like-btn="${pid}" aria-pressed="${isLiked}" aria-label="${t('space_like','Like')} · 0.01 BCT · ${likesCount}" ${isLiked ? 'disabled' : ''} data-lt-click="sm_click_13cbb99aa2" data-lt-a0="${pid}"
+            <button type="button" data-simple-like-btn="${pid}" aria-pressed="${isLiked}" aria-label="${t('space_like','Like')} · ${spaceFee(post, 'like')} BCT · ${likesCount}" ${isLiked ? 'disabled' : ''} data-lt-click="sm_click_13cbb99aa2" data-lt-a0="${pid}"
               class="flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest transition-all active:scale-95 cursor-pointer ${isLiked ? 'text-rose-500 font-semibold ring-1 ring-rose-500/30' : 'text-on-surface-variant hover:text-rose-400'}">
               <span class="material-symbols-outlined notranslate text-[19px]" ${isLiked ? 'style="font-variation-settings: \'FILL\' 1;"' : ''} translate="no">favorite</span>
-              <span class="text-[10.5px]">${t('space_like', 'Like')} · 0.01 BCT</span>
+              <span class="text-[10.5px]">${t('space_like', 'Like')} · ${spaceFee(post, 'like')} BCT</span>
             </button>
             <button type="button" data-lt-click="sm_click_e01f742395"
               class="flex flex-col items-center justify-center gap-1 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container-highest text-on-surface-variant hover:text-primary transition-all active:scale-95 cursor-pointer">
@@ -3761,7 +3772,7 @@
             <h2 class="text-sm font-semibold text-on-surface">${t('post_comments_title', 'Comments')}</h2>
             <span class="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-xs font-semibold">${comments.length}</span>
           </div>
-          <span class="text-[11px] text-primary">${t('space_reply','Comment')} · 0.02 BCT</span>
+          <span class="text-[11px] text-primary">${t('space_reply','Comment')} · ${spaceFee(post, 'comment')} BCT</span>
         </div>
 
         <!-- Comments List -->
@@ -3809,7 +3820,7 @@
               <span class="material-symbols-outlined notranslate text-[17px]" translate="no">person</span>
             </div>
             <input aria-label="Write a comment" id="simple-comment-input" type="text" maxlength="140" autocomplete="off"
-              placeholder="${t('post_comment_ph', 'Write your comment... (0.02 BCT)')}"
+              placeholder="${t('post_comment_ph', 'Write your comment...')}"
               class="flex-1 bg-transparent text-xs text-on-surface placeholder:text-outline focus:outline-none px-1.5 min-w-0" />
             <button type="submit" id="simple-comment-submit-btn"
               class="h-8 px-3.5 rounded-full bg-primary-container text-on-primary text-xs font-semibold flex items-center justify-center gap-1 hover:brightness-95 active:scale-95 transition-all shrink-0 cursor-pointer">

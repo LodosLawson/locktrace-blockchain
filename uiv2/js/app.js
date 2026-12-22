@@ -110,20 +110,20 @@
 
   V2.openPwaGateModal = function openPwaGateModal(reasonText) {
     const canInstall = Boolean(V2.state.deferredInstallPrompt);
-    V2.openModal('Install LockTrace App', `
+    V2.openModal('Install BlocTag', `
       <div class="v2-stack" style="text-align:center;align-items:center;">
         <span class="v2-avatar" style="width:56px;height:56px;background:var(--v2-primary-tint);color:var(--v2-primary);">
           <span class="material-symbols-outlined" style="font-size:30px;">install_mobile</span>
         </span>
-        <div style="font-size:17px;font-weight:700;letter-spacing:-0.02em;">Install LockTrace PWA to Explore More</div>
+        <div style="font-size:17px;font-weight:700;letter-spacing:-0.02em;">Install BlocTag to explore more</div>
         <p class="v2-page-sub" style="margin:0;max-width:340px;">
-          ${V2.esc(reasonText || 'You are viewing a shared post in Guest mode. Install the LockTrace PWA app to browse Space, follow creators, send tips, join Rooms, and manage your BCT wallet.')}
+          ${V2.esc(reasonText || 'You are viewing a shared post in Guest mode. Install the BlocTag app to browse Space, follow creators, send tips, join Rooms, and manage your BCT wallet.')}
         </p>
 
         ${canInstall ? `
           <button type="button" class="v2-btn v2-btn-primary block" id="v2-gate-install-btn">
             <span class="material-symbols-outlined">download</span>
-            <span>Install LockTrace App</span>
+            <span>Install BlocTag</span>
           </button>
         ` : ''}
 
@@ -173,7 +173,6 @@
     send: 'Send',
     'create-wallet': 'Create Wallet',
     space: 'Space',
-    'photo-beta': 'Photo Share (BETA)',
     post: 'Post',
     rooms: 'Rooms',
     profile: 'Profile',
@@ -372,7 +371,7 @@
       }
       if (mobAv) {
         mobAv.style.background = 'var(--v2-surface-high)';
-        mobAv.innerHTML = '<svg width="16" height="16" viewBox="0 0 36 36" fill="none"><path d="M18 4L30 11V25L18 32L6 25V11L18 4Z" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"></path><circle cx="18" cy="18" r="3.4" fill="currentColor"></circle></svg>';
+        mobAv.innerHTML = '<span class="material-symbols-outlined" style="font-size:18px;">person</span>';
       }
     }
   };
@@ -564,7 +563,7 @@
         const amount = Number(amtInp.value);
         const text = Number.isFinite(amount) && amount > 0 ? 'locktrace:' + w.address + '?amount=' + amount : w.address;
         if (navigator.share) {
-          try { await navigator.share({ title: 'LockTrace payment request', text }); return; }
+          try { await navigator.share({ title: 'BlocTag payment request', text }); return; }
           catch (err) { if (err.name === 'AbortError') return; }
         }
         V2.copyText(text, 'Payment request copied');
@@ -725,7 +724,7 @@
     const url = global.location.origin + '/uiv2/#' + cleanHash;
     if (navigator.share) {
       try {
-        await navigator.share({ title: title || 'LockTrace', text: text || '', url });
+        await navigator.share({ title: title || 'BlocTag', text: text || '', url });
         return;
       } catch (err) {
         if (err && err.name === 'AbortError') return;
@@ -736,7 +735,7 @@
 
   /* ── Tip Creator Modal (Non-Custodial Signed BCT Transfer) ── */
   V2.openTipModal = function openTipModal(targetAddr, recipientLabel) {
-    if (V2.isGuestSharedLocked()) { V2.openPwaGateModal('Install the LockTrace App (PWA) to tip creators with BCT.'); return; }
+    if (V2.isGuestSharedLocked()) { V2.openPwaGateModal('Install the BlocTag app to tip creators with BCT.'); return; }
     const w = V2.state.wallet;
     if (!w) { V2.toast('Connect a wallet to send a tip.', true); return; }
     const dest = V2.normalizeAddr(targetAddr);
@@ -888,7 +887,7 @@
   /* ── Shared BNS Offer Modal (Callable from Profile, BNS, or Anywhere) ── */
   V2.openBnsOfferModal = function openBnsOfferModal(name, opts = {}) {
     if (V2.isGuestSharedLocked && V2.isGuestSharedLocked()) {
-      V2.openPwaGateModal('Install the LockTrace App (PWA) to make offers on .bct handles.');
+      V2.openPwaGateModal('Install the BlocTag app to make offers on .bct handles.');
       return;
     }
     const w = V2.state.wallet;
@@ -1035,7 +1034,7 @@
       const samePost = target === 'post' && opts && opts.postId && _currentOpts && opts.postId === _currentOpts.postId;
       const sameRoom = target === 'rooms' && opts && opts.roomId && _currentOpts && opts.roomId === _currentOpts.roomId;
       if (!samePost && !sameRoom) {
-        V2.openPwaGateModal('Install the LockTrace App (PWA) to explore other pages, profiles, and your BCT wallet.');
+        V2.openPwaGateModal('Install the BlocTag app to explore other pages, profiles, and your BCT wallet.');
         return;
       }
     }
@@ -1086,7 +1085,7 @@
       }
     });
 
-    document.title = (PAGE_TITLES[target] || 'Wallet') + ' | LockTrace UI v2';
+    document.title = (PAGE_TITLES[target] || 'Wallet') + ' | BlocTag';
 
     const previous = document.getElementById('v2-view');
     if (!previous) return;
@@ -1125,7 +1124,7 @@
 
       const online = Boolean(V2.state.netOnline || h.status === 'healthy');
       const netName = (h.network || 'mainnet').toUpperCase();
-      const protoVer = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.37.1';
+      const protoVer = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.0';
       const blkHash = s.latest_block_hash || '';
       const merkleRoot = s.latest_merkle_root || '';
       const shortHash = (val) => val ? (val.slice(0, 12) + '…' + val.slice(-10)) : '—';
@@ -1306,7 +1305,7 @@
       ev.preventDefault();
       ev.stopPropagation();
       V2.shareLink(
-        shareEl.getAttribute('data-share-title') || 'LockTrace',
+        shareEl.getAttribute('data-share-title') || 'BlocTag',
         shareEl.getAttribute('data-share-text') || '',
         shareEl.getAttribute('data-share-hash') || ''
       );
@@ -1393,7 +1392,7 @@
     const mobileWalletBtn = document.getElementById('v2-mobile-wallet-btn');
     if (mobileWalletBtn) {
       mobileWalletBtn.addEventListener('click', () => {
-        if (V2.isGuestSharedLocked()) { V2.openPwaGateModal('Install the LockTrace App (PWA) to create or connect your BCT wallet.'); return; }
+        if (V2.isGuestSharedLocked()) { V2.openPwaGateModal('Install the BlocTag app to create or connect your BCT wallet.'); return; }
         V2.openWalletsModal();
       });
     }
@@ -1404,7 +1403,7 @@
     const mobileNotifBtn = document.getElementById('v2-mobile-notif-btn');
     if (mobileNotifBtn) {
       mobileNotifBtn.addEventListener('click', async () => {
-        if (V2.isGuestSharedLocked()) { V2.openPwaGateModal('Install the LockTrace App (PWA) to receive real-time alerts.'); return; }
+        if (V2.isGuestSharedLocked()) { V2.openPwaGateModal('Install the BlocTag app to receive real-time alerts.'); return; }
         const w = V2.state.wallet;
         if (!w) { V2.toast('Connect a wallet to view alerts.', true); return; }
         await V2.openAlerts();
@@ -1516,7 +1515,7 @@
     };
     const decodeRoute = (rawHash) => {
       const h = String(rawHash || '').replace(/^#/, '');
-      if (!h) return { page: 'wallet', opts: {} };
+      if (!h) return { page: V2.state.wallet ? 'wallet' : 'home', opts: {} };
       const parts = h.split('/').filter(Boolean);
       const base = parts[0] || 'wallet';
       if (base === 'post' && parts[1]) return { page: 'post', opts: { postId: decodeURIComponent(parts[1]) } };

@@ -1,8 +1,8 @@
 /* LockTrace UI v2 — Minimal PWA Service Worker (Network-only API, network-first shell) */
-const CACHE_NAME = 'locktrace-uiv2-shell-v64';
+const CACHE_NAME = 'locktrace-uiv2-shell-v65';
 const SHELL_ASSETS = [
-  '/vendor/locktrace-notes.css?v=64',
-  '/vendor/locktrace-notes.js?v=64',
+  '/vendor/locktrace-notes.css?v=65',
+  '/vendor/locktrace-notes.js?v=65',
   '/uiv2/',
   '/uiv2/index.html',
   '/uiv2/manifest.json',
@@ -11,12 +11,13 @@ const SHELL_ASSETS = [
   '/vendor/ethers.umd.min.js',
   '/vendor/html5-qrcode.min.js',
   '/uiv2/js/api.js',
+  '/uiv2/js/pages-home.js',
   '/uiv2/js/pages-core.js',
   '/uiv2/js/pages-profile.js',
   '/uiv2/js/pages-pro.js',
-  '/uiv2/js/photo-beta.js',
+  '/uiv2/js/photos.js',
   '/uiv2/js/app.js'
-].map(path => /^\/uiv2\/(css|js)\//.test(path) ? path + '?v=64' : path);
+].map(path => /^\/uiv2\/(css|js)\//.test(path) ? path + '?v=65' : path);
 
 self.addEventListener('push', event => {
   let data;
@@ -32,7 +33,7 @@ self.addEventListener('push', event => {
       if (saved) prefs = await saved.json();
     } catch (_) { /* Use device defaults if storage is unavailable. */ }
     const options = prefs.quiet ? {silent:true} : prefs.vibrate === false ? {vibrate:[]} : {};
-    await self.registration.showNotification(data.title || 'LockTrace', {
+    await self.registration.showNotification(data.title || 'BlocTag', {
     ...options, body:String(data.body || 'New activity'), tag:data.tag, data:{page}
     });
   })());

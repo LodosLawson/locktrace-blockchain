@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.38.0)
+LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.39.0)
 ============================================================================================
 Run your own independent archival validator, Proof-of-Work miner (Rust Rayon / Multi-Worker CPU),
 and cryptographically verified decentralized Web Wallet on Linux, macOS, or Windows with
@@ -58,7 +58,7 @@ logger = logging.getLogger("LockTraceNode")
 DEFAULT_SEED = "https://www.locktrace.space"
 FALLBACK_SEED = "https://locktrace.space"
 MAINNET_GENESIS_HASH = "000f37c14b84937c84c1787755dae58a6db697aedc8636379595b55330743dd4"
-VERSION = "2.38.0"
+VERSION = "2.39.0"
 
 # ═════════════════════════════════════════════════════════════════════
 # HIGH-PERFORMANCE MINING ENGINE (OPENCL GPU & MULTI-WORKER CPU)
@@ -297,6 +297,32 @@ BLOCK_REWARD = 0.05
 POW_HARDENING_HEIGHT = 1304
 V3_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V3_CONSENSUS_HEIGHT", "1500"))
 V4_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V4_CONSENSUS_HEIGHT", "2000"))  # v2.38.0: must match config.py
+# Mainnet blocks sealed before today's checks existed (docs/SOLVENCY_ANOMALY_NOTE.md). Each one is accepted only
+# with exactly this hash, so a full sync from genesis can pass them. Never add newer blocks here.
+HISTORICAL_BLOCKS = {
+    367: "000dfcd6a5f6894fa1ca80bc6c36e2d9a73b323d8fb09704933f6d2b1c1ccfd1",
+    368: "0003f0ffffb079d4559f0e36077c56003743c798f566d7e029c9fb2e5a329874",
+    369: "000787b8235717f5c94b69269a20428bbee742b98a561849f3d839ccf827f6fc",
+    376: "000abddd88db72a9a318573f6989137c0f9ac722da35d0ba10612ff1ac9be8d0",
+    441: "000630a68425476acbc774905f0692cdd001d814271974d99777f27c8c8855f3",
+    451: "000180963938e29fb7c474640c6eb14f2a4c56348f64903135f968f8edd79d23",
+    454: "0005d6bbe4799d00ba8e02e57370bf8424ab220186ab488f10d2e9f189f4ad4f",
+    459: "000e849dace5190a7a57f29ce7e7e0f73d891506b2cfc5ea92f8880366781c57",
+    462: "000c77c19754d5080ad4e9227558953d883309727dacb4dfcc2280108ee11799",
+    466: "0004446bf66aa9d94bbf1c1351c0fd35245cc0c290058265804d51323c8726e9",
+    467: "000ba8b5448802f8d5c5a2a4a2255361feb17acd5e7c5353acd5608df3f88634",
+    468: "000a77eea1e8e0cea7a470003b44cc0b4ba67543d3fc7e9fa8b4808e79316d41",
+    470: "0007dcf12004b2b27d051e19daae78883063c648730ae91c9880f95ad2dbba3f",
+    472: "00017230cf6901807a317382fa185bc033529dfbd00bc28ddb62b1e54a813ac0",
+    478: "00072292f30baa99b556a26febba3e16953273ecdcd5f241a5db5c7290b9aeff",
+    479: "0005765e3139acf4283627c521d861f83af164b3967f55fbededd7515c4eca34",
+    480: "000d4ce4c958a50d6dba5ce5bf7ad1474ec0727a8a062ad79168b96430b8288f",
+    489: "000bc639c4bf3921976fc570bdd2666cdcd3edc759118550dbdaf16312348b8e",
+    588: "00f5d8a46babd6a5e8968989b5484144b8e801d6a2899496c19eba21e92b995b",
+    589: "00d33e029a6ff30cb0ac1e066d8416a7418a8d82c64a2dc104a942ca0be0e95b",
+    1379: "0000bf667579a944711d9b64f7296ddfe2da49532c1093979f19ebf10557e58a",
+}
+SOCIAL_SPLIT_HEIGHT = int(os.environ.get("BCT_SOCIAL_SPLIT_HEIGHT", "1509"))  # must match config.py
 V4_OBSERVER_EPOCH_BLOCKS = 100
 V4_OBSERVER_MIN_EPOCH_BLOCKS = 10
 V4_ATTESTATION_WINDOW_BLOCKS = 3
@@ -357,6 +383,7 @@ def _normalize_bct_address(addr: str) -> str:
 
 
 # >>> LOCKTRACE-SHARED-CONSENSUS-RULES BEGIN >>>
+import hashlib as _cr_hashlib
 import json as _cr_json
 import math as _cr_math
 import re as _cr_re
@@ -393,10 +420,16 @@ CR_PARAMS = {
     "bns_offer_fee": 0.05,
     "avatar_equip_fee": 0.20,
     "avatar_swap_fee": 0.40,
+    "photo_report_fee": 2.00,
+    "photo_like_fee": 0.05,
+    "photo_comment_fee": 0.07,
 }
 
 CR_USER_TX_PREFIXES = {
     "space_post": ("SPACE_POST:",),
+    "space_photo": ("SPACE_PHOTO:",),
+    "photo_penalty": ("SPACE_PHOTO:",),
+    "photo_report": ("PHOTO_REPORT:",),
     "space_like": ("SPACE_LIKE:",),
     "space_comment": ("SPACE_COMMENT:",),
     "space_follow": ("SPACE_FOLLOW:", "FOLLOW:"),
@@ -426,12 +459,138 @@ CR_USER_TX_PREFIXES = {
 }
 
 CR_TREASURY_RECEIVER_TYPES = frozenset({
-    "space_post", "space_like", "space_comment", "space_follow",
+    "space_post", "space_photo", "photo_penalty", "photo_report",
+    "space_like", "space_comment", "space_follow",
     "space_royalty_transfer", "space_royalty_transfer_all",
     "bns_register", "bns_transfer", "bns_set_price", "bns_set_primary", "bns_cancel_offer",
     "room_create", "room_set_avatar", "room_transfer", "room_topic", "room_reply", "room_upvote", "room_verify",
     "avatar_mint", "avatar_equip", "wallet_burn",
 })
+
+
+# ---------------- On-chain photos (valid from SOCIAL_SPLIT_HEIGHT) ----------------
+CR_PHOTO_TYPES = frozenset({"space_photo", "photo_penalty", "photo_report"})
+# Public keys of the nodes whose photo check is accepted. Empty: no photo can be published.
+CR_PHOTO_GATE_KEYS = (
+    "9c40df8dd3e932bcc6004f05b1d28c6875fe39c4e1d4960cf154863fdb01eaee46a962c2626500415c4faf613772c1f54debf5a9191615b5a00efe2a5e5ebc34",  # main node, locktrace.space
+)
+CR_PHOTO_POST_PREFIX = "photo_"  # reserved: text posts cannot use it
+CR_PHOTO_CODECS = frozenset({"avif", "webp", "jpeg"})
+CR_PHOTO_MAX_BYTES = 256 * 1024
+CR_PHOTO_MAX_PIXELS = 3_000_000
+CR_PHOTO_MAX_EDGE = 2560
+CR_PHOTO_BLOCK_MAX_COUNT = 3
+CR_PHOTO_BLOCK_MAX_BYTES = 800 * 1024
+CR_PHOTO_REPORTS_TO_BLUR = 3
+_CR_HEX64 = _cr_re.compile(r"[0-9a-f]{64}")
+_CR_SIGN_TAIL = _cr_re.compile(r"[0-9]{1,16}(\.[0-9]{1,9})?:[0-9]{1,12}")  # timestamp:account nonce
+
+
+def cr_photo_media(extra):
+    """The validated `media` reference of a photo transaction, or None."""
+    media = extra.get("media") if isinstance(extra, dict) else None
+    if not isinstance(media, dict) or set(media) != {"id", "bytes", "codec", "w", "h"}:
+        return None
+    if not isinstance(media["id"], str) or not _CR_HEX64.fullmatch(media["id"]):
+        return None
+    if any(type(media[k]) is not int for k in ("bytes", "w", "h")) or media["codec"] not in tuple(CR_PHOTO_CODECS):
+        return None
+    if not 0 < media["bytes"] <= CR_PHOTO_MAX_BYTES:
+        return None
+    if not (0 < media["w"] <= CR_PHOTO_MAX_EDGE and 0 < media["h"] <= CR_PHOTO_MAX_EDGE):
+        return None
+    return media if media["w"] * media["h"] <= CR_PHOTO_MAX_PIXELS else None
+
+
+def cr_photo_amount_units(size_bytes) -> int:
+    """0.10 BCT plus 1 BCT per started KB."""
+    return cr_units(CR_PARAMS["space_post_fee"]) + ((int(size_bytes) + 1023) // 1024) * 100000000
+
+
+def cr_photo_text_hash(content, bns_name="") -> str:
+    return _cr_hashlib.sha256(f"{bns_name}\n{content}".encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def cr_photo_payload(network, author, media, text_hash) -> str:
+    """What the author signs, followed by ":timestamp:nonce". The same signature backs either the photo or, if it is refused, the penalty."""
+    amt_u = cr_photo_amount_units(media["bytes"])
+    amount = f"{amt_u // 100000000}.{amt_u % 100000000:08d}"
+    photo = f"{media['id']}:{media['bytes']}:{media['codec']}:{media['w']}x{media['h']}"
+    return f"SPACE_PHOTO:{network}:{author}:{photo}:{amount}:{text_hash}"
+
+
+def cr_is_photo_post(post_id) -> bool:
+    return str(post_id or "").strip().startswith(CR_PHOTO_POST_PREFIX)
+
+
+def cr_social_fee(tx_type, post_id="") -> float:
+    """Price of a like or comment: photos cost more than text posts."""
+    kind = {"space_like": "like", "space_comment": "comment"}[tx_type]
+    return CR_PARAMS[("photo_" if cr_is_photo_post(post_id) else "space_") + kind + "_fee"]
+
+
+def cr_photo_post_id(signed_payload) -> str:
+    return CR_PHOTO_POST_PREFIX + _cr_hashlib.sha256(str(signed_payload).encode("utf-8", "surrogatepass")).hexdigest()[:32]
+
+
+def cr_photo_gate_message(network, verdict, signed_payload, signature) -> str:
+    """What a gate node signs: its verdict on exactly one signed upload."""
+    sig = str(signature or "").strip().lower()
+    sig = sig[2:] if sig.startswith("0x") else sig
+    digest = _cr_hashlib.sha256(f"{signed_payload}:{sig}".encode("utf-8", "surrogatepass")).hexdigest()
+    return f"PHOTO_GATE:{network}:{verdict}:{digest}"
+
+
+def _cr_photo_binding_ok(tt, sender, amt_u, spl, ex, net) -> bool:
+    parts = spl.split(":")
+    tail = ":".join(parts[-2:])
+    if not _CR_SIGN_TAIL.fullmatch(tail):
+        return False
+    if tt == "photo_report":
+        post_id = ex.get("post_id")
+        return (
+            isinstance(post_id, str) and amt_u == cr_units(CR_PARAMS["photo_report_fee"])
+            and spl == f"PHOTO_REPORT:{net}:{sender}:{post_id}:{tail}"
+        )
+    media = cr_photo_media(ex)
+    if media is None or len(parts) != 11 or amt_u != cr_photo_amount_units(media["bytes"]):
+        return False
+    text_hash = parts[8]
+    if tt == "space_photo":
+        content, bns_name = ex.get("content"), ex.get("bns_name", "")
+        if not isinstance(content, str) or len(content) > 280 or not isinstance(bns_name, str) or "\n" in bns_name:
+            return False
+        if text_hash != cr_photo_text_hash(content, bns_name) or ex.get("post_id") != cr_photo_post_id(spl):
+            return False
+        if cr_norm(ex.get("author", "")) != sender:
+            return False
+    elif not _CR_HEX64.fullmatch(text_hash) or "content" in ex or "post_id" in ex:
+        return False
+    return spl == cr_photo_payload(net, sender, media, text_hash) + ":" + tail
+
+
+def cr_photo_tx_allowed(tx_type, extra, signature, block_index, active_height, verify_fn, network_name=None) -> bool:
+    """Height gate for photo transactions, and the signed verdict of an allowed gate node."""
+    if tx_type not in CR_PHOTO_TYPES:
+        return True
+    if int(block_index) < int(active_height):
+        return False
+    if tx_type == "photo_report":
+        return True
+    ex = extra if isinstance(extra, dict) else {}
+    gate = ex.get("gate")
+    if not isinstance(gate, dict) or set(gate) != {"verdict", "key", "sig"}:
+        return False
+    if gate["verdict"] not in (("publish", "blur") if tx_type == "space_photo" else ("reject",)):
+        return False
+    if gate["key"] not in CR_PHOTO_GATE_KEYS or not isinstance(gate["sig"], str):
+        return False
+    net = str(network_name if network_name is not None else CR_PARAMS["network_name"]).strip().lower() or "mainnet"
+    return bool(verify_fn(gate["key"], cr_photo_gate_message(net, gate["verdict"], ex.get("signed_payload"), signature), gate["sig"]))
+
+
+def cr_photo_block_fits(count, total_bytes) -> bool:
+    return count <= CR_PHOTO_BLOCK_MAX_COUNT and total_bytes <= CR_PHOTO_BLOCK_MAX_BYTES
 
 
 def cr_units(val) -> int:
@@ -534,11 +693,13 @@ def cr_validate_social_cuts(tx_type, amount, fee, extra=None, receiver="") -> bo
         "room_upvote": P["room_upvote_fee"],
     }
     if tt in fixed:
-        if amt_u != cr_units(fixed[tt]):
+        # The photo price is only a candidate here; the caller checks it against the block height.
+        photo_price = tt in ("space_like", "space_comment") and amt_u == cr_units(cr_social_fee(tt, ex.get("post_id")))
+        if amt_u != cr_units(fixed[tt]) and not photo_price:
             return False
         if receiver and norm_rec != CR_TREASURY:
             return False
-    if tt == "space_post":
+    if tt == "space_post" or tt in CR_PHOTO_TYPES:
         return (fee_u + t_cut) <= amt_u
     if tt in ("space_like", "space_comment", "room_upvote"):
         return a_cut <= (amt_u - fee_u) and (fee_u + a_cut + t_cut) <= amt_u
@@ -552,6 +713,76 @@ def cr_validate_social_cuts(tx_type, amount, fee, extra=None, receiver="") -> bo
               "room_transfer", "bns_register", "bns_transfer", "avatar_mint", "avatar_equip"):
         return (fee_u + t_cut) <= amt_u
     return True
+
+
+# Fee split from SOCIAL_SPLIT_HEIGHT: (block reward pool %, treasury %, royalty owner %).
+CR_SPLIT_V2 = {
+    "space_post": (50, 50, 0),
+    "space_photo": (50, 50, 0),
+    "photo_penalty": (50, 50, 0),
+    "photo_report": (50, 50, 0),
+    "space_like": (20, 0, 80),
+    "space_comment": (20, 0, 80),
+}
+
+
+def cr_split_v2_units(tx_type, amount):
+    """Exact (pool fee, treasury cut, royalty cut) in atomic units, or None for types without a v2 split."""
+    pct = CR_SPLIT_V2.get(str(tx_type or ""))
+    if pct is None:
+        return None
+    amt_u = cr_units(amount)
+    pool_u = (amt_u * pct[0]) // 100
+    royalty_u = (amt_u * pct[2]) // 100
+    return pool_u, amt_u - pool_u - royalty_u, royalty_u
+
+
+def cr_validate_split_v2(tx_type, amount, fee, extra=None) -> bool:
+    """From SOCIAL_SPLIT_HEIGHT the price, the fee and every cut must equal the protocol rules exactly."""
+    if str(tx_type or "") not in CR_SPLIT_V2:
+        return True
+    amt_f = cr_parse_amount(amount)
+    fee_f = cr_parse_amount(fee)
+    if amt_f is None or fee_f is None:
+        return False
+    ex = extra if isinstance(extra, dict) else {}
+    if tx_type in ("space_like", "space_comment") and cr_units(amt_f) != cr_units(cr_social_fee(tx_type, ex.get("post_id"))):
+        return False
+    pool_u, treasury_u, royalty_u = cr_split_v2_units(tx_type, amt_f)
+    expected = {
+        "treasury_cut": treasury_u, "author_cut": royalty_u,
+        "creator_cut": 0, "room_creator_cut": 0, "topic_author_cut": 0,
+    }
+    for key, want_u in expected.items():
+        val = 0.0 if ex.get(key) is None else cr_parse_amount(ex.get(key))
+        if val is None or cr_units(val) != want_u:
+            return False
+    return cr_units(fee_f) == pool_u
+
+
+def cr_v4_reward_units(pool_u, split_fee_u, proposer_pct, validator_pct):
+    """
+    (block producer, validators, observers) shares of a V4 block's reward pool.
+    `split_fee_u` is the part of the pool paid by CR_SPLIT_V2 actions. It is shared 40/40/20, so a post pays
+    50% treasury, 40% node runners (20% producer, 20% validators) and 10% observers of the whole fee.
+    The rest of the pool keeps the V4 percentages. Shares nobody earned stay in the treasury.
+    """
+    base_u = pool_u - split_fee_u
+    return (
+        (base_u * proposer_pct) // 100 + (split_fee_u * 40) // 100,
+        (base_u * validator_pct) // 100 + (split_fee_u * validator_pct) // 100,
+        (base_u * 10) // 100 + (split_fee_u * 20) // 100,
+    )
+
+
+def cr_royalty_target_ok(paid_to, owner, owner_burned, partial) -> bool:
+    """From SOCIAL_SPLIT_HEIGHT royalties go to the on-chain owner; to the treasury only if that wallet is closed."""
+    paid = cr_norm(paid_to or "")
+    if owner is None:
+        return bool(partial)
+    if owner_burned:
+        return paid == CR_TREASURY
+    return paid == owner or bool(partial and paid == CR_TREASURY)
 
 
 def cr_verify_payload_binding(tx_type, sender, receiver, amount, fee, signed_pl, extra=None, network_name=None) -> bool:
@@ -674,6 +905,9 @@ def cr_verify_payload_binding(tx_type, sender, receiver, amount, fee, signed_pl,
         return False
     if tt in CR_TREASURY_RECEIVER_TYPES and norm_rec != CR_TREASURY:
         return False
+
+    if tt in CR_PHOTO_TYPES:
+        return _cr_photo_binding_ok(tt, norm_snd, tx_amt_u, spl, ex, net)
 
     def _tok(i):
         return parts[i].strip() if len(parts) > i else ""
@@ -912,6 +1146,16 @@ def cr_verify_payload_binding(tx_type, sender, receiver, amount, fee, signed_pl,
         return False
     return True
 # <<< LOCKTRACE-SHARED-CONSENSUS-RULES END <<<
+
+
+def _photo_content_type(data) -> str:
+    """Content type of a photo from its first bytes, or '' if it is not a supported photo."""
+    head = (data or b"")[:12]
+    if head[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if head[:4] == b"RIFF" and head[8:] == b"WEBP":
+        return "image/webp"
+    return "image/avif" if head[4:8] == b"ftyp" else ""
 
 
 def _is_safe_api_proxy_path(path: str) -> bool:
@@ -1771,9 +2015,19 @@ class LockTraceNode:
     def _is_safe_peer_endpoint(url: str) -> bool:
         return LockTraceNode._resolve_safe_peer_endpoint(url) is not None
 
-    def request(self, endpoint: str, data: dict = None, method: str = "GET", base_url: str = "", timeout: float = 8.0) -> dict:
-        _MAX_P2P_RESP_BYTES = 10 * 1024 * 1024
-        body = json.dumps(data).encode("utf-8") if data is not None else None
+    def request(self, endpoint: str, data: dict = None, method: str = "GET", base_url: str = "", timeout: float = 8.0,
+                raw_body: bytes = None, content_type: str = "application/json", binary: bool = False):
+        """JSON answer as a dict. With `binary`, the answer's bytes, or None on any error."""
+        _MAX_P2P_RESP_BYTES = CR_PHOTO_MAX_BYTES if binary else 10 * 1024 * 1024
+        body = raw_body if raw_body is not None else json.dumps(data).encode("utf-8") if data is not None else None
+
+        def _answer(raw_bytes: bytes):
+            return raw_bytes if binary else json.loads(raw_bytes.decode("utf-8"))
+
+        result = self._send_request(endpoint, body, method, base_url, timeout, content_type, _MAX_P2P_RESP_BYTES, _answer)
+        return result if not binary or isinstance(result, bytes) else None
+
+    def _send_request(self, endpoint, body, method, base_url, timeout, content_type, _MAX_P2P_RESP_BYTES, _answer):
         req_path = endpoint if endpoint.startswith("/") else ("/" + endpoint)
 
         # SSRF Redirect Guard: Block 3xx redirects to prevent malicious peers from redirecting to internal IPs
@@ -1798,7 +2052,7 @@ class LockTraceNode:
             headers = {
                 "Host": host_hdr,
                 "User-Agent": f"LockTrace-Node/{VERSION}",
-                "Content-Type": "application/json",
+                "Content-Type": content_type,
                 "Connection": "close",
             }
             req = urllib.request.Request(url, data=body, headers=headers, method=method)
@@ -1851,7 +2105,7 @@ class LockTraceNode:
                     raw_bytes = resp.read(_MAX_P2P_RESP_BYTES + 1)
                     if len(raw_bytes) > _MAX_P2P_RESP_BYTES:
                         return {"success": False, "message": "Response size limit exceeded", "_blocked": True}
-                    return json.loads(raw_bytes.decode("utf-8"))
+                    return _answer(raw_bytes)
             except urllib.error.HTTPError as he:
                 if he.code in (301, 302, 303, 307, 308):
                     return {"success": False, "message": "Redirect blocked by SSRF defense", "_blocked": True, "_http_code": he.code}
@@ -1866,7 +2120,7 @@ class LockTraceNode:
 
         target_base = self.seed_url.rstrip("/")
         url = f"{target_base}{req_path}"
-        headers = {"User-Agent": f"LockTrace-Node/{VERSION}", "Content-Type": "application/json"}
+        headers = {"User-Agent": f"LockTrace-Node/{VERSION}", "Content-Type": content_type}
         req = urllib.request.Request(url, data=body, headers=headers, method=method)
         is_local = "127.0.0.1" in target_base or "localhost" in target_base
 
@@ -1879,7 +2133,7 @@ class LockTraceNode:
                 raw_bytes = resp.read(_MAX_P2P_RESP_BYTES + 1)
                 if len(raw_bytes) > _MAX_P2P_RESP_BYTES:
                     return {"success": False, "message": "Response size limit exceeded", "_blocked": True}
-                return json.loads(raw_bytes.decode("utf-8"))
+                return _answer(raw_bytes)
         except urllib.error.HTTPError as he:
             if he.code in (301, 302, 303, 307, 308):
                 return {"success": False, "message": "Redirect blocked by SSRF defense", "_blocked": True, "_http_code": he.code}
@@ -1895,7 +2149,7 @@ class LockTraceNode:
                         raw_alt = resp.read(_MAX_P2P_RESP_BYTES + 1)
                         if len(raw_alt) > _MAX_P2P_RESP_BYTES:
                             return {"success": False, "message": "Response size limit exceeded", "_blocked": True}
-                        return json.loads(raw_alt.decode("utf-8"))
+                        return _answer(raw_alt)
                 except Exception as e:
                     logger.debug(f"Fallback seed request failed: {e}")
                     return {"success": False, "message": "Connection to fallback seed failed", "_offline": True}
@@ -1913,7 +2167,7 @@ class LockTraceNode:
         nonce = 0
         exists = clean_addr in (TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS)
         fee_bearing = (
-            "transfer", "space_post", "space_like", "space_comment", "space_follow",
+            "transfer", "space_post", "space_photo", "photo_penalty", "photo_report", "space_like", "space_comment", "space_follow",
             "space_royalty_transfer", "space_royalty_transfer_all",
             "bns_register", "bns_transfer", "bns_set_price", "bns_buy", "bns_accept_offer",
             "bns_set_primary", "bns_offer", "bns_cancel_offer",
@@ -1922,7 +2176,7 @@ class LockTraceNode:
             "room_verify",
         )
         net_credit_types = (
-            "transfer", "space_post", "space_royalty_transfer", "space_royalty_transfer_all",
+            "transfer", "space_post", "space_photo", "photo_penalty", "photo_report", "space_royalty_transfer", "space_royalty_transfer_all",
             "bns_register", "bns_buy", "bns_set_price", "bns_set_primary", "bns_offer", "bns_cancel_offer",
             "validator_stake", "validator_unstake",
             "avatar_mint", "avatar_equip",
@@ -2180,7 +2434,7 @@ class LockTraceNode:
                     tt = tx.get("tx_type")
                     ed = tx.get("extra_data") or {}
                     sender = tx.get("sender", "")
-                    if tt == "space_post" and ed.get("post_id"):
+                    if tt in ("space_post", "space_photo") and ed.get("post_id"):
                         pid = ed["post_id"]
                         author_bns = ""
                         if "bns_name" in ed:
@@ -2590,6 +2844,22 @@ class LockTraceNode:
         self.gossip_block_to_peers(candidate)
         return candidate
 
+    def _local_social_split(self, tx_type: str, amount: float, legacy: tuple) -> tuple:
+        """(pool fee, treasury cut, royalty cut) in BCT for a transaction sealed in the next local block."""
+        with self.chain_lock:
+            next_idx = max(self.chain_by_index.keys(), default=-1) + 1
+        if next_idx < SOCIAL_SPLIT_HEIGHT:
+            return legacy
+        return tuple(u / ATOMIC_UNIT for u in cr_split_v2_units(tx_type, amount))
+
+    def _local_royalty_recipient(self, post_id: str, author: str) -> str:
+        """Current royalty owner of a post, or the treasury if that wallet is closed."""
+        with self.chain_lock:
+            next_idx = max(self.chain_by_index.keys(), default=-1) + 1
+        st = self._v3_scan_state(next_idx)
+        owner = st["post_owner"].get(str(post_id)) or _normalize_bct_address(author)
+        return TREASURY_ADDRESS if owner in st["burned"] else owner
+
     def handle_decentralized_write(self, path: str, payload: dict) -> tuple:
         """
         Relays write operations to seed/peers if reachable; if the central seed is down,
@@ -2757,16 +3027,17 @@ class LockTraceNode:
             if bal < 0.10:
                 return 400, {"success": False, "message": "At least 0.10 BCT is required to post."}
             pid = f"post_{secrets.token_hex(6)}"
+            p_fee, p_treasury, _ = self._local_social_split("space_post", 0.10, (0.02, 0.08, 0.0))
             tx = {
                 "sender": author,
                 "receiver": TREASURY_ADDRESS,
                 "amount": 0.10,
-                "fee": 0.02,
-                "net_amount": 0.08,
+                "fee": p_fee,
+                "net_amount": round(0.10 - p_fee, 8),
                 "signature": payload["signature"],
                 "timestamp": time.time(),
                 "tx_type": "space_post",
-                "extra_data": {"post_id": pid, "content": content, "bns_name": bns_name},
+                "extra_data": {"post_id": pid, "content": content, "bns_name": bns_name, "treasury_cut": p_treasury},
             }
             blk = self._mine_autonomous_p2p_block(tx)
             return 201, {"success": True, "message": "Post sealed into local PoW block!", "data": {"post_id": pid, "block_index": blk["index"]}}
@@ -2783,23 +3054,25 @@ class LockTraceNode:
             if not ok:
                 return 403, {"success": False, "message": err}
             bal, _, _ = self.local_calc_balance_and_nonce(liker)
-            if bal < 0.01:
-                return 400, {"success": False, "message": "At least 0.01 BCT is required to like."}
+            like_cost = cr_social_fee("space_like", pid)
+            if bal < like_cost:
+                return 400, {"success": False, "message": f"At least {like_cost:.2f} BCT is required to like."}
             posts = self.local_space_posts()
             if pid not in posts:
                 return 404, {"success": False, "message": "Post not found."}
             if liker in posts[pid].get("likes", []):
                 return 400, {"success": False, "message": "You have already liked this post."}
+            l_fee, l_treasury, l_royalty = self._local_social_split("space_like", like_cost, (0.001, 0.007, 0.002))
             tx = {
                 "sender": liker,
                 "receiver": TREASURY_ADDRESS,
-                "amount": 0.01,
-                "fee": 0.001,
-                "net_amount": 0.01,
+                "amount": like_cost,
+                "fee": l_fee,
+                "net_amount": like_cost,
                 "signature": payload.get("signature", ""),
                 "timestamp": time.time(),
                 "tx_type": "space_like",
-                "extra_data": {"post_id": pid, "author": posts[pid].get("author", ""), "liker": liker, "author_cut": 0.002, "treasury_cut": 0.007}
+                "extra_data": {"post_id": pid, "author": posts[pid].get("author", ""), "royalty_recipient": self._local_royalty_recipient(pid, posts[pid].get("author", "")), "liker": liker, "author_cut": l_royalty, "treasury_cut": l_treasury}
             }
             blk = self._mine_autonomous_p2p_block(tx)
             return 200, {"success": True, "message": "Like sealed into local PoW block!", "data": {"post_id": pid, "block_index": blk["index"], "status": "confirmed"}}
@@ -2824,22 +3097,24 @@ class LockTraceNode:
             if not ok:
                 return 403, {"success": False, "message": err}
             bal, _, _ = self.local_calc_balance_and_nonce(commenter)
-            if bal < 0.02:
-                return 400, {"success": False, "message": "At least 0.02 BCT is required to comment."}
+            comment_cost = cr_social_fee("space_comment", pid)
+            if bal < comment_cost:
+                return 400, {"success": False, "message": f"At least {comment_cost:.2f} BCT is required to comment."}
             posts = self.local_space_posts()
             if pid not in posts:
                 return 404, {"success": False, "message": "Post not found."}
             cid = f"cmt_{secrets.token_hex(6)}"
+            c_fee, c_treasury, c_royalty = self._local_social_split("space_comment", comment_cost, (0.002, 0.014, 0.004))
             tx = {
                 "sender": commenter,
                 "receiver": TREASURY_ADDRESS,
-                "amount": 0.02,
-                "fee": 0.002,
-                "net_amount": 0.02,
+                "amount": comment_cost,
+                "fee": c_fee,
+                "net_amount": comment_cost,
                 "signature": payload.get("signature", ""),
                 "timestamp": time.time(),
                 "tx_type": "space_comment",
-                "extra_data": {"post_id": pid, "comment_id": cid, "author": posts[pid].get("author", ""), "commenter": commenter, "content": content, "bns_name": bns_name, "author_cut": 0.004, "treasury_cut": 0.014}
+                "extra_data": {"post_id": pid, "comment_id": cid, "author": posts[pid].get("author", ""), "royalty_recipient": self._local_royalty_recipient(pid, posts[pid].get("author", "")), "commenter": commenter, "content": content, "bns_name": bns_name, "author_cut": c_royalty, "treasury_cut": c_treasury}
             }
             blk = self._mine_autonomous_p2p_block(tx)
             return 200, {"success": True, "message": "Comment sealed into local PoW block!", "data": {"post_id": pid, "block_index": blk["index"], "status": "confirmed"}}
@@ -3142,7 +3417,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-eocNTYrGZJDCpw//fv3QV1cUxrYeu24ntQfZPAiJgS0=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-BiPrCMjec0fryOvIjzlI4YNyVr/Rft9t91lnpZwE4VI=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -3207,6 +3482,22 @@ class LockTraceNode:
                             if i in node_ref.chain_by_index
                         ]
                     self._send_json(200, {"success": True, "blocks": blocks, "local_height": node_ref.local_height})
+                    return
+
+                photo_id = path[len("/api/v1/photos/"):] if path.startswith("/api/v1/photos/") else ""
+                if re.fullmatch(r"[0-9a-f]{64}", photo_id):
+                    stored = node_ref.read_photo(photo_id)
+                    if stored is None and not _node_check_rate_limit(f"photo_get:{cip}", limit=60, window_s=60):
+                        self._send_json(429, {"success": False, "message": "Too many photo requests."})
+                        return
+                    photo = stored or node_ref.fetch_photo(photo_id)
+                    kind = _photo_content_type(photo)
+                    if not kind:
+                        self._send_json(404, {"success": False, "message": "Photo not found on this node."})
+                        return
+                    self._send_bytes(200, photo, kind, {
+                        "Cache-Control": "public, max-age=31536000, immutable" if stored else "no-store",
+                    })
                     return
 
                 # ── B. Decentralized Web RPC (/api/v1/*) ──────────────────
@@ -3721,6 +4012,12 @@ class LockTraceNode:
                     _node_record_strike(cip)
                     self._send_json(400, {"success": False, "message": "Payload exceeds strict 512 KB limit"})
                     return
+                form_type = str(self.headers.get("Content-Type", ""))
+                if path == "/api/v1/photos" and re.fullmatch(r"multipart/form-data; boundary=[A-Za-z0-9'()+_,./:=?-]{1,70}", form_type):
+                    # The photo check runs on the seed node; this node only passes the signed upload on.
+                    answer = node_ref.request(path, method="POST", timeout=40.0, raw_body=self.rfile.read(length), content_type=form_type)
+                    self._send_json(200 if answer.get("success") else int(answer.get("_http_code", 400)), answer)
+                    return
                 try:
                     payload = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
                 except Exception:
@@ -3776,6 +4073,75 @@ class LockTraceNode:
                 self._p2p_server.server_close()
             except Exception:
                 pass
+
+    # ── On-chain photos: stored next to the chain, checked by hash ─
+    _photos_scanned = -1     # highest block whose photos were looked up
+    _photos_missing = None   # ids still to download, oldest first
+
+    def _photo_path(self, media_id: str) -> str:
+        return os.path.join(self.data_dir, "photos", media_id[:2], media_id)
+
+    def read_photo(self, media_id: str):
+        """A stored photo, or None. A damaged file is removed so that it is downloaded again."""
+        path = self._photo_path(media_id)
+        try:
+            with open(path, "rb") as f:
+                data = f.read(CR_PHOTO_MAX_BYTES + 1)
+        except OSError:
+            return None
+        if hashlib.sha256(data).hexdigest() == media_id:
+            return data
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        return None
+
+    def fetch_photo(self, media_id: str):
+        """Downloads a photo from the seed or from peers. Only bytes with the right hash are accepted."""
+        peers = [str(p.get("endpoint", "")).rstrip("/") for p in list(self.known_peers.values())[:5]]
+        for base in [""] + [ep for ep in peers if ep]:
+            data = self.request(f"/api/v1/photos/{media_id}", base_url=base, timeout=8.0, binary=True)
+            if data and hashlib.sha256(data).hexdigest() == media_id:
+                return data
+        return None
+
+    def _store_photo(self, media_id: str, data: bytes) -> bool:
+        path = self._photo_path(media_id)
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, path)
+            return True
+        except OSError as exc:
+            logger.error(f"[PHOTOS] Could not store photo {media_id[:12]}: {exc}")
+            return False
+
+    @staticmethod
+    def _photo_refs(blk: dict) -> list:
+        refs = [cr_photo_media(t.get("extra_data")) for t in blk.get("transactions") or [] if t.get("tx_type") == "space_photo"]
+        return [m["id"] for m in refs if m]
+
+    def sync_photos(self, limit: int = 40) -> int:
+        """
+        Downloads photos of verified blocks that are not stored yet, newest first. Returns how many are missing.
+        The limit keeps a new node below the photo limit of the seed (600 per minute, one round every 5 seconds).
+        A missing photo does not stop the chain, but this node does not attest a block whose photos it lacks.
+        """
+        with self.chain_lock:
+            tip = max(self.chain_by_index, default=-1)
+            start = min(self._photos_scanned, tip) + 1
+            refs = [mid for i in range(start, tip + 1) for mid in self._photo_refs(self.chain_by_index.get(i) or {})]
+            self._photos_scanned = tip
+            self._photos_missing = self._photos_missing or {}
+        self._photos_missing.update(dict.fromkeys(m for m in refs if not os.path.exists(self._photo_path(m))))
+        for media_id in list(self._photos_missing)[::-1][:limit]:
+            data = self.fetch_photo(media_id)
+            if data and self._store_photo(media_id, data):
+                self._photos_missing.pop(media_id, None)
+        return len(self._photos_missing)
 
     # ── Local Archival Storage & Block Verification ───────────────
     def _load_snapshot_state(self):
@@ -3835,7 +4201,7 @@ class LockTraceNode:
     # ---------------- V5 stateful consensus checks (chain-scan based; mirrors core stateful validation) ----------------
     @staticmethod
     def _v3_state_new(partial: bool) -> dict:
-        return {"bns_owner": {}, "offers": {}, "post_owner": {}, "room_owner": {}, "topic_author": {}, "partial": partial}
+        return {"bns_owner": {}, "offers": {}, "post_owner": {}, "room_owner": {}, "topic_author": {}, "burned": set(), "photo_reports": {}, "partial": partial}
 
     @staticmethod
     def _v3_apply_state_tx(st: dict, t: dict) -> None:
@@ -3865,7 +4231,11 @@ class LockTraceNode:
             }
         elif tt in ("bns_cancel_offer", "bns_expire_offer") and ex.get("offer_id") in st["offers"]:
             st["offers"][ex.get("offer_id")]["active"] = False
-        elif tt == "space_post" and ex.get("post_id"):
+        elif tt == "photo_report":
+            st["photo_reports"].setdefault(str(ex.get("post_id", "")), set()).add(snd)
+        elif tt in ("space_post", "space_photo") and ex.get("post_id"):
+            if tt == "space_photo":
+                st["photo_reports"][str(ex["post_id"])] = set()
             st["post_owner"][str(ex["post_id"])] = cr_norm(ex.get("author") or snd)
         elif tt == "space_royalty_transfer" and ex.get("post_id"):
             st["post_owner"][str(ex["post_id"])] = cr_norm(ex.get("to_address", ""))
@@ -3878,6 +4248,8 @@ class LockTraceNode:
             st["room_owner"][str(ex["room_id"]).upper()] = cr_norm(ex.get("to_address", ""))
         elif tt == "room_topic" and ex.get("topic_id"):
             st["topic_author"][str(ex["topic_id"])] = cr_norm(ex.get("author") or snd)
+        elif tt == "wallet_burn" and snd:
+            st["burned"].add(snd)
 
     def _v3_scan_state(self, upto_idx: int) -> dict:
         st = self._v3_state_new(partial=bool(self.snapshot_height > 0))
@@ -3888,7 +4260,7 @@ class LockTraceNode:
         return st
 
     @staticmethod
-    def _v3_check_state_tx(st: dict, t: dict) -> bool:
+    def _v3_check_state_tx(st: dict, t: dict, block_index: int = 0) -> bool:
         tt = str(t.get("tx_type", ""))
         ex = t.get("extra_data") if isinstance(t.get("extra_data"), dict) else {}
         snd = cr_norm(str(t.get("sender", "")))
@@ -3968,8 +4340,29 @@ class LockTraceNode:
         elif tt == "bns_expire_offer":
             if not _offer_ok(ex.get("offer_id"), ex.get("bidder", ""), amt_u):
                 return False
+        elif tt == "space_post":
+            # A reused post id would move the royalties of the existing post to the new author.
+            if block_index >= SOCIAL_SPLIT_HEIGHT and (
+                not ex.get("post_id") or str(ex["post_id"]) in st["post_owner"] or cr_is_photo_post(ex["post_id"])
+            ):
+                return False
+        elif tt == "space_photo":
+            if str(ex.get("post_id", "")) in st["post_owner"]:
+                return False
+        elif tt == "photo_report":
+            pid = str(ex.get("post_id", ""))
+            reporters = st["photo_reports"].get(pid)
+            if reporters is None:
+                return partial
+            if snd in reporters or snd == st["post_owner"].get(pid):
+                return False
         elif tt in ("space_like", "space_comment"):
-            if not _paid_ok(ex.get("royalty_recipient") or ex.get("author"), st["post_owner"], str(ex.get("post_id", ""))):
+            paid_to = ex.get("royalty_recipient") or ex.get("author")
+            if block_index >= SOCIAL_SPLIT_HEIGHT:
+                p_owner = st["post_owner"].get(str(ex.get("post_id", "")))
+                if not cr_royalty_target_ok(paid_to, p_owner, p_owner in st["burned"], partial):
+                    return False
+            elif not _paid_ok(paid_to, st["post_owner"], str(ex.get("post_id", ""))):
                 return False
         elif tt == "space_royalty_transfer":
             if not _owner_ok(st["post_owner"], str(ex.get("post_id", "")), snd):
@@ -4007,6 +4400,23 @@ class LockTraceNode:
         if not gen and net == "mainnet":
             gen = MAINNET_GENESIS_HASH
         return net, gen[:16]
+
+    def _is_intact_historical_block(self, blk: dict, b_idx: int, b_ver: int) -> bool:
+        """For a block with a pinned hash: the right parent, and transactions that match its Merkle root."""
+        txs = blk.get("transactions")
+        with self.chain_lock:
+            parent = self.chain_by_index.get(b_idx - 1)
+        if not isinstance(txs, list) or not all(isinstance(t, dict) for t in txs):
+            return False
+        if parent and str(blk.get("previous_hash", "")).lower() != str(parent.get("hash", "")).lower():
+            return False
+        if b_ver < 2:
+            return True  # The hash of a version 1 block covers its transactions.
+        try:
+            root = compute_merkle_root([calculate_tx_hash_dict(t, include_signature=(b_ver >= 3)) for t in txs])
+        except ValueError:
+            return False
+        return root == str(blk.get("merkle_root", "")).lower()
 
     def verify_single_block(self, blk: dict, base_difficulty: int = 3, from_gossip: bool = False) -> bool:
         if not isinstance(blk, dict):
@@ -4052,6 +4462,8 @@ class LockTraceNode:
 
         if calculate_block_hash_dict(blk) != b_hash:
             return False
+        if HISTORICAL_BLOCKS.get(b_idx) == b_hash:
+            return self._is_intact_historical_block(blk, b_idx, b_ver)
 
         # SEC-02 & v2.21.0 PoW Hardening + v2.30.0 full LWMA step-up enforcement
         is_hardened = b_idx >= POW_HARDENING_HEIGHT
@@ -4129,9 +4541,23 @@ class LockTraceNode:
                             existing_chain_sigs.add(cs)
 
         use_sig_merkle = b_ver >= 3
+        photo_count = photo_bytes = 0
         for t in txs:
             if not isinstance(t, dict):
                 return False
+            if str(t.get("tx_type")) in CR_PHOTO_TYPES:
+                if not is_v3 or not cr_photo_tx_allowed(
+                    t["tx_type"], t.get("extra_data"), t.get("signature"), b_idx, SOCIAL_SPLIT_HEIGHT, PureSecp256k1.verify_sha256
+                ):
+                    return False
+                if t["tx_type"] == "space_photo":
+                    media = cr_photo_media(t.get("extra_data"))
+                    if media is None:
+                        return False
+                    photo_count += 1
+                    photo_bytes += media["bytes"]
+                    if not cr_photo_block_fits(photo_count, photo_bytes):
+                        return False
             th = str(t.get("tx_hash", "")).strip().lower()
             if th and calculate_tx_hash_dict(t, include_signature=False) != th:
                 return False
@@ -4190,6 +4616,8 @@ class LockTraceNode:
                         "space_follow": (_to_units(1.00), TREASURY_ADDRESS),
                         "space_post": (_to_units(0.10), TREASURY_ADDRESS),
                     }
+                    if b_idx >= SOCIAL_SPLIT_HEIGHT and ttype in ("space_like", "space_comment"):
+                        _social_fixed_rules[ttype] = (_to_units(cr_social_fee(ttype, extra.get("post_id"))), TREASURY_ADDRESS)
                     if ttype in _social_fixed_rules:
                         _exp_amt_u, _exp_rec = _social_fixed_rules[ttype]
                         if amt_u != _exp_amt_u or rec_canon != _exp_rec:
@@ -4212,11 +4640,15 @@ class LockTraceNode:
                                 return False
                             _cut_sum_u += _cv_u
                     if ttype in (
-                        "space_post", "space_like", "space_comment", "space_follow",
+                        "space_post", "space_photo", "photo_penalty", "photo_report", "space_like", "space_comment", "space_follow",
                         "space_royalty_transfer", "space_royalty_transfer_all",
                         "room_create", "room_set_avatar", "room_transfer",
                         "room_topic", "room_reply", "room_upvote", "room_verify",
                     ) and (_cut_sum_u + fee_u) > amt_u:
+                        return False
+                    if b_idx >= SOCIAL_SPLIT_HEIGHT and not cr_validate_split_v2(
+                        ttype, t.get("amount", 0.0), t.get("fee", 0.0), extra
+                    ):
                         return False
                     if ttype == "transfer":
                         _exp_fee_u = max(_to_units(0.001), amt_u // 100)
@@ -4424,7 +4856,7 @@ class LockTraceNode:
                 t_fees = sum(_to_units(x.get("fee", 0.0)) for x in tx_list if str(x.get("tx_type", "")) in ("transfer", "bns_buy", "bns_accept_offer"))
                 s_fees = sum(
                     _to_units(x.get("fee", 0.0)) for x in tx_list if str(x.get("tx_type", "")) in (
-                        "space_post", "space_like", "space_comment", "space_follow",
+                        "space_post", "space_photo", "photo_penalty", "photo_report", "space_like", "space_comment", "space_follow",
                         "space_royalty_transfer", "space_royalty_transfer_all",
                         "bns_register", "bns_transfer", "bns_set_price", "bns_set_primary", "bns_offer", "bns_cancel_offer",
                         "avatar_mint", "avatar_equip",
@@ -4432,6 +4864,11 @@ class LockTraceNode:
                     )
                 )
                 return (0 if self_loop else _to_units(BLOCK_REWARD)) + (t_fees // 2) + s_fees
+
+            def _split_fee_u(tx_list, idx):
+                if idx < SOCIAL_SPLIT_HEIGHT:
+                    return 0
+                return sum(_to_units(x.get("fee", 0.0)) for x in tx_list if str(x.get("tx_type", "")) in CR_SPLIT_V2)
 
             non_rew_txs = [t for t in txs if str(t.get("tx_type", "")) not in ("mining_reward", "validator_reward", "observer_reward")]
             blk_pool_u = _calc_pool_u(non_rew_txs, clean_blk_miner)
@@ -4453,9 +4890,12 @@ class LockTraceNode:
                 exp_val_pct = 40
             exp_proposer_pct = V4_PROPOSER_BASE_PERCENT + (V4_PROPOSER_ATTESTATION_BONUS_PERCENT if val_txs else 0)
 
-            if val_rew_u > ((blk_pool_u * exp_val_pct) // 100) + 10:
+            max_miner_u, max_val_u, _ = cr_v4_reward_units(
+                blk_pool_u, _split_fee_u(non_rew_txs, b_idx), exp_proposer_pct, exp_val_pct
+            )
+            if val_rew_u > max_val_u + 10:
                 return False
-            if miner_rew_u > ((blk_pool_u * exp_proposer_pct) // 100) + 10:
+            if miner_rew_u > max_miner_u + 10:
                 return False
             if is_epoch_payout and obs_rew_u > 0:
                 ep_start = max(V4_CONSENSUS_HEIGHT, b_idx - V4_OBSERVER_EPOCH_BLOCKS)
@@ -4464,7 +4904,9 @@ class LockTraceNode:
                     for ei in range(ep_start, b_idx):
                         eb = prior_chain_snap[ei]
                         eb_non_rew = [x for x in (eb.get("transactions") or []) if str(x.get("tx_type", "")) not in ("mining_reward", "validator_reward", "observer_reward")]
-                        ep_pool_u += (_calc_pool_u(eb_non_rew, str(eb.get("miner", "") or "")) * 10) // 100
+                        ep_pool_u += cr_v4_reward_units(
+                            _calc_pool_u(eb_non_rew, str(eb.get("miner", "") or "")), _split_fee_u(eb_non_rew, ei), 0, 0
+                        )[2]
                     if obs_rew_u > ep_pool_u + 100:
                         return False
         else:
@@ -4489,7 +4931,7 @@ class LockTraceNode:
         if is_v3 and b_idx > 0:
             v3_st = self._v3_scan_state(b_idx)
             for t in txs:
-                if not self._v3_check_state_tx(v3_st, t):
+                if not self._v3_check_state_tx(v3_st, t, b_idx):
                     logger.warning(f"[STATE_VERIFY] Rejected block #{b_idx}: invalid {t.get('tx_type')} state transition")
                     return False
                 self._v3_apply_state_tx(v3_st, t)
@@ -4506,7 +4948,7 @@ class LockTraceNode:
                 BNS_ESCROW_VAULT_ADDRESS, "SYSTEM", "COINBASE", "GENESIS",
             }
             net_credit_types = {
-                "transfer", "space_post", "space_royalty_transfer", "space_royalty_transfer_all",
+                "transfer", "space_post", "space_photo", "photo_penalty", "photo_report", "space_royalty_transfer", "space_royalty_transfer_all",
                 "bns_register", "bns_buy", "bns_set_price", "bns_set_primary", "bns_offer", "bns_cancel_offer",
                 "validator_stake", "validator_unstake", "avatar_mint", "avatar_equip",
                 "room_create", "room_set_avatar", "room_transfer", "room_verify",
@@ -4733,6 +5175,7 @@ class LockTraceNode:
                     return False
 
             self.chain_by_index[idx] = blk
+            self._photos_scanned = min(self._photos_scanned, idx - 1)
             self.local_height = max(self.local_height, idx + 1)
             self.network_height = max(self.network_height, self.local_height)
         self._persist_local_chain()
@@ -4955,6 +5398,7 @@ class LockTraceNode:
             for k in [k for k in list(self.chain_by_index.keys()) if k > common_idx]:
                 self.chain_by_index.pop(k, None)
                 pruned += 1
+            self._photos_scanned = min(self._photos_scanned, common_idx)
             self.local_height = common_idx + 1
             self.integrity_ok = True
             if self.snapshot_height > 0 and common_idx < self.snapshot_height:
@@ -4987,7 +5431,9 @@ class LockTraceNode:
             blocks = data.get("blocks", [])
             if not blocks:
                 break
-            if not self._verify_and_store_blocks(blocks, difficulty=int(data.get("difficulty", 3))):
+            # Mainnet blocks below POW_HARDENING_HEIGHT were mined at difficulty 3. The seed reports today's difficulty,
+            # which would reject them; it only matters for local test networks with a lower one.
+            if not self._verify_and_store_blocks(blocks, difficulty=min(3, int(data.get("difficulty", 3))) if self.dev_mode else 3):
                 if not reorg_attempted and self.reorg_to_common_ancestor():
                     reorg_attempted = True
                     cursor = self.local_height
@@ -4998,6 +5444,7 @@ class LockTraceNode:
                 break
 
         self.synced = self.local_height >= max(1, self.network_height) and self.integrity_ok
+        self.sync_photos()
 
         if self.synced and self.local_height > 0:
             self.submit_latest_attestation()
@@ -5019,7 +5466,11 @@ class LockTraceNode:
             tip_idx = max(self.chain_by_index.keys())
             if tip_idx <= self.last_attested_index:
                 return
+            tip_photos = self._photo_refs(self.chain_by_index[tip_idx])
             tip_hash = str(self.chain_by_index[tip_idx]["hash"]).lower()
+
+        if any(self.read_photo(media_id) is None for media_id in tip_photos):
+            return  # An attestation also confirms that this node holds the block's photos.
 
         # Anti-Self-Equivocation Lockfile: persist (height -> block_hash) BEFORE signing so restarts never double-sign a height
         att_lock_path = os.path.join(self.home_dir, "attested_heights.json")
@@ -5090,6 +5541,11 @@ class LockTraceNode:
             return False
 
         txs = tpl["transactions"]
+        for media_id in self._photo_refs(tpl):
+            if self.read_photo(media_id) is None:
+                data = self.fetch_photo(media_id)
+                if not data or not self._store_photo(media_id, data):
+                    return False  # Never build a block whose photos are not available.
         if expected_miner:
             tpl_miner = _normalize_bct_address(str(tpl.get("miner", "") or ""))
             if tpl_miner and tpl_miner != expected_miner:

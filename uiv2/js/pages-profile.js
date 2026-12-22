@@ -130,7 +130,7 @@
       <div class="v2-profile-tools">
         <input class="v2-input" type="search" id="profile-search" aria-label="Search current profile tab" placeholder="Search posts">
         <button type="button" class="v2-icon-btn" id="inspect-profile" aria-label="View in Explorer" title="View in Explorer"><span class="material-symbols-outlined">travel_explore</span></button>
-        <button type="button" class="v2-icon-btn" data-share-hash="profile/${V2.esc(targetAddr)}" data-share-title="LockTrace profile" title="Share profile" aria-label="Share profile"><span class="material-symbols-outlined">share</span></button>
+        <button type="button" class="v2-icon-btn" data-share-hash="profile/${V2.esc(targetAddr)}" data-share-title="BlocTag profile" title="Share profile" aria-label="Share profile"><span class="material-symbols-outlined">share</span></button>
       </div>
       <div class="v2-stack" id="v2-prof-body">${V2.skeletonRows(3)}</div>
     `;
@@ -157,7 +157,7 @@
         const avBg = (d.avatar && d.avatar.bg_color) || 'var(--v2-surface-high)';
         const hasName = Boolean(d.primary_bns || d.name);
         // Without a name the address chip below already identifies the wallet; don't print it twice.
-        const displayName = d.primary_bns || d.name || (isOwn ? 'Unnamed wallet' : 'LockTrace user');
+        const displayName = d.primary_bns || d.name || (isOwn ? 'Unnamed wallet' : 'BlocTag user');
         const isFollowing = Boolean(myWallet && followers.some((f) => String(typeof f === 'string' ? f : (f.address || '')).toLowerCase() === myWallet.address.toLowerCase()));
 
         headerEl.innerHTML = `
@@ -348,6 +348,7 @@
               <span style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</span>
               ${earned > 0 ? `<span class="v2-earn-chip mono"><span class="material-symbols-outlined">toll</span><span>+${V2.esc(V2.fmtNum(earned, 4))} BCT</span></span>` : ''}
             </div>
+            ${p.media ? `<div class="v2-space-media-card" data-open-post="${V2.esc(pid)}">${V2.photos.imageHtml(p)}</div>` : ''}
             <div class="v2-post-body clickable" data-open-post="${V2.esc(pid)}" style="cursor:pointer;">${V2.esc(p.content || p.text || '')}</div>
             <div class="v2-post-actions between">
               <div class="v2-row" style="gap:6px;">
@@ -355,7 +356,7 @@
                   <span class="material-symbols-outlined" style="font-size:16px;">chat_bubble</span>
                   <span>${V2.esc(commentCnt)}</span>
                 </button>
-                <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-pressed="${isLiked}" aria-label="Like post for 0.01 BCT" title="Like Post">
+                <button type="button" class="v2-like-pill ${isLiked ? 'v2-liked' : ''}" data-like-post="${V2.esc(pid)}" aria-pressed="${isLiked}" aria-label="Like for ${V2.photos.likeFee(pid)} BCT" title="Like · ${V2.photos.likeFee(pid)} BCT">
                   <span class="material-symbols-outlined">favorite</span>
                   <span data-like-cnt>${V2.esc(likeCnt)}</span>
                 </button>
@@ -371,7 +372,7 @@
                     <span class="material-symbols-outlined" style="font-size:16px;">swap_horiz</span>
                   </button>
                 ` : ''}
-                <button type="button" class="v2-icon-btn xs" data-share-hash="post/${V2.esc(pid)}" data-share-title="LockTrace Space Post" data-share-text="${V2.esc((p.content || '').slice(0, 100))}" aria-label="Share Post" title="Share Post">
+                <button type="button" class="v2-icon-btn xs" data-share-hash="post/${V2.esc(pid)}" data-share-title="BlocTag post" data-share-text="${V2.esc((p.content || '').slice(0, 100))}" aria-label="Share Post" title="Share Post">
                   <span class="material-symbols-outlined" style="font-size:16px;">share</span>
                 </button>
               </div>

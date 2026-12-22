@@ -12,7 +12,7 @@
 | **Workspace Root** | `c:\Users\mehem\Documents\BlockChainT` |
 | **GitHub Repository** | `LodosLawson/locktrace-blockchain` (default branch: `master`) |
 | **Live Production URLs** | `https://locktrace.space` (Classic Pro/Simple) · `https://locktrace.space/uiv2/` (UI v2 Recommended PWA) |
-| **Protocol Version SSOT** | `Config.PROTOCOL_VERSION` in `config.py` (currently `2.36.1`) |
+| **Protocol Version SSOT** | `Config.PROTOCOL_VERSION` in `config.py` (currently `2.39.0`) |
 | **Canonical Vaults (L1)** | Treasury: `BCT_HAZINE_0000000000000000000000000000000` · Bridge: `BCT_BRIDGE_VAULT_000000000000000000000000000000000` · Stake: `BCT_STAKE_VAULT_00000000000000000000000000000000` · BNS Escrow: `BCT_BNS_ESCROW_0000000000000000000000000000000` |
 | **Live Base L2 wBCT Contract** | `0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28` (Base Mainnet, Chain ID `8453`, **immutable**) |
 | **VPS Host & Path** | `ubuntu@129.151.205.219` → `/opt/blockchaint` (`blockchaint.service`, `blockchaint-relayer.service`, `nginx`) |
@@ -53,11 +53,11 @@ Every non-trivial change MUST follow these 7 steps in order:
 ### Step 3 — Offline Cryptographic Manifest Signing
 Whenever `frontend/index.html`, `frontend/sw.js`, `frontend/simple-mode/*`, or `node_runner.py` changes, sign the release manifests locally before running the test suite:
 ```powershell
-python scripts/sign_frontend.py --version 2.36.1 --key-file "$env:USERPROFILE\.locktrace\release_signing_key.json"
+python scripts/sign_frontend.py --version 2.39.0 --key-file "$env:USERPROFILE\.locktrace\release_signing_key.json"
 ```
-*(Replace `2.36.1` with current `Config.PROTOCOL_VERSION` if bumped.)*
+*(Replace `2.39.0` with current `Config.PROTOCOL_VERSION` if bumped.)*
 
-### Step 4 — Mandatory Verification & Full Test Suite (157+ Tests)
+### Step 4 — Mandatory Verification & Full Test Suite
 Before committing or deploying, run syntax checks and the complete unit test suite:
 ```powershell
 python -m py_compile config.py server.py node_runner.py core/blockchain.py core/bridge.py core/bridge_relayer.py core/push_service.py
@@ -66,9 +66,11 @@ node --check uiv2/js/app.js
 node --check uiv2/js/pages-core.js
 node --check uiv2/js/pages-profile.js
 node --check uiv2/js/pages-pro.js
+node --check uiv2/js/pages-home.js
+node --check uiv2/js/photos.js
 python -m unittest discover -s tests -p "test_*.py"
 ```
-All tests (currently **157 / 157**) MUST pass with `OK` before pushing or deploying.
+All Python tests (about 300) and both `node --test tests/*.test.cjs` files MUST pass with `OK` before pushing or deploying.
 
 ### Step 5 — Git Commit & GitHub Sync
 - Never stage untracked local folders/files such as `assets/`, `.env*`, `.keys/`, or temporary audit scratchpads.
@@ -89,6 +91,17 @@ All tests (currently **157 / 157**) MUST pass with `OK` before pushing or deploy
    python scripts/remote_ssh.py "sudo systemctl is-active blockchaint.service blockchaint-relayer.service"
    python scripts/remote_ssh.py "sudo journalctl -u blockchaint.service -n 50 --no-pager"
    ```
+
+### Step 6b — Photo Check Service (only when the model or `core/photo_ai_service.py` changes)
+`fast_deploy.py` does not install the photo check. It has its own script and its own Python 3.11 environment under `/opt/photo-ai`:
+```powershell
+python scripts/deploy_photo_ai.py --check
+python scripts/deploy_photo_ai.py --install
+```
+- `--check` is read-only. `--install` uploads the model, starts `photo-ai.service` with a memory limit, and creates `/etc/locktrace-app/photo_gate.key` once. The private key never leaves the server; the script prints only the public key.
+- A photo is valid only if the public key is in `CR_PHOTO_GATE_KEYS` (`core/consensus_rules.py`). After changing that file run `python scripts/sync_consensus_rules.py`.
+- `SOCIAL_SPLIT_HEIGHT` (`config.py` and `node_runner.py`) must be above the live height at the moment of the deploy, and must never change after it has passed.
+- To stop serving one photo from this node, add its 64-character id to `withheld_photos.txt` in the data folder.
 
 ### Step 7 — Live Verification & Beyin (Second Brain) Handoff
 1. Verify live MainNet health and integrity immediately after deploy:
@@ -120,7 +133,10 @@ All tests (currently **157 / 157**) MUST pass with `OK` before pushing or deploy
 3. **Bridge Vault & Contract Pinning:**
    - UI v2 (`uiv2/js/pages-pro.js`) pins `CANONICAL_BRIDGE_VAULT` (`BCT_BRIDGE_VAULT_000000000000000000000000000000000`) and `CANONICAL_WBCT_CONTRACT` (`0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28`), blocking lock submissions on any API address mismatch.
    - L1 bridge locks stamp `extra_data.evm_address` on-chain, and `core/bridge_relayer.py` cross-checks `transactions_json` in `data/blockchain.db` against `bridge_transactions.evm_address` before minting.
-4. **Non-Custodial Keystore (`uiv2/js/api.js` & Classic UI):**
+4. **On-Chain Photos (`docs/ONCHAIN_PHOTO_DESIGN.md`):**
+   - Photo bytes are saved in the same database transaction as their block. Never move them out of `blockchain.db`, and never restore the chain from `blockchain.json`: it has no photo bytes.
+   - Before a consensus change, sync a fresh `node_runner.py` from the live site. All blocks must be accepted. `HISTORICAL_BLOCKS` is closed; do not add to it.
+5. **Non-Custodial Keystore (`uiv2/js/api.js` & Classic UI):**
    - Keys and 12-word mnemonics are generated and signed locally (`secp256k1`) and encrypted at rest via WebCrypto AES-256-GCM (`v4:` envelope + PBKDF2-SHA256 600k iterations for PIN). Never store plaintext private keys, mnemonics, or legacy XOR envelopes in `localStorage`.
-5. **Protocol Version Parity (`Config.PROTOCOL_VERSION`):**
+6. **Protocol Version Parity (`Config.PROTOCOL_VERSION`):**
    - When bumping `PROTOCOL_VERSION`, update `config.py`, `node_runner.py`, `package.json`, `crates/locktrace_core/Cargo.toml`, `crates/locktrace_core/src/lib.rs` (`__version__`), and run `python scripts/sync_docs.py` to synchronize `README.md`, `docs/WHITEPAPER.md`, `frontend/docs/WHITEPAPER.md`, and `docs/LOCKTRACE_NOTION_WORKSPACE.md`.

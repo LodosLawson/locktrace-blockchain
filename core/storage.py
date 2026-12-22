@@ -5,13 +5,16 @@ Provides multi-worker safe SQLite WAL storage for blocks, shared mempool,
 wallets, decentralized P2P nodes, and cryptographic validator block attestations.
 """
 
+import hashlib
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 
 class _ReusableConnection(sqlite3.Connection):
@@ -29,6 +32,100 @@ class _ReusableConnection(sqlite3.Connection):
 
 
 _ACTIVITY_FIELDS = ("author", "target", "royalty_recipient", "room_creator", "room_creator_royalty_recipient", "topic_author", "topic_author_royalty_recipient")
+
+
+MAX_CHAIN_MEDIA_BYTES = 256 * 1024
+_MEDIA_ID_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def block_media_refs(block: dict) -> List[Tuple[str, int]]:
+    """(media_id, size) of every photo a block commits to. Raises ValueError on a malformed reference."""
+    refs = []
+    for tx in block.get("transactions") or []:
+        if tx.get("tx_type") != "space_photo":
+            continue
+        extra = tx.get("extra_data")
+        media = extra.get("media") if isinstance(extra, dict) else None
+        media_id = media.get("id") if isinstance(media, dict) else None
+        size = media.get("bytes") if isinstance(media, dict) else None
+        if (
+            not isinstance(media_id, str) or not _MEDIA_ID_RE.fullmatch(media_id)
+            or type(size) is not int or not 0 < size <= MAX_CHAIN_MEDIA_BYTES
+        ):
+            raise ValueError(f"block #{block.get('index')} has a malformed photo reference")
+        refs.append((media_id, size))
+    return refs
+
+
+def media_matches(data: Optional[bytes], media_id: str, size: int) -> bool:
+    return data is not None and len(data) == size and hashlib.sha256(data).hexdigest() == media_id
+
+
+class PendingMediaStore:
+    """Photos of transactions that are not in a block yet. Bounded, and never the only copy of chain data."""
+
+    MAX_BYTES = 64 * 1024 * 1024
+
+    def __init__(self, db_path: str):
+        self.db_path = db_path
+        with self._open() as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS pending_media ("
+                "media_id TEXT PRIMARY KEY, bytes BLOB NOT NULL, size INTEGER NOT NULL, created_at REAL NOT NULL)"
+            )
+
+    @contextmanager
+    def _open(self):
+        conn = sqlite3.connect(self.db_path, timeout=15.0, isolation_level=None)
+        try:
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA synchronous=NORMAL;")
+            yield conn
+        finally:
+            conn.close()
+
+    def put(self, data: bytes) -> Optional[str]:
+        """Stores a photo and returns its id, or None when the photo is too large or the store is full."""
+        if not data or len(data) > MAX_CHAIN_MEDIA_BYTES:
+            return None
+        media_id = hashlib.sha256(data).hexdigest()
+        with self._open() as conn:
+            conn.execute("BEGIN IMMEDIATE;")
+            used = conn.execute("SELECT COALESCE(SUM(size), 0) FROM pending_media").fetchone()[0]
+            known = conn.execute("SELECT 1 FROM pending_media WHERE media_id = ?", (media_id,)).fetchone()
+            if not known and used + len(data) > self.MAX_BYTES:
+                conn.execute("ROLLBACK;")
+                return None
+            conn.execute(
+                "INSERT INTO pending_media VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(media_id) DO UPDATE SET created_at = excluded.created_at",
+                (media_id, data, len(data), time.time()),
+            )
+            conn.execute("COMMIT;")
+        return media_id
+
+    def get(self, media_id: str) -> Optional[bytes]:
+        with self._open() as conn:
+            row = conn.execute("SELECT bytes FROM pending_media WHERE media_id = ?", (media_id,)).fetchone()
+        return bytes(row[0]) if row else None
+
+    def has(self, media_id: str, size: int) -> bool:
+        with self._open() as conn:
+            row = conn.execute("SELECT size FROM pending_media WHERE media_id = ?", (media_id,)).fetchone()
+        return row is not None and row[0] == size
+
+    def prune(self, keep_ids, max_age_seconds: float = 600.0) -> int:
+        """Deletes old photos that no waiting transaction in `keep_ids` needs."""
+        keep = set(keep_ids)
+        with self._open() as conn:
+            conn.execute("BEGIN IMMEDIATE;")
+            old = conn.execute(
+                "SELECT media_id FROM pending_media WHERE created_at < ?", (time.time() - max_age_seconds,)
+            ).fetchall()
+            drop = [(r[0],) for r in old if r[0] not in keep]
+            conn.executemany("DELETE FROM pending_media WHERE media_id = ?", drop)
+            conn.execute("COMMIT;")
+        return len(drop)
 
 
 class SQLiteStorage:
@@ -71,6 +168,7 @@ class SQLiteStorage:
         conn.execute("PRAGMA synchronous=NORMAL;")
         conn.execute("PRAGMA busy_timeout=15000;")
         conn.execute("PRAGMA temp_store=MEMORY;")
+        conn.execute("PRAGMA journal_size_limit=33554432;")
         self._local.conn = conn
         self._local.db_path = self.db_path
         return conn
@@ -108,6 +206,22 @@ class SQLiteStorage:
                 );
             """)
             conn.execute("CREATE INDEX IF NOT EXISTS idx_blocks_hash ON blocks(hash);")
+            # Photo bytes are part of the block body. They are written in the same transaction as their block.
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS chain_media (
+                    media_id TEXT PRIMARY KEY,
+                    bytes BLOB NOT NULL,
+                    size INTEGER NOT NULL,
+                    first_block INTEGER NOT NULL
+                );
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS block_media (
+                    block_index INTEGER NOT NULL,
+                    media_id TEXT NOT NULL,
+                    PRIMARY KEY (block_index, media_id)
+                ) WITHOUT ROWID;
+            """)
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS mempool (
                     seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -326,6 +440,8 @@ class SQLiteStorage:
         chain_data = state.get("chain", [])
         if not chain_data:
             return False
+        if any(block_media_refs(b) for b in chain_data):
+            raise ValueError("blockchain.json does not contain photo bytes; restore blockchain.db from a backup instead")
 
         wallets = state.get("wallets", {})
         nodes = state.get("nodes", {})
@@ -688,7 +804,8 @@ class SQLiteStorage:
                    finalized_height: Optional[int] = None,
                    removed_mempool_hashes: Optional[List[str]] = None,
                    observer_pending_units: Optional[Dict[str, int]] = None,
-                   pending_asset_transfers: Optional[Dict[str, dict]] = None) -> int:
+                   pending_asset_transfers: Optional[Dict[str, dict]] = None,
+                   media_source: Optional[Callable[[str], Optional[bytes]]] = None) -> int:
         """
         Persists new blocks incrementally, synchronizes shared mempool,
         and upserts wallets/nodes inside a single ACID WAL transaction.
@@ -720,6 +837,7 @@ class SQLiteStorage:
                             json.dumps(b["transactions"], ensure_ascii=False),
                         ),
                     )
+                    self._insert_block_media(conn, b, media_source)
                     # Index transactions in tx_lookup
                     for tx in b.get("transactions", []):
                         tx_h = str(tx.get("tx_hash") or tx.get("hash") or "")
@@ -853,6 +971,52 @@ class SQLiteStorage:
             if conn.in_transaction:
                 conn.execute("ROLLBACK;")
             raise
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _insert_block_media(conn, block: dict, media_source) -> None:
+        """Writes a block's photo bytes in the open transaction. Raises if any are missing or do not match."""
+        for media_id, size in block_media_refs(block):
+            row = conn.execute("SELECT size FROM chain_media WHERE media_id = ?", (media_id,)).fetchone()
+            if row is None:
+                data = media_source(media_id) if media_source else None
+                if not media_matches(data, media_id, size):
+                    raise ValueError(f"photo {media_id[:12]} of block #{block['index']} is missing or damaged")
+                conn.execute(
+                    "INSERT INTO chain_media (media_id, bytes, size, first_block) VALUES (?, ?, ?, ?)",
+                    (media_id, data, size, int(block["index"])),
+                )
+            elif int(row["size"]) != size:
+                raise ValueError(f"photo {media_id[:12]} of block #{block['index']} has the wrong size")
+            conn.execute(
+                "INSERT OR IGNORE INTO block_media (block_index, media_id) VALUES (?, ?)",
+                (int(block["index"]), media_id),
+            )
+
+    def get_chain_media(self, media_id: str) -> Optional[bytes]:
+        conn = self._connect()
+        try:
+            row = conn.execute("SELECT bytes FROM chain_media WHERE media_id = ?", (str(media_id),)).fetchone()
+            return bytes(row["bytes"]) if row else None
+        finally:
+            conn.close()
+
+    def has_chain_media(self, media_id: str, size: int) -> bool:
+        conn = self._connect()
+        try:
+            row = conn.execute("SELECT size FROM chain_media WHERE media_id = ?", (str(media_id),)).fetchone()
+            return row is not None and int(row["size"]) == size
+        finally:
+            conn.close()
+
+    def is_block_saved(self, block_index: int, block_hash: str) -> bool:
+        conn = self._connect()
+        try:
+            row = conn.execute("SELECT hash FROM blocks WHERE block_index = ?", (int(block_index),)).fetchone()
+            return row is not None and str(row["hash"]) == str(block_hash)
+        except sqlite3.Error:
+            return False
         finally:
             conn.close()
 

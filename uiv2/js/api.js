@@ -1221,7 +1221,7 @@
     const online = V2.state.netOnline;
     const h = V2.state.netHeight;
     const health = V2.state.health || {};
-    const ver = String(health.version || V2.state.protocolVersion || '2.37.1');
+    const ver = String(health.version || V2.state.protocolVersion || '2.39.0');
     const historical = V2.isHistoricalOnly(health);
     const verLabel = ver.startsWith('v') ? ver : ('v' + ver);
     const verified = Boolean(online && global.isSecureContext && health.frontend_verified === true && health.uiv2_verified === true && !health.frontend_dev_mode &&

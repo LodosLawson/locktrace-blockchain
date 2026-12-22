@@ -4,6 +4,7 @@
 (() => {
   'use strict';
   const history = [
+    ["2026-12-22","","2.39.0","147","65","New Photos are stored in the blockchain. Choose the quality in Space and see the price before you publish.","New BlocTag home page with live earnings, latest photos and network numbers.","Update Likes and comments pay 80% to the owner. Post fees go 50% to the treasury, 40% to node operators and 10% to observers.","Update Likes on photos cost 0.05 BCT and comments 0.07 BCT.","Security Photos are checked on the node before they are published. Reports from three wallets blur a photo.","Fix New nodes can download and verify the whole chain again."],
     ["2026-12-20","0eb63ec","2.38.0","","64","New Added V4 on-chain attestation validator rewards, solo decay and 100-block epoch observers at block #2000.","New Moved Reels Info icon to top-left with Stream Index inside, lowered right rail, added tap-text reading mode on Feed photo cards, icon-only Publish button and tap-name identity switcher.","Fix Refined Space composer and Reels ergonomics for mobile and desktop."],
     ["2026-12-20","","","146","50","Fix Restored listing, repricing and delisting .bct handles for sale in UI v2."],
     ["2026-12-18","","","145","49","New Browse release notes from the first LockTrace build in Classic Pro and UI v2.","Update Search by version or feature and jump to a release on any screen."],

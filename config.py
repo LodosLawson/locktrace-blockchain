@@ -41,7 +41,7 @@ if os.path.exists(env_path):
 
 class Config:
     # ── Protokol & Versiyon ───────────────────────────
-    PROTOCOL_VERSION = "2.38.0"
+    PROTOCOL_VERSION = "2.39.0"
     NETWORK_NAME = os.environ.get("BCT_NETWORK", "mainnet")
 
     # ── Anti-Stall & Resilience Parameters (v2.5.0) ───
@@ -73,6 +73,8 @@ class Config:
     SPACE_POST_FEE = 0.10       # 80% Treasury reserve, 20% Validator/Miner fee
     SPACE_LIKE_FEE = 0.01       # 20% Creator royalty, 70% Treasury reserve, 10% Validator fee
     SPACE_COMMENT_FEE = 0.02    # 20% Creator royalty, 70% Treasury reserve, 10% Validator fee
+    PHOTO_LIKE_FEE = 0.05       # Like on a photo, from SOCIAL_SPLIT_HEIGHT
+    PHOTO_COMMENT_FEE = 0.07    # Comment on a photo, from SOCIAL_SPLIT_HEIGHT
     SPACE_FOLLOW_FEE = 1.00     # 50% Creator, 30% Miner/Validator pool, 20% Treasury reserve
     POST_ROYALTY_TRANSFER_FEE = 0.50    # Tek paylaşım telif devri (%50 Hazine, %50 Validator/Miner)
     POST_ROYALTY_BULK_FEE = 1000.0      # Toplu paylaşım telif devri (%50 Hazine, %50 Validator/Miner)
@@ -129,6 +131,8 @@ class Config:
     V3_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V3_CONSENSUS_HEIGHT", "1500"))  # v2.30.0: Block v3 signature-committed Merkle & strict ECDSA activation height
     # v2.38.0: V4 On-Chain Attestation Validator Rewards & 100-Block Epoch Observer Pool (must match node_runner.py)
     V4_CONSENSUS_HEIGHT = int(os.environ.get("BCT_V4_CONSENSUS_HEIGHT", "2000"))
+    # v2.39.0: on-chain photos and the new post/like/comment fee split. Never change it after this block exists.
+    SOCIAL_SPLIT_HEIGHT = int(os.environ.get("BCT_SOCIAL_SPLIT_HEIGHT", "1509"))
     V4_OBSERVER_EPOCH_BLOCKS = 100              # Deterministic observer pool payout interval (every 100 blocks)
     V4_OBSERVER_MIN_EPOCH_BLOCKS = 10           # Minimum staked blocks within an epoch to earn pro-rata observer share
     V4_ATTESTATION_WINDOW_BLOCKS = 3            # On-chain ECDSA attestation validity window (N-1 .. N-3)

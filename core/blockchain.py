@@ -27,12 +27,27 @@ from core.wallet import public_key_to_address, verify_signature, normalize_bct_a
 from core.consensus_rules import (
     CR_PARAMS,
     CR_USER_TX_PREFIXES,
+    cr_royalty_target_ok,
+    cr_social_fee,
+    cr_units,
+    CR_PHOTO_REPORTS_TO_BLUR,
+    CR_PHOTO_TYPES,
+    CR_SPLIT_V2,
+    cr_photo_block_fits,
+    cr_is_photo_post,
+    cr_photo_amount_units,
+    cr_photo_media,
+    cr_photo_post_id,
+    cr_photo_tx_allowed,
+    cr_split_v2_units,
     cr_validate_social_cuts,
+    cr_v4_reward_units,
+    cr_validate_split_v2,
     cr_verify_payload_binding,
     cr_is_user_addr,
     cr_bns_key,
 )
-from core.storage import SQLiteStorage
+from core.storage import PendingMediaStore, SQLiteStorage, media_matches
 from core.avatar_catalog import (
     AVATAR_COLLECTIONS,
     AVATAR_CATALOG,
@@ -80,7 +95,12 @@ def _canonical_sig(sig: str) -> str:
 
 
 # Control, zero-width and bidi-override characters (spoofing) are rejected in user-authored social text.
-_USER_TEXT_FORBIDDEN_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
+# The joiner U+200D is allowed only between two emoji, as in family or flag emoji.
+_USER_TEXT_FORBIDDEN_RE = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]"
+    r"|(?<![\u2600-\u27bf\ufe0f\U0001f000-\U0001faff])\u200d"
+    r"|\u200d(?![\u2600-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff])"
+)
 
 
 def _to_units(val: float) -> int:
@@ -131,6 +151,8 @@ CR_PARAMS.update({
     "space_post_fee": SPACE_POST_FEE,
     "space_like_fee": SPACE_LIKE_FEE,
     "space_comment_fee": SPACE_COMMENT_FEE,
+    "photo_like_fee": float(getattr(Config, "PHOTO_LIKE_FEE", 0.05)),
+    "photo_comment_fee": float(getattr(Config, "PHOTO_COMMENT_FEE", 0.07)),
     "space_follow_fee": SPACE_FOLLOW_FEE,
     "post_royalty_transfer_fee": POST_ROYALTY_TRANSFER_FEE,
     "post_royalty_bulk_fee": POST_ROYALTY_BULK_FEE,
@@ -160,6 +182,7 @@ TARGET_BLOCK_TIME = getattr(Config, "TARGET_BLOCK_TIME", 20.0)                 #
 LWMA_WINDOW = getattr(Config, "LWMA_WINDOW", 20)                              # 20 blocks window for difficulty adjustment
 POW_HARDENING_HEIGHT = int(getattr(Config, "POW_HARDENING_HEIGHT", 1304))     # v2.21.0 fork-safe PoW hardening activation block
 V3_CONSENSUS_HEIGHT = int(getattr(Config, "V3_CONSENSUS_HEIGHT", 1500))       # v2.30.0 Block v3 signature-committed Merkle & strict ECDSA activation height
+SOCIAL_SPLIT_HEIGHT = int(getattr(Config, "SOCIAL_SPLIT_HEIGHT", 1509))  # v2.39.0 photos and exact post/like/comment fee split
 V4_CONSENSUS_HEIGHT = int(getattr(Config, "V4_CONSENSUS_HEIGHT", 2000))       # v2.38.0 On-chain attestation validator rewards & 100-block epoch observer pool
 V4_OBSERVER_EPOCH_BLOCKS = int(getattr(Config, "V4_OBSERVER_EPOCH_BLOCKS", 100))
 V4_OBSERVER_MIN_EPOCH_BLOCKS = int(getattr(Config, "V4_OBSERVER_MIN_EPOCH_BLOCKS", 10))
@@ -784,7 +807,7 @@ class Blockchain:
         burned_wallets: Optional[set] = None,
     ):
         fee_bearing_types = {
-            "transfer", "space_post", "space_like", "space_comment", "space_follow",
+            "transfer", "space_post", "space_photo", "photo_penalty", "photo_report", "space_like", "space_comment", "space_follow",
             "space_royalty_transfer", "space_royalty_transfer_all",
             "bns_register", "bns_transfer", "bns_set_price", "bns_buy",
             "bns_set_primary", "bns_offer", "bns_cancel_offer",
@@ -793,7 +816,7 @@ class Blockchain:
             "room_verify"
         }
         net_credit_types = {
-            "transfer", "space_post", "space_royalty_transfer", "space_royalty_transfer_all",
+            "transfer", "space_post", "space_photo", "photo_penalty", "photo_report", "space_royalty_transfer", "space_royalty_transfer_all",
             "bns_register", "bns_buy", "bns_set_price", "bns_set_primary", "bns_offer", "bns_cancel_offer",
             "validator_stake", "validator_unstake", "avatar_mint", "avatar_equip",
             "room_create", "room_set_avatar", "room_transfer", "room_verify"
@@ -1612,6 +1635,9 @@ class Blockchain:
             expected_signer = normalize_bct_address(tx.sender)
         if not pub_h or not signed_pl or not tx.signature:
             return False, "missing signature proof"
+        if str(signed_pl) != str(signed_pl).strip():
+            # node_runner verifies the stripped text, so it would reject a block with this transaction.
+            return False, "signed payload has surrounding whitespace"
         if public_key_to_address(pub_h) != expected_signer:
             return False, "signer does not match transaction"
         if not self._verify_signed_payload_binding(
@@ -1633,6 +1659,8 @@ class Blockchain:
         """
         self._attach_v3_sig_proof(tx)
         ok_v3, err_v3 = self._v3_user_tx_admissible(tx)
+        if ok_v3 and not self._photo_tx_allowed(tx, len(self.chain)):
+            ok_v3, err_v3 = False, "photo transactions are not active or the photo check is not accepted"
         if not ok_v3:
             logger.warning(f"[CONSENSUS GUARD] Rejected {tx.tx_type} at mempool admission: {err_v3}")
             return False, f"Transaction rejected by consensus rules: {err_v3}"
@@ -1904,8 +1932,7 @@ class Blockchain:
                 assigned_bns = self.bns_reverse.get(clean_author, "")
 
             post_id = f"post_{secrets.token_hex(8)}"
-            fee = 0.02
-            treasury_cut = 0.08
+            fee, treasury_cut, _ = self._social_split("space_post", post_cost, (0.02, 0.08, 0.0))
             sig = signature
 
             extra_data = {
@@ -1952,6 +1979,111 @@ class Blockchain:
             }
             return True, "Your thought has been successfully sealed on-chain and published!", res
 
+    def _photo_transaction(self, tx_type: str, sender: str, amount_u: int, extra: dict, signature: str,
+                           public_key: str, signed_payload: str) -> Tuple[bool, str, Optional[Transaction]]:
+        """Verifies, prices and queues a photo, penalty or report. The caller holds the lock."""
+        ok, msg = self._verify_actor_signature(sender, signed_payload, signature, public_key)
+        if not ok:
+            return False, msg, None
+        amount = float(Decimal(amount_u) / Decimal(ATOMIC_UNIT))
+        if self.verify_and_recalc_units(sender) < amount_u:
+            return False, f"Insufficient balance! This costs {amount:.2f} BCT.", None
+        fee, treasury_cut, _ = self._social_split(tx_type, amount, (0.0, 0.0, 0.0))
+        tx = Transaction(
+            sender=sender, receiver=TREASURY_ADDRESS, amount=amount, fee=fee, signature=signature, tx_type=tx_type,
+            extra_data=dict(extra, treasury_cut=treasury_cut),
+        )
+        ok, msg = self._admit_or_evict_mempool(tx)
+        if not ok:
+            return False, msg, None
+        self.total_transactions += 1
+        self.total_fees_collected = round(self.total_fees_collected + fee, 8)
+        self._seal_or_queue_mempool()
+        self._load_in_memory_space_index()
+        self.balances[sender] = self.verify_and_recalc_balance(sender)
+        self._save_state()
+        return True, "", tx
+
+    def publish_space_photo(self, author: str, image: bytes, media: dict, content: str, bns_name: str, gate: dict,
+                            signature: str, public_key: str, signed_payload: str) -> Tuple[bool, str, Optional[dict]]:
+        """Puts a checked photo in the queue. Its bytes enter the chain together with its block."""
+        with self.lock:
+            self._load_state()
+            sender = normalize_bct_address(author)
+            if cr_photo_media({"media": media}) is None or not media_matches(image, media["id"], media["bytes"]):
+                return False, "The photo does not match its description.", None
+            if _USER_TEXT_FORBIDDEN_RE.search(content):
+                return False, "Post text contains forbidden control or invisible characters.", None
+            if bns_name and bns_name != "anonymous" and (self.bns_records.get(bns_name) or {}).get("owner") != sender:
+                return False, f"You do not own the handle '@{bns_name}'.", None
+            store = self._get_pending_media()
+            store.prune(t.extra_data["media"]["id"] for t in self.pending_transactions if t.tx_type == "space_photo")
+            if store.put(image) is None:
+                return False, "Too many photos are waiting for a block. Please try again in a few minutes.", None
+            post_id = cr_photo_post_id(signed_payload)
+            ok, msg, tx = self._photo_transaction(
+                "space_photo", sender, cr_photo_amount_units(media["bytes"]),
+                {"post_id": post_id, "content": content, "author": sender, "bns_name": bns_name,
+                 "media": dict(media), "gate": gate},
+                signature, public_key, signed_payload,
+            )
+            if not ok:
+                return False, msg, None
+            return True, "Your photo is queued for the next block.", {
+                "post_id": post_id, "tx_hash": tx.hash(), "status": "mempool", "cost": tx.amount,
+                "blurred": gate["verdict"] == "blur", "new_balance": self.balances[sender],
+            }
+
+    def charge_photo_penalty(self, author: str, media: dict, gate: dict, signature: str, public_key: str,
+                             signed_payload: str) -> Tuple[bool, str, Optional[dict]]:
+        """Charges the photo fee for a refused photo. The photo itself is not stored."""
+        with self.lock:
+            self._load_state()
+            sender = normalize_bct_address(author)
+            if cr_photo_media({"media": media}) is None:
+                return False, "The photo description is not valid.", None
+            ok, msg, tx = self._photo_transaction(
+                "photo_penalty", sender, cr_photo_amount_units(media["bytes"]),
+                {"media": dict(media), "gate": gate}, signature, public_key, signed_payload,
+            )
+            return (True, "", {"tx_hash": tx.hash(), "cost": tx.amount}) if ok else (False, msg, None)
+
+    def report_space_photo(self, reporter: str, post_id: str, signature: str, public_key: str,
+                           signed_payload: str) -> Tuple[bool, str, Optional[dict]]:
+        """Reports a photo for 2 BCT. Each wallet can report a photo once; enough reports blur it."""
+        with self.lock:
+            self._load_state()
+            sender = normalize_bct_address(reporter)
+            self._load_in_memory_space_index()
+            post = self.space_posts.get(post_id)
+            if post is None or "media" not in post:
+                return False, "Photo not found.", None
+            if sender in (post["original_author"], post.get("royalty_owner")):
+                return False, "You cannot report your own photo.", None
+            if sender in post["reporters"]:
+                return False, "You already reported this photo.", None
+            ok, msg, tx = self._photo_transaction(
+                "photo_report", sender, _to_units(CR_PARAMS["photo_report_fee"]), {"post_id": post_id},
+                signature, public_key, signed_payload,
+            )
+            if not ok:
+                return False, msg, None
+            post = self.space_posts.get(post_id, post)
+            return True, "Report received. Thank you.", {
+                "tx_hash": tx.hash(), "cost": tx.amount, "reports": len(post["reporters"]), "blurred": post["blurred"],
+            }
+
+    def get_photo_bytes(self, media_id: str) -> Tuple[Optional[bytes], bool]:
+        """(photo bytes, is it in a block). Waiting photos are served only while their transaction is queued."""
+        data = self._get_storage().get_chain_media(media_id)
+        if data is not None:
+            return data, True
+        waiting = any(
+            tx.tx_type == "space_photo" and tx.extra_data["media"]["id"] == media_id
+            for tx in list(self.pending_transactions)
+        )
+        return (self._get_pending_media().get(media_id) if waiting else None), False
+
     def like_space_post(self, liker: str, post_id: str, signature: str = "",
                         public_key: str = "", signed_payload: str = "") -> Tuple[bool, str, Optional[dict]]:
         """
@@ -1993,7 +2125,7 @@ class Blockchain:
                 return False, "Your like for this post is already queued in the batch pool.", None
 
             liker_bal = self.verify_and_recalc_balance(clean_liker)
-            like_cost = SPACE_LIKE_FEE
+            like_cost = cr_social_fee("space_like", pid)
             if liker_bal < like_cost:
                 return False, f"Insufficient balance! Like fee is {like_cost:.2f} BCT. Current balance: {liker_bal:.4f} BCT.", None
 
@@ -2001,9 +2133,10 @@ class Blockchain:
             royalty_holder = normalize_bct_address(post.get("royalty_owner") or author_address)
             royalty_redirected = self.is_wallet_burned(royalty_holder)
             effective_royalty_recipient = TREASURY_ADDRESS if royalty_redirected else royalty_holder
-            author_cut = round(like_cost * 0.20, 8)
-            miner_fee = round(like_cost * 0.10, 8)
-            treasury_cut = round(like_cost - author_cut - miner_fee, 8)
+            miner_fee, treasury_cut, author_cut = self._social_split(
+                "space_like", like_cost,
+                (round(like_cost * 0.10, 8), round(like_cost * 0.70, 8), round(like_cost * 0.20, 8)),
+            )
             sig = signature
 
             extra_data = {
@@ -2093,7 +2226,7 @@ class Blockchain:
                 return False, sig_msg, None
 
             commenter_bal = self.verify_and_recalc_balance(clean_commenter)
-            comment_cost = SPACE_COMMENT_FEE
+            comment_cost = cr_social_fee("space_comment", pid)
             if commenter_bal < comment_cost:
                 return False, f"Insufficient balance! Comment fee is {comment_cost:.2f} BCT. Current balance: {commenter_bal:.4f} BCT.", None
 
@@ -2118,9 +2251,10 @@ class Blockchain:
             royalty_holder = normalize_bct_address(post.get("royalty_owner") or author_address)
             royalty_redirected = self.is_wallet_burned(royalty_holder)
             effective_royalty_recipient = TREASURY_ADDRESS if royalty_redirected else royalty_holder
-            author_cut = round(comment_cost * 0.20, 8)
-            miner_fee = round(comment_cost * 0.10, 8)
-            treasury_cut = round(comment_cost - author_cut - miner_fee, 8)
+            miner_fee, treasury_cut, author_cut = self._social_split(
+                "space_comment", comment_cost,
+                (round(comment_cost * 0.10, 8), round(comment_cost * 0.70, 8), round(comment_cost * 0.20, 8)),
+            )
             comment_id = f"cmt_{secrets.token_hex(6)}"
             sig = signature
 
@@ -3236,6 +3370,8 @@ class Blockchain:
                 cmt["commenter_bns"] = "anonymous"
             sanitized_comments.append(cmt)
         p["comments"] = sanitized_comments
+        if "reporters" in p:
+            p["reports_count"] = len(p.pop("reporters"))
 
         if include_likers:
             likers_details = []
@@ -5848,7 +5984,7 @@ class Blockchain:
         transfer_fees_u = sum(_to_units(tx.fee) for tx in user_txs if tx.tx_type in ("transfer", "bns_buy", "bns_accept_offer"))
         space_and_bns_fees_u = sum(
             _to_units(tx.fee) for tx in user_txs if tx.tx_type in (
-                "space_post", "space_like", "space_comment", "space_follow",
+                "space_post", "space_photo", "photo_penalty", "photo_report", "space_like", "space_comment", "space_follow",
                 "space_royalty_transfer", "space_royalty_transfer_all",
                 "bns_register", "bns_transfer", "bns_set_price", "bns_set_primary", "bns_offer", "bns_cancel_offer",
                 "avatar_mint", "avatar_equip",
@@ -5860,6 +5996,13 @@ class Blockchain:
         has_treasury = True if treasury_units is None else (int(treasury_units) >= subsidy_target_u)
         subsidy_u = subsidy_target_u if (has_treasury and not is_self_loop_only) else 0
         return subsidy_u + miner_fee_cut_u
+
+    @staticmethod
+    def _split_fee_units(txs, block_index: int) -> int:
+        """Pool fees in this block that follow the 50/40/10 split; 0 before SOCIAL_SPLIT_HEIGHT."""
+        if int(block_index) < int(getattr(Config, "SOCIAL_SPLIT_HEIGHT", SOCIAL_SPLIT_HEIGHT)):
+            return 0
+        return sum(_to_units(tx.fee) for tx in txs if tx.tx_type in CR_SPLIT_V2)
 
     @staticmethod
     def verify_v4_attestation_proof(
@@ -6137,7 +6280,7 @@ class Blockchain:
                 if clean_b_miner and stakes_u.get(clean_b_miner, 0) >= min_val_u and clean_b_miner not in slashed:
                     active_vals_b.add(clean_b_miner)
                 b_pool_u = self._compute_block_reward_pool_units(non_reward_txs, clean_b_miner, slashed, treasury_units=None)
-                epoch_obs_pool_u += (b_pool_u * 10) // 100
+                epoch_obs_pool_u += cr_v4_reward_units(b_pool_u, self._split_fee_units(non_reward_txs, blk.index), 0, 0)[2]
                 for addr, raw_stk_u in stakes_u.items():
                     if not addr or addr in sys_vaults or addr in slashed or addr in burned or raw_stk_u <= 0:
                         continue
@@ -6239,6 +6382,7 @@ class Blockchain:
                 active_validator_addrs.add(clean_miner)
             observers = self.get_eligible_observers(active_validator_addrs=active_validator_addrs)
 
+        split_fee_u = self._split_fee_units(pending_txs, block_index) if is_v4_deterministic else 0
         reward_txs: List[Transaction] = []
         validators_breakdown: List[dict] = []
         observers_breakdown: List[dict] = []
@@ -6251,7 +6395,7 @@ class Blockchain:
         obs_threshold_u = max(1, _to_units(obs_threshold_bct))
         if is_v4_deterministic:
             # Deterministic 100-block epoch payout strictly from confirmed on-chain stake history (zero off-chain pending map)
-            reserved_obs_u = (total_pool_u * 10) // 100
+            reserved_obs_u = cr_v4_reward_units(total_pool_u, split_fee_u, 0, 0)[2]
             epoch_len = max(1, int(getattr(Config, "V4_OBSERVER_EPOCH_BLOCKS", V4_OBSERVER_EPOCH_BLOCKS)))
             v4_h = int(getattr(Config, "V4_CONSENSUS_HEIGHT", V4_CONSENSUS_HEIGHT))
             if int(block_index) > v4_h and (int(block_index) % epoch_len) == 0:
@@ -6329,7 +6473,7 @@ class Blockchain:
                 val_pool_pct = self._get_v4_solo_validator_percent(block_index) if len(validators) == 1 else 40
             else:
                 val_pool_pct = 40
-            val_pool_u = (total_pool_u * val_pool_pct) // 100
+            val_pool_u = cr_v4_reward_units(total_pool_u, split_fee_u, 0, val_pool_pct)[1]
             per_val_u = val_pool_u // len(validators)
             actual_val_total_u = per_val_u * len(validators)
             val_amt = float(Decimal(per_val_u) / Decimal(ATOMIC_UNIT))
@@ -6362,7 +6506,7 @@ class Blockchain:
             base_pct = int(getattr(Config, "V4_PROPOSER_BASE_PERCENT", V4_PROPOSER_BASE_PERCENT))
             bonus_pct = int(getattr(Config, "V4_PROPOSER_ATTESTATION_BONUS_PERCENT", V4_PROPOSER_ATTESTATION_BONUS_PERCENT))
             proposer_pct = base_pct + (bonus_pct if validators else 0)
-            proposer_u = (total_pool_u * proposer_pct) // 100
+            proposer_u = cr_v4_reward_units(total_pool_u, split_fee_u, proposer_pct, 0)[0]
         else:
             proposer_u = max(0, total_pool_u - (actual_val_total_u + reserved_obs_u))
         if proposer_u > 0 and is_miner_eligible:
@@ -6613,6 +6757,9 @@ class Blockchain:
         }
         welcome_cnt_f = 0
         welcome_recs_f = set()
+        owner_st_f = self._owner_state_at_tip(self.pending_transactions)
+        photo_cnt_f = photo_bytes_f = 0
+        deferred_posts_f = set()
         for tx in self.pending_transactions:
             if is_v3_filter and tx.tx_type not in non_user_filter_types:
                 ok_adm, err_adm = self._v3_user_tx_admissible(tx)
@@ -6621,11 +6768,32 @@ class Blockchain:
                     evict_hashes.add(tx.hash())
                     continue
             if tx.tx_type not in non_user_filter_types and not self._validate_social_cuts(
-                tx.tx_type, tx.amount, tx.fee, tx.extra_data, tx.receiver
+                tx.tx_type, tx.amount, tx.fee, tx.extra_data, tx.receiver, len(self.chain)
             ):
                 logger.warning(f"[CONSENSUS GUARD] Evicting malformed/forged-cut {tx.tx_type} tx {tx.hash()[:10]}")
                 evict_hashes.add(tx.hash())
                 continue
+            if tx.tx_type in CR_PHOTO_TYPES:
+                if not self._photo_tx_allowed(tx, len(self.chain)) or (
+                    tx.tx_type == "space_photo" and not self._has_photo_bytes(tx)
+                ):
+                    logger.warning(f"[CONSENSUS GUARD] Evicting {tx.tx_type} tx {tx.hash()[:10]}: not allowed or photo missing")
+                    evict_hashes.add(tx.hash())
+                    continue
+            post_ref = str((tx.extra_data or {}).get("post_id", "")) if isinstance(tx.extra_data, dict) else ""
+            if tx.tx_type == "space_photo":
+                size = tx.extra_data["media"]["bytes"]
+                if not cr_photo_block_fits(photo_cnt_f + 1, photo_bytes_f + size):
+                    deferred_posts_f.add(post_ref)  # stays in the queue for the next block
+                    continue
+            elif post_ref and post_ref in deferred_posts_f:
+                continue
+            if owner_st_f is not None:
+                err_roy = self._royalty_payment_error(tx, owner_st_f, len(self.chain))
+                if err_roy:
+                    logger.warning(f"[CONSENSUS GUARD] Evicting {tx.tx_type} tx {tx.hash()[:10]}: {err_roy}")
+                    evict_hashes.add(tx.hash())
+                    continue
             if tx.tx_type == "reward" and is_v3_filter:
                 w_rec = normalize_bct_address(tx.receiver)
                 w_amt_u = _to_units(tx.amount)
@@ -6793,6 +6961,11 @@ class Blockchain:
                             credit_u = amt_u if is_sender_pays else max(0, amt_u - _to_units(tx.fee))
                             available_units[rec_norm] = available_units.get(rec_norm, 0) + credit_u
             valid_txs.append(tx)
+            if tx.tx_type == "space_photo":
+                photo_cnt_f += 1
+                photo_bytes_f += tx.extra_data["media"]["bytes"]
+            if owner_st_f is not None:
+                self._apply_tx_to_owner_maps(tx, owner_st_f)
 
         if evict_hashes:
             if hasattr(self, "_removed_mempool_hashes"):
@@ -6867,6 +7040,7 @@ class Blockchain:
                         )
                         return None
 
+                checkpoint = self._tip_checkpoint()
                 self.chain.append(candidate_block)
                 self.pending_transactions = [
                     tx for tx in self.pending_transactions if tx.hash() not in packaged_user_hashes
@@ -6880,6 +7054,8 @@ class Blockchain:
                 self._load_in_memory_avatar_index()
                 self._load_in_memory_rooms_index()
                 self._save_state()
+                if self._undo_unsaved_tip(candidate_block, checkpoint):
+                    return None
                 block_dict = candidate_block.to_dict()
 
             self._broadcast_block_to_peers(block_dict)
@@ -7173,11 +7349,21 @@ class Blockchain:
             }
             welcome_cnt_sub = 0
             welcome_recs_sub = set()
+            owner_st_sub = self._owner_state_at_tip(matched_user_txs)
+            if not all(self._photo_tx_allowed(t, expected_idx) for t in matched_user_txs):
+                return False, "Block contains a photo transaction that is not allowed!", None
+            if not cr_photo_block_fits(*self._photo_load(matched_user_txs)):
+                return False, "Block contains too many photos!", None
             for m_tx in matched_user_txs:
                 if m_tx.tx_type not in sub_sys_types and not self._validate_social_cuts(
-                    m_tx.tx_type, m_tx.amount, m_tx.fee, m_tx.extra_data, m_tx.receiver
+                    m_tx.tx_type, m_tx.amount, m_tx.fee, m_tx.extra_data, m_tx.receiver, expected_idx
                 ):
                     return False, f"Block contains malformed cuts/fees on {m_tx.tx_type} transaction!", None
+                if owner_st_sub is not None:
+                    err_roy = self._royalty_payment_error(m_tx, owner_st_sub, expected_idx)
+                    if err_roy:
+                        return False, f"Block rejected: {err_roy}!", None
+                    self._apply_tx_to_owner_maps(m_tx, owner_st_sub)
                 if is_v3_sub and (m_tx.tx_type in ("validator_unstake", "bns_expire_offer") or m_tx.tx_type not in sub_sys_types):
                     ex_v3 = m_tx.extra_data if isinstance(m_tx.extra_data, dict) else {}
                     spl_v3 = ex_v3.get("signed_payload")
@@ -7356,6 +7542,7 @@ class Blockchain:
                 return False, f"Invalid Proof-of-Work hash! ({diff} leading zeroes required)", None
 
             # 5. Commit verified external PoW block to ledger & remove packaged mempool txs
+            checkpoint = self._tip_checkpoint()
             self.chain.append(candidate_block)
             self.pending_transactions = [tx for tx in self.pending_transactions if tx.hash() not in seen_user_hashes]
             self.total_transactions += len(expected_reward_txs)
@@ -7390,6 +7577,8 @@ class Blockchain:
             self._load_in_memory_avatar_index()
             self._load_in_memory_rooms_index()
             self._save_state()
+            if self._undo_unsaved_tip(candidate_block, checkpoint):
+                return False, "The block could not be saved on the server. Please try again.", None
             self._broadcast_block_to_peers(candidate_block.to_dict(), exclude_node_id=node_id)
 
             return True, f"Block #{expected_idx} verified and added to chain!", {
@@ -7455,9 +7644,138 @@ class Blockchain:
         fee: float,
         extra: Optional[dict] = None,
         receiver: str = "",
+        block_index: int = 0,
     ) -> bool:
         """Fixed protocol amounts and cut conservation (shared with node_runner via core.consensus_rules)."""
-        return cr_validate_social_cuts(tx_type, amount, fee, extra, receiver)
+        if not cr_validate_social_cuts(tx_type, amount, fee, extra, receiver):
+            return False
+        if int(block_index) >= int(getattr(Config, "SOCIAL_SPLIT_HEIGHT", SOCIAL_SPLIT_HEIGHT)):
+            return cr_validate_split_v2(tx_type, amount, fee, extra)
+        # Before that height likes and comments have one price, whatever the post id looks like.
+        return tx_type not in ("space_like", "space_comment") or cr_units(amount) == cr_units(cr_social_fee(tx_type))
+
+    def _social_split(self, tx_type: str, amount: float, legacy: Tuple[float, float, float]) -> Tuple[float, float, float]:
+        """(pool fee, treasury cut, royalty cut) in BCT for a transaction sealed in the next block."""
+        if len(self.chain) < int(getattr(Config, "SOCIAL_SPLIT_HEIGHT", SOCIAL_SPLIT_HEIGHT)):
+            return legacy
+        return tuple(float(Decimal(u) / Decimal(ATOMIC_UNIT)) for u in cr_split_v2_units(tx_type, amount))
+
+    @staticmethod
+    def _photo_tx_allowed(tx: "Transaction", block_index: int) -> bool:
+        return cr_photo_tx_allowed(
+            tx.tx_type, tx.extra_data, tx.signature, block_index,
+            getattr(Config, "SOCIAL_SPLIT_HEIGHT", SOCIAL_SPLIT_HEIGHT), verify_signature,
+        )
+
+    @staticmethod
+    def _photo_load(txs) -> Tuple[int, int]:
+        """(number of photos, total photo bytes) in a list of transactions."""
+        sizes = [int(tx.extra_data["media"]["bytes"]) for tx in txs if tx.tx_type == "space_photo"]
+        return len(sizes), sum(sizes)
+
+    def _has_photo_bytes(self, tx: "Transaction") -> bool:
+        media = cr_photo_media(tx.extra_data)
+        return media is not None and (
+            self._get_storage().has_chain_media(media["id"], media["bytes"])
+            or self._get_pending_media().has(media["id"], media["bytes"])
+        )
+
+    @staticmethod
+    def _royalty_payment_error(tx: "Transaction", st: dict, block_index: int) -> str:
+        """Empty string if every royalty in `tx` is paid to its on-chain owner in state `st`."""
+        tt = tx.tx_type
+        ex = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+        burned = st["burned"]
+        partial = bool(st.get("partial"))
+
+        def _royalty_ok(paid_to, owner) -> bool:
+            paid = normalize_bct_address(paid_to or "")
+            if not paid or paid == TREASURY_ADDRESS:
+                return True
+            if owner is None:
+                return partial
+            return paid == owner and owner not in burned
+
+        if tt == "space_post":
+            # A reused post id would move the royalties of the existing post to the new author.
+            if int(block_index) >= int(getattr(Config, "SOCIAL_SPLIT_HEIGHT", SOCIAL_SPLIT_HEIGHT)):
+                if not ex.get("post_id") or str(ex["post_id"]) in st["post_owner"] or cr_is_photo_post(ex["post_id"]):
+                    return "space_post without a new post id"
+        elif tt == "space_photo":
+            if str(ex.get("post_id", "")) in st["post_owner"]:
+                return "space_photo without a new post id"
+        elif tt == "photo_report":
+            pid, reporter = str(ex.get("post_id", "")), normalize_bct_address(tx.sender)
+            reporters = st["photo_reports"].get(pid)
+            if reporters is None:
+                return "" if partial else "photo_report of an unknown photo"
+            if reporter in reporters or reporter == st["post_owner"].get(pid):
+                return "photo_report repeated or by the photo owner"
+        elif tt in ("space_like", "space_comment"):
+            owner = st["post_owner"].get(str(ex.get("post_id", "")))
+            paid_to = ex.get("royalty_recipient") or ex.get("author")
+            if int(block_index) >= int(getattr(Config, "SOCIAL_SPLIT_HEIGHT", SOCIAL_SPLIT_HEIGHT)):
+                ok = cr_royalty_target_ok(paid_to, owner, owner in st["closed"], partial)
+            else:
+                ok = _royalty_ok(paid_to, owner)
+            if not ok:
+                return f"{tt} royalty not paid to post owner"
+        elif tt == "room_topic":
+            creator = st["room_creator"].get(str(ex.get("room_id", "")).upper())
+            if not _royalty_ok(ex.get("room_creator_royalty_recipient") or ex.get("room_creator"), creator):
+                return "room_topic royalty not paid to room owner"
+        elif tt == "room_reply":
+            t_auth = st["topic_author"].get(str(ex.get("topic_id", "")))
+            creator = st["room_creator"].get(str(ex.get("room_id", "")).upper())
+            if not _royalty_ok(ex.get("topic_author_royalty_recipient") or ex.get("topic_author"), t_auth):
+                return "room_reply royalty not paid to topic author"
+            if not _royalty_ok(ex.get("room_creator_royalty_recipient") or ex.get("room_creator"), creator):
+                return "room_reply royalty not paid to room owner"
+        return ""
+
+    @staticmethod
+    def _apply_tx_to_owner_maps(tx: "Transaction", st: dict) -> None:
+        """Tracks who owns each post, room and topic, and which wallets are closed."""
+        tt = tx.tx_type
+        ex = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+        if tt == "space_photo":
+            st["photo_reports"][str(ex["post_id"])] = set()
+        elif tt == "photo_report":
+            st["photo_reports"].setdefault(str(ex.get("post_id", "")), set()).add(normalize_bct_address(tx.sender))
+        if tt in ("space_post", "space_photo") and ex.get("post_id"):
+            st["post_owner"][str(ex["post_id"])] = normalize_bct_address(ex.get("author") or tx.sender)
+        elif tt == "space_royalty_transfer" and ex.get("post_id"):
+            st["post_owner"][str(ex["post_id"])] = normalize_bct_address(ex.get("to_address", ""))
+        elif tt == "space_royalty_transfer_all":
+            for pid in (ex.get("post_ids") or []):
+                st["post_owner"][str(pid)] = normalize_bct_address(ex.get("to_address", ""))
+        elif tt == "room_create" and ex.get("room_id"):
+            st["room_creator"][str(ex["room_id"]).upper()] = normalize_bct_address(ex.get("creator") or tx.sender)
+        elif tt == "room_transfer" and ex.get("room_id"):
+            st["room_creator"][str(ex["room_id"]).upper()] = normalize_bct_address(ex.get("to_address", ""))
+        elif tt == "room_topic" and ex.get("topic_id"):
+            st["topic_author"][str(ex["topic_id"])] = normalize_bct_address(ex.get("author") or tx.sender)
+        elif tt == "wallet_burn":
+            # Kept apart from st["burned"], which older blocks were validated against.
+            st["closed"].add(normalize_bct_address(tx.sender))
+
+    _OWNER_CHECKED_TYPES = frozenset({"space_post", "space_photo", "photo_report", "space_like", "space_comment", "room_topic", "room_reply"})
+
+    def _owner_state_at_tip(self, txs: List["Transaction"]) -> Optional[dict]:
+        """Private copy of the ownership state at the tip, or None when no transaction in `txs` needs it."""
+        if len(self.chain) < V3_CONSENSUS_HEIGHT or not any(t.tx_type in self._OWNER_CHECKED_TYPES for t in txs):
+            return None
+        self._validate_v3_chain_state()
+        cache = getattr(self, "_v3_state_cache", None)
+        if not cache or cache[0] != len(self.chain):
+            return None
+        st = cache[2]
+        return {
+            "post_owner": dict(st["post_owner"]), "room_creator": dict(st["room_creator"]),
+            "topic_author": dict(st["topic_author"]), "burned": set(st["burned"]), "closed": set(st["closed"]),
+            "photo_reports": {pid: set(who) for pid, who in st["photo_reports"].items()},
+            "partial": st.get("partial"),
+        }
 
     @staticmethod
     def _verify_signed_payload_binding(
@@ -8384,6 +8702,8 @@ class Blockchain:
                 "used_sigs": set(snap.get("used_signatures", ())),
                 "rewarded": set(snap.get("rewarded_wallets", ())),
                 "burned": set(snap.get("burned_wallets", ())),
+                "closed": set(snap.get("burned_wallets", ())),
+                "photo_reports": {},
                 "bns": bns,
                 "bns_rev": {},
                 "post_owner": {},
@@ -8397,7 +8717,8 @@ class Blockchain:
             }
             return st, start
         st = {
-            "units": {}, "nonces": {}, "counts": {}, "used_sigs": set(), "rewarded": set(), "burned": set(),
+            "units": {}, "nonces": {}, "counts": {}, "used_sigs": set(), "rewarded": set(), "burned": set(), "closed": set(),
+            "photo_reports": {},
             "bns": {}, "bns_rev": {}, "post_owner": {}, "room_creator": {}, "topic_author": {},
             "stakes": {},
             "slashed": {normalize_bct_address(a) for a in getattr(Config, "SLASHED_MALICIOUS_VALIDATORS", [])},
@@ -8464,21 +8785,10 @@ class Blockchain:
                     ok_b, err_b = self._validate_bns_tx_transition(tx, st["bns"], blk_ts, enforce_expiry=False)
                     if not ok_b:
                         return False, f"BNS transition rejected in block #{blk.index}: {err_b}"
-                burned = st["burned"]
-
-                def _royalty_ok(paid_to, owner) -> bool:
-                    paid = normalize_bct_address(paid_to or "")
-                    if not paid or paid == TREASURY_ADDRESS:
-                        return True
-                    if owner is None:
-                        return partial
-                    return paid == owner and owner not in burned
-
-                if tt in ("space_like", "space_comment"):
-                    owner = st["post_owner"].get(str(ex.get("post_id", "")))
-                    if not _royalty_ok(ex.get("royalty_recipient") or ex.get("author"), owner):
-                        return False, f"{tt} royalty not paid to post owner in block #{blk.index}"
-                elif tt == "space_royalty_transfer":
+                err_roy = self._royalty_payment_error(tx, st, blk.index)
+                if err_roy:
+                    return False, f"{err_roy} in block #{blk.index}"
+                if tt == "space_royalty_transfer":
                     owner = st["post_owner"].get(str(ex.get("post_id", "")))
                     if owner is None and not partial:
                         return False, f"royalty transfer of unknown post in block #{blk.index}"
@@ -8495,17 +8805,6 @@ class Blockchain:
                         return False, f"{tt} on unknown room in block #{blk.index}"
                     if creator is not None and creator != normalize_bct_address(tx.sender):
                         return False, f"{tt} by non-owner in block #{blk.index}"
-                elif tt == "room_topic":
-                    creator = st["room_creator"].get(str(ex.get("room_id", "")).upper())
-                    if not _royalty_ok(ex.get("room_creator_royalty_recipient") or ex.get("room_creator"), creator):
-                        return False, f"room_topic royalty not paid to room owner in block #{blk.index}"
-                elif tt == "room_reply":
-                    t_auth = st["topic_author"].get(str(ex.get("topic_id", "")))
-                    creator = st["room_creator"].get(str(ex.get("room_id", "")).upper())
-                    if not _royalty_ok(ex.get("topic_author_royalty_recipient") or ex.get("topic_author"), t_auth):
-                        return False, f"room_reply royalty not paid to topic author in block #{blk.index}"
-                    if not _royalty_ok(ex.get("room_creator_royalty_recipient") or ex.get("room_creator"), creator):
-                        return False, f"room_reply royalty not paid to room owner in block #{blk.index}"
 
             if is_v4_enforce and tt == "validator_reward" and not partial:
                 v_rec = normalize_bct_address(tx.receiver)
@@ -8540,19 +8839,7 @@ class Blockchain:
                     stakes[sv_addr] = 0
             if tt.startswith("bns_"):
                 self._apply_tx_to_bns_maps(blk.index, "confirmed", tx, st["bns"], st["bns_rev"])
-            if tt == "space_post" and ex.get("post_id"):
-                st["post_owner"][str(ex["post_id"])] = normalize_bct_address(ex.get("author") or tx.sender)
-            elif tt == "space_royalty_transfer" and ex.get("post_id"):
-                st["post_owner"][str(ex["post_id"])] = normalize_bct_address(ex.get("to_address", ""))
-            elif tt == "space_royalty_transfer_all":
-                for pid in (ex.get("post_ids") or []):
-                    st["post_owner"][str(pid)] = normalize_bct_address(ex.get("to_address", ""))
-            elif tt == "room_create" and ex.get("room_id"):
-                st["room_creator"][str(ex["room_id"]).upper()] = normalize_bct_address(ex.get("creator") or tx.sender)
-            elif tt == "room_transfer" and ex.get("room_id"):
-                st["room_creator"][str(ex["room_id"]).upper()] = normalize_bct_address(ex.get("to_address", ""))
-            elif tt == "room_topic" and ex.get("topic_id"):
-                st["topic_author"][str(ex["topic_id"])] = normalize_bct_address(ex.get("author") or tx.sender)
+            self._apply_tx_to_owner_maps(tx, st)
 
         if enforce:
             exempt = {TREASURY_ADDRESS, "GENESIS", "GENESIS_VAULT", "SYSTEM", "COINBASE"}
@@ -8687,6 +8974,15 @@ class Blockchain:
                     welcome_recs = set()
                     fee_u_tot = 0
                     net_name_v, gen16_v = self._chain_attest_context()
+                    photo_txs = [tx for tx in current.transactions if tx.tx_type in CR_PHOTO_TYPES]
+                    if photo_txs and (
+                        not all(self._photo_tx_allowed(tx, i) for tx in photo_txs)
+                        or not all(cr_photo_media(tx.extra_data) for tx in photo_txs if tx.tx_type == "space_photo")
+                        or not cr_photo_block_fits(*self._photo_load(photo_txs))
+                        or not all(self._has_photo_bytes(tx) for tx in photo_txs if tx.tx_type == "space_photo")
+                    ):
+                        self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                        return False
                     for tx in current.transactions:
                         if isinstance(tx.amount, bool) or isinstance(tx.fee, bool):
                             self._chain_valid_cache = (len(self.chain), tip_hash, False)
@@ -8771,7 +9067,7 @@ class Blockchain:
                                 return False
                         else:
                             fee_u_tot += _to_units(tx.fee)
-                            if not self._validate_social_cuts(tx.tx_type, tx.amount, tx.fee, tx.extra_data, tx.receiver):
+                            if not self._validate_social_cuts(tx.tx_type, tx.amount, tx.fee, tx.extra_data, tx.receiver, i):
                                 self._chain_valid_cache = (len(self.chain), tip_hash, False)
                                 return False
                             if tx.tx_type in ("validator_unstake", "bns_expire_offer") or tx.tx_type not in v3_sys_types:
@@ -8862,10 +9158,13 @@ class Blockchain:
                         bonus_pct = int(getattr(Config, "V4_PROPOSER_ATTESTATION_BONUS_PERCENT", V4_PROPOSER_ATTESTATION_BONUS_PERCENT))
                         exp_proposer_pct = base_pct + (bonus_pct if val_txs else 0)
 
-                        if val_rew_u > ((blk_pool_u * exp_val_pct) // 100) + 10:
+                        max_miner_u, max_val_u, _ = cr_v4_reward_units(
+                            blk_pool_u, self._split_fee_units(non_rew_txs, i), exp_proposer_pct, exp_val_pct
+                        )
+                        if val_rew_u > max_val_u + 10:
                             self._chain_valid_cache = (len(self.chain), tip_hash, False)
                             return False
-                        if miner_rew_u > ((blk_pool_u * exp_proposer_pct) // 100) + 10:
+                        if miner_rew_u > max_miner_u + 10:
                             self._chain_valid_cache = (len(self.chain), tip_hash, False)
                             return False
                         if is_epoch_payout and obs_rew_u > 0:
@@ -9760,7 +10059,12 @@ class Blockchain:
         following: Dict[str, List[str]],
     ):
         snd = normalize_bct_address(tx.sender)
-        if tx.tx_type == "space_post" and tx.extra_data:
+        if tx.tx_type == "photo_report" and tx.extra_data:
+            photo = space_posts.get(str(tx.extra_data.get("post_id", "")))
+            if photo is not None and "media" in photo and snd not in photo["reporters"]:
+                photo["reporters"].append(snd)
+                photo["blurred"] = photo["blurred"] or len(photo["reporters"]) >= CR_PHOTO_REPORTS_TO_BLUR
+        elif tx.tx_type in ("space_post", "space_photo") and tx.extra_data:
             pid = tx.extra_data.get("post_id")
             if pid:
                 if "bns_name" in tx.extra_data:
@@ -9794,6 +10098,11 @@ class Blockchain:
                     "comments": [],
                     "author_earnings": 0.0,
                 }
+                if tx.tx_type == "space_photo":
+                    space_posts[pid].update(
+                        media=dict(tx.extra_data["media"]), reporters=[],
+                        blurred=(tx.extra_data.get("gate") or {}).get("verdict") == "blur",
+                    )
         elif tx.tx_type == "space_royalty_transfer" and tx.extra_data:
             pid = str(tx.extra_data.get("post_id", "")).strip()
             to_addr = normalize_bct_address(tx.extra_data.get("to_address"))
@@ -9916,7 +10225,7 @@ class Blockchain:
         """Incremental O(Δ) Space Posts, Likes, Comments & Follows indexer with O(|Mempool|) overlay."""
         import copy
         tip_hash = self.chain[-1].hash if self.chain else ""
-        space_mempool_txs = [tx for tx in self.pending_transactions if tx.tx_type.startswith("space_")]
+        space_mempool_txs = [tx for tx in self.pending_transactions if tx.tx_type.startswith("space_") or tx.tx_type == "photo_report"]
         mempool_hashes = tuple(tx.hash() for tx in space_mempool_txs)
         space_key = (len(self.chain), tip_hash, mempool_hashes, self._loaded_revision)
         if self._space_index_key == space_key and self.space_posts is not None:
@@ -9938,7 +10247,7 @@ class Blockchain:
         if self._confirmed_space_len < len(self.chain):
             for b in self.chain[self._confirmed_space_len:]:
                 for tx in b.transactions:
-                    if tx.tx_type.startswith("space_"):
+                    if tx.tx_type.startswith("space_") or tx.tx_type == "photo_report":
                         self._apply_tx_to_space_maps(
                             b.index,
                             "confirmed",
@@ -11833,6 +12142,44 @@ class Blockchain:
             elif tx.tx_type == "bns_expire_offer":
                 yield normalize_bct_address((tx.extra_data or {}).get("actor", ""))
 
+    def _get_pending_media(self) -> PendingMediaStore:
+        """Waiting-photo store next to the chain database currently in use."""
+        path = os.path.join(self._get_active_data_dir(), "pending_media.db")
+        store = getattr(self, "_pending_media", None)
+        if store is None or store.db_path != path:
+            store = self._pending_media = PendingMediaStore(path)
+        return store
+
+    def _tip_checkpoint(self) -> tuple:
+        """State to restore if the next block cannot be written to disk. Take it before appending the block."""
+        return (
+            list(self.pending_transactions), self.total_transactions, dict(self.observer_pending_units),
+        )
+
+    def _undo_unsaved_tip(self, block: Block, checkpoint: tuple) -> bool:
+        """
+        Call after _save_state(). Returns False when `block` is on disk. Otherwise removes it from memory,
+        puts its transactions back in the queue and returns True: an unsaved block must never be announced.
+        """
+        if self._get_storage().is_block_saved(block.index, block.hash):
+            return False
+        logger.error(f"[STORAGE] Block #{block.index} could not be saved and was withdrawn")
+        if self.chain and self.chain[-1] is block:
+            self.chain.pop()
+        self.pending_transactions, self.total_transactions, self.observer_pending_units = checkpoint
+        self._loaded_revision = -1  # reload wallets, nodes and counters from disk on the next access
+        # The indexes notice the shorter chain and rebuild themselves; zeroing their length here would skip
+        # clearing them and count every transaction twice.
+        self._ledger_index_key = None
+        self._bns_index_key = None
+        self._chain_valid_cache = (-1, "", False)
+        self._v3_state_cache = None
+        self._load_in_memory_bns_index()
+        self._load_in_memory_space_index()
+        self._load_in_memory_avatar_index()
+        self._load_in_memory_rooms_index()
+        return True
+
     def _save_state(self, force_json_backup: bool = False):
         """
         Incremental SQLite persistence:
@@ -11879,6 +12226,7 @@ class Blockchain:
                 removed_mempool_hashes=list(self._removed_mempool_hashes),
                 observer_pending_units=self.observer_pending_units,
                 pending_asset_transfers=self.pending_asset_transfers,
+                media_source=lambda media_id: self._get_pending_media().get(media_id),
             )
             for addr, row in dirty_wallets.items():
                 self.wallets[addr]["nonce"] = row["nonce"]
@@ -12036,10 +12384,10 @@ class Blockchain:
                             if isinstance(parsed_snap, dict) and parsed_snap != self._snapshot_base:
                                 self._snapshot_base = parsed_snap
                                 self._ledger_index_key = None
-                                self._confirmed_indexed_len = 0
+                                self._confirmed_indexed_len = len(self.chain) + 1  # forces a clean rebuild
                                 self._confirmed_indexed_tip = ""
                                 self._bns_index_key = None
-                                self._confirmed_bns_len = 0
+                                self._confirmed_bns_len = len(self.chain) + 1
                         except Exception:
                             pass
                     for b in self.chain[-10:]:

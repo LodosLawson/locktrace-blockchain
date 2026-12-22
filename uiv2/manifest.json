@@ -1,8 +1,8 @@
 {
   "id": "/uiv2/",
-  "name": "LockTrace v2 — Minimal Web3 Wallet & Space",
-  "short_name": "LockTrace v2",
-  "description": "Ultra-simple LockTrace (BCT) v2 PWA for Web, Android, and iOS.",
+  "name": "BlocTag by LockTrace",
+  "short_name": "BlocTag",
+  "description": "Share posts and photos on the blockchain and earn from every like and comment.",
   "start_url": "/uiv2/",
   "scope": "/uiv2/",
   "display": "standalone",

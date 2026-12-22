@@ -559,7 +559,9 @@ def before_request():
                 message="Write requests from anonymous Tor exit nodes are restricted for anti-spam security.",
                 status=403,
             )
-        if request.method == "GET" and request.path.startswith("/api/v1/") and request.path != "/api/v1/health":
+        # Photos have their own, higher limit: one page can show many of them.
+        is_photo = request.path.startswith("/api/v1/photos/")
+        if request.method == "GET" and request.path.startswith("/api/v1/") and request.path != "/api/v1/health" and not is_photo:
             if not check_rate_limit("api_v1_global_get", limit=300, window_seconds=60):
                 return api_response(
                     False,
@@ -587,7 +589,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-eocNTYrGZJDCpw//fv3QV1cUxrYeu24ntQfZPAiJgS0=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-BiPrCMjec0fryOvIjzlI4YNyVr/Rft9t91lnpZwE4VI=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -5798,146 +5800,216 @@ def api_bridge_claim_burn():
 
 
 # ══════════════════════════════════════════════════════════════════════
-# ISOLATED MEDIA BETA SANDBOX (OFF-CHAIN VPS STORE — ZERO BLOCKCHAIN WRITES)
+# ON-CHAIN PHOTOS
 # ══════════════════════════════════════════════════════════════════════
-from core.media_beta import (
-    BetaMediaStore,
-    MAX_TIER_BYTES as _MEDIA_BETA_MAX_TIER_BYTES,
+import core.consensus_rules as _photo_consensus
+from core.photo_format import CODEC_NAMES, PhotoFormatError, describe_photo, detect_raw_codec
+from core.photo_gate import PhotoGate
+from core.photo_moderation import (
+    FREE_REJECTIONS as _PHOTO_FREE_REJECTIONS,
+    PhotoCheckClient,
+    PhotoCheckInvalid,
+    PhotoCheckUnavailable,
+    PhotoRulesStore,
+    decide as decide_photo,
+    rejection_message as photo_rejection_message,
 )
 
-_MEDIA_BETA_STORE_LOCK = threading.Lock()
-_MEDIA_BETA_STORE: Optional[BetaMediaStore] = None
+_PHOTO_LOCK = threading.Lock()
+_PHOTO_RULES: Optional[PhotoRulesStore] = None
+_PHOTO_CHECK: Optional[PhotoCheckClient] = None
+_PHOTO_GATE: Tuple[bool, Optional[PhotoGate]] = (False, None)
+_PHOTO_ID_RE = re.compile(r"[0-9a-f]{64}")
 
 
-def _get_media_beta_store() -> BetaMediaStore:
-    global _MEDIA_BETA_STORE
-    with _MEDIA_BETA_STORE_LOCK:
-        if _MEDIA_BETA_STORE is None:
-            env_db = os.environ.get("BCT_MEDIA_BETA_DB_PATH", "").strip()
-            if env_db:
-                db_path = env_db
-            else:
-                base_dir = os.path.dirname(os.path.abspath(Config.DB_PATH)) or ROOT_DIR
-                db_path = os.path.join(base_dir, "media_beta.db")
-            if os.path.abspath(db_path) == os.path.abspath(Config.DB_PATH):
-                raise RuntimeError("BCT_MEDIA_BETA_DB_PATH must not point to the live blockchain DB.")
-            _MEDIA_BETA_STORE = BetaMediaStore(db_path)
-        return _MEDIA_BETA_STORE
+def _get_photo_rules() -> PhotoRulesStore:
+    global _PHOTO_RULES
+    db_path = os.path.join(blockchain._get_active_data_dir(), "photo_rules.db")
+    with _PHOTO_LOCK:
+        if _PHOTO_RULES is None or _PHOTO_RULES.db_path != os.path.abspath(db_path):
+            _PHOTO_RULES = PhotoRulesStore(db_path)
+        return _PHOTO_RULES
 
 
-@app.route("/api/v1/media-beta/config", methods=["GET"])
-def api_media_beta_config():
-    """Returns BETA tier pricing (60/120/256 KB), daily quota, and live impact analytics."""
-    if not check_rate_limit("media_beta_read", limit=120, window_seconds=60):
-        return api_response(False, message="Too many requests. Please slow down.", status=429)
+def _get_photo_check() -> PhotoCheckClient:
+    global _PHOTO_CHECK
+    with _PHOTO_LOCK:
+        if _PHOTO_CHECK is None:
+            _PHOTO_CHECK = PhotoCheckClient()
+        return _PHOTO_CHECK
+
+
+def _get_photo_gate() -> Optional[PhotoGate]:
+    """This node's photo check key, if it has one that the blockchain rules accept."""
+    global _PHOTO_GATE
+    with _PHOTO_LOCK:
+        if not _PHOTO_GATE[0]:
+            try:
+                _PHOTO_GATE = (True, PhotoGate.from_env())
+            except (OSError, ValueError) as exc:
+                logger.error(f"[PHOTO] The photo check key cannot be read: {type(exc).__name__}")
+                _PHOTO_GATE = (True, None)
+        gate = _PHOTO_GATE[1]
+    return gate if gate is not None and gate.public_key in _photo_consensus.CR_PHOTO_GATE_KEYS else None
+
+
+def _photo_network() -> str:
+    return _photo_consensus.CR_PARAMS["network_name"]
+
+
+def _photo_is_withheld(media_id: str) -> bool:
+    """Photos this operator refuses to serve, one id per line. The blockchain itself is not changed."""
+    path = os.path.join(blockchain._get_active_data_dir(), "withheld_photos.txt")
     try:
-        store = _get_media_beta_store()
-        try:
-            chain_blocks = len(blockchain.chain)
-        except Exception:
-            chain_blocks = 0
-        analytics = store.get_analytics(chain_blocks=chain_blocks)
-        return api_response(True, data=analytics, status=200)
-    except Exception as exc:
-        logger.error(f"[MEDIA-BETA] config error: {exc}")
-        return api_response(False, message="Failed to load BETA media configuration.", status=500)
+        with open(path, "r", encoding="ascii", errors="ignore") as f:
+            return any(line.split("#")[0].strip().lower() == media_id for line in f)
+    except OSError:
+        return False
 
 
-@app.route("/api/v1/media-beta/items", methods=["GET"])
-def api_media_beta_items():
-    """Lists BETA sandbox photos stored separately from the blockchain."""
-    if not check_rate_limit("media_beta_read", limit=120, window_seconds=60):
-        return api_response(False, message="Too many requests. Please slow down.", status=429)
-    try:
-        limit = safe_int(request.args.get("limit", 30), default=30, min_val=1, max_val=60)
-        offset = safe_int(request.args.get("offset", 0), default=0, min_val=0, max_val=1000)
-        store = _get_media_beta_store()
-        items = store.list_items(limit=limit, offset=offset)
-        return api_response(True, data={
-            "beta_sandbox": True,
-            "writes_to_blockchain": False,
-            "items": items,
-            "count": len(items),
-        }, status=200)
-    except Exception as exc:
-        logger.error(f"[MEDIA-BETA] list error: {exc}")
-        return api_response(False, message="Failed to list BETA media items.", status=500)
+@app.route("/api/v1/photos/config", methods=["GET"])
+def api_photo_config():
+    """Prices and limits of on-chain photos, and whether uploads are open."""
+    params = _photo_consensus.CR_PARAMS
+    height, start = len(blockchain.chain), int(Config.SOCIAL_SPLIT_HEIGHT)
+    return api_response(True, data={
+        "open": height >= start and _get_photo_gate() is not None,
+        "new_split_active": height >= start,
+        "network": _photo_network(),
+        "post_fee_bct": params["space_post_fee"],
+        "fee_per_kb_bct": 1.0,
+        "like_fee_bct": params["photo_like_fee"],
+        "comment_fee_bct": params["photo_comment_fee"],
+        "report_fee_bct": params["photo_report_fee"],
+        "max_bytes": _photo_consensus.CR_PHOTO_MAX_BYTES,
+        "free_rejections": _PHOTO_FREE_REJECTIONS,
+        "reports_to_blur": _photo_consensus.CR_PHOTO_REPORTS_TO_BLUR,
+    })
 
 
-@app.route("/api/v1/media-beta/upload", methods=["POST"])
-def api_media_beta_upload():
+@app.route("/api/v1/photos", methods=["POST"])
+def api_photo_publish():
     """
-    Accepts raw binary 1-byte media envelope via multipart/form-data (zero Base64).
-    Runs full node validation & Zip-Bomb guards and stores ONLY in isolated media_beta.db.
+    Checks a photo and puts it in the queue for the next block. Multipart form: `photo` (JPEG or WebP),
+    `author`, `content`, `bns_name`, and the wallet signature over the text built by cr_photo_payload().
+    The same signature pays the photo fee if the photo is refused after the free rejections.
     """
-    if not check_rate_limit("media_beta_upload_min", limit=6, window_seconds=60):
-        return api_response(False, message="Rate limit exceeded (max 6 beta uploads/minute).", status=429)
-    if not check_rate_limit("media_beta_upload_hr", limit=30, window_seconds=3600):
-        return api_response(False, message="Hourly BETA upload limit reached (30/hour).", status=429)
+    if not check_rate_limit("photo_publish_min", limit=6, window_seconds=60):
+        return api_response(False, message="Too many photos. Please wait a minute.", status=429)
+    if not check_rate_limit("photo_publish_hour", limit=60, window_seconds=3600):
+        return api_response(False, message="Hourly photo limit reached. Please try again later.", status=429)
+    gate = _get_photo_gate()
+    if gate is None or len(blockchain.chain) < int(Config.SOCIAL_SPLIT_HEIGHT):
+        return api_response(False, data={"code": "photos_closed"}, message="Photo publishing is not open yet.", status=503)
 
+    upload = request.files.get("photo")
+    if upload is None:
+        return api_response(False, message="Choose a photo first.", status=400)
+    image = upload.read(_photo_consensus.CR_PHOTO_MAX_BYTES + 1)
     try:
-        file_obj = request.files.get("envelope")
-        if file_obj is None:
-            return api_response(False, message="Missing raw binary 'envelope' file field (Base64/JSON is not accepted).", status=400)
+        media = describe_photo(image, hashlib.sha256(image).hexdigest())
+    except PhotoFormatError as exc:
+        return api_response(False, message=str(exc), status=400)
+    author = normalize_bct_address(str(request.form.get("author", "")).strip())
+    # Browsers send line breaks in form fields as CRLF; the wallet signed them as LF.
+    content = str(request.form.get("content", "")).replace("\r\n", "\n").strip()
+    bns_name = str(request.form.get("bns_name", "")).strip().lower()
+    if len(content) > 280:
+        return api_response(False, message="The caption can be at most 280 characters.", status=400)
 
-        raw_envelope = file_obj.read(_MEDIA_BETA_MAX_TIER_BYTES + 1)
-        if not raw_envelope:
-            return api_response(False, message="Empty binary envelope.", status=400)
-        if len(raw_envelope) > _MEDIA_BETA_MAX_TIER_BYTES:
-            return api_response(False, message=f"Envelope exceeds maximum allowed size ({_MEDIA_BETA_MAX_TIER_BYTES} bytes).", status=413)
+    payload = _photo_consensus.cr_photo_payload(
+        _photo_network(), author, media, _photo_consensus.cr_photo_text_hash(content, bns_name)
+    )
+    auth_ok, auth_status, auth_err, signature, public_key, signed_payload = resolve_authenticated_action(
+        request.form.to_dict(), author, payload
+    )
+    if not auth_ok:
+        return api_response(False, message=auth_err, status=auth_status)
 
-        tier_id = str(request.form.get("tier_id", "tier_120")).strip()
-        caption = str(request.form.get("caption", ""))
-        tags_raw = str(request.form.get("tags", ""))
-        author = str(request.form.get("author", ""))
-        original_bytes = safe_int(request.form.get("original_bytes", 0), default=0, min_val=0, max_val=5 * 1024 * 1024)
-        width = safe_int(request.form.get("width", 0), default=0, min_val=0, max_val=4096)
-        height = safe_int(request.form.get("height", 0), default=0, min_val=0, max_val=4096)
-        quality = safe_int(request.form.get("quality", 0), default=0, min_val=0, max_val=100)
-
-        store = _get_media_beta_store()
-        ok, msg, item = store.save_photo(
-            envelope=raw_envelope,
-            tier_id=tier_id,
-            caption=caption,
-            tags=tags_raw,
-            author=author,
-            original_bytes=original_bytes,
-            width=width,
-            height=height,
-            quality=quality,
+    rules = _get_photo_rules()
+    paused = rules.paused_seconds(author)
+    if paused:
+        minutes = max(1, (paused + 59) // 60)
+        wait = f"{minutes} minute(s)" if minutes < 120 else f"{(minutes + 59) // 60} hours"
+        return api_response(
+            False,
+            data={"code": "photo_uploads_paused", "pause_seconds": paused},
+            message=f"Your photo uploads are paused. Please try again in {wait}.",
+            status=423,  # not 429: repeated 429 answers block the whole IP address
         )
-        if not ok:
-            return api_response(False, message=msg, status=400)
+    cost = _photo_consensus.cr_photo_amount_units(media["bytes"]) / 100_000_000
+    if blockchain.verify_and_recalc_balance(author) < cost:
+        return api_response(False, message=f"Insufficient balance! This photo costs {cost:.2f} BCT.", status=400)
 
-        return api_response(True, data={"item": item, "beta_sandbox": True, "writes_to_blockchain": False}, message=msg, status=201)
-    except Exception as exc:
-        logger.error(f"[MEDIA-BETA] upload error: {exc}")
-        return api_response(False, message="Failed to process BETA photo upload.", status=500)
-
-
-@app.route("/api/v1/media-beta/items/<media_id>/blob", methods=["GET"])
-def api_media_beta_blob(media_id: str):
-    """Serves raw binary 1-byte envelope bytes for deterministic client-side decoding."""
-    if not check_rate_limit("media_beta_blob", limit=240, window_seconds=60):
-        return api_response(False, message="Too many blob requests.", status=429)
     try:
-        store = _get_media_beta_store()
-        res = store.get_blob(media_id)
-        if res is None:
-            return api_response(False, message="BETA media item not found.", status=404)
-        blob_bytes, meta = res
-        resp = Response(blob_bytes, status=200, mimetype="application/octet-stream")
-        resp.headers["X-Content-Type-Options"] = "nosniff"
-        resp.headers["Content-Disposition"] = "inline"
-        resp.headers["Cache-Control"] = "public, max-age=3600"
-        resp.headers["X-LockTrace-Media-Mode"] = "beta-sandbox"
-        resp.headers["X-LockTrace-Media-Codec"] = str(meta.get("codec", ""))
-        resp.headers["X-LockTrace-Envelope-Header"] = str(meta.get("envelope_byte_hex", ""))
-        return resp
-    except Exception as exc:
-        logger.error(f"[MEDIA-BETA] blob error: {exc}")
-        return api_response(False, message="Failed to serve BETA media blob.", status=500)
+        check = _get_photo_check().check(image)
+    except PhotoCheckInvalid as exc:
+        return api_response(False, message=str(exc), status=400)
+    except PhotoCheckUnavailable:
+        return api_response(
+            False,
+            data={"code": "photo_check_unavailable"},
+            message="The photo check is not available right now. Your photo was not published and nothing was charged. Please try again later.",
+            status=503,
+        )
+    if check["size"] != [media["w"], media["h"]]:
+        return api_response(False, message="The photo is damaged: its real size differs from its description.", status=400)
+    verdict = decide_photo(check, rules.is_similar_to_rejected(check["fingerprints"]))
+    if verdict == "reject":
+        outcome = rules.record_rejection(author, media["id"], check["fingerprints"][0], fee_bct=cost)
+        if not outcome["fee_returned"]:
+            charged, charge_err, _ = blockchain.charge_photo_penalty(
+                author, media, gate.sign("reject", signed_payload, signature), signature, public_key, signed_payload
+            )
+            if not charged:
+                logger.warning(f"[PHOTO] Penalty not charged to {author[:10]}...: {charge_err}")
+                outcome["fee_returned"] = True
+        return api_response(
+            False, data={"code": "photo_rejected", **outcome}, message=photo_rejection_message(outcome), status=422
+        )
+
+    ok, message, result = blockchain.publish_space_photo(
+        author, image, media, content, bns_name, gate.sign(verdict, signed_payload, signature),
+        signature, public_key, signed_payload,
+    )
+    return api_response(ok, data=result, message=message, status=201 if ok else 400)
+
+
+@app.route("/api/v1/photos/<media_id>", methods=["GET"])
+def api_photo_bytes(media_id: str):
+    """The photo exactly as it is stored in the blockchain."""
+    if not _PHOTO_ID_RE.fullmatch(media_id):
+        return api_response(False, message="Photo not found.", status=404)
+    if not check_rate_limit("photo_read", limit=600, window_seconds=60):
+        return api_response(False, message="Too many requests. Please slow down.", status=429)
+    if _photo_is_withheld(media_id):
+        return api_response(False, message="This node does not serve this photo.", status=451)
+    if request.if_none_match.contains(media_id):
+        return Response(status=304)
+    image, confirmed = blockchain.get_photo_bytes(media_id)
+    if image is None:
+        return api_response(False, message="Photo not found.", status=404)
+    resp = Response(image, mimetype=f"image/{CODEC_NAMES.get(detect_raw_codec(image), 'jpeg')}")
+    resp.set_etag(media_id)
+    resp.headers["Cache-Control"] = "public, max-age=31536000, immutable" if confirmed else "no-store"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@app.route("/api/v1/photos/<post_id>/report", methods=["POST"])
+def api_photo_report(post_id: str):
+    """Reports a photo for 2 BCT. Reports from 3 wallets blur it; reports never delete it."""
+    if not check_rate_limit("photo_report", limit=10, window_seconds=60):
+        return api_response(False, message="Too many reports. Please slow down.", status=429)
+    data = get_json_object()
+    reporter = normalize_bct_address(str(data.get("reporter", "") or "").strip())
+    auth_ok, auth_status, auth_err, signature, public_key, signed_payload = resolve_authenticated_action(
+        data, reporter, f"PHOTO_REPORT:{_photo_network()}:{reporter}:{post_id}"
+    )
+    if not auth_ok:
+        return api_response(False, message=auth_err, status=auth_status)
+    ok, message, result = blockchain.report_space_photo(reporter, post_id, signature, public_key, signed_payload)
+    return api_response(ok, data=result, message=message, status=200 if ok else 400)
 
 
 if __name__ == "__main__":

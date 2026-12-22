@@ -1,0 +1,38 @@
+[Unit]
+Description=LockTrace photo check (local AI model)
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/photo-ai
+Environment="BCT_PHOTO_AI_MODEL=/opt/photo-ai/models/image-safety-classifier-m.onnx"
+ExecStart=/opt/photo-ai/venv/bin/python /opt/photo-ai/photo_ai_service.py
+Restart=always
+RestartSec=5
+# The node always comes first: this service gets spare CPU time and is stopped before it can fill the memory.
+Nice=10
+MemoryHigh=350M
+MemoryMax=450M
+OOMScoreAdjust=800
+# It only answers on this machine and cannot reach the network.
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Nothing is writable: the service stores no data.
+ReadWritePaths=
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

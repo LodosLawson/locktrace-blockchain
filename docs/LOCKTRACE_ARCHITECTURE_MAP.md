@@ -145,6 +145,16 @@ Blokzincir durumunu JSON dosyaları yerine atomik, yüksek hızlı SQLite Write-
 
 ---
 
+### 🔹 Modül 6b: Zincir Üstü Fotoğraflar (v2.39.0)
+- `core/consensus_rules.py` ➔ `cr_photo_*`: fiyat, sınır, imza metni ve onay kuralları (sunucu ve node aynı kodu kullanır)
+- `core/photo_format.py` ➔ dosya türü, boyut ve konum bilgisi (EXIF) kontrolü
+- `core/photo_ai_service.py` ➔ ayrı süreçte çalışan yerel yapay zekâ kontrolü (`photo-ai.service`)
+- `core/photo_moderation.py` ➔ ret sayısı, bekleme süresi ve benzerlik kuralları (`photo_rules.db`)
+- `core/photo_gate.py` ➔ kontrol sonucunu imzalayan anahtar
+- `core/storage.py` ➔ `chain_media`, `block_media` tabloları ve sıradaki fotoğraflar (`pending_media.db`)
+- `POST /api/v1/photos` ➔ `Blockchain.publish_space_photo()` veya `charge_photo_penalty()`
+- `POST /api/v1/photos/<post_id>/report` ➔ `Blockchain.report_space_photo()`
+
 ### 🔹 Modül 7: `node_runner.py` (Bağımsız Doğrulayıcı & Madenci Node)
 
 #### Sınıf: `LockTraceNode`

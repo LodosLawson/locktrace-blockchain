@@ -32,3 +32,8 @@
 ## 3. Security & Data Policy
 - **Zero Mock Data:** All views bind directly to live `/api/v1/*` endpoints with clean contextual empty states.
 - **Strict CSP:** Zero inline scripts and zero inline `on*` event attributes (`script-src 'self'; script-src-attr 'none'`).
+
+## v65 (2026-12-22)
+- Brand: "BlocTag" with the logo from `/icons/icon-192.png`, and "By LockTrace" below it.
+- `uiv2/js/pages-home.js`: Home with introduction, live earnings, latest on-chain photos and shortcuts. Visitors without a wallet start here.
+- `uiv2/js/photos.js`: one photo studio (quality slider, live price, Feed and Reels preview) for the Space composer and the Post window. Photos are shared from Space only; there is no separate photo page.

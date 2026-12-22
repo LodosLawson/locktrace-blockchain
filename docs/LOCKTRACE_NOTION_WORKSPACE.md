@@ -48,8 +48,8 @@ Aşağıdaki modüllerin tamamı sıfırdan geliştirilmiş, güvenlik testlerin
 ### ✅ C. BlocTag (Sansürsüz On-Chain Sosyal Medya & İçerik Ekonomisi)
 - [x] **Zincir Üstü Gönderi Paylaşımı (`space_post` - 0.10 BCT):** Düşünceler doğrudan blokzincir bloklarına yazılır, silinemez ve sansürlenemez.
 - [x] **Doğrudan İçerik Üretici Telifi (Creator Royalties):**
-  - **Beğeni (`space_like` - 0.01 BCT):** Beğeni ücretinin **+0.002 BCT'si (%20) anında içerik sahibinin cüzdanına** yatar.
-  - **Yorum (`space_comment` - 0.02 BCT):** Yorum ücretinin **+0.004 BCT'si (%20) doğrudan içerik sahibine** ödenir.
+  - **Beğeni (`space_like` - 0.01 BCT):** Beğeni ücretinin **+0.008 BCT'si (%80) anında içerik sahibinin cüzdanına** yatar. Fotoğraflarda beğeni 0,05 BCT'dir.
+  - **Yorum (`space_comment` - 0.02 BCT):** Yorum ücretinin **+0.016 BCT'si (%80) doğrudan içerik sahibine** ödenir. Fotoğraflarda yorum 0,07 BCT'dir.
   - **Takip (`space_follow` - 1.00 BCT):** Takip ücretinin **+0.50 BCT'si (%50) doğrudan içerik sahibine** ödenir (%20 Hazine, %30 Madenci/Validator).
   - **Bahşiş (`space_tip`):** %0 komisyonla içerik üreticisine doğrudan BCT gönderimi.
 - [x] **Hibrit Batching Sequencer (Zaman + Kota):** Beğeniler 20 saniye veya 15 adet kotasıyla, yorumlar 50 saniye veya 10 adet kotasıyla tek blokta birleştirilerek zincir şişmesi (bloat) önlenir.
@@ -218,13 +218,13 @@ Reklam çalışmalarında, sosyal medya gönderilerinde, influencer işbirlikler
 
 | Parametre | Değer | Açıklama |
 | :--- | :--- | :--- |
-| **Network version** | `v2.38.0` | V4 on-chain attestation rewards (#2000), 100-block epoch observers, storage/API perf & UI v2 BETA photo share |
+| **Network version** | `v2.39.0` | V4 on-chain attestation rewards (#2000), 100-block epoch observers, storage/API perf & UI v2 BETA photo share |
 | **Konsensüs** | `pow-v2-merkle-quorum` | %50 SHA-256 PoW + %40 ECDSA Validator Quorum + %10 Gözlemci (Observer) Staking |
 | **Validator Teminatı** | `1.000,0 BCT` (Min 100 BCT Gözlemci) | %40 Quorum (1.000+ BCT + Düğüm) ve %10 Gözlemci Staking Havuzu (24 saat unbonding) |
 | **Transfer Ücreti** | `%1.0` | %50 Hazine Havuzu Kilidi, %25 Madenci, %20 Aktif Doğrulayıcılar, %5 Gözlemciler |
 | **BNS Kayıt Dağılımı** | `%80 / %20` | %80 Hazine Havuzuna Dönüş (Arz Azaltma), %20 Madenci & Validator |
 | **BNS Pazar Yeri Komisyonu** | `%1.0` | İkincil satışlarda ve kabul edilen tekliflerde %1 protokol ücreti (`0.05 BCT` teklif ücreti) |
-| **Gönderi / Beğeni / Yorum** | `0.10` / `0.01` / `0.02 BCT` | Yaratıcıya anında +0.002 BCT (beğeni) ve +0.004 BCT (yorum) telif |
+| **Gönderi / Beğeni / Yorum** | `0.10` / `0.01` / `0.02 BCT` | Beğeni ve yorumun %80'i yaratıcıya telif (fotoğrafta beğeni 0.05, yorum 0.07 BCT) |
 | **Hazine Adresi** | `BCT_HAZINE_0000000000000000000000000000000000000000` | Rezerv, Hibe ve Arz Daraltma Havuzu |
 | **Staking Kasası** | `BCT_STAKE_VAULT_00000000000000000000000000000000` | PoS Doğrulayıcı Teminat Kasası |
 | **Köprü Kasası Adresi** | `BCT_BRIDGE_VAULT_000000000000000000000000000000000` | Base L2 `wBCT` 1:1 Karşılık Kasası |

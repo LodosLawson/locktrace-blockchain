@@ -2039,6 +2039,8 @@
       { method: 'GET', path: '/api/v1/bns/check/<name>', desc: 'Check .bct handle availability and character-tier registration pricing' },
       { method: 'POST', path: '/api/v1/bns/register', desc: 'Register a new .bct handle with 80% Treasury pool return (Returned to Reserve) and 20% miner rewards' },
       { method: 'POST', path: '/api/v1/space/post', desc: 'Publish a permanent, censorship-resistant thought to the blockchain (0.10 BCT fee)' },
+      { method: 'POST', path: '/api/v1/photos', desc: 'Publish a photo on-chain (multipart; 0.10 BCT + 1 BCT per started KB)' },
+      { method: 'POST', path: '/api/v1/photos/{post_id}/report', desc: 'Report a photo (2 BCT; three wallets blur it)' },
       { method: 'POST', path: '/api/v1/space/like', desc: 'Like a post with hybrid batching (20s window / 15 likes quota) delivering +0.002 BCT royalty to creator' },
       { method: 'POST', path: '/api/v1/space/comment', desc: 'Comment on a post with hybrid batching (50s window / 10 comments quota) delivering +0.004 BCT royalty to author' },
       { method: 'POST', path: '/api/v1/transaction', desc: 'Broadcast client-signed Non-Custodial SECP256k1 ECDSA transfer' },
@@ -2059,6 +2061,7 @@
       { method: 'GET', path: '/api/v1/transactions/latest?limit=5', desc: 'Latest network transactions' },
       { method: 'GET', path: '/api/v1/bns/names', desc: 'Registered .bct BNS handles' },
       { method: 'GET', path: '/api/v1/space/feed', desc: 'Space on-chain social feed' },
+      { method: 'GET', path: '/api/v1/photos/config', desc: 'Photo prices, limits and whether uploads are open' },
       { method: 'GET', path: '/api/v1/nodes', desc: 'Active validator & observer nodes' }
     ];
 
@@ -2214,7 +2217,7 @@
 
       <section class="v2-card v2-stack">
         <div class="v2-card-title">Install App (PWA — Web, Android, iOS)</div>
-        <p class="v2-page-sub" style="margin:0;">Add LockTrace v2 to your home screen for a native full-screen experience.</p>
+        <p class="v2-page-sub" style="margin:0;">Add BlocTag to your home screen for a native full-screen experience.</p>
         <button type="button" class="v2-btn v2-btn-primary sm" id="v2-pwa-install-btn" ${V2.state.deferredInstallPrompt ? '' : 'hidden'}>
           <span class="material-symbols-outlined">install_mobile</span>
           <span>Install PWA</span>
@@ -2768,7 +2771,7 @@
         scoreChip.textContent = `${passed} / ${total} Passed`;
       }
       if (metaEl) {
-        const ver = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.37.1';
+        const ver = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.0';
         metaEl.innerHTML = `
           <span class="v2-chip ok">${V2.esc(host || 'locktrace.space')}</span>
           <span class="v2-chip">${isPwa ? 'PWA Standalone' : 'Web App'}</span>
