@@ -947,6 +947,22 @@ button.v2-stat.clickable:active {
 .v2-earn-chip .material-symbols-outlined {
   font-size: 13px;
 }
+/* On photos and colored posts: the same dark glass as the info button and the caption box. */
+.v2-reel-slide .v2-earn-chip,
+.v2-thread-post.is-reel .v2-earn-chip {
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: rgba(255, 255, 255, 0.96);
+  font-size: 12px;
+}
+.v2-reel-slide .v2-earn-chip .material-symbols-outlined,
+.v2-thread-post.is-reel .v2-earn-chip .material-symbols-outlined {
+  color: #6ee7b7;
+  font-size: 15px;
+}
 
 .v2-icon-btn.xs {
   width: 30px;
@@ -2933,7 +2949,6 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
 .v2-thread, .v2-thread-post { overflow-wrap:anywhere; }
 .v2-thread-post.is-reel, .v2-thread-post.is-reel :is(.v2-person,.v2-post-body,small) { color:#fff; }
 .v2-thread-post.is-reel .v2-post-body { text-align:center; font-weight:550; margin-block:14px; }
-.v2-thread-post.is-reel .v2-earn-chip { color:#fff; background:#0003; }
 .v2-thread-post .v2-row { min-width:0; }
 .v2-person, .v2-tx-link { font-size:13px; font-weight:650; padding:4px 0; text-align:left; overflow-wrap:anywhere; }
 .v2-thread-tabs { margin-bottom:16px; }

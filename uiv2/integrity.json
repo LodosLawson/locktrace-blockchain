@@ -1,22 +1,22 @@
 {
   "version": "2.39.0",
   "files": {
-    "uiv2/index.html": "7c447a7135603d06b09714405259f932b1c9c287b33c9fa3faa4a2c6b7dcadd0",
-    "uiv2/sw.js": "0999ea66aa348971ded0df08585a983b1dbd5b9542bbd222a85178e5cb295020",
+    "uiv2/index.html": "6908add2491c2f2657b989e7deef72304d120dbcb12ab1f8b05425ef311556c5",
+    "uiv2/sw.js": "e9a9a35712002b94699394ed516035cd75fae6c61c9a4521d47d8627d85d9498",
     "uiv2/manifest.json": "244a3e52a0781e222a7c56ba976a5ca724758fa65fdb92aaf554410a806170a3",
-    "uiv2/css/v2-app.css": "b55784327425b044c7675e82af7bc3fa35039f59bd83d6ed4a5fe569ace2d112",
+    "uiv2/css/v2-app.css": "d07166881d110f1c71020a5715ff8481d5479b33f19897f8e687109d6b68ec37",
     "uiv2/css/v2-tokens.css": "4cc9e2b6b4f982f51b4b757cb63e44533183d429fa04b76924201a426b981a5a",
     "uiv2/js/api.js": "f8d8fe4350ec3784005e14128cf89ed022faf4cc4d90be4d2d162070da6a3167",
     "uiv2/js/app.js": "7fceb47a28279c931b84718751bce57875b1823ebd91f613a1c1e11b3bb16bf2",
     "uiv2/js/pages-core.js": "e5280cb40dc7d8cfefdb68085c6928fbd3f6386418d9db45c7d3ab56f80a9632",
     "uiv2/js/pages-profile.js": "cda16f9a58e0da9a6e69c4bd9918c3ef8eb93793e7f5807ce5582a4a22e62001",
-    "uiv2/js/pages-pro.js": "ab7170836f2efa5ff82bf2ab47f3b1c73ccd9f34246014942ba331d91adce75b",
+    "uiv2/js/pages-pro.js": "d954057480db91d6b1383b1a5198c1b11a801b890797093b0da2fa219f6da89f",
     "uiv2/js/photos.js": "89933be1cca99df1e093e21753c55f54a5e2b9b99f47544a33f4173fdd3e1fdf",
     "uiv2/js/pages-home.js": "11206522a0cb0634dfe1851cfdc1a4c28e8935c1d7cb2ebc7a2b6fd7ffbb2952",
-    "frontend/vendor/locktrace-notes.js": "4066184e0798de13d32af05d9c50ca81565ee87cf9d54398b0137809ec20507f",
+    "frontend/vendor/locktrace-notes.js": "2f4cbb5c900ad7ca05ce9e3f18e057bcc59f7b00d0c814fc6ecae5c982f1e69e",
     "frontend/vendor/locktrace-notes.css": "4a219e7a4f811f7ebd0c95ed386ec98df39af12a7d6a793743abc944655bf832",
     "frontend/vendor/ethers.umd.min.js": "c8550f9644492f2d1278467b301c615c768a0d61d5c22d5bcd107ec7c9cbd329",
     "frontend/vendor/html5-qrcode.min.js": "660b12437b1d747e3e68b8be0685c08cb728140110ad213f167b14b66f8b1d8e"
   },
-  "signature": "0a3a8f409f58cc7af9467c833a3f6d3c672e6695757f1e86f2c911f210deacd8678dda1c454882195571fe1a2c16b5d9e09eeafb9c520023b21194244b419c1f"
+  "signature": "78246a7b2fa16ccb1e363005cebf31440f56c740428bf23cdd8ac819d74313d926d5661c6ed51ddf7804ac86e6a679ea7251821b932551dae9d8d972e2b5d1bc"
 }

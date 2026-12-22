@@ -2617,15 +2617,20 @@
       </div>
     `;
 
+    let checkedFiles = 0;
     async function computeClientDigest() {
-      const expected = ['uiv2/index.html','uiv2/manifest.json','uiv2/sw.js',
-        'uiv2/css/v2-app.css','uiv2/css/v2-tokens.css',
-        'uiv2/js/api.js','uiv2/js/app.js','uiv2/js/pages-core.js','uiv2/js/pages-profile.js','uiv2/js/pages-pro.js',
-        'frontend/vendor/ethers.umd.min.js','frontend/vendor/html5-qrcode.min.js'].sort();
       const fetchAsset = path => fetch(path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)});
       const manifest = await (await fetchAsset('/uiv2/integrity.json')).json();
       const {files,version,signature} = manifest;
-      if (JSON.stringify(Object.keys(files).sort()) !== JSON.stringify(expected) || !/^[0-9a-f]{128}$/i.test(signature)) return '';
+      // The signature protects the file list itself, so no second list is kept here. Every local script and style of
+      // this page must be on it.
+      const expected = Object.keys(files).sort();
+      const publicPath = key => '/' + key.replace(/^frontend\//,'');
+      const assets = Array.from(document.querySelectorAll('script[src],link[rel="stylesheet"]'), el => new URL(el.src || el.href))
+        .filter(a => a.origin === location.origin);
+      const listed = new Set(expected.map(publicPath));
+      const needed = ['/uiv2/index.html','/uiv2/sw.js','/uiv2/manifest.json',...assets.map(a => a.pathname)];
+      if (!needed.every(path => listed.has(path)) || !/^[0-9a-f]{128}$/i.test(signature)) return '';
       const sha = text => global.ethers.sha256(global.ethers.toUtf8Bytes(text));
       const sorted = Object.fromEntries(expected.map(key => [key,files[key]]));
       const digest = sha('LOCKTRACE_UIV2_RELEASE:' + JSON.stringify({files:sorted,version}));
@@ -2638,13 +2643,13 @@
         } catch (_) { return false; }
       });
       if (!valid) return '';
-      const assets = Array.from(document.querySelectorAll('script[src],link[rel="stylesheet"]'), el => new URL(el.src || el.href));
       const results = await Promise.all(expected.map(async key => {
-        const path = '/' + key.replace(/^frontend\//,'');
-        const url = assets.find(a => a.origin === location.origin && a.pathname === path);
+        const path = publicPath(key);
+        const url = assets.find(a => a.pathname === path);
         const response = await fetchAsset(url?.href || path);
         return response.ok && sha((await response.text()).replace(/\r\n/g,'\n')).slice(2) === files[key];
       }));
+      checkedFiles = expected.length;
       return results.every(Boolean) ? digest.slice(2) : '';
     }
 
@@ -2720,7 +2725,7 @@
           ok: Boolean(clientDigest),
           icon: 'fingerprint',
           title: 'Release signature and asset contents',
-          detail: clientDigest ? '12 files checked in this browser against the signed inventory.' : 'Unable to verify this release in the browser.'
+          detail: clientDigest ? `${checkedFiles} files checked in this browser against the signed inventory.` : 'Unable to verify this release in the browser.'
         },
         {
           ok: cspClean,

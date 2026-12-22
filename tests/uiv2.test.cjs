@@ -678,3 +678,28 @@ test('handle listing signs the consensus payload with the exact submitted price'
     assert.equal(sent.signed_payload,signed);
   }
 });
+
+test('the browser verifies every file of the signed release and notices changes', async () => {
+  const source = read('uiv2/js/pages-pro.js').replaceAll('\r','').match(/let checkedFiles = 0;[\s\S]*?\n    }\n/)[0];
+  const origin = 'https://locktrace.space';
+  const tags = [...read('uiv2/index.html').matchAll(/<(?:script|link rel="stylesheet")[^>]*?(?:src|href)="(\/[^"]+)"/g)].map(m => ({src: origin + m[1]}));
+  assert.ok(tags.length >= 11);
+  const signed = Object.keys(JSON.parse(read('uiv2/integrity.json')).files).length;
+  const run = async ({change, extra = []} = {}) => {
+    const sandbox = vm.createContext({
+      URL, AbortSignal, location: {origin}, document: {querySelectorAll: () => [...tags, ...extra]},
+      fetch: async href => {
+        const name = new URL(href, origin).pathname.slice(1);
+        const text = read(name.startsWith('vendor/') ? 'frontend/' + name : name);
+        return {ok: true, json: async () => JSON.parse(text), text: async () => name === change ? text + ' ' : text};
+      },
+      global: {ethers: require('../frontend/vendor/ethers.umd.min.js')}
+    });
+    return vm.runInContext(source + '; computeClientDigest().then(digest => ({digest, checkedFiles}))', sandbox);
+  };
+  const good = await run();
+  assert.match(good.digest, /^[0-9a-f]{64}$/);
+  assert.equal(good.checkedFiles, signed);
+  assert.equal((await run({change: 'uiv2/js/photos.js'})).digest, '');
+  assert.equal((await run({extra: [{src: origin + '/uiv2/js/unsigned.js'}]})).digest, '');
+});
