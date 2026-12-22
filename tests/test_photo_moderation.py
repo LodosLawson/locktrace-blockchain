@@ -157,6 +157,52 @@ class TestPhotoFormat(unittest.TestCase):
             with self.assertRaises(PhotoFormatError):
                 describe_photo(bad, "a" * 64)
 
+    def test_crafted_16_byte_and_truncated_jpegs_never_crash(self):
+        crafted_16 = b"\xff\xd8\xff\xdb\x00\x0b" + (b"A" * 9) + b"\xff"
+        self.assertEqual(len(crafted_16), 16)
+        truncated_cases = (
+            crafted_16,
+            b"\xff\xd8\xff\xe0\x00\x0b" + (b"A" * 9) + b"\xff",
+            b"\xff\xd8" + (b"\xff" * 14),
+            b"\xff\xd8\xff\xdb\x00\xff" + (b"\x00" * 12),
+            b"\xff\xd8\xff\xc0\x00\x11\x08\x00\x10\x00\x10" + (b"\x03" * 10) + b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00abc",
+            b"\xff\xd8\xff\xc0\x00\x11\x08\x00\x10\x00\x10" + (b"\x03" * 10) + b"\xff\xd9",
+        )
+        for raw in truncated_cases:
+            with self.assertRaises(PhotoFormatError):
+                describe_photo(raw, "a" * 64)
+
+    def test_app0_app2_app14_bounds_and_progressive_multi_sos_scans(self):
+        valid_jfif = b"\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+        valid_adobe = b"\xff\xee\x00\x0eAdobe\x00d\x00\x00\x00\x00\x01"
+        self.assertEqual(describe_photo(jpeg(extra=valid_jfif + valid_adobe), "a" * 64)["codec"], "jpeg")
+
+        # Reject non-JFIF APP0, oversized JFIF APP0 (hidden thumbnail/payload), oversized APP14, and oversized APP2 ICC
+        oversized_jfif = b"\xff\xe0\x00\x14JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00ABCD"
+        non_jfif_app0 = b"\xff\xe0\x00\x10JFXX\x00\x10" + (b"\x00" * 8)
+        nonzero_thumb_jfif = b"\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x01\x01"
+        oversized_adobe = b"\xff\xee\x00\x12Adobe\x00d\x00\x00\x00\x00\x01HIDE"
+        huge_icc_payload = b"ICC_PROFILE\x00\x01\x01" + (b"\x00" * 8200)
+        oversized_icc = b"\xff\xe2" + (len(huge_icc_payload) + 2).to_bytes(2, "big") + huge_icc_payload
+        for extra in (oversized_jfif, non_jfif_app0, nonzero_thumb_jfif, oversized_adobe, oversized_icc):
+            with self.assertRaises(PhotoFormatError):
+                describe_photo(jpeg(extra=extra), "a" * 64)
+
+        # Progressive JPEG (SOF2 0xFFC2) with 2 SOS scans, byte stuffing (0xFF00), and RST0 (0xFFD0)
+        sof2 = b"\xff\xc2\x00\x11\x08" + (480).to_bytes(2, "big") + (640).to_bytes(2, "big") + (b"\x03" * 10)
+        dht = b"\xff\xc4\x00\x06\x00\x01\x02\x03"
+        sos1 = b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00" + b"\x12\xff\x00\x34\xff\xd0\x56"
+        sos2 = b"\xff\xda\x00\x08\x01\x01\x01\x10\x3f\x00" + (b"\x22" * 64)
+        clean_prog = b"\xff\xd8" + valid_jfif + sof2 + dht + sos1 + dht + sos2 + b"\xff\xd9"
+        self.assertEqual(describe_photo(clean_prog, "a" * 64),
+                         {"id": "a" * 64, "bytes": len(clean_prog), "codec": "jpeg", "w": 640, "h": 480})
+
+        # Progressive JPEG hiding COM (0xFE) or EXIF (0xE1) between SOS scans must be rejected
+        for hidden in (b"\xff\xfe\x00\x08secret", b"\xff\xe1\x00\x10Exif\x00\x00GPS12345"):
+            dirty_prog = b"\xff\xd8" + sof2 + dht + sos1 + hidden + sos2 + b"\xff\xd9"
+            with self.assertRaises(PhotoFormatError):
+                describe_photo(dirty_prog, "a" * 64)
+
 
 class TestPhotoApi(unittest.TestCase):
     def setUp(self):
@@ -306,6 +352,15 @@ class TestPhotoApi(unittest.TestCase):
             f.write(f"# reason\n{mid}  # removed\n")
         self.assertEqual(self.client.get("/api/v1/photos/" + mid).status_code, 451)
         self.assertTrue(self.bc.is_chain_valid())
+
+    def test_crafted_16_byte_jpeg_upload_returns_400_not_500(self):
+        crafted_16 = b"\xff\xd8\xff\xdb\x00\x0b" + (b"A" * 9) + b"\xff"
+        res = self.client.post(
+            "/api/v1/photos",
+            data={"photo": (io.BytesIO(crafted_16), "bad.jpg"), "author": self.a.address},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(res.status_code, 400)
 
 
 if __name__ == "__main__":

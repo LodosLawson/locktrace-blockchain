@@ -311,6 +311,34 @@ class TestOnChainPhotos(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("Insufficient", msg)
 
+    def test_publish_space_photo_normalizes_bns_handles_consistently(self):
+        reg_pl = f"BNS_REGISTER:alice.bct:{self.a.address}:10.0"
+        self.ok(self.bc.bns_register("alice.bct", self.a.address, self.a.sign(reg_pl), self.a.get_public_key_hex(), reg_pl))
+        self.both(self.mine())
+
+        def signed_photo_with_bns(wallet, handle, content="bns photo"):
+            image = os.urandom(2048)
+            media = {"id": hashlib.sha256(image).hexdigest(), "bytes": len(image), "codec": "webp", "w": 800, "h": 600}
+            payload = rules.cr_photo_payload(
+                "mainnet", wallet.address, media, rules.cr_photo_text_hash(content, handle)
+            ) + self.tail()
+            sig = wallet.sign(payload)
+            return self.bc.publish_space_photo(
+                wallet.address, image, media, content, handle, self.gate.sign("publish", payload, sig),
+                sig, wallet.get_public_key_hex(), payload,
+            )
+
+        for variant, expected_bns in (("@Alice", "alice.bct"), ("alice", "alice.bct"), ("@alice.bct", "alice.bct"), ("anon", "anonymous")):
+            res = self.ok(signed_photo_with_bns(self.a, variant))
+            blk = self.mine()
+            self.both(blk)
+            self.assertEqual(self.bc.space_posts[res["post_id"]]["author_bns"], expected_bns)
+
+        for unowned in ("@bob", "bob", "mallory.bct"):
+            ok, msg, _ = signed_photo_with_bns(self.a, unowned)
+            self.assertFalse(ok)
+            self.assertIn("do not own", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,7 +15,7 @@
   const PRESETS = [['Small', 32], ['Standard', 60], ['High', 120], ['Maximum', 256]];
   const DEFAULT_KB = 60;
   const DEFAULTS = {
-    open: false, new_split_active: false, network: 'mainnet', post_fee_bct: 0.1, fee_per_kb_bct: 1, like_fee_bct: 0.05,
+    open: false, new_split_active: true, network: 'mainnet', post_fee_bct: 0.1, fee_per_kb_bct: 1, like_fee_bct: 0.05,
     comment_fee_bct: 0.07, report_fee_bct: 2, max_bytes: 262144, free_rejections: 5, reports_to_blur: 3
   };
 
@@ -260,7 +260,10 @@
     const show = blob => {
       if (shownUrl) URL.revokeObjectURL(shownUrl);
       shownUrl = blob ? URL.createObjectURL(blob) : '';
-      if (blob) el('img').src = shownUrl; else el('img').removeAttribute('src');
+      const imgEl = el('img');
+      if (imgEl) {
+        if (blob) imgEl.src = shownUrl; else imgEl.removeAttribute('src');
+      }
     };
     const closeSource = () => { try { source?.close?.(); } catch (_) {} source = null; };
     const describe = () => {
@@ -299,10 +302,10 @@
       clearTimeout(timer);
       closeSource();
       photo = null;
-      input.value = '';
+      if (input) input.value = '';
       show(null);
-      el('edit').hidden = true;
-      el('drop').hidden = false;
+      if (el('edit')) el('edit').hidden = true;
+      if (el('drop')) el('drop').hidden = false;
       onChange();
     };
     const choose = async file => {
@@ -355,11 +358,18 @@
       el('drop-title').textContent = config.open ? 'Add a photo' : 'Photos open soon';
       el('drop-sub').textContent = config.open ? 'Choose from your device or drop it here' : 'Tap to check again';
     };
+    let checking = false;
     el('drop').addEventListener('click', async () => {
-      if (!input.disabled) return;
-      await loadConfig(true);
-      showStatus();
-      V2.toast(config.open ? 'Photos are open now. Tap again to choose one.' : 'Photo publishing is not open yet. Please try again later.', !config.open);
+      if (!input.disabled || checking) return;
+      checking = true;
+      try {
+        await loadConfig(true);
+        if (!host.isConnected) return;
+        showStatus();
+        V2.toast(config.open ? 'Photos are open now. Tap again to choose one.' : 'Photo publishing is not open yet. Please try again later.', !config.open);
+      } finally {
+        checking = false;
+      }
     });
     void loadConfig().then(() => { if (host.isConnected) showStatus(); });
     return {
@@ -441,7 +451,7 @@
     const wallet = V2.state.wallet;
     if (!wallet) {
       host.innerHTML = '<div class="v2-empty"><span class="material-symbols-outlined">account_balance_wallet</span><div class="v2-empty-title">Connect a wallet</div><div class="v2-empty-desc">You need a wallet to sign and publish.</div></div>';
-      return;
+      return { clear() {} };
     }
     host.innerHTML = `
       <form class="v2-stack v2-cmp" style="gap:12px;">
@@ -506,6 +516,7 @@
     });
     refresh();
     void loadConfig().then(() => { if (el('send')) refresh(); });
+    return { clear: () => studio.clear() };
   };
 
   /* ── Photos in the feed ── */

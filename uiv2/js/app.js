@@ -204,10 +204,17 @@
   }
 
   let modalOpener;
-  V2.openModal = function openModal(title, html) {
+  let _modalOnClose = null;
+  V2.openModal = function openModal(title, html, opts) {
+    if (_modalOnClose) {
+      const prevClose = _modalOnClose;
+      _modalOnClose = null;
+      try { prevClose(); } catch (_e) {}
+    }
     if (backdrop().hidden) modalOpener = document.activeElement;
     modalTitle().textContent = title;
     modalBody().innerHTML = html;
+    _modalOnClose = typeof opts === 'function' ? opts : (opts && typeof opts.onClose === 'function' ? opts.onClose : null);
     backdrop().hidden = false;
     _lockBgScroll();
     backdrop().querySelector('.v2-modal').scrollTop = 0;
@@ -232,6 +239,11 @@
   V2.closeModal = function closeModal() {
     if (document.activeElement && typeof document.activeElement.blur === 'function') {
       try { document.activeElement.blur(); } catch (_e) {}
+    }
+    if (_modalOnClose) {
+      const fn = _modalOnClose;
+      _modalOnClose = null;
+      try { fn(); } catch (_e) {}
     }
     backdrop().hidden = true;
     modalBody().innerHTML = '';
@@ -356,11 +368,11 @@
         ? `<img src="${V2.esc(V2.safeAvatarUrl(w.avatar_url))}" alt="">`
         : `<span style="font-weight:700;font-size:12px;">${V2.esc((w.primary_bns || w.address.slice(3)).slice(0, 2).toUpperCase())}</span>`;
       if (sideAv) {
-        sideAv.style.background = w.avatar_bg || 'var(--v2-surface-high)';
+        sideAv.style.background = V2.safeColor(w.avatar_bg);
         sideAv.innerHTML = avHtml;
       }
       if (mobAv) {
-        mobAv.style.background = w.avatar_bg || 'var(--v2-surface-high)';
+        mobAv.style.background = V2.safeColor(w.avatar_bg);
         mobAv.innerHTML = avHtml;
       }
     } else {
@@ -631,7 +643,7 @@
             const mr = await V2.apiGet('/api/v1/explorer/merkle-proof/' + encodeURIComponent(txHash));
             const md = mr.data || mr;
             out.hidden = false;
-            out.innerHTML = `<div class="v2-list-item"><span style="font-size:12px;">Merkle Proof</span><span class="v2-chip ${md.verified ? 'ok' : 'err'}">${md.verified ? 'VERIFIED (Block #' + md.block_index + ')' : 'INVALID'}</span></div>`;
+            out.innerHTML = `<div class="v2-list-item"><span style="font-size:12px;">Merkle Proof</span><span class="v2-chip ${md.verified ? 'ok' : 'err'}">${md.verified ? 'VERIFIED (Block #' + V2.esc(String(md.block_index ?? '')) + ')' : 'INVALID'}</span></div>`;
           } catch (err) {
             out.hidden = false;
             out.innerHTML = `<div class="v2-list-item"><span style="font-size:12px;color:var(--v2-error);">${V2.esc(err.message || 'Proof unavailable')}</span></div>`;
@@ -1125,7 +1137,7 @@
 
       const online = Boolean(V2.state.netOnline || h.status === 'healthy');
       const netName = (h.network || 'mainnet').toUpperCase();
-      const protoVer = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.0';
+      const protoVer = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.1';
       const blkHash = s.latest_block_hash || '';
       const merkleRoot = s.latest_merkle_root || '';
       const shortHash = (val) => val ? (val.slice(0, 12) + '…' + val.slice(-10)) : '—';

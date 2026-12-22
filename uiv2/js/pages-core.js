@@ -1298,7 +1298,7 @@
     const myAvHtml = (w && V2.safeAvatarUrl(w.avatar_url))
       ? `<img src="${V2.esc(V2.safeAvatarUrl(w.avatar_url))}" alt="">`
       : `<span style="font-weight:700;font-size:12px;">${V2.esc(w ? (w.primary_bns || w.address.slice(3)).slice(0, 2).toUpperCase() : 'LT')}</span>`;
-    const myAvBg = (w && w.avatar_bg) || 'var(--v2-surface-high)';
+    const myAvBg = V2.safeColor(w && w.avatar_bg);
 
     container.innerHTML = `
       <div class="v2-page-head v2-space-head">
@@ -1357,7 +1357,7 @@
           <div class="v2-row between">
             <div class="v2-row" style="gap:10px;min-width:0;">
               <button type="button" data-nav="profile" aria-label="Open profile" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;flex-shrink:0;">
-                <span class="v2-avatar" style="width:36px;height:36px;background:${V2.esc(myAvBg)};">${myAvHtml}</span>
+                <span class="v2-avatar" style="width:36px;height:36px;background:${myAvBg};">${myAvHtml}</span>
               </button>
               <div style="text-align:left;min-width:0;">
                 <button type="button" class="v2-id-trigger" id="v2-space-id-trigger" title="Tap name to switch identity">
@@ -1407,7 +1407,10 @@
       feedObserver?.disconnect();
       disposeReels?.();
     }
-    V2.cleanupPage = cleanupTab;
+    V2.cleanupPage = () => {
+      cleanupTab();
+      studio?.clear();
+    };
     let activeTab = 'for_you';
     let activeTagFilter = opts.tag || '';
     let searchQuery = '', searchAuthor = '';
@@ -1445,7 +1448,7 @@
       const pid = p.id || p.post_id || '';
       const authorAddr = p.author || p.address || '';
       const avUrl = V2.safeAvatarUrl(p.avatar_url || (p.author_avatar && p.author_avatar.image_url) || '');
-      const avBg = (p.author_avatar && p.author_avatar.bg_color) || 'var(--v2-surface-high)';
+      const avBg = V2.safeColor(p.author_avatar && p.author_avatar.bg_color);
       const avatarHtml = avUrl
         ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">`
         : `<span>${V2.esc(String(author).slice(0, 2).toUpperCase())}</span>`;
@@ -1463,7 +1466,7 @@
         <article class="v2-post ${p.media ? 'v2-post-media' : ''}">
           <div class="v2-row between v2-media-hideable">
             <button type="button" class="v2-row" data-open-profile="${V2.esc(authorAddr)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;min-width:0;">
-              <span class="v2-avatar" style="background:${V2.esc(avBg)};">${avatarHtml}</span>
+              <span class="v2-avatar" style="background:${avBg};">${avatarHtml}</span>
               <div style="min-width:0;">
                 <div class="v2-row" style="gap:5px;">
                   <span class="v2-truncate" style="font-weight:600;font-size:14px;">${V2.esc(author)}</span>
@@ -1678,7 +1681,7 @@
           const authorAddr = p.author || p.address || '';
           const author = p.author_bns || p.author_name || V2.shortAddr(authorAddr);
           const avUrl = V2.safeAvatarUrl((p.author_avatar && p.author_avatar.image_url) || p.avatar_url || '');
-          const avBg = (p.author_avatar && p.author_avatar.bg_color) || 'var(--v2-surface-high)';
+          const avBg = V2.safeColor(p.author_avatar && p.author_avatar.bg_color);
           const avHtml = avUrl
             ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">`
             : `<span style="font-weight:700;font-size:13px;">${V2.esc(author.slice(0, 2).toUpperCase())}</span>`;
@@ -1746,7 +1749,7 @@
 
               <div class="v2-reel-bottom v2-reel-hideable">
                 <button type="button" class="v2-row" data-open-profile="${V2.esc(authorAddr)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0;text-align:left;min-width:0;max-width:78%;">
-                  <span class="v2-avatar" style="width:40px;height:40px;background:${V2.esc(avBg)};border:2px solid rgba(255,255,255,0.22);">${avHtml}</span>
+                  <span class="v2-avatar" style="width:40px;height:40px;background:${avBg};border:2px solid rgba(255,255,255,0.22);">${avHtml}</span>
                   <div style="min-width:0;">
                     <div class="v2-row" style="gap:5px;">
                       <span class="v2-truncate" style="font-weight:700;font-size:14.5px;color:#fff;">${V2.esc(author)}</span>
@@ -1838,6 +1841,10 @@
               hasMore = next.hasMore && next.posts.length > 0;
               const morePosts = next.posts;
               if (morePosts.length) {
+                morePosts.forEach((p) => {
+                  const k = String(p.id || p.post_id || '');
+                  if (k) reelItemsById.set(k, p);
+                });
                 const tot = Math.max(next.total || displayTotal, renderedCount + morePosts.length);
                 const html = morePosts.map((p) => {
                   const idx = renderedCount++;
@@ -1915,8 +1922,9 @@
     }
 
     function openUnifiedPostModal() {
-      V2.openModal('New post', '<div id="v2-composer-host"></div>');
-      V2.mountComposer(document.getElementById('v2-composer-host'), {
+      let composer = null;
+      V2.openModal('New post', '<div id="v2-composer-host"></div>', () => composer?.clear());
+      composer = V2.mountComposer(document.getElementById('v2-composer-host'), {
         onPublished: () => { V2.closeModal(); if (contentEl.isConnected) runActiveTab(); }
       });
     }
@@ -2123,6 +2131,8 @@
           const authorAddr = item.author || item.address || '';
           const authorDisp = item.author_bns || item.author_name || V2.shortAddr(authorAddr);
           const royaltyOwner = item.royalty_owner || authorAddr;
+          const curWallet = V2.state.wallet;
+          const isRoyaltyOwner = Boolean(curWallet && royaltyOwner && royaltyOwner.toLowerCase() === curWallet.address.toLowerCase());
           const earned = Number(item.author_earnings || 0);
           const likeCnt = item.likes_count ?? (Array.isArray(item.likes) ? item.likes.length : (item.likes || 0));
           const commentCnt = item.comments_count ?? item.comment_count ?? (Array.isArray(item.comments) ? item.comments.length : 0);
@@ -2177,7 +2187,7 @@
                   <span class="material-symbols-outlined" style="font-size:16px;">explore</span>
                   <span>View in Explorer</span>
                 </button>
-                ${item.media ? V2.photos.reportButton(pid, 'v2-btn v2-btn-ghost sm') : ''}
+                ${item.media && !isRoyaltyOwner ? V2.photos.reportButton(pid, 'v2-btn v2-btn-ghost sm') : ''}
                 <button type="button" class="v2-btn v2-btn-primary sm" id="v2-info-open-history">
                   <span class="material-symbols-outlined" style="font-size:16px;">history</span>
                   <span>Post History</span>
@@ -2400,7 +2410,7 @@
         const authorAddr = p.author || p.address || '';
         const authorName = p.author_bns || V2.shortAddr(authorAddr, 10, 8);
         const avUrl = V2.safeAvatarUrl((p.author_avatar && p.author_avatar.image_url) || '');
-        const avBg = (p.author_avatar && p.author_avatar.bg_color) || 'var(--v2-surface-high)';
+        const avBg = V2.safeColor(p.author_avatar && p.author_avatar.bg_color);
         const earned = Number(p.author_earnings || 0);
         const royaltyOwner = p.royalty_owner || authorAddr;
         const isRoyaltyOwner = Boolean(w && royaltyOwner && royaltyOwner.toLowerCase() === w.address.toLowerCase());
@@ -2419,7 +2429,7 @@
           (newest ? -1 : 1) * (Number(a.c.timestamp || a.c.created_at || 0) - Number(b.c.timestamp || b.c.created_at || 0))).map(({c,index}) => {
           const addr = c.commenter || c.author || c.address;
           const avatar = c.is_anonymous ? '' : V2.safeAvatarUrl(c.commenter_avatar?.image_url);
-          const color = /^#[0-9a-f]{6}$/i.test(c.commenter_avatar?.bg_color) ? c.commenter_avatar.bg_color : 'var(--v2-surface-container)';
+          const color = V2.safeColor(c.commenter_avatar?.bg_color, 'var(--v2-surface-container)');
           return `<article class="v2-reply">
             <span class="v2-avatar" style="background:${color}">${avatar ? `<img alt="" src="${V2.esc(avatar)}">` : '<span class="material-symbols-outlined">person</span>'}</span>
             <div><div class="v2-reply-head">${personLink(addr,c.commenter_bns || c.author_bns,c.is_anonymous)}
@@ -2461,7 +2471,7 @@
           <article class="v2-card v2-stack v2-thread-post ${reel ? 'is-reel' : ''}" ${reel ? `style="background:${reelUniqueBg(postId,authorAddr)}"` : ''}>
             <div class="v2-row between wrap">
               <div class="v2-row">
-                <span class="v2-avatar" style="background:${V2.esc(avBg)}">${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : '<span class="material-symbols-outlined">person</span>'}</span>
+                <span class="v2-avatar" style="background:${avBg}">${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : '<span class="material-symbols-outlined">person</span>'}</span>
                 <div>${personLink(authorAddr,authorName,p.is_anonymous)}<br><small>${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</small></div>
               </div>
               <span class="v2-earn-chip mono">${V2.esc(V2.fmtNum(earned, 4))} BCT earned</span>
@@ -2521,7 +2531,7 @@
                 ${likers.map((lk) => `
                   <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(lk.address)}" style="width:100%;text-align:left;">
                     <div class="v2-row">
-                      <span class="v2-avatar" style="width:30px;height:30px;background:${V2.esc((lk.avatar && lk.avatar.bg_color) || 'var(--v2-surface-high)')};">
+                      <span class="v2-avatar" style="width:30px;height:30px;background:${V2.safeColor(lk.avatar && lk.avatar.bg_color)};">
                         ${V2.safeAvatarUrl(lk.avatar && lk.avatar.image_url) ? `<img src="${V2.esc(V2.safeAvatarUrl(lk.avatar.image_url))}" alt="">` : `<span class="material-symbols-outlined" style="font-size:16px;">person</span>`}
                       </span>
                       <div>
@@ -2832,7 +2842,7 @@
             <button type="button" class="v2-card clickable" data-room-id="${V2.esc(r.id || r.room_id)}" style="text-align:left;cursor:pointer;">
               <div class="v2-row between">
                 <div class="v2-row" style="min-width:0;flex:1;">
-                  <span class="v2-avatar" style="background:${V2.esc(r.avatar?.bg_color || 'var(--v2-surface-high)')}">${avUrl ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">` : `<span class="material-symbols-outlined">tag</span>`}</span>
+                  <span class="v2-avatar" style="background:${V2.safeColor(r.avatar?.bg_color)}">${avUrl ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">` : `<span class="material-symbols-outlined">tag</span>`}</span>
                   <div style="min-width:0;flex:1;">
                     <div class="v2-truncate" style="font-weight:600;font-size:14.5px;">${V2.esc(r.name || r.title || 'Room')}</div>
                     <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(r.topics_count ?? r.topic_count ?? 0)} topics${Number(r.creator_earnings || 0) > 0 ? ` · <span class="mono" style="color:var(--v2-primary);">+${V2.esc(V2.fmtNum(r.creator_earnings, 2))} BCT</span>` : ''} · ${V2.esc(V2.timeAgo(r.last_activity || r.created_at))}</div>
@@ -3060,7 +3070,7 @@
               <button type="button" class="v2-icon-btn" id="v2-room-back" aria-label="All Rooms" title="All Rooms" style="width:34px;height:34px;flex-shrink:0;">
                 <span class="material-symbols-outlined" style="font-size:18px;">arrow_back</span>
               </button>
-              ${V2.safeAvatarUrl(d.avatar?.image_url) ? `<span class="v2-avatar" style="background:${V2.esc(d.avatar.bg_color)}"><img alt="" src="${V2.esc(V2.safeAvatarUrl(d.avatar.image_url))}"></span>` : ''}
+              ${V2.safeAvatarUrl(d.avatar?.image_url) ? `<span class="v2-avatar" style="background:${V2.safeColor(d.avatar.bg_color)}"><img alt="" src="${V2.esc(V2.safeAvatarUrl(d.avatar.image_url))}"></span>` : ''}
               <div style="min-width:0;flex:1;">
                 <div class="v2-room-bar-title v2-truncate">${V2.esc(d.name || d.title || 'Room')}</div>
                 <div class="v2-room-bar-sub v2-truncate">

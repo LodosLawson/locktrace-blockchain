@@ -679,15 +679,22 @@ test('handle listing signs the consensus payload with the exact submitted price'
   }
 });
 
-test('the browser verifies every file of the signed release and notices changes', async () => {
-  const source = read('uiv2/js/pages-pro.js').replaceAll('\r','').match(/let checkedFiles = 0;[\s\S]*?\n    }\n/)[0];
+test('the browser verifies every file of the signed release, blocks cross-origin scripts and checks version', async () => {
+  const source = read('uiv2/js/pages-pro.js').replaceAll('\r','').match(/let checkedFiles = 0[\s\S]*?\n    }\n/)[0];
   const origin = 'https://locktrace.space';
-  const tags = [...read('uiv2/index.html').matchAll(/<(?:script|link rel="stylesheet")[^>]*?(?:src|href)="(\/[^"]+)"/g)].map(m => ({src: origin + m[1]}));
+  const tags = [...read('uiv2/index.html').matchAll(/<(script|link rel="stylesheet")[^>]*?(?:src|href)="(\/[^"]+)"/g)]
+    .map(m => ({tagName: m[1].startsWith('script') ? 'SCRIPT' : 'LINK', src: origin + m[2], href: origin + m[2]}));
   assert.ok(tags.length >= 11);
-  const signed = Object.keys(JSON.parse(read('uiv2/integrity.json')).files).length;
-  const run = async ({change, extra = []} = {}) => {
+  const manifestObj = JSON.parse(read('uiv2/integrity.json'));
+  const signed = Object.keys(manifestObj.files).length;
+  const run = async ({change, scripts = [], styles = []} = {}) => {
+    const allScripts = [...tags.filter(t => t.tagName === 'SCRIPT'), ...scripts];
+    const allAssets = [...tags, ...scripts, ...styles];
     const sandbox = vm.createContext({
-      URL, AbortSignal, location: {origin}, document: {querySelectorAll: () => [...tags, ...extra]},
+      URL, AbortSignal, location: {origin, href: origin + '/uiv2/'},
+      document: {
+        querySelectorAll: sel => sel === 'script[src]' ? allScripts : allAssets
+      },
       fetch: async href => {
         const name = new URL(href, origin).pathname.slice(1);
         const text = read(name.startsWith('vendor/') ? 'frontend/' + name : name);
@@ -695,11 +702,77 @@ test('the browser verifies every file of the signed release and notices changes'
       },
       global: {ethers: require('../frontend/vendor/ethers.umd.min.js')}
     });
-    return vm.runInContext(source + '; computeClientDigest().then(digest => ({digest, checkedFiles}))', sandbox);
+    return vm.runInContext(source + '; computeClientDigest().then(digest => ({digest, checkedFiles, manifestVersion}))', sandbox);
   };
-  const good = await run();
+  const good = await run({styles: [{tagName: 'LINK', href: 'https://fonts.googleapis.com/css2?family=Geist'}]});
   assert.match(good.digest, /^[0-9a-f]{64}$/);
   assert.equal(good.checkedFiles, signed);
+  assert.equal(good.manifestVersion, manifestObj.version);
   assert.equal((await run({change: 'uiv2/js/photos.js'})).digest, '');
-  assert.equal((await run({extra: [{src: origin + '/uiv2/js/unsigned.js'}]})).digest, '');
+  assert.equal((await run({scripts: [{tagName: 'SCRIPT', src: origin + '/uiv2/js/unsigned.js'}]})).digest, '');
+  assert.equal((await run({scripts: [{tagName: 'SCRIPT', src: 'https://evil.example/inject.js'}]})).digest, '');
+  assert.match(read('uiv2/js/pages-pro.js'), /manifestVersion === String\(h\.version\)\.replace\(\/\^v\/i, ''\)/);
+});
+
+test('safeColor blocks CSS injection and removeWallet prunes all legacy storage slots', () => {
+  const store = new Map();
+  const addr1 = 'BCT' + '1'.repeat(40);
+  const addr2 = 'BCT' + '2'.repeat(40);
+  store.set('locktrace_active_wallet_v2', JSON.stringify({address: addr1, label: 'One'}));
+  store.set('locktrace_wallet_v1', JSON.stringify({address: addr1}));
+  store.set('bct_wallet', JSON.stringify({address: addr1}));
+  store.set('locktrace_saved_wallets_v1', JSON.stringify([{address: addr1}, {address: addr2}]));
+  store.set('locktrace_wallets_vault_v1', JSON.stringify([{address: addr1}, {address: addr2}]));
+  store.set('locktrace_uiv2_wallets_v1', JSON.stringify([{address: addr1}, {address: addr2}]));
+  store.set('locktrace_uiv2_active_v1', addr1);
+
+  const {v} = client(store);
+  v.refreshBalance = async () => null;
+  assert.equal(v.safeColor('#10B981'), '#10B981');
+  assert.equal(v.safeColor(' #abc '), '#abc');
+  assert.equal(v.safeColor('#10b981ff'), '#10b981ff');
+  assert.equal(v.safeColor('#123456;background-image:url(https://evil.example)'), 'var(--v2-surface-high)');
+  assert.equal(v.safeColor('rgb(0,0,0)', '#2a2a2c'), '#2a2a2c');
+  assert.equal(v.safeColor(null, '#2a2a2c'), '#2a2a2c');
+
+  v.loadWallets();
+  assert.equal(v.state.wallets.length, 2);
+  v.removeWallet(addr1);
+  assert.equal(store.has('locktrace_active_wallet_v2'), false);
+  assert.equal(store.has('locktrace_wallet_v1'), false);
+  assert.equal(store.has('bct_wallet'), false);
+  assert.deepEqual(JSON.parse(store.get('locktrace_saved_wallets_v1')), [{address: addr2}]);
+  assert.deepEqual(JSON.parse(store.get('locktrace_wallets_vault_v1')), [{address: addr2}]);
+  v.loadWallets();
+  assert.deepEqual([...v.state.wallets.map(w => w.address)], [addr2]);
+});
+
+test('modal onClose callback, SPV escaping, Reels pagination map, report ownership gate and 80% royalty copy', () => {
+  const {v, sandbox} = client();
+  const els = {
+    'v2-modal-backdrop': {hidden: true, querySelector: () => ({scrollTop: 0})},
+    'v2-modal-title': {textContent: ''},
+    'v2-modal-body': {innerHTML: ''},
+    'v2-modal-close': {focus() {}}
+  };
+  sandbox.document.getElementById = id => els[id] || null;
+  sandbox.document.documentElement = {classList: {add() {}, remove() {}}};
+  sandbox.document.body = {classList: {add() {}, remove() {}}};
+
+  let cleaned = 0;
+  v.openModal('New post', '<div>composer</div>', () => { cleaned += 1; });
+  assert.equal(cleaned, 0);
+  v.closeModal();
+  assert.equal(cleaned, 1);
+  v.openModal('First', '<div>1</div>', {onClose: () => { cleaned += 10; }});
+  v.openModal('Second', '<div>2</div>');
+  assert.equal(cleaned, 11);
+
+  assert.match(read('uiv2/js/app.js'), /V2\.esc\(String\(md\.block_index \?\? ''\)\)/);
+  assert.match(read('uiv2/js/pages-core.js'), /morePosts\.forEach\(\(p\) => \{\s*const k = String\(p\.id \|\| p\.post_id \|\| ''\);\s*if \(k\) reelItemsById\.set\(k, p\);/);
+  assert.match(read('uiv2/js/pages-core.js'), /\$\{item\.media && !isRoyaltyOwner \? V2\.photos\.reportButton\(pid, 'v2-btn v2-btn-ghost sm'\) : ''\}/);
+  assert.match(read('uiv2/js/photos.js'), /if \(!input\.disabled \|\| checking\) return;/);
+  assert.match(read('uiv2/js/photos.js'), /await loadConfig\(true\);\s*if \(!host\.isConnected\) return;/);
+  assert.doesNotMatch(read('uiv2/js/pages-profile.js'), /20% creator royalties/);
+  assert.doesNotMatch(read('uiv2/js/pages-pro.js'), /\+0\.002 BCT|\+0\.004 BCT|Each like costs 0\.01 BCT/);
 });

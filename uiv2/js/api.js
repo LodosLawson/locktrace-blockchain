@@ -401,6 +401,11 @@
     return /^\/avatars\/[A-Za-z0-9._\/-]+$/.test(u) ? u : '';
   };
 
+  V2.safeColor = function safeColor(val, fallback = 'var(--v2-surface-high)') {
+    const c = typeof val === 'string' ? val.trim() : '';
+    return /^#[0-9a-f]{3,8}$/i.test(c) ? c : fallback;
+  };
+
   /* ── Live API Helpers ── */
   async function readResponse(res) {
     const data = await res.json().catch(() => null);
@@ -1200,6 +1205,25 @@
       localStorage.removeItem('v2.pendingBurn.' + norm);
       const prefix = 'v2.history.' + norm + ':';
       Object.keys(localStorage).filter(k => k.startsWith(prefix)).forEach(k => localStorage.removeItem(k));
+      [PRO_ACTIVE_KEY, 'locktrace_wallet_v1', 'bct_wallet'].forEach((k) => {
+        try {
+          const raw = localStorage.getItem(k);
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          const cand = typeof parsed === 'string' ? parsed : parsed?.address;
+          if (V2.normalizeAddr(cand) === norm) localStorage.removeItem(k);
+        } catch (_e) { /* ignore malformed legacy slot */ }
+      });
+      [PRO_VAULT_KEY, 'locktrace_wallets_vault_v1'].forEach((k) => {
+        try {
+          const raw = localStorage.getItem(k);
+          if (!raw) return;
+          const arr = JSON.parse(raw);
+          if (!Array.isArray(arr)) return;
+          const next = arr.filter((w) => V2.normalizeAddr(typeof w === 'string' ? w : w?.address) !== norm);
+          if (next.length !== arr.length) localStorage.setItem(k, JSON.stringify(next));
+        } catch (_e) { /* ignore malformed legacy vault list */ }
+      });
     } catch (_) { /* Storage may be disabled. */ }
     const remaining = V2.state.wallets.filter(w => w.address !== norm);
     _writeWalletList(remaining);
@@ -1207,6 +1231,14 @@
     _sessionSecrets.delete(norm);
     _pendingLegacyEnvelopes.delete(norm);
     if (V2.state.wallet?.address === norm) V2.setActiveWallet(remaining[0]?.address || '');
+    else {
+      try {
+        if (V2.normalizeAddr(localStorage.getItem(V2_ACTIVE_KEY)) === norm) {
+          if (V2.state.wallet?.address) localStorage.setItem(V2_ACTIVE_KEY, V2.state.wallet.address);
+          else localStorage.removeItem(V2_ACTIVE_KEY);
+        }
+      } catch (_) {}
+    }
   };
 
   /* ── Live Network Heartbeat ── */
@@ -1221,7 +1253,7 @@
     const online = V2.state.netOnline;
     const h = V2.state.netHeight;
     const health = V2.state.health || {};
-    const ver = String(health.version || V2.state.protocolVersion || '2.39.0');
+    const ver = String(health.version || V2.state.protocolVersion || '2.39.1');
     const historical = V2.isHistoricalOnly(health);
     const verLabel = ver.startsWith('v') ? ver : ('v' + ver);
     const verified = Boolean(online && global.isSecureContext && health.frontend_verified === true && health.uiv2_verified === true && !health.frontend_dev_mode &&
@@ -1348,7 +1380,7 @@
     const pd = profile?.data || profile;
     if (pd) {
       wallet.avatar_url = V2.safeAvatarUrl(pd.avatar_url || pd.avatar?.image_url || '');
-      wallet.avatar_bg = pd.avatar?.bg_color || '';
+      wallet.avatar_bg = V2.safeColor(pd.avatar?.bg_color, '');
     }
     V2.syncWalletChrome?.();
   }

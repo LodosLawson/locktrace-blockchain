@@ -2014,8 +2014,14 @@ class Blockchain:
                 return False, "The photo does not match its description.", None
             if _USER_TEXT_FORBIDDEN_RE.search(content):
                 return False, "Post text contains forbidden control or invisible characters.", None
-            if bns_name and bns_name != "anonymous" and (self.bns_records.get(bns_name) or {}).get("owner") != sender:
-                return False, f"You do not own the handle '@{bns_name}'.", None
+            clean_bns = str(bns_name or "").strip().lower()
+            if clean_bns.startswith("@"):
+                clean_bns = clean_bns[1:]
+            if clean_bns and clean_bns not in ("anonymous", "anon", "none", "false", "address", "public"):
+                if not clean_bns.endswith(".bct"):
+                    clean_bns = f"{clean_bns}.bct"
+                if (self.bns_records.get(clean_bns) or {}).get("owner") != sender:
+                    return False, f"You do not own the handle '@{clean_bns}'.", None
             store = self._get_pending_media()
             store.prune(t.extra_data["media"]["id"] for t in self.pending_transactions if t.tx_type == "space_photo")
             if store.put(image) is None:
@@ -10069,10 +10075,13 @@ class Blockchain:
             if pid:
                 if "bns_name" in tx.extra_data:
                     raw_bns = str(tx.extra_data.get("bns_name") or "").strip().lower()
+                    if raw_bns.startswith("@"):
+                        raw_bns = raw_bns[1:]
                     if raw_bns in ("anonymous", "anon"):
                         author_bns = "anonymous"
-                    elif raw_bns and self.bns_records.get(raw_bns, {}).get("owner") == snd:
-                        author_bns = raw_bns
+                    elif raw_bns and raw_bns not in ("none", "false", "address", "public"):
+                        cand_bns = raw_bns if raw_bns.endswith(".bct") else f"{raw_bns}.bct"
+                        author_bns = cand_bns if self.bns_records.get(cand_bns, {}).get("owner") == snd else ""
                     else:
                         author_bns = ""
                 else:

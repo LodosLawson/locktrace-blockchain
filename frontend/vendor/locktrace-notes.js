@@ -4,6 +4,7 @@
 (() => {
   'use strict';
   const history = [
+    ["2026-12-22","","2.39.1","151","69","Security Hardened JPEG metadata scanning, peer photo fetch bounds, avatar color validation and cross-origin script verification.","Fix Preserved upstream photo HTTP status codes, normalized BNS handles on photo posts, and cleaned up removed wallets and composer previews.","Update Synced 80% creator royalty and photo like fee descriptions across UI v2."],
     ["2026-12-22","","","150","68","Update Creator earnings are easy to read on every photo and post color in Reels.","Fix Site Security verifies all signed release files in the browser again."],
     ["2026-12-22","","","149","67","Update New BlocTag wordmark with version in the mobile header.","Fix Header buttons stay on screen on narrow phones."],
     ["2026-12-22","","","148","66","Update Space has one Post button, next to each post in Reels.","Update The double-tap hint is at the top of the first post and goes away after a like or swipe.","Fix The photo area says when photos are not open yet and can be checked again."],

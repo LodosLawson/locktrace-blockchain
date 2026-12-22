@@ -39,6 +39,7 @@
     const preview = host.querySelector('.v2-art-preview');
     const custom = preview.querySelector('input');
     const update = () => {
+      color = V2.safeColor(color, palette[0]);
       const art = arts[selected];
       host.style.setProperty('--art-bg',color);
       preview.querySelector('.v2-avatar').innerHTML = art
@@ -144,7 +145,8 @@
       try {
         const [pRes, balRes] = await Promise.all([
           V2.apiGet('/api/v1/profile/' + encodeURIComponent(targetAddr), { force: true, ttl: 0 }),
-          isOwn ? V2.refreshBalance() : V2.apiGet('/api/v1/balance/' + encodeURIComponent(targetAddr), { ttl: 10000 }).catch(() => null)
+          isOwn ? V2.refreshBalance() : V2.apiGet('/api/v1/balance/' + encodeURIComponent(targetAddr), { ttl: 10000 }).catch(() => null),
+          V2.photos.loadConfig()
         ]);
         const d = V2.profileFields(pRes.data || pRes);
         if (V2.normalizeAddr(d.address) !== targetAddr) throw new Error('Profile mismatch');
@@ -154,7 +156,7 @@
         const followers = Array.isArray(d.followers) ? d.followers : [];
         const following = Array.isArray(d.following) ? d.following : [];
         const avUrl = V2.safeAvatarUrl(d.avatar_url || (d.avatar && d.avatar.image_url) || '');
-        const avBg = (d.avatar && d.avatar.bg_color) || 'var(--v2-surface-high)';
+        const avBg = V2.safeColor(d.avatar && d.avatar.bg_color);
         const hasName = Boolean(d.primary_bns || d.name);
         // Without a name the address chip below already identifies the wallet; don't print it twice.
         const displayName = d.primary_bns || d.name || (isOwn ? 'Unnamed wallet' : 'BlocTag user');
@@ -165,13 +167,13 @@
             <div class="v2-row" style="min-width:0;">
               ${isOwn ? `
                 <button type="button" class="v2-avatar-edit-wrap" id="v2-prof-own-avatar" data-jump-tab="avatars" aria-label="Change Avatar" title="Change Avatar">
-                  <span class="v2-avatar" style="width:56px;height:56px;background:${V2.esc(avBg)};">
+                  <span class="v2-avatar" style="width:56px;height:56px;background:${avBg};">
                     ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : `<span class="material-symbols-outlined" style="font-size:28px;">person</span>`}
                   </span>
                   <span class="v2-avatar-edit-badge"><span class="material-symbols-outlined">edit</span></span>
                 </button>
               ` : `
-                <span class="v2-avatar" style="width:56px;height:56px;background:${V2.esc(avBg)};">
+                <span class="v2-avatar" style="width:56px;height:56px;background:${avBg};">
                   ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : `<span class="material-symbols-outlined" style="font-size:28px;">person</span>`}
                 </span>
               `}
@@ -326,7 +328,7 @@
         return;
       }
       if (!posts.length) {
-        bodyEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts yet</div>${isOwn ? `<p class="v2-page-sub" style="margin:0;">Share your first thought on Space. Likes and comments earn you 20% creator royalties.</p><button type="button" class="v2-btn v2-btn-primary sm" data-nav="space"><span class="material-symbols-outlined">edit</span><span>Write your first post</span></button>` : ''}</div>`;
+        bodyEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No posts yet</div>${isOwn ? `<p class="v2-page-sub" style="margin:0;">Share your first thought or photo on Space. Likes and comments earn you ${V2.photos.royaltyPercent()}% creator royalties.</p><button type="button" class="v2-btn v2-btn-primary sm" data-nav="space"><span class="material-symbols-outlined">edit</span><span>Write your first post</span></button>` : ''}</div>`;
         return;
       }
       const summary = !search.value.trim() && profData.totalPosts > posts.length
@@ -407,7 +409,7 @@
                 ${owned.map((a) => `
                   <div class="v2-list-item">
                     <div class="v2-row" style="min-width:0;flex:1;">
-                      <span class="v2-avatar" style="background:${V2.esc(a.bg_color || '#2a2a2c')};">
+                      <span class="v2-avatar" style="background:${V2.safeColor(a.bg_color, '#2a2a2c')};">
                         ${V2.safeAvatarUrl(a.image_url) ? `<img src="${V2.esc(V2.safeAvatarUrl(a.image_url))}" alt="">` : ''}
                       </span>
                       <div style="min-width:0;flex:1;">
@@ -471,11 +473,11 @@
         const addr = typeof f === 'string' ? f : (f.address || '');
         const nm = typeof f === 'string' ? V2.shortAddr(f) : (f.primary_bns || f.bns_name || f.name || V2.shortAddr(addr));
         const avUrl = (typeof f === 'object' && f) ? V2.safeAvatarUrl(f.avatar_url || (f.avatar && f.avatar.image_url) || '') : '';
-        const avBg = (typeof f === 'object' && f && (f.avatar_bg || (f.avatar && f.avatar.bg_color))) || 'var(--v2-surface-high)';
+        const avBg = V2.safeColor(typeof f === 'object' && f && (f.avatar_bg || (f.avatar && f.avatar.bg_color)));
         return `
           <button type="button" class="v2-list-item clickable" data-open-profile="${V2.esc(addr)}" style="width:100%;text-align:left;">
             <div class="v2-row" style="min-width:0;flex:1;">
-              <span class="v2-avatar" style="width:34px;height:34px;background:${V2.esc(avBg)};">
+              <span class="v2-avatar" style="width:34px;height:34px;background:${avBg};">
                 ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">` : `<span class="material-symbols-outlined" style="font-size:17px;">person</span>`}
               </span>
               <div style="min-width:0;flex:1;">

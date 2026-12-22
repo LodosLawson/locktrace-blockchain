@@ -40,8 +40,10 @@ class TestNodePhotos(unittest.TestCase):
 
     def answer(self, endpoint, base_url="", binary=False, **_kw):
         self.assertTrue(binary)
+        self.assertTrue(endpoint.endswith("?local=1"), endpoint)
         self.asked.append((base_url, endpoint))
-        return self.network.get((base_url, endpoint.rsplit("/", 1)[1]))
+        photo_key = endpoint.rsplit("/", 1)[1].split("?", 1)[0]
+        return self.network.get((base_url, photo_key))
 
     def test_download_store_and_no_second_download(self):
         self.network["", pid(PHOTO)] = PHOTO
@@ -107,6 +109,109 @@ class TestNodePhotos(unittest.TestCase):
         self.assertEqual(kind(PHOTO), "image/jpeg")
         self.assertEqual(kind(b"RIFF\0\0\0\0WEBPVP8 "), "image/webp")
         self.assertEqual([kind(x) for x in (None, b"", b"<html><script>", b"RIFF\0\0\0\0WAVEfmt ")], [""] * 4)
+
+    def test_p2p_photo_get_prevents_recursive_amplification_and_unknown_fetches(self):
+        nd = self.nd
+        nd.host, nd.port = "127.0.0.1", 0
+        nd._p2p_server = None
+        nd._running = True
+        fetches = []
+        nd.fetch_photo = lambda mid: fetches.append(mid) or (PHOTO if mid == pid(PHOTO) else None)
+        nd.start_p2p_server()
+        self.addCleanup(nd.stop)
+        base = f"http://127.0.0.1:{nd.port}"
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+        def get_status(path):
+            try:
+                with opener.open(base + path, timeout=5) as r:
+                    return r.status, r.read(), r.headers.get("Cache-Control", "")
+            except urllib.error.HTTPError as he:
+                return he.code, he.read(), ""
+
+        # 1. Peer ?local=1 request for unstored photo returns 404 without calling fetch_photo
+        code, _, _ = get_status(f"/api/v1/photos/{pid(PHOTO)}?local=1")
+        self.assertEqual((code, fetches), (404, []))
+
+        # 2. Unknown photo_id not referenced on-chain returns 404 without calling fetch_photo
+        unknown_id = pid(OTHER)
+        code, _, _ = get_status(f"/api/v1/photos/{unknown_id}")
+        self.assertEqual((code, fetches), (404, []))
+
+        # 3. Known on-chain photo_id without ?local=1 triggers single fetch_photo
+        code, body, cc = get_status(f"/api/v1/photos/{pid(PHOTO)}")
+        self.assertEqual((code, body, cc, fetches), (200, PHOTO, "no-store", [pid(PHOTO)]))
+
+        # 4. Once stored locally, ?local=1 returns 200 immutable without calling fetch_photo
+        fetches.clear()
+        nd._store_photo(pid(PHOTO), PHOTO)
+        code, body, cc = get_status(f"/api/v1/photos/{pid(PHOTO)}?local=1")
+        self.assertEqual((code, body, fetches), (200, PHOTO, []))
+        self.assertIn("immutable", cc)
+
+    def test_photo_upload_proxy_preserves_upstream_status_codes(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        next_reply = [422, json.dumps({"success": False, "message": "Rejected", "data": {"code": "photo_rejected"}}).encode()]
+
+        class SeedStub(BaseHTTPRequestHandler):
+            def do_POST(self):
+                _ = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                code, raw = next_reply
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, *args):
+                pass
+
+        seed = HTTPServer(("127.0.0.1", 0), SeedStub)
+        threading.Thread(target=seed.serve_forever, daemon=True).start()
+        self.addCleanup(seed.server_close)
+        self.addCleanup(seed.shutdown)
+
+        nd = node_runner.LockTraceNode.__new__(node_runner.LockTraceNode)
+        nd.chain_lock = threading.Lock()
+        nd.data_dir = nd.home_dir = self.dir
+        nd.known_peers = {}
+        nd.chain_by_index = {}
+        nd.seed_url = f"http://127.0.0.1:{seed.server_port}"
+        nd.host, nd.port = "127.0.0.1", 0
+        nd._p2p_server = None
+        nd._running = True
+        nd.start_p2p_server()
+        self.addCleanup(nd.stop)
+
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        mp_body = b"--bnd\r\nContent-Disposition: form-data; name=\"author\"\r\n\r\nBCT" + b"a" * 40 + b"\r\n--bnd--\r\n"
+
+        def post_proxy():
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{nd.port}/api/v1/photos",
+                data=mp_body,
+                headers={"Content-Type": "multipart/form-data; boundary=bnd"},
+                method="POST",
+            )
+            try:
+                with opener.open(req, timeout=5) as r:
+                    return r.status, json.loads(r.read().decode("utf-8"))
+            except urllib.error.HTTPError as he:
+                return he.code, json.loads(he.read().decode("utf-8"))
+
+        for expected_code in (422, 423, 429, 503):
+            next_reply[:] = [expected_code, json.dumps({"success": False, "message": f"err-{expected_code}"}).encode()]
+            got_code, got_json = post_proxy()
+            self.assertEqual(got_code, expected_code)
+            self.assertEqual(got_json.get("message"), f"err-{expected_code}")
+            self.assertNotIn("_http_code", got_json)
+
+        # Non-dict JSON error payload from upstream must not crash do_POST with AttributeError
+        next_reply[:] = [502, b"[]"]
+        got_code, got_json = post_proxy()
+        self.assertEqual(got_code, 502)
+        self.assertFalse(got_json.get("success", True))
 
 
 if __name__ == "__main__":

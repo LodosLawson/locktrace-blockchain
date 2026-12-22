@@ -1,7 +1,7 @@
-# BlocTag (BCT) Technical Whitepaper — v2.39.0
+# BlocTag (BCT) Technical Whitepaper — v2.39.1
 **A High-Throughput Hybrid Proof-of-Work, 3-Phase Atomic CAS Sequencer & Quorum-Attested Layer-1 Blockchain for Censorship-Resistant SocialFi, Decentralized Naming (.bct), and Self-Sovereign Cross-Chain DeFi**
 
-*Version 2.39.0 — December 2026*
+*Version 2.39.1 — December 2026*
 *Developed by LockTrace — Core Architecture Team & Decentralized Validator Community*  
 *Official Mainnet Explorer:* [https://www.locktrace.space](https://www.locktrace.space)  
 *Official Socials:* X: [@bloctag](https://x.com/bloctag) | Telegram Channel: [@LOCKTRACESPACE](https://t.me/LOCKTRACESPACE) | Community: [t.me/+boFrw-gPj0g5ODEy](https://t.me/+boFrw-gPj0g5ODEy) | Instagram: [@bloctag](https://www.instagram.com/bloctag) | YouTube: [@bloctag](https://youtube.com/@bloctag) | TikTok: [@bloctag](https://www.tiktok.com/@bloctag)  
@@ -514,6 +514,7 @@ LockTrace incorporates multiple interlocking cyber defense shields:
 - **v2.37.1 (Completed):** Corrected wallet activity, room proceeds, sender-paid transfer display, Space search, and BNS tier display.
 - **v2.38.0 (Completed):** V4 On-Chain Consensus Rewards (`V4_CONSENSUS_HEIGHT = 2000`) — on-chain ECDSA validator attestation proofs (`[N-3..N-1]`, anti-replay), solo-validator `40% → 25%` decay with 1-week (`30,240`-block) reset lock, `45% + 5%` proposer attestation inclusion bonus (undistributed shares stay unminted in `TREASURY_ADDRESS`), and deterministic 100-block epoch (`min 10 blocks`) observer pool; incremental wallet/block storage persistence & batched concurrent balance reads; UI v2 BNS handle listing consensus signing (v50) and isolated off-chain BETA binary photo share protocol (v51).
 - **v2.39.0 (Completed):** On-chain photos with a local AI check, 80% royalties on likes and comments, 50/40/10 split of post and photo fees, photo download and serving in `node_runner.py`, and the BlocTag Home page in UI v2.
+- **v2.39.1 (Completed):** Non-consensus security and reliability hardening across P2P photo fetching (`?local=1` & on-chain reference gating), multi-SOS progressive JPEG & `APP0`/`APP2`/`APP14` metadata validation, upstream photo proxy HTTP status preservation, BNS handle normalization on photo posts, and UI v2 (`v69`) CSS/DOM/Site Security/storage hardening.
 - **v2.37.0** — Wallet balance consistency, sender-paid fee previews, bridge claim compatibility and PWA cache isolation. No change to monetary rules.
 - **v2.36.1:** VPS & Nginx edge security hardening (port 443 `default_server` `return 444` direct-IP drop, `proxy_hide_header` single-layer security/CSP alignment, Fail2ban `nginx-limit-req` + `nginx-botsearch` jails, `BCT_CORS_ORIGINS` deduplication, `https://locktrace.space` Genesis node endpoint) and documented historical Block `#476` → `#1098` solvency audit trail.
 - **v3.0+ (Future Research):** Optional zk-SNARK shielded transfers, decentralized encrypted direct messaging (E2EE ECDH over SECP256k1), and native cross-chain HTLC atomic swaps.

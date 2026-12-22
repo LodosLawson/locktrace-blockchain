@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.39.0)
+LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.39.1)
 ============================================================================================
 Run your own independent archival validator, Proof-of-Work miner (Rust Rayon / Multi-Worker CPU),
 and cryptographically verified decentralized Web Wallet on Linux, macOS, or Windows with
@@ -58,7 +58,7 @@ logger = logging.getLogger("LockTraceNode")
 DEFAULT_SEED = "https://www.locktrace.space"
 FALLBACK_SEED = "https://locktrace.space"
 MAINNET_GENESIS_HASH = "000f37c14b84937c84c1787755dae58a6db697aedc8636379595b55330743dd4"
-VERSION = "2.39.0"
+VERSION = "2.39.1"
 
 # ═════════════════════════════════════════════════════════════════════
 # HIGH-PERFORMANCE MINING ENGINE (OPENCL GPU & MULTI-WORKER CPU)
@@ -2110,9 +2110,13 @@ class LockTraceNode:
                 if he.code in (301, 302, 303, 307, 308):
                     return {"success": False, "message": "Redirect blocked by SSRF defense", "_blocked": True, "_http_code": he.code}
                 try:
-                    return json.loads(he.read(256 * 1024).decode("utf-8"))
+                    parsed = json.loads(he.read(256 * 1024).decode("utf-8"))
+                    if isinstance(parsed, dict):
+                        parsed.setdefault("_http_code", he.code)
+                        return parsed
                 except Exception:
-                    return {"success": False, "message": f"HTTP {he.code}", "_http_code": he.code}
+                    pass
+                return {"success": False, "message": f"HTTP {he.code}", "_http_code": he.code}
             except urllib.error.URLError as ue:
                 return {"success": False, "message": str(ue.reason), "_offline": True}
             except Exception as e:
@@ -2138,9 +2142,13 @@ class LockTraceNode:
             if he.code in (301, 302, 303, 307, 308):
                 return {"success": False, "message": "Redirect blocked by SSRF defense", "_blocked": True, "_http_code": he.code}
             try:
-                return json.loads(he.read(256 * 1024).decode("utf-8"))
+                parsed = json.loads(he.read(256 * 1024).decode("utf-8"))
+                if isinstance(parsed, dict):
+                    parsed.setdefault("_http_code", he.code)
+                    return parsed
             except Exception:
-                return {"success": False, "message": f"HTTP {he.code}", "_http_code": he.code}
+                pass
+            return {"success": False, "message": f"HTTP {he.code}", "_http_code": he.code}
         except urllib.error.URLError:
             if not is_local and not base_url and self.seed_url != FALLBACK_SEED:
                 alt_req = urllib.request.Request(f"{FALLBACK_SEED}{req_path}", data=body, headers=headers, method=method)
@@ -3417,7 +3425,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-BiPrCMjec0fryOvIjzlI4YNyVr/Rft9t91lnpZwE4VI=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
+                node_csp = "default-src 'self' https: data: blob:; script-src 'self' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' 'sha256-zHXqXtQ27xmo1vRaPer0g35g7+0woeH9nBp6GeGGGDA='; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; object-src 'none'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -3487,9 +3495,14 @@ class LockTraceNode:
                 photo_id = path[len("/api/v1/photos/"):] if path.startswith("/api/v1/photos/") else ""
                 if re.fullmatch(r"[0-9a-f]{64}", photo_id):
                     stored = node_ref.read_photo(photo_id)
-                    if stored is None and not _node_check_rate_limit(f"photo_get:{cip}", limit=60, window_s=60):
-                        self._send_json(429, {"success": False, "message": "Too many photo requests."})
-                        return
+                    local_only = "1" in (qs.get("local") or [])
+                    if stored is None:
+                        if not _node_check_rate_limit(f"photo_get:{cip}", limit=60, window_s=60):
+                            self._send_json(429, {"success": False, "message": "Too many photo requests."})
+                            return
+                        if local_only or not node_ref.has_photo_ref(photo_id):
+                            self._send_json(404, {"success": False, "message": "Photo not found on this node."})
+                            return
                     photo = stored or node_ref.fetch_photo(photo_id)
                     kind = _photo_content_type(photo)
                     if not kind:
@@ -4016,7 +4029,12 @@ class LockTraceNode:
                 if path == "/api/v1/photos" and re.fullmatch(r"multipart/form-data; boundary=[A-Za-z0-9'()+_,./:=?-]{1,70}", form_type):
                     # The photo check runs on the seed node; this node only passes the signed upload on.
                     answer = node_ref.request(path, method="POST", timeout=40.0, raw_body=self.rfile.read(length), content_type=form_type)
-                    self._send_json(200 if answer.get("success") else int(answer.get("_http_code", 400)), answer)
+                    if not isinstance(answer, dict):
+                        self._send_json(502, {"success": False, "message": "Invalid upstream response from seed node."})
+                        return
+                    status = 200 if answer.get("success") else (502 if answer.get("_offline") else int(answer.get("_http_code", 400)))
+                    clean = {k: v for k, v in answer.items() if not str(k).startswith("_")}
+                    self._send_json(status, clean)
                     return
                 try:
                     payload = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
@@ -4097,11 +4115,17 @@ class LockTraceNode:
             pass
         return None
 
+    def has_photo_ref(self, media_id: str) -> bool:
+        """True if media_id is referenced by a confirmed space_photo transaction in the local chain."""
+        with self.chain_lock:
+            blocks = list((getattr(self, "chain_by_index", None) or {}).values())
+        return any(isinstance(blk, dict) and media_id in self._photo_refs(blk) for blk in blocks)
+
     def fetch_photo(self, media_id: str):
         """Downloads a photo from the seed or from peers. Only bytes with the right hash are accepted."""
         peers = [str(p.get("endpoint", "")).rstrip("/") for p in list(self.known_peers.values())[:5]]
         for base in [""] + [ep for ep in peers if ep]:
-            data = self.request(f"/api/v1/photos/{media_id}", base_url=base, timeout=8.0, binary=True)
+            data = self.request(f"/api/v1/photos/{media_id}?local=1", base_url=base, timeout=8.0, binary=True)
             if data and hashlib.sha256(data).hexdigest() == media_id:
                 return data
         return None

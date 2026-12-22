@@ -145,8 +145,9 @@
     `;
     const el = key => container.querySelector('[data-' + key + ']');
     el('home-post')?.addEventListener('click', () => {
-      V2.openModal('New post', '<div id="v2-composer-host"></div>');
-      V2.mountComposer(document.getElementById('v2-composer-host'), { onPublished: () => { V2.closeModal(); V2.navigate('space'); } });
+      let composer = null;
+      V2.openModal('New post', '<div id="v2-composer-host"></div>', () => composer?.clear());
+      composer = V2.mountComposer(document.getElementById('v2-composer-host'), { onPublished: () => { V2.closeModal(); V2.navigate('space'); } });
     });
 
     const stats = () => {

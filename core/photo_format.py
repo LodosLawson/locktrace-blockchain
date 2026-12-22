@@ -92,21 +92,73 @@ def has_extra_data(raw: bytes, codec_id: int) -> bool:
     True if the file holds anything besides the picture: camera or location data, comments, or bytes after its end.
     None of it is visible in the photo, and it could never be deleted from the blockchain.
     """
+    n = len(raw)
     if codec_id == CODEC_WEBP:
+        if n < 12:
+            return True
         pos, end = 12, int.from_bytes(raw[4:8], "little") + 8
+        if end != n:
+            return True
         while pos + 8 <= end and raw[pos:pos + 4] in (b"VP8X", b"VP8 ", b"VP8L", b"ALPH", b"ICCP"):
             size = int.from_bytes(raw[pos + 4:pos + 8], "little")
+            if pos + 8 + size > end:
+                return True
             pos += 8 + size + size % 2
-        return not pos == end == len(raw)
+        return pos != end
+
+    if n < 4 or raw[0:2] != b"\xff\xd8":
+        return True
     pos = 2
-    while raw[pos:pos + 1] == b"\xff":
-        marker, data = raw[pos + 1], raw[pos + 4:pos + 18]
-        if marker == 0xDA:  # The picture itself. Inside it, FF D9 can only be the end of the file.
-            return raw.find(b"\xff\xd9", pos) != len(raw) - 2
-        color_info = marker == 0xE0 or (marker == 0xE2 and data.startswith(b"ICC_PROFILE\x00")) or (marker == 0xEE and data.startswith(b"Adobe"))
-        if marker < 0xC0 or marker == 0xFE or (0xE0 <= marker <= 0xEF and not color_info):
+    saw_sos = False
+    icc_bytes = 0
+    while pos + 1 < n and raw[pos] == 0xFF:
+        while pos < n and raw[pos] == 0xFF:
+            pos += 1
+        if pos >= n:
             return True
-        pos += 2 + max(2, int.from_bytes(raw[pos + 2:pos + 4], "big"))
+        marker = raw[pos]
+        pos += 1
+        if marker == 0xD9:  # EOI: valid only after at least one scan and with zero trailing bytes
+            return (not saw_sos) or (pos != n)
+        if marker == 0xDA:  # SOS: scan through entropy-coded data to the next real marker (handles multi-SOS progressive JPEGs)
+            saw_sos = True
+            while True:
+                ff = raw.find(b"\xff", pos)
+                if ff < 0:
+                    return True
+                pos = ff
+                while pos < n and raw[pos] == 0xFF:
+                    pos += 1
+                if pos >= n:
+                    return True
+                nxt = raw[pos]
+                if nxt == 0x00 or (0xD0 <= nxt <= 0xD7):
+                    pos += 1
+                    continue
+                pos -= 1
+                break
+            continue
+        if marker < 0xC0 or (0xD0 <= marker <= 0xD8) or marker >= 0xF0:
+            return True
+        if pos + 2 > n:
+            return True
+        seg_len = int.from_bytes(raw[pos:pos + 2], "big")
+        if seg_len < 2 or pos + seg_len > n:
+            return True
+        data = raw[pos + 2:pos + seg_len]
+        if 0xE0 <= marker <= 0xEF:
+            if marker == 0xE0:
+                color_info = len(data) == 14 and data.startswith(b"JFIF\x00") and data[12:14] == b"\x00\x00"
+            elif marker == 0xE2:
+                icc_bytes += len(data)
+                color_info = len(data) >= 14 and data.startswith(b"ICC_PROFILE\x00") and icc_bytes <= 8192
+            elif marker == 0xEE:
+                color_info = len(data) == 12 and data.startswith(b"Adobe")
+            else:
+                color_info = False
+            if not color_info:
+                return True
+        pos += seg_len
     return True
 
 

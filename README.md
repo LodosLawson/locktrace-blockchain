@@ -261,7 +261,7 @@ curl -s "https://locktrace.space/api/v1/health"
   "data": {
     "status": "healthy",
     "network": "mainnet",
-    "version": "2.39.0",
+    "version": "2.39.1",
     "chain_valid": true,
     "consensus": "pow-v2-merkle-quorum",
     "storage_engine": "sqlite-wal",
@@ -334,7 +334,7 @@ curl -s "https://locktrace.space/api/v1/validator/telemetry/BCT3fec00e39c728050c
       "last_seen_seconds_ago": 0,
       "is_online": true,
       "hashrate_hs": 59369.73,
-      "version": "2.39.0"
+      "version": "2.39.1"
     },
     "blocks_produced": 139,
     "rewards_earned": 157.6394503
@@ -689,6 +689,10 @@ MIT License. Built for decentralization, transparency, and sovereign peer-to-pee
 - **Frontend XSS Defense, Nginx & Stitch Day/Night Theme Suite (`frontend/`, `templates/`, `deploy/nginx_ssl.conf`):**
   - **Stitch Night/Day Theme across Web, Pro Mobile & Simple Mode:** Full Day/Light & Night/Dark Stitch theme engine with desktop top-bar toggle, Pro Mode Preferences & PWA settings toggle, Simple Mode frame/header/glass-solid bottom nav contrast overrides, and Day/Night adaptation for toast popups, notification drawer, and modals.
   - Replaced inline `onclick` `esc()`/`escapeHtml()` sinks with `sanitizeJsAttr()`, validated `basescan_tx_url` (`https://basescan.org/tx/0x...`), `/avatars/` image paths, and `#RRGGBB` hex colors, added `server_tokens off` + HSTS `preload` in `nginx_ssl.conf`, synced pinned CSP/SRI hashes, and verified **58/58 automated local security & consensus tests passing**.
+
+### v2.39.1 Release: On-Chain Photo & UI v2 Security Hardening (uiv2 v69)
+- **P2P & Photo Format Hardening (`node_runner.py`, `core/photo_format.py`, `core/blockchain.py`):** bounded peer photo lookups with `?local=1` and local on-chain `space_photo` reference checks to prevent recursive amplification; guarded `has_extra_data()` against truncated JPEG bounds crashes and multi-SOS progressive JPEG / oversized `APP0`/`APP14`/`APP2` metadata bypasses; preserved upstream `/api/v1/photos` HTTP status codes in `node_runner.py`; normalized BNS handle lookups in `publish_space_photo()`.
+- **UI v2 Security & Reliability (`uiv2/` v69):** added `V2.safeColor()` hex validation across all avatar color sinks, cross-origin `<script src>` rejection and live manifest-vs-health version verification in Site Security, SPV Merkle `block_index` HTML escaping, Reels #31+ Info Sheet indexing, complete legacy `localStorage` wallet pruning on removal, modal photo composer `ObjectURL`/`ImageBitmap` cleanup, photo recheck re-entrancy/detach guards, own-photo report hiding in Reels Info Sheet, and updated 80% royalty copy.
 
 ### v2.39.0 Release: On-Chain Photos, 80% Royalties & BlocTag Home
 - **On-chain photos (`SOCIAL_SPLIT_HEIGHT` = block 1509):** photo bytes are a mandatory part of the block and are saved in the same database transaction. New transactions: `space_photo`, `photo_penalty`, `photo_report`. At most 3 photos per block. Design: `docs/ONCHAIN_PHOTO_DESIGN.md`.

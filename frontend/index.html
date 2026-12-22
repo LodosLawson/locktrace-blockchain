@@ -118,11 +118,11 @@
   <!-- Heavy Web3/QR vendor libs (html5-qrcode, ethers, metamask-sdk) are SRI-verified & lazy-loaded on demand (-2.37 MB initial payload) -->
 
   <!-- Stitch Simplified Mobile UI Module (Modular Pro / Simple Mode) -->
-  <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=150" integrity="sha256-NhnRfndLrRJA4erlRSLw4q/lOVa5ZHsMILTVqWqlJuU=" crossorigin="anonymous" />
-  <script src="/simple-mode/simple-mode.js?v=150" integrity="sha256-h/exKB32g2WSWvdS6V/InW+dlfwxkeYsl8dLHJTbRUI=" crossorigin="anonymous" defer></script>
+  <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=151" integrity="sha256-NhnRfndLrRJA4erlRSLw4q/lOVa5ZHsMILTVqWqlJuU=" crossorigin="anonymous" />
+  <script src="/simple-mode/simple-mode.js?v=151" integrity="sha256-h/exKB32g2WSWvdS6V/InW+dlfwxkeYsl8dLHJTbRUI=" crossorigin="anonymous" defer></script>
 
   <!-- Self-hosted Precompiled Tailwind CSS (Exact Stitch Design Tokens, SRI Verified) -->
-  <link rel="stylesheet" href="/vendor/tailwind.min.css?v=2.39.0" integrity="sha256-Psabu4JTsjvuxSQ4DwycNDY0diVgJmnW5V/WxipAdZc=" crossorigin="anonymous" />
+  <link rel="stylesheet" href="/vendor/tailwind.min.css?v=2.39.1" integrity="sha256-Psabu4JTsjvuxSQ4DwycNDY0diVgJmnW5V/WxipAdZc=" crossorigin="anonymous" />
 
   <style>
     /* Default Stitch Dark Theme Tokens (Night Mode - Default) */
@@ -989,8 +989,8 @@
       }
     }
   </style>
-  <link rel="stylesheet" href="/vendor/locktrace-notes.css?v=150" integrity="sha256-SiGeek+BH369DJXtOG7JjfOa8Sp9ank3Q6vJRGVb+DI=" crossorigin="anonymous">
-  <script src="/vendor/locktrace-notes.js?v=150" integrity="sha256-L0y7XJAK18oFzp4/GOBXvMWfewDQyBT8bsrlyYLx5p4=" crossorigin="anonymous" defer></script>
+  <link rel="stylesheet" href="/vendor/locktrace-notes.css?v=151" integrity="sha256-SiGeek+BH369DJXtOG7JjfOa8Sp9ank3Q6vJRGVb+DI=" crossorigin="anonymous">
+  <script src="/vendor/locktrace-notes.js?v=151" integrity="sha256-IWiQqeeKK/cvwIMZsQcfJVZlF+oJIUBXbhmY79jMAmc=" crossorigin="anonymous" defer></script>
 </head>
 
 <body
@@ -1023,7 +1023,7 @@
           <span
             class="font-headline-sm text-headline-sm text-on-surface font-semibold leading-tight text-base tracking-tight">BlocTag</span>
           <span class="text-[9.5px] font-mono text-on-surface-variant font-medium leading-none">Developed by LockTrace</span>
-          <span class="font-label-sm text-label-sm text-primary uppercase tracking-wider text-[10px] mt-0.5">Mainnet v2.39.0</span>
+          <span class="font-label-sm text-label-sm text-primary uppercase tracking-wider text-[10px] mt-0.5">Mainnet v2.39.1</span>
           <span id="sidebarBrandNodeVal" class="hidden"></span>
         </div>
       </div>
@@ -1265,7 +1265,7 @@
           <div class="flex flex-col min-w-0 leading-none">
             <span
               class="font-label-sm text-[10px] sm:text-[11px] text-on-surface tracking-wide uppercase font-semibold shrink-0"
-              id="mobileNetLabel">Mainnet v2.39.0</span>
+              id="mobileNetLabel">Mainnet v2.39.1</span>
             <span class="text-[9px] font-mono text-on-surface-variant truncate max-w-[85px] xs:max-w-[110px]"
               id="mobileNetNodeUrl">net: <span class="text-primary font-medium"
                 id="mobileNetNodeVal">locktrace.space</span></span>
@@ -1367,7 +1367,7 @@
         <span class="w-2 h-2 rounded-full bg-primary animate-pulse shrink-0" id="desktopNetDot"></span>
         <div class="flex flex-col min-w-0 leading-tight">
           <span class="font-label-sm text-label-sm text-on-surface tracking-wide uppercase font-semibold"
-            id="desktopNetLabel">BlocTag Mainnet v2.39.0</span>
+            id="desktopNetLabel">BlocTag Mainnet v2.39.1</span>
           <span class="text-[10px] font-mono text-on-surface-variant truncate max-w-[150px]" id="desktopNetNodeUrl">net:
             <span class="text-primary font-medium" id="desktopNetNodeVal">locktrace.space</span></span>
         </div>
@@ -9313,7 +9313,7 @@
             <span id="secModalStatusText">Verifying Signed Release...</span>
           </span>
           <span class="px-2 py-0.5 rounded-full bg-primary/15 text-primary font-mono text-[10px]"
-            id="secModalVersionBadge">v2.39.0</span>
+            id="secModalVersionBadge">v2.39.1</span>
         </div>
         <button type="button" class="flex items-center gap-1.5 text-primary font-semibold py-2" data-release-notes aria-haspopup="dialog">
           <span class="material-symbols-outlined notranslate text-[16px]" translate="no" aria-hidden="true">history</span>Release notes
@@ -12493,7 +12493,7 @@
       const netTxt = isLocal ? 'Local Node Active' : 'BlocTag Mainnet';
       const mobLbl = document.getElementById('mobileNetLabel');
       const dskLbl = document.getElementById('desktopNetLabel');
-      const currentVer = (rpcState.integrityStatus && rpcState.integrityStatus.version) ? ('v' + rpcState.integrityStatus.version) : 'v2.39.0';
+      const currentVer = (rpcState.integrityStatus && rpcState.integrityStatus.version) ? ('v' + rpcState.integrityStatus.version) : 'v2.39.1';
       if (mobLbl && (!rpcState.integrityStatus || rpcState.integrityStatus.verified !== false)) mobLbl.textContent = isLocal ? `Local ${currentVer}` : `Mainnet ${currentVer}`;
       if (dskLbl && (!rpcState.integrityStatus || rpcState.integrityStatus.verified !== false)) dskLbl.textContent = isLocal ? `Local Node Active (${currentVer})` : `LockTrace Mainnet ${currentVer}`;
     }
@@ -19482,7 +19482,7 @@
         // Fail-closed on non-localhost when integrity manifest cannot be fetched while online
         if (!info) {
           if (!isLocalHost) {
-            rpcState.integrityStatus = { verified: false, devMode: false, sigValid: false, version: '2.39.0', sha256: '--', ipfsCid: '--', onchainBlock: null };
+            rpcState.integrityStatus = { verified: false, devMode: false, sigValid: false, version: '2.39.1', sha256: '--', ipfsCid: '--', onchainBlock: null };
             if (typeof updateHomeSecurityDomainBadge === 'function') updateHomeSecurityDomainBadge(false);
             setIntegrityWarningState(true, {
               description: 'Official frontend integrity manifest could not be retrieved.',
@@ -19530,7 +19530,7 @@
           verified: allOk,
           devMode: isLocalHost,
           sigValid: Boolean(sigValid),
-          version: info.version || '2.39.0',
+          version: info.version || '2.39.1',
           sha256: info.index_html_sha256 || '--',
           ipfsCid: info.ipfs_cid_v1 || '--',
           onchainBlock: info.onchain_anchor ? info.onchain_anchor.block_index : null

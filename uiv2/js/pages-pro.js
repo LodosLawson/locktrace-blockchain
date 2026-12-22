@@ -2041,8 +2041,8 @@
       { method: 'POST', path: '/api/v1/space/post', desc: 'Publish a permanent, censorship-resistant thought to the blockchain (0.10 BCT fee)' },
       { method: 'POST', path: '/api/v1/photos', desc: 'Publish a photo on-chain (multipart; 0.10 BCT + 1 BCT per started KB)' },
       { method: 'POST', path: '/api/v1/photos/{post_id}/report', desc: 'Report a photo (2 BCT; three wallets blur it)' },
-      { method: 'POST', path: '/api/v1/space/like', desc: 'Like a post with hybrid batching (20s window / 15 likes quota) delivering +0.002 BCT royalty to creator' },
-      { method: 'POST', path: '/api/v1/space/comment', desc: 'Comment on a post with hybrid batching (50s window / 10 comments quota) delivering +0.004 BCT royalty to author' },
+      { method: 'POST', path: '/api/v1/space/like', desc: 'Like a Space post (0.01 BCT text / 0.05 BCT photo) delivering 80% creator royalty (+0.008 / +0.04 BCT)' },
+      { method: 'POST', path: '/api/v1/space/comment', desc: 'Comment on a Space post (0.02 BCT text / 0.07 BCT photo) delivering 80% creator royalty (+0.016 / +0.056 BCT)' },
       { method: 'POST', path: '/api/v1/transaction', desc: 'Broadcast client-signed Non-Custodial SECP256k1 ECDSA transfer' },
       { method: 'GET', path: '/api/v1/explorer/merkle-proof/<tx_hash>', desc: 'SPV Merkle cryptographic inclusion proof for light clients' },
       { method: 'GET', path: '/p2p/peers', desc: 'Direct peer-to-peer (P2P Gossip) discovery directory' },
@@ -2212,7 +2212,7 @@
           <input id="v2-double-tap-like" type="checkbox" role="switch" aria-describedby="v2-double-tap-note"
             style="width:22px;height:22px;accent-color:var(--v2-primary);" ${V2.doubleTapLike ? 'checked' : ''}>
         </label>
-        <p id="v2-double-tap-note" class="v2-page-sub" style="margin:0;">Each like costs 0.01 BCT. The heart button works even when double-tap is off. This setting applies to all wallets on this device.</p>
+        <p id="v2-double-tap-note" class="v2-page-sub" style="margin:0;">Text likes cost 0.01 BCT and photo likes cost ${V2.photos.config().like_fee_bct.toFixed(2)} BCT (${V2.photos.royaltyPercent()}% creator royalty). The heart button works even when double-tap is off. This setting applies to all wallets on this device.</p>
       </section>
 
       <section class="v2-card v2-stack">
@@ -2318,6 +2318,10 @@
       });
     }
 
+    void V2.photos.loadConfig().then(() => {
+      const note = container.querySelector('#v2-double-tap-note');
+      if (note) note.textContent = `Text likes cost 0.01 BCT and photo likes cost ${V2.photos.config().like_fee_bct.toFixed(2)} BCT (${V2.photos.royaltyPercent()}% creator royalty). The heart button works even when double-tap is off. This setting applies to all wallets on this device.`;
+    });
     container.querySelector('#v2-double-tap-like').addEventListener('change', ev => {
       const enabled = ev.currentTarget.checked;
       const saved = V2.setDoubleTapLike(enabled);
@@ -2617,8 +2621,12 @@
       </div>
     `;
 
-    let checkedFiles = 0;
+    let checkedFiles = 0, manifestVersion = '';
     async function computeClientDigest() {
+      manifestVersion = '';
+      const base = location.href || location.origin;
+      const scripts = Array.from(document.querySelectorAll('script[src]'), el => new URL((el.getAttribute ? el.getAttribute('src') : '') || el.src, base));
+      if (scripts.some(a => a.origin !== location.origin)) return '';
       const fetchAsset = path => fetch(path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)});
       const manifest = await (await fetchAsset('/uiv2/integrity.json')).json();
       const {files,version,signature} = manifest;
@@ -2626,7 +2634,7 @@
       // this page must be on it.
       const expected = Object.keys(files).sort();
       const publicPath = key => '/' + key.replace(/^frontend\//,'');
-      const assets = Array.from(document.querySelectorAll('script[src],link[rel="stylesheet"]'), el => new URL(el.src || el.href))
+      const assets = Array.from(document.querySelectorAll('script[src],link[rel="stylesheet"]'), el => new URL((el.getAttribute ? (el.getAttribute('src') || el.getAttribute('href')) : '') || el.src || el.href, base))
         .filter(a => a.origin === location.origin);
       const listed = new Set(expected.map(publicPath));
       const needed = ['/uiv2/index.html','/uiv2/sw.js','/uiv2/manifest.json',...assets.map(a => a.pathname)];
@@ -2650,7 +2658,9 @@
         return response.ok && sha((await response.text()).replace(/\r\n/g,'\n')).slice(2) === files[key];
       }));
       checkedFiles = expected.length;
-      return results.every(Boolean) ? digest.slice(2) : '';
+      if (!results.every(Boolean)) return '';
+      manifestVersion = String(version || '').replace(/^v/i, '');
+      return digest.slice(2);
     }
 
     async function runChecks() {
@@ -2722,10 +2732,15 @@
           detail: h.uiv2_verified === true ? 'Server verified the shell, scripts, styles and vendor files.' : 'UI v2 release unverified'
         },
         {
-          ok: Boolean(clientDigest),
+          ok: Boolean(clientDigest && h.version && manifestVersion === String(h.version).replace(/^v/i, '')),
+          warn: false,
           icon: 'fingerprint',
           title: 'Release signature and asset contents',
-          detail: clientDigest ? `${checkedFiles} files checked in this browser against the signed inventory.` : 'Unable to verify this release in the browser.'
+          detail: !clientDigest
+            ? 'Unable to verify this release in the browser.'
+            : (!h.version || manifestVersion !== String(h.version).replace(/^v/i, ''))
+              ? `Signed manifest version (v${manifestVersion || '?'}) does not match live node version (v${String(h.version || '?').replace(/^v/i, '')}).`
+              : `${checkedFiles} files checked in this browser against signed release v${manifestVersion}.`
         },
         {
           ok: cspClean,
@@ -2776,7 +2791,7 @@
         scoreChip.textContent = `${passed} / ${total} Passed`;
       }
       if (metaEl) {
-        const ver = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.0';
+        const ver = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.1';
         metaEl.innerHTML = `
           <span class="v2-chip ok">${V2.esc(host || 'locktrace.space')}</span>
           <span class="v2-chip">${isPwa ? 'PWA Standalone' : 'Web App'}</span>
