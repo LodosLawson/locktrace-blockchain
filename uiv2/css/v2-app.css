@@ -158,11 +158,56 @@ body.v2-modal-open {
   white-space: nowrap;
 }
 
+/* Mobile wordmark: the logo stands in for the B of "BlocTag". */
 .v2-header-ver-btn.v2-mobile-brand {
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+.v2-wordmark {
+  display: flex;
+  align-items: baseline;
+  gap: 1px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--v2-text);
+}
+.v2-wordmark-b {
+  width: 11.5px;
+  height: 22.6px;
+  position: relative;
+  top: 2px; /* The speech tail hangs below the baseline, the lock rises above the capitals. */
+  margin-top: -5px;
+  color: var(--v2-primary);
+  flex-shrink: 0;
+}
+.v2-wordmark-by {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.1;
+  color: var(--v2-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.v2-mobile-title { min-width: 0; }
+.v2-mobile-title > .v2-icon-btn,
+.v2-mobile-title > .v2-avatar,
+.v2-mobile-actions { flex-shrink: 0; }
+@media (max-width: 359px) {
+  .v2-mobile-header .v2-mobile-actions { gap: 4px; }
+  .v2-header-ver-btn.v2-mobile-brand { padding-inline: 2px; }
+  .v2-wordmark-by { font-size: 9.5px; letter-spacing: -0.01em; }
 }
 
 .v2-pill-badge {

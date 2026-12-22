@@ -1153,7 +1153,7 @@
             </div>
             <div class="v2-net-stat">
               <div class="v2-net-stat-label">Interface</div>
-              <div class="v2-net-stat-val mono">UI v2 (v29)</div>
+              <div class="v2-net-stat-val mono">UI v2 (v${V2.esc(document.querySelector('script[src*="/uiv2/js/app.js?v="]')?.src.split('?v=')[1] || '?')})</div>
             </div>
             <div class="v2-net-stat">
               <div class="v2-net-stat-label">Block Height</div>
