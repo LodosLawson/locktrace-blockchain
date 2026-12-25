@@ -1,8 +1,8 @@
 /* LockTrace UI v2 — Minimal PWA Service Worker (Network-only API, network-first shell) */
-const CACHE_NAME = 'locktrace-uiv2-shell-v70';
+const CACHE_NAME = 'locktrace-uiv2-shell-v71';
 const SHELL_ASSETS = [
-  '/vendor/locktrace-notes.css?v=70',
-  '/vendor/locktrace-notes.js?v=70',
+  '/vendor/locktrace-notes.css?v=71',
+  '/vendor/locktrace-notes.js?v=71',
   '/uiv2/',
   '/uiv2/index.html',
   '/uiv2/manifest.json',
@@ -10,6 +10,7 @@ const SHELL_ASSETS = [
   '/uiv2/css/v2-app.css',
   '/vendor/ethers.umd.min.js',
   '/vendor/html5-qrcode.min.js',
+  '/uiv2/js/intro.js',
   '/uiv2/js/api.js',
   '/uiv2/js/pages-home.js',
   '/uiv2/js/pages-core.js',
@@ -17,7 +18,7 @@ const SHELL_ASSETS = [
   '/uiv2/js/pages-pro.js',
   '/uiv2/js/photos.js',
   '/uiv2/js/app.js'
-].map(path => /^\/uiv2\/(css|js)\//.test(path) ? path + '?v=70' : path);
+].map(path => /^\/uiv2\/(css|js)\//.test(path) ? path + '?v=71' : path);
 
 self.addEventListener('push', event => {
   let data;
@@ -81,6 +82,9 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(fetch(req).catch(async () => (await caches.open(CACHE_NAME)).match(req)));
     return;
   }
+
+  // Films are asked for in parts; the browser handles that best by itself.
+  if (url.pathname.endsWith('.mp4')) return;
 
   // Never cache live blockchain API responses
   if (url.pathname.startsWith('/api/')) {

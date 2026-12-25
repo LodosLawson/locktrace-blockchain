@@ -1,13 +1,13 @@
-const CACHE_NAME = 'locktrace-pwa-v152';
+const CACHE_NAME = 'locktrace-pwa-v153';
 const PRECACHE_ASSETS = [
-  '/vendor/locktrace-notes.css?v=152',
-  '/vendor/locktrace-notes.js?v=152',
+  '/vendor/locktrace-notes.css?v=153',
+  '/vendor/locktrace-notes.js?v=153',
   '/',
   '/index.html',
   '/manifest.json',
   '/vendor/tailwind.min.css?v=2.39.2',
-  '/simple-mode/simple-mode.css?v=152',
-  '/simple-mode/simple-mode.js?v=152',
+  '/simple-mode/simple-mode.css?v=153',
+  '/simple-mode/simple-mode.js?v=153',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-192.png',

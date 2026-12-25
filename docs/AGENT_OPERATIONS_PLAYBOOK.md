@@ -61,6 +61,7 @@ python scripts/sign_frontend.py --version 2.39.2 --key-file "$env:USERPROFILE\.l
 Before committing or deploying, run syntax checks and the complete unit test suite:
 ```powershell
 python -m py_compile config.py server.py node_runner.py core/blockchain.py core/bridge.py core/bridge_relayer.py core/push_service.py
+node --check uiv2/js/intro.js
 node --check uiv2/js/api.js
 node --check uiv2/js/app.js
 node --check uiv2/js/pages-core.js

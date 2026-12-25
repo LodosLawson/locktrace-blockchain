@@ -19,12 +19,19 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Material+Symbols+Outlined:wght,FILL@300..600,0..1&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="/uiv2/css/v2-tokens.css?v=70">
-  <link rel="stylesheet" href="/uiv2/css/v2-app.css?v=70">
-  <link rel="stylesheet" href="/vendor/locktrace-notes.css?v=70" integrity="sha256-SiGeek+BH369DJXtOG7JjfOa8Sp9ank3Q6vJRGVb+DI=" crossorigin="anonymous">
-  <script src="/vendor/locktrace-notes.js?v=70" integrity="sha256-FCC3JQI3MfB29GcRIQC/0yBSax+Ii8ny7gFti/2Jt58=" crossorigin="anonymous" defer></script>
+  <link rel="stylesheet" href="/uiv2/css/v2-tokens.css?v=71">
+  <link rel="stylesheet" href="/uiv2/css/v2-app.css?v=71">
+  <link rel="stylesheet" href="/vendor/locktrace-notes.css?v=71" integrity="sha256-SiGeek+BH369DJXtOG7JjfOa8Sp9ank3Q6vJRGVb+DI=" crossorigin="anonymous">
+  <script src="/vendor/locktrace-notes.js?v=71" integrity="sha256-Yr55vYjhyGn9rNftamPmBSMBZ/GVF2tWI90vaE/NhV8=" crossorigin="anonymous" defer></script>
 </head>
 <body>
+  <!-- Opening film with the characters of Yaban. js/intro.js decides whether it plays. -->
+  <div class="v2-intro" id="v2-intro" tabindex="-1" role="region" aria-label="Opening film" hidden>
+    <video class="v2-intro-film" muted playsinline preload="none" disablepictureinpicture aria-hidden="true"></video>
+    <button type="button" class="v2-intro-skip">Skip</button>
+  </div>
+  <script src="/uiv2/js/intro.js?v=71"></script>
+
   <div class="v2-shell">
     <!-- Desktop Sidebar -->
     <aside class="v2-sidebar" aria-label="Primary Navigation">
@@ -66,6 +73,10 @@
             <span class="material-symbols-outlined">person</span>
             <span>Profile &amp; Avatars</span>
           </button>
+          <a href="https://yaban.bloctag.space/" target="_blank" rel="noopener" class="v2-nav-btn" style="text-decoration:none;">
+            <span class="material-symbols-outlined">sports_esports</span>
+            <span>Yaban, our game</span>
+          </a>
         </nav>
 
         <div class="v2-nav-group-label">Pro (Simplified)</div>
@@ -222,12 +233,12 @@
   <div class="v2-toast-wrap" id="v2-toast-wrap" aria-live="polite"></div>
 
   <script src="/vendor/ethers.umd.min.js" integrity="sha384-NRAZj94DQk3dgtsOZzVYHbYVV1DFkF5QhL5RRxF0ILZLi6OQ7CsMlun748D42JbO" crossorigin="anonymous"></script>
-  <script src="/uiv2/js/api.js?v=70"></script>
-  <script src="/uiv2/js/photos.js?v=70"></script>
-  <script src="/uiv2/js/pages-home.js?v=70"></script>
-  <script src="/uiv2/js/pages-core.js?v=70"></script>
-  <script src="/uiv2/js/pages-profile.js?v=70"></script>
-  <script src="/uiv2/js/pages-pro.js?v=70"></script>
-  <script src="/uiv2/js/app.js?v=70"></script>
+  <script src="/uiv2/js/api.js?v=71"></script>
+  <script src="/uiv2/js/photos.js?v=71"></script>
+  <script src="/uiv2/js/pages-home.js?v=71"></script>
+  <script src="/uiv2/js/pages-core.js?v=71"></script>
+  <script src="/uiv2/js/pages-profile.js?v=71"></script>
+  <script src="/uiv2/js/pages-pro.js?v=71"></script>
+  <script src="/uiv2/js/app.js?v=71"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@
 (() => {
   'use strict';
   const history = [
+    ["2026-12-25","","","153","71","New Yaban, our game: play it or download it from the UI v2 home page.","New Opening film: the characters of Yaban land on UI v2 by parachute, dig in and light a torch."],
     ["2026-12-25","","2.39.2","152","70","Security Hardened validator attestation chain-binding, 2-step .bct asset transfer handle verification, Base bridge claim negative-cache isolation, RPC quorum failover, and canonical bridge vault pinning.","Fix Resolved UI v2 PIN protection downgrade persistence, Site Security verification after MetaMask Mobile load, photo publish CRLF/handle signature normalization, and Room topic/reply whitespace binding.","Update Aligned comment (140), room topic (120/500) and reply (280) limits, avatar swap fee previews (0.40 BCT), dark-mode photo preview contrast, and full English labels across Classic Pro."],
     ["2026-12-22","","2.39.1","151","69","Security Hardened JPEG metadata scanning, peer photo fetch bounds, avatar color validation and cross-origin script verification.","Fix Preserved upstream photo HTTP status codes, normalized BNS handles on photo posts, and cleaned up removed wallets and composer previews.","Update Synced 80% creator royalty and photo like fee descriptions across UI v2."],
     ["2026-12-22","","","150","68","Update Creator earnings are easy to read on every photo and post color in Reels.","Fix Site Security verifies all signed release files in the browser again."],

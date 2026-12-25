@@ -42,6 +42,25 @@
       </section>`;
   }
 
+  /* Our game lives on its own address, away from the wallet's storage. */
+  function gameHtml() {
+    return `
+      <section class="v2-land-game">
+        <img src="/uiv2/media/yaban.jpg?v=1" width="960" height="574" loading="lazy" alt="The traveller of Yaban at the edge of a forest made of blocks">
+        <div class="v2-land-game-copy">
+          <span class="v2-card-label">Our game</span>
+          <h2>Yaban</h2>
+          <p>Your plane went down in an endless wild land. Dig, build, hunt and follow your father's map. Free to play, no wallet needed.</p>
+          <div class="v2-row wrap" style="gap:10px;">
+            <a class="v2-btn v2-btn-primary" href="https://yaban.bloctag.space/" target="_blank" rel="noopener">${icon('sports_esports')}<span>Play now</span></a>
+            <a class="v2-btn v2-btn-secondary" href="/download/Yaban.html" download="Yaban.html">${icon('download')}<span>Download<span data-game-size></span></span></a>
+          </div>
+          <small>The download is one file. Open it in your browser and play without internet.</small>
+          <button type="button" class="v2-land-replay" data-replay>${icon('movie', 16)}<span>Watch the opening film</span></button>
+        </div>
+      </section>`;
+  }
+
   /* What one like or comment pays the owner of a post. Prices and royalty come from the network. */
   function earningsHtml() {
     const c = V2.photos.config();
@@ -82,6 +101,8 @@
       ${heroHtml(w)}
       <div data-balance>${w ? balanceHtml(w) : ''}</div>
       <div class="v2-grid-4 v2-compact-stats" data-stats aria-label="Network now"></div>
+
+      ${gameHtml()}
 
       <section class="v2-land-split">
         <div data-earn>${earningsHtml()}</div>
@@ -150,6 +171,8 @@
       composer = V2.mountComposer(document.getElementById('v2-composer-host'), { onPublished: () => { V2.closeModal(); V2.navigate('space'); } });
     });
 
+    el('replay')?.addEventListener('click', () => global.LTv2Intro?.play());
+
     const stats = () => {
       const st = V2.state.stats || {};
       const cell = (label, value) => `<div class="v2-stat"><span class="v2-stat-lbl">${label}</span><span class="v2-stat-val mono">${V2.esc(value)}</span></div>`;
@@ -163,6 +186,11 @@
     await Promise.all([
       load(async () => { if (w) { await V2.refreshBalance(); if (container.isConnected) el('balance').innerHTML = balanceHtml(w); } }),
       load(async () => { await V2.refreshNetwork(); if (container.isConnected) stats(); }),
+      load(async () => {
+        const file = await fetch('/download/Yaban.html', { method: 'HEAD' });
+        const bytes = Number(file.headers.get('content-length'));
+        if (file.ok && bytes > 1e6 && container.isConnected) el('game-size').textContent = ` (${(bytes / 1e6).toFixed(1)} MB)`;
+      }),
       load(async () => { await V2.photos.loadConfig(); if (container.isConnected) el('earn').innerHTML = earningsHtml(); }),
       load(async () => {
         const res = await V2.apiGet('/api/v1/space/feed?limit=30&feed_type=latest');
