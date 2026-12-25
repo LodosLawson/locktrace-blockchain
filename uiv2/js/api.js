@@ -688,6 +688,34 @@
     if (wallet !== V2.state.wallet || _extractPrivFromSecrets(verify) !== key || _extractMnemonicFromSecrets(verify) !== data.mnemonic)
       throw new Error('Local encryption verification failed.');
     await V2.saveWallet(next);
+    // Keep legacy Pro localStorage slots synchronized so reloading never resurrects an obsolete PIN vault
+    try {
+      const syncSlot = (slotObj) => {
+        if (!slotObj || typeof slotObj !== 'object' || V2.normalizeAddr(slotObj.address) !== wallet.address) return slotObj;
+        const copy = { ...slotObj, vaultEncrypted: Boolean(next.vaultEncrypted), vaultBundle: next.vaultBundle || null };
+        if (next.vaultEncrypted) copy.deviceEncryptedEnvelope = '';
+        else if (_isV4Envelope(next.deviceEncryptedEnvelope)) copy.deviceEncryptedEnvelope = next.deviceEncryptedEnvelope;
+        delete copy.private_key;
+        delete copy.mnemonic;
+        return copy;
+      };
+      [PRO_ACTIVE_KEY, 'locktrace_wallet_v1', 'bct_wallet'].forEach((k) => {
+        const raw = localStorage.getItem(k);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && V2.normalizeAddr(parsed.address) === wallet.address) {
+          localStorage.setItem(k, JSON.stringify(syncSlot(parsed)));
+        }
+      });
+      [PRO_VAULT_KEY, 'locktrace_wallets_vault_v1'].forEach((k) => {
+        const raw = localStorage.getItem(k);
+        if (!raw) return;
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) {
+          localStorage.setItem(k, JSON.stringify(arr.map(syncSlot)));
+        }
+      });
+    } catch (_e) { /* storage sync best-effort */ }
     _sessionSecrets.delete(wallet.address);
   };
 
@@ -711,6 +739,8 @@
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');
       s.src = '/vendor/html5-qrcode.min.js';
+      s.integrity = 'sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+';
+      s.crossOrigin = 'anonymous';
       s.onload = () => resolve(global.Html5Qrcode);
       s.onerror = () => reject(new Error('Failed to load QR camera module.'));
       document.head.appendChild(s);
@@ -1059,7 +1089,7 @@
 
   V2.loadWallets = function loadWallets() {
     const map = new Map();
-    const addWallet = (w) => {
+    const addWallet = (w, authoritative = false) => {
       if (!w || !w.address) return;
       const addr = V2.normalizeAddr(w.address);
       if (!addr) return;
@@ -1074,14 +1104,16 @@
       if (/^[0-9a-f]{64}$/.test(rawPriv)) {
         _sessionSecrets.set(addr, { private_key: rawPriv, mnemonic: rawMn, unlockedAt: Date.now() });
       }
+      // UI v2's own wallet list (authoritative=true) overrides stale legacy Pro PIN vault flags when user switched to device encryption
+      const hasExplicitV2Protection = authoritative && (_isV4Envelope(rawEnv) || Boolean(w.vaultEncrypted));
       map.set(addr, {
         address: addr,
         public_key: w.public_key || existing.public_key || '',
-        deviceEncryptedEnvelope: validV4,
-        vaultBundle: w.vaultBundle || existing.vaultBundle || null,
+        deviceEncryptedEnvelope: hasExplicitV2Protection ? (_isV4Envelope(rawEnv) ? rawEnv : '') : validV4,
+        vaultBundle: hasExplicitV2Protection ? (w.vaultEncrypted ? (w.vaultBundle || null) : null) : (w.vaultBundle || existing.vaultBundle || null),
         label: w.label || w.name || existing.label || '',
         primary_bns: w.primary_bns || existing.primary_bns || '',
-        vaultEncrypted: Boolean(w.vaultEncrypted || existing.vaultEncrypted)
+        vaultEncrypted: hasExplicitV2Protection ? Boolean(w.vaultEncrypted) : Boolean(w.vaultEncrypted || existing.vaultEncrypted)
       });
     };
 
@@ -1091,7 +1123,7 @@
         const raw = localStorage.getItem(k);
         if (raw) {
           const parsed = JSON.parse(raw);
-          addWallet(parsed);
+          addWallet(parsed, false);
           if (k === PRO_ACTIVE_KEY && parsed && parsed.address) proActiveAddr = V2.normalizeAddr(parsed.address);
         }
       } catch (_e) { /* ignore */ }
@@ -1101,7 +1133,8 @@
       try {
         const raw = localStorage.getItem(k);
         const arr = raw ? JSON.parse(raw) : [];
-        if (Array.isArray(arr)) arr.forEach(addWallet);
+        const isV2Store = k === V2_WALLETS_KEY;
+        if (Array.isArray(arr)) arr.forEach((item) => addWallet(item, isV2Store));
       } catch (_e) { /* ignore */ }
     });
 
@@ -1253,7 +1286,7 @@
     const online = V2.state.netOnline;
     const h = V2.state.netHeight;
     const health = V2.state.health || {};
-    const ver = String(health.version || V2.state.protocolVersion || '2.39.1');
+    const ver = String(health.version || V2.state.protocolVersion || '2.39.2');
     const historical = V2.isHistoricalOnly(health);
     const verLabel = ver.startsWith('v') ? ver : ('v' + ver);
     const verified = Boolean(online && global.isSecureContext && health.frontend_verified === true && health.uiv2_verified === true && !health.frontend_dev_mode &&

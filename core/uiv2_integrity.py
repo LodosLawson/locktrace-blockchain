@@ -13,6 +13,7 @@ FILES = (
     "uiv2/js/pages-profile.js", "uiv2/js/pages-pro.js", "uiv2/js/photos.js", "uiv2/js/pages-home.js",
     "frontend/vendor/locktrace-notes.js", "frontend/vendor/locktrace-notes.css",
     "frontend/vendor/ethers.umd.min.js", "frontend/vendor/html5-qrcode.min.js",
+    "frontend/vendor/metamask-sdk.js",
 )
 MANIFEST = "uiv2/integrity.json"
 

@@ -65,7 +65,7 @@ except Exception:  # standalone execution fallback
                                       "network_error", "timeout", "rpc", "connect", "insufficient locked balance"))
 
 # Conservative default circuit-breaker ceilings aligned with bridge limits (override via .env)
-MAX_MINT_PER_TX_BCT = Decimal(os.environ.get("MAX_MINT_PER_TX_BCT", "5000"))
+MAX_MINT_PER_TX_BCT = Decimal(os.environ.get("MAX_MINT_PER_TX_BCT") or os.environ.get("BCT_MAX_MINT_PER_TX") or "5000")
 DAILY_MINT_LIMIT_BCT = Decimal(os.environ.get("DAILY_MINT_LIMIT_BCT", "50000"))
 
 WBCT_ABI = [
@@ -175,6 +175,32 @@ class BridgeRelayer:
         self.contract = self.w3.eth.contract(address=Web3.to_checksum_address(WBCT_CONTRACT), abi=WBCT_ABI)
         self.account = self._load_or_create_wallet()
 
+    def _ensure_healthy_w3(self) -> bool:
+        """Verifies current Web3 RPC connectivity and fails over across BASE_RPC_FALLBACKS when needed."""
+        if not HAS_WEB3:
+            return False
+        if self.w3 is not None:
+            try:
+                if self.w3.is_connected():
+                    return True
+            except Exception:
+                pass
+        candidates = list(dict.fromkeys(([self.rpc_url] if getattr(self, "rpc_url", "") else []) + list(BASE_RPC_FALLBACKS)))
+        for cand in candidates:
+            if not cand:
+                continue
+            try:
+                w3_cand = Web3(Web3.HTTPProvider(cand, request_kwargs={"timeout": 15}))
+                if w3_cand.is_connected():
+                    self.rpc_url = cand
+                    self.w3 = w3_cand
+                    self.contract = w3_cand.eth.contract(address=Web3.to_checksum_address(WBCT_CONTRACT), abi=WBCT_ABI)
+                    logger.info(f"BridgeRelayer switched to healthy Base RPC endpoint: {cand}")
+                    return True
+            except Exception as e:
+                logger.debug(f"Base RPC failover candidate {cand} failed: {e}")
+        return self.w3 is not None
+
     def _load_or_create_wallet(self):
         from eth_account import Account
         # 1. Environment variable (Highest priority & zero-leakage)
@@ -249,6 +275,7 @@ class BridgeRelayer:
             return 0
         if not os.path.exists(self.db_path):
             return 0
+        self._ensure_healthy_w3()
 
         # Check relayer ETH balance on Base Mainnet first
         try:
@@ -275,12 +302,13 @@ class BridgeRelayer:
         
         try:
             rows = conn.execute("""
-                SELECT bridge_id, direction, status, bct_address, evm_address,
+                SELECT bridge_id, direction, status, bct_address, evm_address, COALESCE(chain, 'base') AS chain,
                        amount_bct, net_amount, tx_hash_l1, created_at,
                        order_payload, order_signature, order_pubkey, COALESCE(retry_count, 0) AS retry_count
                 FROM bridge_transactions
                 WHERE status IN ('LOCKED', 'PENDING_CONFIRMATION')
                   AND direction = 'L1_TO_EVM'
+                  AND lower(COALESCE(chain, 'base')) = 'base'
                   AND (tx_hash_evm IS NULL OR tx_hash_evm = '')
                   AND tx_hash_l1 IS NOT NULL
                   AND (next_retry_at IS NULL OR next_retry_at <= ?)
@@ -513,7 +541,19 @@ class BridgeRelayer:
             if bridge_id and pre_tx_hash:
                 self._mark_minting(bridge_id, pre_tx_hash)
 
-            raw_hash = self.w3.eth.send_raw_transaction(signed.raw_transaction)
+            try:
+                raw_hash = self.w3.eth.send_raw_transaction(signed.raw_transaction)
+            except Exception as send_err:
+                # If broadcast failed locally/pre-mempool, check mempool and reset MINTING -> LOCKED immediately if absent
+                in_pool = False
+                if pre_tx_hash:
+                    try:
+                        in_pool = self.w3.eth.get_transaction(pre_tx_hash) is not None
+                    except Exception:
+                        in_pool = False
+                if bridge_id and not in_pool:
+                    self._reset_minting_to_locked(bridge_id, f"Base broadcast failed before mempool: {send_err}")
+                raise
             raw_hex = raw_hash.hex()
             # AUD18-04: Canonical 0x prefix enforcement on EVM transaction hash
             tx_hash_hex = raw_hex if raw_hex.startswith("0x") else f"0x{raw_hex}"
@@ -567,7 +607,10 @@ class BridgeRelayer:
         parts = payload.split(":")
         if len(parts) not in (7, 8) or parts[0] != "BRIDGE_ORDER" or parts[1] != "L1_TO_EVM":
             return False, "Stored order payload is malformed."
-        p_bct, p_evm, p_amt = parts[2], parts[3].lower(), parts[4]
+        p_bct, p_evm, p_amt, p_chain = parts[2], parts[3].lower(), parts[4], parts[5].strip().lower()
+        db_chain = str(_g(order, "chain") or "base").strip().lower()
+        if p_chain != "base" or db_chain != "base":
+            return False, f"Order chain '{p_chain}' is not Base Mainnet ('base')."
 
         if not verify_signature(pubkey, payload, signature):
             return False, "Stored order signature is invalid."
@@ -680,19 +723,25 @@ class BridgeRelayer:
             conn.close()
 
     def _schedule_backoff(self, bridge_id: str, error_msg: str = ""):
-        """Increments retry_count and schedules exponential backoff (15s .. 3600s) so failing orders never block the queue."""
-        conn = sqlite3.connect(self.db_path, timeout=30.0)
+        """Increments retry_count atomically and schedules exponential backoff (15s .. 3600s) so failing orders never block the queue."""
+        conn = sqlite3.connect(self.db_path, timeout=30.0, isolation_level=None)
+        conn.execute("PRAGMA busy_timeout=15000;")
         try:
+            conn.execute("BEGIN IMMEDIATE;")
             row = conn.execute("SELECT COALESCE(retry_count, 0) FROM bridge_transactions WHERE bridge_id = ?", (bridge_id,)).fetchone()
             prev = int(row[0]) if row else 0
             new_count = prev + 1
             delay = min(3600, 15 * (2 ** min(new_count - 1, 8)))
             now_t = time.time()
-            with conn:
-                conn.execute(
-                    "UPDATE bridge_transactions SET retry_count = ?, next_retry_at = ?, error_message = ?, updated_at = ? WHERE bridge_id = ?",
-                    (new_count, now_t + delay, str(error_msg)[:255] or None, now_t, bridge_id),
-                )
+            conn.execute(
+                "UPDATE bridge_transactions SET retry_count = ?, next_retry_at = ?, error_message = ?, updated_at = ? WHERE bridge_id = ?",
+                (new_count, now_t + delay, str(error_msg)[:255] or None, now_t, bridge_id),
+            )
+            conn.execute("COMMIT;")
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+            raise
         finally:
             conn.close()
 
@@ -747,6 +796,14 @@ class BridgeRelayer:
                     except Exception as c_err:
                         logger.warning(f"Deferring MINTING timeout reset for {bid} due to RPC error: {c_err}")
                         continue
+                    if tx_evm and age < 900:
+                        try:
+                            mempool_tx = self.w3.eth.get_transaction(tx_evm)
+                        except Exception:
+                            mempool_tx = None
+                        if mempool_tx is not None and mempool_tx.get("blockNumber") is None:
+                            logger.info(f"Bridge {bid}: Base tx {tx_evm[:16]} still pending in mempool ({int(age)}s); keeping MINTING.")
+                            continue
                     self._reset_minting_to_locked(bid, "Timed out awaiting Base receipt; re-queued with backoff.")
                     self._schedule_backoff(bid, "Timed out awaiting Base receipt; re-queued with backoff.")
             except Exception as ex:
@@ -805,6 +862,16 @@ class BridgeRelayer:
         latest_blk = int(b_res["result"], 16)
         min_confs = max(1, int(os.environ.get("MIN_EVM_CONFIRMATIONS", "12")))
         safe_tip = max(0, latest_blk - min_confs)
+        try:
+            safe_blk_res = _call_base_rpc(
+                {"jsonrpc": "2.0", "method": "eth_getBlockByNumber", "params": ["safe", False], "id": 12},
+                primary_rpc=BASE_RPC_URL,
+                timeout=8,
+            )
+            if isinstance(safe_blk_res, dict) and isinstance(safe_blk_res.get("result"), dict) and safe_blk_res["result"].get("number"):
+                safe_tip = min(safe_tip, int(safe_blk_res["result"]["number"], 16))
+        except Exception:
+            pass
 
         conn = sqlite3.connect(self.db_path, timeout=30.0)
         try:
@@ -819,7 +886,8 @@ class BridgeRelayer:
         if safe_tip <= last_scanned:
             return 0
 
-        scan_from = last_scanned + 1
+        # Re-scan a small 20-block overlap window (idempotent on (tx_hash_evm, evm_log_index)) against lagging eth_getLogs nodes
+        scan_from = max(1, last_scanned - 20) if last_scanned > 20 else (last_scanned + 1)
         span = max(1, int(max_blocks_per_cycle))
         scan_to = min(safe_tip, scan_from + span - 1)
         ok, events = False, []
@@ -977,7 +1045,8 @@ class BridgeRelayer:
         try:
             rows = conn.execute("""
                 SELECT bridge_id, direction, status, bct_address, evm_address,
-                       amount_bct, net_amount, tx_hash_evm, COALESCE(evm_log_index, 0) AS evm_log_index
+                       amount_bct, net_amount, tx_hash_evm, COALESCE(evm_log_index, 0) AS evm_log_index,
+                       COALESCE(retry_count, 0) AS retry_count
                 FROM bridge_transactions
                 WHERE status IN ('BURNED', 'PENDING')
                   AND direction = 'EVM_TO_L1'
@@ -1067,9 +1136,12 @@ class BridgeRelayer:
                                 # AUD18-02 + v2.27.0: Backoff transient errors so queue is never blocked
                                 self._schedule_backoff(bridge_id, msg)
                                 logger.info(f"Bridge {bridge_id}: Awaiting confirmations ({msg[:120]}). Scheduled backoff.")
+                            elif int(r["retry_count"] or 0) < 3 and "burned" not in low_msg:
+                                self._schedule_backoff(bridge_id, msg)
+                                logger.warning(f"Bridge {bridge_id} unlock rejected (attempt {int(r['retry_count'] or 0) + 1}/4): {msg}")
                             else:
                                 self._mark_failed(bridge_id, msg)
-                                logger.warning(f"Bridge {bridge_id} unlock rejected: {msg}")
+                                logger.warning(f"Bridge {bridge_id} unlock rejected permanently: {msg}")
                 except urllib.error.HTTPError as http_err:
                     err_body = ""
                     try:
@@ -1097,6 +1169,9 @@ class BridgeRelayer:
                         if is_pending_conf:
                             self._schedule_backoff(bridge_id, msg)
                             logger.info(f"Bridge {bridge_id}: EVM tx {evm_hash[:16]} awaiting required confirmations ({msg[:120]}). Scheduled backoff.")
+                        elif int(r["retry_count"] or 0) < 3 and "burned" not in low_msg:
+                            self._schedule_backoff(bridge_id, f"HTTP_{http_err.code}: {msg[:200]}")
+                            logger.warning(f"Bridge {bridge_id}: claim_burn HTTP {http_err.code} (attempt {int(r['retry_count'] or 0) + 1}/4); scheduled retry.")
                         else:
                             # Mark genuinely unrecoverable HTTP 400/403 (e.g. burned wallet)/422 requests as FAILED to prevent queue blockage
                             self._mark_failed(bridge_id, f"HTTP_{http_err.code}: {msg[:200]}")

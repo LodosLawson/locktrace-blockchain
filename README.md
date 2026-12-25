@@ -261,7 +261,7 @@ curl -s "https://locktrace.space/api/v1/health"
   "data": {
     "status": "healthy",
     "network": "mainnet",
-    "version": "2.39.1",
+    "version": "2.39.2",
     "chain_valid": true,
     "consensus": "pow-v2-merkle-quorum",
     "storage_engine": "sqlite-wal",
@@ -334,7 +334,7 @@ curl -s "https://locktrace.space/api/v1/validator/telemetry/BCT3fec00e39c728050c
       "last_seen_seconds_ago": 0,
       "is_online": true,
       "hashrate_hs": 59369.73,
-      "version": "2.39.1"
+      "version": "2.39.2"
     },
     "blocks_produced": 139,
     "rewards_earned": 157.6394503
@@ -689,6 +689,11 @@ MIT License. Built for decentralization, transparency, and sovereign peer-to-pee
 - **Frontend XSS Defense, Nginx & Stitch Day/Night Theme Suite (`frontend/`, `templates/`, `deploy/nginx_ssl.conf`):**
   - **Stitch Night/Day Theme across Web, Pro Mobile & Simple Mode:** Full Day/Light & Night/Dark Stitch theme engine with desktop top-bar toggle, Pro Mode Preferences & PWA settings toggle, Simple Mode frame/header/glass-solid bottom nav contrast overrides, and Day/Night adaptation for toast popups, notification drawer, and modals.
   - Replaced inline `onclick` `esc()`/`escapeHtml()` sinks with `sanitizeJsAttr()`, validated `basescan_tx_url` (`https://basescan.org/tx/0x...`), `/avatars/` image paths, and `#RRGGBB` hex colors, added `server_tokens off` + HSTS `preload` in `nginx_ssl.conf`, synced pinned CSP/SRI hashes, and verified **58/58 automated local security & consensus tests passing**.
+
+### v2.39.2 Release: Full-Stack Consensus, Bridge & UI v2 / Classic Hardening (uiv2 v70)
+- **Consensus, Replica & Storage Hardening (`core/blockchain.py`, `node_runner.py`, `core/storage.py`, `server.py`):** accepted chain-bound ECDSA validator attestations in `server.py` pre-verification (restoring `node_runner.py` quorum attestations); enforced live `.bct` handle resolution on 2-step asset transfer acceptance and V3 block assembly; enforced per-staker collateral & slashed checks on V3/V4 `validator_unstake`; enforced V4 epoch observer payout recipient maps and V4 validator stake eligibility in `node_runner.py`; guarded `SQLiteStorage._connect()` across `os.fork()`; and aligned intra-block recipient credits (`A→B`, `B→C`) in `submit_mined_block` and `node_runner.py`.
+- **Bridge, Relayer & Infra Hardening (`core/bridge.py`, `core/bridge_relayer.py`, `contracts/WrappedBlocTagV2.sol`, `scripts/fast_deploy.py`):** isolated `_BRIDGE_CLAIM_NEG_CACHE` by `(evm_tx_hash, log_index, recipient, amount)` to prevent unauthenticated griefing of valid EVM→L1 burns; restricted active minting orders strictly to Base Mainnet (`chain == "base"`); hardened Base RPC quorum normalization & relayer Web3 failover/mempool-aware `MINTING` reconciliation; switched bridge writes to `BEGIN IMMEDIATE` + `Decimal` arithmetic; added `metamask-sdk.js` to signed UI v2 inventory (`uiv2/integrity.json`); and synced `manifest.json` / `wsgi.py` / `.keys/known_hosts` in `fast_deploy.py`.
+- **UI v2 (v70) & Classic Pro (v152) UX/Security Polish:** persisted PIN-to-device-encryption switches across legacy Pro storage slots; added SRI pins on `ethers.umd.min.js` and `html5-qrcode.min.js`; normalized photo publish BNS/CRLF payloads with 60s timeout; aligned comment (`140`) & Room (`120/500/280`) limits and pre-sign whitespace normalization; added modal sequence race guards, PIN retry backoff + 100k→600k auto-upgrade, accurate `0.40 BCT` avatar swap fee previews, `.v2-btn-soft` / dark-mode contrast fixes, Classic Pro bridge vault pinning & L1 lock hash persistence, and complete English UI copy.
 
 ### v2.39.1 Release: On-Chain Photo & UI v2 Security Hardening (uiv2 v69)
 - **P2P & Photo Format Hardening (`node_runner.py`, `core/photo_format.py`, `core/blockchain.py`):** bounded peer photo lookups with `?local=1` and local on-chain `space_photo` reference checks to prevent recursive amplification; guarded `has_extra_data()` against truncated JPEG bounds crashes and multi-SOS progressive JPEG / oversized `APP0`/`APP14`/`APP2` metadata bypasses; preserved upstream `/api/v1/photos` HTTP status codes in `node_runner.py`; normalized BNS handle lookups in `publish_space_photo()`.

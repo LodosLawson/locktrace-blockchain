@@ -401,10 +401,11 @@
         if (activeTab !== 'avatars') return;
         const owned = Array.isArray(d.owned_avatars || d.owned) ? (d.owned_avatars || d.owned) : [];
         const eqId = d.equipped_variant_id || d.equipped_avatar?.variant_id || d.equipped?.variant_id || '';
+        bodyEl.dataset.currentEquipped = eqId;
         bodyEl.innerHTML = `
           ${owned.length ? `
             <section class="v2-card v2-stack">
-              <div class="v2-row between wrap"><span class="v2-card-title">My Owned Avatars (${owned.length})</span><span class="v2-chip">Equip/Remove: 0.20 BCT</span></div>
+              <div class="v2-row between wrap"><span class="v2-card-title">My Owned Avatars (${owned.length})</span><span class="v2-chip">Equip/Remove: 0.20 BCT · Swap: 0.40 BCT</span></div>
               <div class="v2-grid-2 v2-owned-art">
                 ${owned.map((a) => `
                   <div class="v2-list-item">
@@ -606,7 +607,9 @@
             <button type="submit" class="v2-btn v2-btn-secondary">Review proposal</button></form>`);
           document.getElementById('all-royalties').addEventListener('submit',async e => {
             e.preventDefault();
+            const subBtn = e.currentTarget.querySelector('button[type="submit"]');
             const to = V2.normalizeAddr(e.currentTarget.elements.destination.value);
+            if (subBtn) subBtn.disabled = true;
             try {
               if (!/^BCT[0-9a-f]{40}$/i.test(to) || to === targetAddr) throw new Error('Enter another wallet address.');
               if (!await V2.review('Transfer all eligible royalty rights', [['From',targetAddr],['To',to],
@@ -616,9 +619,11 @@
                   JSON.stringify(latest.eligible_post_ids) !== JSON.stringify(quote.eligible_post_ids)) throw new Error('Eligibility changed. Review again.');
               const auth = await V2.signAction(`POST_ROYALTY_TRANSFER_ALL:${targetAddr}:${to}`,true);
               await V2.apiPost('/api/v1/space/royalty/transfer-all',{from_address:targetAddr,to_address:to,...auth});
+              void V2.refreshBalance(true);
               V2.toast('Proposal sent. Awaiting recipient approval.');
               if (activeTab === 'handles') await renderHandlesTab();
             } catch (error) { V2.toast(error.message,true); }
+            finally { if (subBtn) subBtn.disabled = false; }
           });
         } catch (error) { V2.toast(error.message,true); }
         return;
@@ -713,9 +718,16 @@
       const eqBtn = ev.target.closest('[data-equip-avatar]');
       if (eqBtn && myWallet) {
         const vid = String(eqBtn.getAttribute('data-equip-avatar') || '').toUpperCase();
-        if (!global.confirm(vid ? 'Equip this avatar on your profile? (Network fee: 0.20 BCT)' : 'Unequip current avatar? (Network fee: 0.20 BCT)')) return;
+        const curEq = String(bodyEl.dataset.currentEquipped || '').toUpperCase();
+        const isSwap = Boolean(vid && curEq && curEq !== vid);
+        const feeBct = isSwap ? '0.40 BCT (0.20 unequip + 0.20 equip)' : '0.20 BCT';
         eqBtn.disabled = true;
         try {
+          const okRev = await V2.review(vid ? (isSwap ? 'Swap equipped avatar' : 'Equip avatar') : 'Unequip avatar', [
+            ['Action', vid ? (isSwap ? `${curEq} → ${vid}` : `Equip ${vid}`) : `Unequip ${curEq || 'current'}`],
+            ['Network fee', feeBct]
+          ]);
+          if (!okRev) return;
           const auth = await V2.signAction(`AVATAR_EQUIP:${myWallet.address}:${vid}`, true);
           const r = await V2.apiPost('/api/v1/avatars/equip', { owner: myWallet.address, variant_id: vid, ...auth });
           if (r.success === false) throw new Error(r.message || 'Action failed');

@@ -178,7 +178,7 @@
       const a = V2.activity(tx, address);
       if (term && ![tx.tx_hash, tx.hash, tx.sender, tx.receiver, tx.tx_type, a.label]
           .join(' ').toLowerCase().includes(term)) return false;
-      if (kind === 'space') return /space|room|avatar|like|comment|follow|post|reply|topic|upvote/i.test(tx.tx_type || tx.type);
+      if (kind === 'space') return /space|photo|room|avatar|like|comment|follow|post|reply|topic|upvote/i.test(tx.tx_type || tx.type);
       if (kind === 'all') return true;
       const units = V2.activityUnits(tx, a);
       return units == null ? a.out === (kind === 'out') : kind === 'in' ? units > 0 : units < 0;
@@ -530,8 +530,11 @@
       });
     });
 
+    let _activeKeyHide = null;
+    V2.cleanupPage = () => { if (_activeKeyHide) _activeKeyHide(); };
     container.querySelector('#v2-w-reveal-btn').addEventListener('click', async () => {
       try {
+        if (_activeKeyHide) _activeKeyHide();
         const pk = await V2.resolvePrivateKey(w);
         if (!pk) throw new Error('Key locked');
         const box = container.querySelector('#v2-w-reveal-box');
@@ -541,13 +544,17 @@
         const text = box.querySelector('span');
         text.textContent = pk;
         box.querySelector('button').addEventListener('click', () => V2.copyText(text.textContent, 'Private key copied', { sensitive: true }));
+        let hideTimer = 0;
         const hide = () => {
+          clearTimeout(hideTimer);
           text.textContent = '';
           if (box.contains(text)) { box.replaceChildren(); box.hidden = true; }
           document.removeEventListener('visibilitychange', hide);
+          if (_activeKeyHide === hide) _activeKeyHide = null;
         };
+        _activeKeyHide = hide;
         document.addEventListener('visibilitychange', hide);
-        setTimeout(hide, 30000);
+        hideTimer = setTimeout(hide, 30000);
       } catch (err) { V2.toast(err.message || 'Unable to unlock key', true); }
     });
 
@@ -967,7 +974,8 @@
           ['Remaining', V2.fmtBct(before - total)], ['Finality', 'Transfers cannot be reversed.']
         ])) return;
         if (await checkFunds() !== before || V2.normalizeAddr(await resolveTarget()) !== target) throw new Error('Wallet or recipient changed. Review again.');
-        const auth = await V2.signAction(`TX:mainnet:${w.address}:${target}:${amtStr}`, true);
+        const txNet = String(V2.state.health?.network || 'mainnet').toLowerCase();
+        const auth = await V2.signAction(`TX:${txNet}:${w.address}:${target}:${amtStr}`, true);
         const res = await V2.apiPost('/api/v1/transaction', {
           sender: w.address,
           receiver: target,
@@ -2399,7 +2407,8 @@
         const [res, intRes] = await Promise.all([
           V2.apiGet('/api/v1/space/post/' + encodeURIComponent(postId), { force: true, ttl: 0 }),
           isGuest ? V2.apiGet('/api/v1/frontend/integrity').catch(() => null) : Promise.resolve(null),
-          isGuest ? V2.refreshNetwork().catch(() => null) : Promise.resolve(null)
+          isGuest ? V2.refreshNetwork().catch(() => null) : Promise.resolve(null),
+          V2.photos?.loadConfig?.().catch(() => null)
         ]);
         const p = res.data || res.post || res;
         const st = V2.state.stats || {};
@@ -2546,9 +2555,9 @@
             <div data-panel="comments">
               ${w ? `<form class="v2-stack" id="v2-pd-comment-form">
                 <div class="v2-row wrap" id="comment-identity"></div>
-                <textarea class="v2-textarea" id="v2-pd-comment-input" maxlength="300" rows="2" aria-label="Write a comment" placeholder="Write a comment…" required></textarea>
+                <textarea class="v2-textarea" id="v2-pd-comment-input" maxlength="140" rows="2" aria-label="Write a comment" placeholder="Write a comment (1–140 chars)…" required></textarea>
                 <div class="v2-row between">
-                  <small><span id="comment-size">0</span>/300 · ${V2.photos.commentFee(postId)} BCT</small>
+                  <small><span id="comment-size">0</span>/140 · ${V2.photos.commentFee(postId)} BCT</small>
                   <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-pd-comment-btn">Send</button>
                 </div>
               </form>` : ''}
@@ -2594,7 +2603,7 @@
         }
         const commentInput = wrap.querySelector('#v2-pd-comment-input');
         commentInput?.addEventListener('input', () => {
-          wrap.querySelector('#comment-size').textContent = String(commentInput.value.length);
+          wrap.querySelector('#comment-size').textContent = String(Array.from(commentInput.value).length);
         });
 
         const pwaCta = wrap.querySelector('#v2-pd-pwa-cta');
@@ -2624,7 +2633,7 @@
           const c = comments[Number(b.dataset.commentReply)];
           const prefix = '@' + (c.commenter_bns || c.author_bns || c.commenter || c.author || c.address) + ' ';
           if (!commentInput.value.startsWith(prefix)) {
-            if (commentInput.value.length + prefix.length > 300) return V2.toast('Not enough room for a mention.', true);
+            if (Array.from(commentInput.value).length + Array.from(prefix).length > 140) return V2.toast('Not enough room for a mention (140-char limit).', true);
             commentInput.value = prefix + commentInput.value;
             commentInput.dispatchEvent(new Event('input'));
           }
@@ -2766,6 +2775,7 @@
             const r = await V2.apiPost('/api/v1/rooms', {creator:w.address, name, description:desc, avatar_base_id, avatar_bg_color, ...auth});
             if (r.success === false) throw new Error(r.message || 'Room creation failed');
             V2.toast('Room created!');
+            void V2.refreshBalance(true);
             V2.closeModal();
             loadRoomList();
           } catch (err) { V2.toast(err.message || 'Room creation failed', true); }
@@ -2776,6 +2786,7 @@
 
     const upvoteTopic = async (tid, btnEl) => {
       if (!V2.state.wallet) { V2.toast('Connect a wallet to like topics.', true); return; }
+      if (likedTopics.has(String(tid)) || (btnEl && btnEl.classList.contains('v2-liked'))) return;
       if (btnEl) btnEl.disabled = true;
       try {
         const w = V2.state.wallet;
@@ -2790,6 +2801,7 @@
           const srvCnt = r.data && (r.data.upvotes_count ?? (Array.isArray(r.data.upvotes) ? r.data.upvotes.length : null));
           if (cntEl) cntEl.textContent = srvCnt != null ? String(srvCnt) : String(Number(cntEl.textContent || 0) + 1);
         }
+        void V2.refreshBalance(true);
         V2.toast('Topic liked!');
       } catch (err) {
         V2.toast(err.message || 'Like failed', true);
@@ -2925,7 +2937,7 @@
                 </button>
               </div>
               <div class="v2-row">
-                <input class="v2-input" id="v2-topic-reply-input" type="text" placeholder="Write a reply…" required style="flex:1;min-width:0;">
+                <input class="v2-input" id="v2-topic-reply-input" type="text" maxlength="280" placeholder="Write a reply (1–280 chars)…" required style="flex:1;min-width:0;">
                 <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-topic-reply-btn" style="white-space:nowrap;flex-shrink:0;">Reply</button>
               </div>
             </form>
@@ -2946,10 +2958,13 @@
                   topLevel.push(rp);
                 }
               });
-              const renderReplyRow = (rp, isChild) => {
+              const renderReplyRow = (rp, isChild, depth = 0, visited = new Set()) => {
                 const rpid = String(rp.reply_id || rp.id || '');
+                if (rpid && visited.has(rpid)) return '';
+                const nextVisited = new Set(visited);
+                if (rpid) nextVisited.add(rpid);
                 const authorLabel = rp.author_bns || V2.shortAddr(rp.author);
-                const children = rpid ? (byParent.get(rpid) || []) : [];
+                const children = (rpid && depth < 12) ? (byParent.get(rpid) || []) : [];
                 return `
                   <div class="${isChild ? 'v2-reply-child' : 'v2-stack'}" style="gap:6px;">
                     <div class="v2-list-item" style="align-items:flex-start;">
@@ -2968,7 +2983,7 @@
                         </button>
                       ` : ''}
                     </div>
-                    ${children.length ? `<div class="v2-reply-thread">${children.map((ch) => renderReplyRow(ch, true)).join('')}</div>` : ''}
+                    ${children.length ? `<div class="v2-reply-thread">${children.map((ch) => renderReplyRow(ch, true, depth + 1, nextVisited)).join('')}</div>` : ''}
                   </div>
                 `;
               };
@@ -3029,12 +3044,13 @@
         if (rf) {
           rf.addEventListener('submit', async (ev) => {
             ev.preventDefault();
-            const txt = body.querySelector('#v2-topic-reply-input').value.trim();
+            const txt = body.querySelector('#v2-topic-reply-input').value.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
             if (!txt) return;
             const rBtn = body.querySelector('#v2-topic-reply-btn');
             rBtn.disabled = true;
             try {
               const w = V2.state.wallet;
+              if (!w?.address) throw new Error('Connect a wallet first.');
               const canonical = activeParentReplyId
                 ? `ROOM_REPLY:${w.address}:${tid}:${txt}:${activeParentReplyId}`
                 : `ROOM_REPLY:${w.address}:${tid}:${txt}`;
@@ -3043,6 +3059,7 @@
               if (activeParentReplyId) payload.parent_reply_id = activeParentReplyId;
               const r = await V2.apiPost('/api/v1/rooms/topics/' + encodeURIComponent(tid) + '/replies', payload);
               if (r.success === false) throw new Error(r.message || 'Reply failed');
+              void V2.refreshBalance(true);
               V2.toast(activeParentReplyId ? 'Reply sent!' : 'Reply published!');
               loadTopicDetail(roomId, tid);
             } catch (err) { V2.toast(err.message || 'Reply failed', true); }
@@ -3103,8 +3120,8 @@
                   <span class="material-symbols-outlined" style="font-size:16px;">close</span>
                 </button>
               </div>
-              <input class="v2-input" id="v2-tp-title" type="text" maxlength="100" placeholder="Topic title" required>
-              <textarea class="v2-textarea" id="v2-tp-content" maxlength="600" placeholder="Write your message…" style="min-height:68px;" required></textarea>
+              <input class="v2-input" id="v2-tp-title" type="text" maxlength="120" placeholder="Topic title (3–120 chars)" required>
+              <textarea class="v2-textarea" id="v2-tp-content" maxlength="500" placeholder="Write your message (3–500 chars)…" style="min-height:68px;" required></textarea>
               <div class="v2-row" style="justify-content:flex-end;">
                 <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-tp-submit">Publish Topic</button>
               </div>
@@ -3157,19 +3174,23 @@
           studio.addEventListener('toggle', () => { if (studio.open) void populateArt(form); });
           form.addEventListener('submit', async ev => {
             ev.preventDefault();
+            const sealBtn = form.querySelector('button');
             const {avatar_base_id, avatar_bg_color, tag} = artSelection(form);
             if (!avatar_base_id) return V2.toast('Select an avatar.',true);
             if (!Number.isFinite(d.tokenomics?.room_avatar_seal_fee)) return V2.toast('Fee unavailable.',true);
-            if (!await V2.review('Permanent room avatar', [['Room',rid],['Avatar',tag],['Fee',V2.fmtBct(d.tokenomics.room_avatar_seal_fee)],['Change','Cannot be undone']])) return;
+            if (sealBtn) sealBtn.disabled = true;
             try {
+              if (!await V2.review('Permanent room avatar', [['Room',rid],['Avatar',tag],['Fee',V2.fmtBct(d.tokenomics.room_avatar_seal_fee)],['Change','Cannot be undone']])) return;
               if (myAddr !== V2.state.wallet?.address) throw new Error('Wallet changed.');
               const auth = await V2.signAction(`ROOM_AVATAR:${myAddr}:${rid}:${tag}`,true);
               if (myAddr !== V2.state.wallet?.address) throw new Error('Wallet changed.');
               const result = await V2.apiPost('/api/v1/rooms/' + encodeURIComponent(rid) + '/avatar',{creator:myAddr,avatar_base_id,avatar_bg_color,...auth});
               if (result.success === false) throw new Error(result.message || 'Avatar request failed.');
+              void V2.refreshBalance(true);
               V2.toast('Avatar request submitted.');
               loadRoomDetail(rid);
             } catch (e) { V2.toast(e.message,true); }
+            finally { if (sealBtn) sealBtn.disabled = false; }
           });
         }
         body.querySelector('#v2-room-back').addEventListener('click', () => openParent());
@@ -3195,14 +3216,17 @@
         if (tf) {
           tf.addEventListener('submit', async (ev) => {
             ev.preventDefault();
-            const title = body.querySelector('#v2-tp-title').value.trim();
-            const content = body.querySelector('#v2-tp-content').value.trim();
+            const title = body.querySelector('#v2-tp-title').value.replace(/\s+/g, ' ').trim();
+            const content = body.querySelector('#v2-tp-content').value.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
             const btn = body.querySelector('#v2-tp-submit');
             btn.disabled = true;
             try {
               const w = V2.state.wallet;
+              if (!w?.address) throw new Error('Connect a wallet first.');
               const auth = await V2.signAction(`ROOM_TOPIC:${w.address}:${rid}:${title}:${content}`, true);
               const r = await V2.apiPost('/api/v1/rooms/' + encodeURIComponent(rid) + '/topics', { author: w.address, title, content, ...auth });
+              if (r.success === false) throw new Error(r.message || 'Topic failed');
+              void V2.refreshBalance(true);
               if (r.success === false) throw new Error(r.message || 'Topic creation failed');
               V2.toast('Topic published!');
               loadRoomDetail(rid);

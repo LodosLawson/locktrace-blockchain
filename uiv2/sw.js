@@ -1,8 +1,8 @@
 /* LockTrace UI v2 — Minimal PWA Service Worker (Network-only API, network-first shell) */
-const CACHE_NAME = 'locktrace-uiv2-shell-v69';
+const CACHE_NAME = 'locktrace-uiv2-shell-v70';
 const SHELL_ASSETS = [
-  '/vendor/locktrace-notes.css?v=69',
-  '/vendor/locktrace-notes.js?v=69',
+  '/vendor/locktrace-notes.css?v=70',
+  '/vendor/locktrace-notes.js?v=70',
   '/uiv2/',
   '/uiv2/index.html',
   '/uiv2/manifest.json',
@@ -17,14 +17,14 @@ const SHELL_ASSETS = [
   '/uiv2/js/pages-pro.js',
   '/uiv2/js/photos.js',
   '/uiv2/js/app.js'
-].map(path => /^\/uiv2\/(css|js)\//.test(path) ? path + '?v=69' : path);
+].map(path => /^\/uiv2\/(css|js)\//.test(path) ? path + '?v=70' : path);
 
 self.addEventListener('push', event => {
   let data;
   try { data = event.data?.json() || {}; } catch (_) { data = {}; }
   const route = String(data.url || '').split('#')[1];
   const fallback = {space:'space', rooms:'rooms', bns_offer:'bns', bridge:'bridge'}[data.category] || 'wallet';
-  const page = /^(post|profile|rooms)\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)?$/.test(route) ? route : fallback;
+  const page = /^(post|profile|rooms)\/[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._-]+)?$/.test(route) && !route.includes('..') ? route : fallback;
   event.waitUntil((async () => {
     let prefs = {};
     try {
@@ -41,7 +41,20 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  event.waitUntil(self.clients.openWindow('/uiv2/#' + (event.notification.data?.page || 'wallet')));
+  const targetUrl = '/uiv2/#' + (event.notification.data?.page || 'wallet');
+  event.waitUntil((async () => {
+    const winList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const existing = winList.find(c => {
+      try { return new URL(c.url).pathname.startsWith('/uiv2/'); } catch (_) { return false; }
+    });
+    if (existing) {
+      if (typeof existing.navigate === 'function') {
+        try { await existing.navigate(targetUrl); } catch (_) {}
+      }
+      return existing.focus();
+    }
+    return self.clients.openWindow(targetUrl);
+  })());
 });
 
 self.addEventListener('install', (event) => {

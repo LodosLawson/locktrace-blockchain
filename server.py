@@ -256,6 +256,8 @@ def check_wallet_cooldown(wallet: str, action: str) -> Optional[Tuple[bool, str,
 
 
 def safe_float(val, default: Optional[float] = None) -> Optional[float]:
+    if isinstance(val, bool):
+        return default
     try:
         num = float(val)
         if not math.isfinite(num):
@@ -589,18 +591,19 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y=' 'sha256-zHXqXtQ27xmo1vRaPer0g35g7+0woeH9nBp6GeGGGDA='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-IOpoCsqFOw5Bm0o82Uig7oTkSMe5qB9JTlzRcOBlLUw=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
         "connect-src 'self' https://bloctag.space https://www.bloctag.space https://locktrace.space https://www.locktrace.space https://basescan.org https://mainnet.base.org https://base-rpc.publicnode.com https://*.api.cx.metamask.io wss://*.api.cx.metamask.io https://api.coinbase.com https://api.geckoterminal.com https://api.dexscreener.com http://127.0.0.1:* http://localhost:*; "
         "frame-src 'self' https://dexscreener.com https://*.dexscreener.com https://www.geckoterminal.com https://geckoterminal.com; "
+        "object-src 'none'; "
         "frame-ancestors 'self'; "
         "base-uri 'self'; "
         "form-action 'self';"
     )
     if request.is_secure or request.headers.get("X-Forwarded-Proto") == "https":
-        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
     origin = request.headers.get("Origin", "")
     allowed = [o.strip() for o in (Config.CORS_ORIGINS or []) if o.strip()]
     origin_allowed = bool(origin and (not allowed or "*" in allowed or origin in allowed))
@@ -2805,8 +2808,15 @@ def api_attest_block():
 
     # Verify ECDSA signature BEFORE burning it in the replay cache (prevents pre-auth replay poisoning)
     clean_nid = re.sub(r'[^a-zA-Z0-9._-]', '', node_id)[:64]
-    attest_msg = f"ATTEST:{clean_nid}:{block_index}:{block_hash.lower()}:{ts_exact}"
-    if not verify_signature(pub_key, attest_msg, sig):
+    attest_msg_legacy = f"ATTEST:{clean_nid}:{block_index}:{block_hash.lower()}:{ts_exact}"
+    att_net, att_gen16 = blockchain._chain_attest_context()
+    attest_ok = False
+    if att_gen16:
+        attest_msg_chain = f"ATTEST:{att_net}:{att_gen16}:{clean_nid}:{block_index}:{block_hash.lower()}:{ts_exact}"
+        attest_ok = verify_signature(pub_key, attest_msg_chain, sig)
+    if not attest_ok:
+        attest_ok = verify_signature(pub_key, attest_msg_legacy, sig)
+    if not attest_ok:
         return api_response(False, message="Invalid ECDSA attestation signature!", status=403)
     if not rate_limiter.register_signature_once(sig):
         return api_response(False, message="Replay verification signature rejected.", status=409)
@@ -3005,7 +3015,7 @@ def api_staking_participants():
     inactive_vals = [s for s in stakers if s["tier"] == "inactive_validator"]
     slashed = [s for s in stakers if s["tier"] == "slashed"]
     total_staked = sum(s["staked_amount"] for s in stakers if not s["is_slashed"])
-    vault_total_bct = round(float(blockchain.verify_and_recalc_balance(VALIDATOR_STAKE_VAULT_ADDRESS)), 4)
+    vault_total_bct = round(float(blockchain.get_balance(VALIDATOR_STAKE_VAULT_ADDRESS)), 4)
     forfeited_vault_bct = max(0.0, round(vault_total_bct - total_staked, 4))
 
     return api_response(True, data={
@@ -3042,6 +3052,13 @@ def api_mining_job():
     miner_pct = int(getattr(Config, "REWARD_MINER_PERCENT", 50))
     val_pct = int(getattr(Config, "REWARD_VALIDATOR_PERCENT", 40))
     obs_pct = int(getattr(Config, "REWARD_OBSERVER_PERCENT", 10))
+    v4_h = int(getattr(Config, "V4_CONSENSUS_HEIGHT", 2000))
+    if block_index >= v4_h:
+        v4_base = int(getattr(Config, "V4_PROPOSER_BASE_PERCENT", 45))
+        v4_bonus = int(getattr(Config, "V4_PROPOSER_ATTESTATION_BONUS_PERCENT", 5))
+        proposer_pct = (v4_base + v4_bonus) if active_vals > 0 else v4_base
+    else:
+        proposer_pct = miner_pct if active_vals > 0 else (miner_pct + val_pct)
     return api_response(True, data={
         "block_index": block_index,
         "previous_hash": prev_hash,
@@ -3050,7 +3067,7 @@ def api_mining_job():
         "block_subsidy": BLOCK_REWARD if pending_count > 0 else 0.0,
         "pending_fees": round(pending_fees + space_fees, 8),
         "potential_reward_pool": total_pool,
-        "proposer_share_pct": miner_pct if active_vals > 0 else (miner_pct + val_pct),
+        "proposer_share_pct": proposer_pct,
         "validator_pool_share_pct": val_pct if active_vals > 0 else 0,
         "observer_pool_share_pct": obs_pct,
         "eligible_validators": active_vals,
@@ -3837,7 +3854,7 @@ def api_space_post_royalty_transfer(post_id):
     resolved_to = normalize_bct_address(to_address)
     if not is_valid_bct_address(resolved_to):
         norm_bns = blockchain._normalize_bns_name(to_address.lstrip("@"))
-        bns_rec = blockchain.bns_records.get(norm_bns)
+        bns_rec = blockchain.bns_lookup(norm_bns)
         if bns_rec and is_valid_bct_address(bns_rec.get("owner", "")):
             resolved_to = normalize_bct_address(bns_rec["owner"])
 
@@ -3913,7 +3930,7 @@ def api_space_post_royalty_transfer_all():
     resolved_to = normalize_bct_address(to_address)
     if not is_valid_bct_address(resolved_to):
         norm_bns = blockchain._normalize_bns_name(to_address.lstrip("@"))
-        bns_rec = blockchain.bns_records.get(norm_bns)
+        bns_rec = blockchain.bns_lookup(norm_bns)
         if bns_rec and is_valid_bct_address(bns_rec.get("owner", "")):
             resolved_to = normalize_bct_address(bns_rec["owner"])
 
@@ -4092,7 +4109,7 @@ def api_rooms_transfer(room_id):
     resolved_to = normalize_bct_address(to_address)
     if not is_valid_bct_address(resolved_to):
         norm_bns = blockchain._normalize_bns_name(to_address.lstrip("@"))
-        bns_rec = blockchain.bns_records.get(norm_bns)
+        bns_rec = blockchain.bns_lookup(norm_bns)
         if bns_rec and is_valid_bct_address(bns_rec.get("owner", "")):
             resolved_to = normalize_bct_address(bns_rec["owner"])
 
@@ -4155,11 +4172,16 @@ def api_rooms_create_topic(room_id):
     if not author or not title or not content:
         return api_response(False, message="Fields 'author', 'title', and 'content' are required.", status=400)
 
+    from core.rooms_engine import validate_topic_fields
+    ok_tf, clean_title, clean_content = validate_topic_fields(title, content)
+    if not ok_tf:
+        return api_response(False, message=clean_title, status=400)
+
     rid = str(room_id or "").strip().upper()[:32]
     canonical = (
-        [f"ROOM_TOPIC:{author}:{rid}:{title}:{content}", f"ROOM_TOPIC:{author}:{rid}:{title}:{content}:{bns_name}"]
+        [f"ROOM_TOPIC:{author}:{rid}:{clean_title}:{clean_content}", f"ROOM_TOPIC:{author}:{rid}:{clean_title}:{clean_content}:{bns_name}"]
         if bns_name
-        else f"ROOM_TOPIC:{author}:{rid}:{title}:{content}"
+        else f"ROOM_TOPIC:{author}:{rid}:{clean_title}:{clean_content}"
     )
     auth_ok, auth_status, auth_err, signature, pub_key, signed_payload = resolve_authenticated_action(
         data, author, canonical
@@ -4241,8 +4263,13 @@ def api_rooms_create_reply(topic_id):
     if not author or not content:
         return api_response(False, message="Fields 'author' and 'content' are required.", status=400)
 
+    from core.rooms_engine import validate_reply_content
+    ok_rc, clean_content = validate_reply_content(content)
+    if not ok_rc:
+        return api_response(False, message=clean_content, status=400)
+
     tid = str(topic_id or "").strip()[:64]
-    base_rep_canon = f"ROOM_REPLY:{author}:{tid}:{content}:{parent_reply_id}" if parent_reply_id else f"ROOM_REPLY:{author}:{tid}:{content}"
+    base_rep_canon = f"ROOM_REPLY:{author}:{tid}:{clean_content}:{parent_reply_id}" if parent_reply_id else f"ROOM_REPLY:{author}:{tid}:{clean_content}"
     canonical = [base_rep_canon, f"{base_rep_canon}:{bns_name}"] if bns_name else base_rep_canon
     auth_ok, auth_status, auth_err, signature, pub_key, signed_payload = resolve_authenticated_action(
         data, author, canonical
@@ -4548,11 +4575,12 @@ def api_bns_market_list():
     price_val = max(0.0, round(float(price), 4))
     canonical_variants = [
         f"BNS_SET_PRICE:{norm}:{owner}:{price_val}",
-        f"BNS_SET_PRICE:{norm}:{owner}:{int(price_val)}",
         f"BNS_SET_PRICE:{norm}:{owner}:{price_val:.1f}",
         f"BNS_SET_PRICE:{norm}:{owner}:{price_val:.2f}",
         f"BNS_SET_PRICE:{name}:{owner}:{price_val}",
     ]
+    if float(price_val).is_integer():
+        canonical_variants.insert(1, f"BNS_SET_PRICE:{norm}:{owner}:{int(price_val)}")
     auth_ok, auth_status, auth_err, signature, pub_key, signed_payload = resolve_authenticated_action(
         data, owner, canonical_variants
     )
@@ -4814,13 +4842,14 @@ def api_bns_offer_accept():
 
     canonical_variants = [
         f"BNS_ACCEPT_OFFER:{norm}:{owner}:{offer_id}:{bidder}:{offer_amount}",
-        f"BNS_ACCEPT_OFFER:{norm}:{owner}:{offer_id}:{bidder}:{int(offer_amount)}",
         f"BNS_ACCEPT_OFFER:{norm}:{owner}:{offer_id}:{bidder}:{offer_amount:.1f}",
         f"BNS_ACCEPT_OFFER:{norm}:{owner}:{offer_id}:{bidder}:{offer_amount:.2f}",
         f"BNS_ACCEPT_OFFER:{name}:{owner}:{offer_id}:{bidder}:{offer_amount}",
         f"BNS_ACCEPT_OFFER:{norm}:{owner}:{offer_id}",
         f"BNS_ACCEPT_OFFER:{name}:{owner}:{offer_id}",
     ]
+    if float(offer_amount).is_integer():
+        canonical_variants.insert(1, f"BNS_ACCEPT_OFFER:{norm}:{owner}:{offer_id}:{bidder}:{int(offer_amount)}")
     auth_ok, auth_status, auth_err, signature, pub_key, signed_payload = resolve_authenticated_action(
         data, owner, canonical_variants
     )
@@ -5321,7 +5350,9 @@ def api_bridge_create_order():
     if bct_address.upper().startswith("BCT") and len(bct_address) == 43:
         bct_address = "BCT" + bct_address[3:].lower()
     evm_address = str(payload.get("evm_address", "")).strip()
-    chain = str(payload.get("chain", "base")).strip()
+    chain = str(payload.get("chain", "base")).strip().lower() or "base"
+    if chain != "base":
+        return api_response(False, message=f"Unsupported or inactive bridge chain '{chain}'. Only 'base' (Base Mainnet) is currently active.", status=400)
     tx_hash_l1 = str(payload.get("tx_hash_l1", "")).strip().lower()
     tx_hash_evm = str(payload.get("tx_hash_evm", "")).strip().lower()
 
@@ -5422,7 +5453,7 @@ def api_bridge_base_transactions():
     page = safe_int(request.args.get("page", 1), default=1, min_val=1, max_val=100000)
     raw_txs, total = bridge_manager.history_page(filter_addr, page, limit)
 
-    contract_addr = getattr(bridge_manager, "wbct_contract", "0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28")
+    contract_addr = bridge_manager.get_bridge_config().get("wbct_contract_address", Config.WBCT_CONTRACT_ADDRESS)
     formatted_txs = []
 
     for tx in raw_txs:
@@ -5623,22 +5654,32 @@ def api_bridge_claim_burn():
             return api_response(False, message="Invalid evm_log_index (non-negative integer required).", status=400)
 
     claim_key = (evm_tx_hash, req_log_idx if req_log_idx is not None else 0)
+    flight_key = (evm_tx_hash, req_log_idx)
+    neg_cache_key = (evm_tx_hash, req_log_idx, bct_address.lower(), f"{amount_bct:.8f}")
     now_ts = time.time()
-    # Concurrency Lock + Negative Cache (LT-02 & O5 DoS Defense)
+    # Concurrency Lock + Tuple-Scoped Negative Cache (prevents unauthenticated griefing across recipients/amounts)
     with _BRIDGE_CLAIM_LOCK:
-        neg_entry = _BRIDGE_CLAIM_NEG_CACHE.get(evm_tx_hash)
+        neg_entry = _BRIDGE_CLAIM_NEG_CACHE.get(neg_cache_key)
         if neg_entry and neg_entry[0] > now_ts:
             return api_response(False, message=neg_entry[1], status=400)
         if len(_BRIDGE_CLAIM_NEG_CACHE) > 2000:
             _BRIDGE_CLAIM_NEG_CACHE.clear()
-        if claim_key in _BRIDGE_CLAIMS_IN_FLIGHT:
+        in_flight_conflict = (
+            claim_key in _BRIDGE_CLAIMS_IN_FLIGHT
+            or flight_key in _BRIDGE_CLAIMS_IN_FLIGHT
+            or (evm_tx_hash, None) in _BRIDGE_CLAIMS_IN_FLIGHT
+            or (req_log_idx is None and any(k[0] == evm_tx_hash for k in _BRIDGE_CLAIMS_IN_FLIGHT))
+        )
+        if in_flight_conflict:
             return api_response(False, message="This EVM burn transaction is currently being processed.", status=409)
         _BRIDGE_CLAIMS_IN_FLIGHT.add(claim_key)
+        _BRIDGE_CLAIMS_IN_FLIGHT.add(flight_key)
 
     acquired_sem = _BRIDGE_CLAIM_SEMAPHORE.acquire(blocking=False)
     if not acquired_sem:
         with _BRIDGE_CLAIM_LOCK:
             _BRIDGE_CLAIMS_IN_FLIGHT.discard(claim_key)
+            _BRIDGE_CLAIMS_IN_FLIGHT.discard(flight_key)
         return api_response(
             False,
             message="Bridge verification queue is busy. Please retry in a few seconds.",
@@ -5721,7 +5762,7 @@ def api_bridge_claim_burn():
             else:
                 err_msg = f"Burn could not be verified on Base Mainnet: {v_msg}"
                 with _BRIDGE_CLAIM_LOCK:
-                    _BRIDGE_CLAIM_NEG_CACHE[evm_tx_hash] = (time.time() + 15.0, err_msg)
+                    _BRIDGE_CLAIM_NEG_CACHE[neg_cache_key] = (time.time() + 15.0, err_msg)
                 return api_response(False, message=err_msg, status=400)
         else:
             verified_sender = str(event_data.get("sender") or "").strip().lower()
@@ -5796,6 +5837,7 @@ def api_bridge_claim_burn():
             _BRIDGE_CLAIM_SEMAPHORE.release()
         with _BRIDGE_CLAIM_LOCK:
             _BRIDGE_CLAIMS_IN_FLIGHT.discard(claim_key)
+            _BRIDGE_CLAIMS_IN_FLIGHT.discard(flight_key)
 
 
 
@@ -5938,7 +5980,7 @@ def api_photo_publish():
             status=423,  # not 429: repeated 429 answers block the whole IP address
         )
     cost = _photo_consensus.cr_photo_amount_units(media["bytes"]) / 100_000_000
-    if blockchain.verify_and_recalc_balance(author) < cost:
+    if blockchain.get_balance(author) < cost:
         return api_response(False, message=f"Insufficient balance! This photo costs {cost:.2f} BCT.", status=400)
 
     try:

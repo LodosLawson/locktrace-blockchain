@@ -17,7 +17,7 @@ import hashlib
 import logging
 import contextlib
 import urllib.request
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, Any, List, Optional, Tuple
 from core.wallet import normalize_bct_address
 
@@ -83,16 +83,42 @@ def _call_base_rpc(
     When require_quorum=True on public RPC endpoints, at least 2 independent providers must agree
     on the cryptographic receipt/blockHash; conflicting responses fail closed.
     """
-    endpoints = [primary_rpc] + [ep for ep in BASE_RPC_FALLBACKS if ep != primary_rpc]
+    def _norm_ep(u: str) -> str:
+        return str(u or "").strip().rstrip("/").lower()
+
+    norm_primary = _norm_ep(primary_rpc)
+    norm_fallbacks = {_norm_ep(ep) for ep in BASE_RPC_FALLBACKS if ep}
+    seen_norms = set()
+    endpoints: List[str] = []
+    for cand in ([primary_rpc] if primary_rpc else []) + list(BASE_RPC_FALLBACKS):
+        nc = _norm_ep(cand)
+        if nc and nc not in seen_norms:
+            seen_norms.add(nc)
+            endpoints.append(cand.strip())
+
     req_bytes = json.dumps(payload).encode("utf-8")
     headers = {"Content-Type": "application/json", "User-Agent": "LockTraceBridge/2.0"}
     method = str(payload.get("method", ""))
     params = payload.get("params") if isinstance(payload.get("params"), list) else None
 
-    # Private/authenticated RPCs (non-public URL) can satisfy single-source trust when configured via BASE_RPC_URL
-    is_private_primary = bool(primary_rpc) and primary_rpc not in BASE_RPC_FALLBACKS
+    # Private/authenticated RPCs require explicit BRIDGE_TRUSTED_PRIVATE_RPC=true to satisfy single-source trust;
+    # if the private primary fails when require_quorum=True, fall through to multi-provider quorum across public fallbacks.
+    trusted_private_opt_in = os.environ.get("BRIDGE_TRUSTED_PRIVATE_RPC", "").strip().lower() in ("1", "true", "yes")
+    is_private_primary = bool(norm_primary) and (norm_primary not in norm_fallbacks) and trusted_private_opt_in
     min_quorum = int(os.environ.get("BRIDGE_RPC_QUORUM", "2"))
-    need_quorum = require_quorum and not is_private_primary and min_quorum >= 2 and len(endpoints) >= 2
+
+    if is_private_primary and primary_rpc:
+        try:
+            req = urllib.request.Request(primary_rpc.strip(), data=req_bytes, headers=headers)
+            with urllib.request.urlopen(req, timeout=timeout) as response:
+                res = json.loads(response.read().decode("utf-8"))
+                if res and "result" in res:
+                    return res
+        except Exception as e:
+            logger.debug(f"Trusted primary RPC {primary_rpc} failed, falling back to quorum/public pool: {e}")
+        endpoints = [ep for ep in endpoints if _norm_ep(ep) != norm_primary]
+
+    need_quorum = require_quorum and min_quorum >= 2 and len(endpoints) >= 2
 
     if not need_quorum:
         for ep in endpoints:
@@ -465,16 +491,49 @@ class BridgeManager:
         self.db_path = db_path
         self._init_db()
 
+    @staticmethod
+    def _max_mint_per_tx() -> float:
+        raw = os.environ.get("BCT_MAX_MINT_PER_TX") or os.environ.get("MAX_MINT_PER_TX_BCT") or "5000"
+        return float(raw)
+
+    @staticmethod
+    def _is_resumable_hold_reason(reason: str) -> bool:
+        low = str(reason or "").strip().lower()
+        blocked_tokens = (
+            "mismatch",
+            "mint cap",
+            "does not match",
+            "tampering",
+            "malformed",
+            "invalid",
+            "unreadable",
+        )
+        return not any(tok in low for tok in blocked_tokens)
+
     @contextlib.contextmanager
-    def _get_connection(self):
-        conn = sqlite3.connect(self.db_path, timeout=30.0)
+    def _get_connection(self, write: bool = False):
+        conn = sqlite3.connect(
+            self.db_path,
+            timeout=30.0,
+            isolation_level=None if write else "",
+        )
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA synchronous=NORMAL;")
         conn.execute("PRAGMA busy_timeout=15000;")
         try:
-            with conn:
-                yield conn
+            if write:
+                conn.execute("BEGIN IMMEDIATE;")
+                try:
+                    yield conn
+                    conn.execute("COMMIT;")
+                except Exception:
+                    if conn.in_transaction:
+                        conn.execute("ROLLBACK;")
+                    raise
+            else:
+                with conn:
+                    yield conn
         finally:
             conn.close()
 
@@ -616,30 +675,38 @@ class BridgeManager:
         if clean_evm == "0x0000000000000000000000000000000000000000" or clean_evm == wbct_addr_lower:
             return {"success": False, "error": "Invalid EVM destination address (zero address or wBCT token contract not allowed)"}
 
-        if not isinstance(amount_bct, (int, float)) or not math.isfinite(amount_bct):
+        if isinstance(amount_bct, bool) or not isinstance(amount_bct, (int, float)) or not math.isfinite(amount_bct):
             return {"success": False, "error": "Bridge amount must be a finite number"}
+
+        try:
+            amt_dec = Decimal(str(amount_bct)).quantize(Decimal("0.00000001"), rounding=ROUND_HALF_UP)
+        except Exception:
+            return {"success": False, "error": "Bridge amount is not parseable"}
+        amount_bct = float(amt_dec)
 
         # Enforce temporary 15-50 BCT limit on both directions for orders;
         # only bypass when recording an already-executed & verified on-chain EVM burn so user funds are never stranded.
         if not (direction == "EVM_TO_L1" and allow_verified_burn_override):
-            if amount_bct < MIN_BRIDGE_AMOUNT:
+            if amt_dec < Decimal(str(MIN_BRIDGE_AMOUNT)):
                 return {"success": False, "error": f"Temporary bridge limit: minimum amount is {MIN_BRIDGE_AMOUNT:.2f} BCT (both directions; this limit will be lifted in the future)."}
 
-            if amount_bct > MAX_BRIDGE_AMOUNT:
+            if amt_dec > Decimal(str(MAX_BRIDGE_AMOUNT)):
                 return {"success": False, "error": f"Temporary bridge limit: maximum amount is {MAX_BRIDGE_AMOUNT:.2f} BCT per transfer (both directions; this limit will be lifted in the future)."}
-        elif amount_bct < 1.0:
+        elif amt_dec < Decimal("1.0"):
             return {"success": False, "error": "Minimum EVM->L1 burn amount is 1.00 BCT."}
 
-        chain = chain.lower().strip()
-        if chain not in SUPPORTED_CHAINS:
-            chain = "base"
+        chain = (chain or "base").lower().strip()
+        if chain != "base":
+            return {"success": False, "error": f"Unsupported or inactive bridge chain '{chain}'. Only 'base' (Base Mainnet) is currently active."}
 
         if direction == "EVM_TO_L1":
             fee = 0.0
-            net = round(amount_bct, 8)
+            net = float(amt_dec)
         else:
-            fee = round(amount_bct * BRIDGE_FEE_RATE, 8)
-            net = round(amount_bct - fee, 8)
+            fee_dec = (amt_dec * Decimal(str(BRIDGE_FEE_RATE))).quantize(Decimal("0.00000001"), rounding=ROUND_HALF_UP)
+            net_dec = amt_dec - fee_dec
+            fee = float(fee_dec)
+            net = float(net_dec)
         now = time.time()
 
         tx_hash_l1 = (tx_hash_l1 or "").strip().lower()
@@ -679,7 +746,7 @@ class BridgeManager:
                 status = "PENDING"
 
         try:
-            with self._get_connection() as conn:
+            with self._get_connection(write=True) as conn:
                 if tx_hash_evm:
                     existing = conn.execute(
                         "SELECT * FROM bridge_transactions WHERE lower(tx_hash_evm) = lower(?) AND COALESCE(evm_log_index, 0) = ? LIMIT 1",
@@ -753,27 +820,30 @@ class BridgeManager:
         if not clean_hash:
             return {"success": False, "error": "Valid Layer-1 transaction hash is required"}
 
-        with self._get_connection() as conn:
-            row = conn.execute("SELECT * FROM bridge_transactions WHERE bridge_id = ?", (bridge_id,)).fetchone()
-            if not row:
-                return {"success": False, "error": "Bridge transaction not found"}
-            if row["direction"] != "L1_TO_EVM":
-                return {"success": False, "error": "Invalid bridge direction for L1 lock confirmation"}
-            if row["status"] in ("COMPLETED", "FAILED"):
-                return {"success": False, "error": f"Bridge order is already {row['status']}"}
+        try:
+            with self._get_connection(write=True) as conn:
+                row = conn.execute("SELECT * FROM bridge_transactions WHERE bridge_id = ?", (bridge_id,)).fetchone()
+                if not row:
+                    return {"success": False, "error": "Bridge transaction not found"}
+                if row["direction"] != "L1_TO_EVM":
+                    return {"success": False, "error": "Invalid bridge direction for L1 lock confirmation"}
+                if row["status"] in ("COMPLETED", "FAILED"):
+                    return {"success": False, "error": f"Bridge order is already {row['status']}"}
 
-            dup = conn.execute(
-                "SELECT bridge_id FROM bridge_transactions WHERE lower(tx_hash_l1) = ? AND bridge_id != ? LIMIT 1",
-                (clean_hash, bridge_id)
-            ).fetchone()
-            if dup:
-                return {"success": False, "error": "This Layer-1 transaction hash is already bound to another bridge order"}
+                dup = conn.execute(
+                    "SELECT bridge_id FROM bridge_transactions WHERE lower(tx_hash_l1) = ? AND bridge_id != ? LIMIT 1",
+                    (clean_hash, bridge_id)
+                ).fetchone()
+                if dup:
+                    return {"success": False, "error": "This Layer-1 transaction hash is already bound to another bridge order"}
 
-            conn.execute("""
-                UPDATE bridge_transactions
-                SET status = 'LOCKED', tx_hash_l1 = ?, updated_at = ?
-                WHERE bridge_id = ?
-            """, (clean_hash, time.time(), bridge_id))
+                conn.execute("""
+                    UPDATE bridge_transactions
+                    SET status = 'LOCKED', tx_hash_l1 = ?, updated_at = ?
+                    WHERE bridge_id = ?
+                """, (clean_hash, time.time(), bridge_id))
+        except sqlite3.IntegrityError:
+            return {"success": False, "error": "This Layer-1 transaction hash is already bound to another bridge order"}
 
         return {"success": True, "bridge_id": bridge_id, "status": "LOCKED"}
 
@@ -793,8 +863,8 @@ class BridgeManager:
         if not order_payload or not order_signature or not order_pubkey:
             return {"success": False, "error": "Signed order payload, signature, and public key are required."}
 
-        max_per_tx = float(os.environ.get("BCT_MAX_MINT_PER_TX", "5000"))
-        with self._get_connection() as conn:
+        max_per_tx = self._max_mint_per_tx()
+        with self._get_connection(write=True) as conn:
             row = conn.execute("SELECT * FROM bridge_transactions WHERE bridge_id = ?", (bridge_id,)).fetchone()
             if not row:
                 return {"success": False, "error": "Bridge transaction not found"}
@@ -806,8 +876,7 @@ class BridgeManager:
                 return {"success": False, "error": "Order has no Layer-1 lock transaction hash"}
             if str(row["tx_hash_evm"] or "").strip():
                 return {"success": False, "error": "Order already has an EVM transaction hash"}
-            err_msg_low = str(row["error_message"] or "").lower()
-            if "mismatch" in err_msg_low or "mint cap" in err_msg_low:
+            if not self._is_resumable_hold_reason(str(row["error_message"] or "")):
                 return {"success": False, "error": "This HELD order requires operator review and cannot be self-resumed."}
             if float(row["net_amount"] or 0.0) > max_per_tx:
                 return {"success": False, "error": f"Order amount exceeds self-resume cap ({max_per_tx:g} BCT); manual review required."}
@@ -852,7 +921,7 @@ class BridgeManager:
             "PENDING", "PENDING_CONFIRMATION", "LOCKED", "MINTING",
             "ATTESTED", "BURNED", "VERIFYING", "STALLED",
         }
-        with self._get_connection() as conn:
+        with self._get_connection(write=True) as conn:
             row = conn.execute("SELECT * FROM bridge_transactions WHERE bridge_id = ?", (bridge_id,)).fetchone()
             if not row:
                 return {"success": False, "error": "Bridge transaction not found"}
@@ -886,11 +955,11 @@ class BridgeManager:
     def _public_row(row) -> Dict[str, Any]:
         d = dict(row)
         if d.get("status") == "HELD":
-            reason = str(d.get("error_message") or "").lower()
+            reason = str(d.get("error_message") or "")
             d["can_resume"] = bool(
                 d.get("direction") == "L1_TO_EVM" and d.get("tx_hash_l1") and not d.get("tx_hash_evm")
-                and "mismatch" not in reason and "mint cap" not in reason
-                and 0 < float(d.get("net_amount") or 0) <= float(os.environ.get("BCT_MAX_MINT_PER_TX", "5000"))
+                and BridgeManager._is_resumable_hold_reason(reason)
+                and 0 < float(d.get("net_amount") or 0) <= BridgeManager._max_mint_per_tx()
             )
         for k in ("order_payload", "order_signature", "order_pubkey"):
             d.pop(k, None)

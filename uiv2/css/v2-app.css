@@ -1405,6 +1405,17 @@ body.v2-guest-shared .v2-main {
   background: var(--v2-surface-highest);
 }
 
+.v2-btn-soft {
+  background: var(--v2-surface-container);
+  color: var(--v2-text);
+  border-color: var(--v2-border-subtle);
+}
+
+.v2-btn-soft:hover:not(:disabled) {
+  background: var(--v2-surface-high);
+  border-color: var(--v2-border);
+}
+
 .v2-btn-ghost {
   background: transparent;
   color: var(--v2-text-secondary);
@@ -2248,7 +2259,7 @@ body.v2-guest-shared .v2-main {
   cursor: pointer;
   text-align: left;
   font-family: inherit;
-  transition: background var(--v2-ease), border-color var(--v2-ease);
+  transition: background var(--v2-ease-fast), border-color var(--v2-ease-fast);
 }
 
 .v2-header-ver-btn:hover,
@@ -2299,7 +2310,7 @@ body.v2-guest-shared .v2-main {
   cursor: pointer;
   padding: 0;
   flex-shrink: 0;
-  transition: background var(--v2-ease), border-color var(--v2-ease), transform var(--v2-ease);
+  transition: background var(--v2-ease-fast), border-color var(--v2-ease-fast), transform var(--v2-ease-fast);
 }
 
 .v2-sec-dot-btn:hover,
@@ -2315,7 +2326,7 @@ body.v2-guest-shared .v2-main {
 
 .v2-net-pill {
   cursor: pointer;
-  transition: opacity var(--v2-ease), background var(--v2-ease);
+  transition: opacity var(--v2-ease-fast), background var(--v2-ease-fast);
 }
 
 .v2-net-pill:hover {
@@ -2457,6 +2468,10 @@ body.v2-guest-shared .v2-main {
   background: rgba(239, 68, 68, 0.14);
   color: #dc2626;
 }
+.v2-chip.bad {
+  background: var(--v2-error-tint);
+  color: var(--v2-error);
+}
 /* Keep external previews local until explicitly opened. */
 .v2-link-preview { display:grid; gap:4px; padding:12px; margin-block:8px; border:1px solid var(--v2-border); border-radius:14px; color:var(--v2-primary); overflow-wrap:anywhere; }
 .v2-link-preview small { color:var(--v2-text-muted); }
@@ -2502,7 +2517,8 @@ body.v2-guest-shared .v2-main {
 .v2-wallet-dot.degraded { background: var(--v2-warning); box-shadow: 0 0 0 3px var(--v2-warning-tint); }
 html.v2-readonly :is(#v2-send-submit, #v2-cw-confirm, #v2-imp-submit, #v2-space-post-btn, #v2-rm-submit, #v2-tp-submit,
   #v2-br-submit, #v2-stake-btn, #v2-unstake-btn, #v2-tip-submit, #v2-ct-submit, #v2-global-offer-submit,
-  #v2-list-submit, #v2-tr-submit, #v2-burn-confirm-submit) {
+  #v2-list-submit, #v2-tr-submit, #v2-burn-confirm-submit, .v2-cmp-send, #v2-bns-reg-btn, #v2-pd-comment-btn,
+  #v2-topic-reply-btn, #v2-notif-save-btn) {
   opacity: .5; cursor: not-allowed; pointer-events: none;
 }
 
@@ -3567,8 +3583,8 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
   transition: background 0.15s ease, color 0.15s ease;
 }
 .v2-ps-mode-seg button.active {
-  background: var(--v2-primary);
-  color: #fff;
+  background: var(--v2-primary-container);
+  color: var(--v2-on-primary-container);
 }
 .v2-ps-stage {
   position: relative;

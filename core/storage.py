@@ -143,8 +143,14 @@ class SQLiteStorage:
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
+        cur_pid = os.getpid()
         conn = getattr(self._local, "conn", None)
         bound_path = getattr(self._local, "db_path", None)
+        bound_pid = getattr(self._local, "pid", None)
+        if conn is not None and bound_pid != cur_pid:
+            # Never reuse or force-close an SQLite handle inherited across os.fork() (e.g. Gunicorn --preload)
+            self._local.conn = None
+            conn = None
         if conn is not None and bound_path == self.db_path:
             try:
                 if conn.in_transaction:
@@ -171,6 +177,7 @@ class SQLiteStorage:
         conn.execute("PRAGMA journal_size_limit=33554432;")
         self._local.conn = conn
         self._local.db_path = self.db_path
+        self._local.pid = cur_pid
         return conn
 
     def close_thread_connection(self):

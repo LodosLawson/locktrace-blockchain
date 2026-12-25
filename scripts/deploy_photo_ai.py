@@ -57,17 +57,28 @@ sudo chown -R root:root /opt/photo-ai && sudo chmod -R a+rX,go-w /opt/photo-ai
 sudo install -m 644 "$STAGE/photo-ai.service" /etc/systemd/system/photo-ai.service
 
 KEY=/etc/locktrace-app/photo_gate.key
+sudo mkdir -p /etc/locktrace-app
 if ! sudo test -s "$KEY"; then
     sudo sh -c "umask 077; /opt/photo-ai/venv/bin/python -c 'import secrets; print(secrets.token_hex(32))' > $KEY"
 fi
-sudo chown root:bct-data "$KEY" && sudo chmod 640 "$KEY"
+sudo chown root:bct-app "$KEY" 2>/dev/null || sudo chown root:bct-data "$KEY"
+sudo chmod 640 "$KEY"
 sudo mkdir -p /etc/systemd/system/blockchaint.service.d
 printf '[Service]\nEnvironment="BCT_PHOTO_GATE_KEY_FILE=%s"\n' "$KEY" | sudo tee /etc/systemd/system/blockchaint.service.d/photo-gate.conf >/dev/null
 
 sudo systemctl daemon-reload
 sudo systemctl enable -q photo-ai.service
 sudo systemctl restart photo-ai.service
-for i in $(seq 1 30); do curl -fsS --max-time 3 http://127.0.0.1:8791/health 2>/dev/null && break; sleep 2; done; echo
+HEALTH_OK=0
+for i in $(seq 1 30); do
+    if curl -fsS --max-time 3 http://127.0.0.1:8791/health 2>/dev/null; then
+        HEALTH_OK=1
+        break
+    fi
+    sleep 2
+done
+echo
+[ "$HEALTH_OK" -eq 1 ] || { echo "photo-ai health check failed after 30 attempts."; exit 1; }
 systemctl is-active photo-ai.service blockchaint.service
 echo "service memory: $(($(systemctl show -p MemoryCurrent --value photo-ai.service) / 1048576)) MB"; free -m | sed -n 2p
 # The node picks the key up at its next restart, which the normal deploy does.

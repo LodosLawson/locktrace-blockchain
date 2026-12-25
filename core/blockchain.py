@@ -1616,7 +1616,7 @@ class Blockchain:
             tx._cached_v3_hash = ""
             tx._cached_dict = None
 
-    def _v3_user_tx_admissible(self, tx: Transaction) -> Tuple[bool, str]:
+    def _v3_user_tx_admissible(self, tx: Transaction, bns_records: Optional[Dict[str, dict]] = None) -> Tuple[bool, str]:
         """
         Applies the exact per-transaction v3 block rules (ECDSA proof, signer binding and full payload
         binding) at mempool admission and block templating, so the node can never seal a transaction
@@ -1644,6 +1644,23 @@ class Blockchain:
             tx.tx_type, tx.sender, tx.receiver, tx.amount, tx.fee, str(signed_pl), ex
         ):
             return False, "signed payload does not bind the executed transaction fields"
+        rec_idx = {
+            "bns_transfer": 3,
+            "room_transfer": 3,
+            "space_royalty_transfer": 3,
+            "space_royalty_transfer_all": 2,
+        }.get(tx.tx_type)
+        if rec_idx is not None:
+            active_bns = bns_records
+            if active_bns is None:
+                self._load_in_memory_bns_index()
+                active_bns = self.bns_records
+            if isinstance(active_bns, dict):
+                spl_parts = str(signed_pl).split(":")
+                tok = spl_parts[rec_idx].strip() if len(spl_parts) > rec_idx else ""
+                resolved = self._resolve_bound_recipient(tok, active_bns)
+                if not resolved or resolved != normalize_bct_address(ex.get("to_address", "")):
+                    return False, f"{tx.tx_type} signed recipient handle no longer resolves to target address"
         if not verify_signature(pub_h, str(signed_pl), tx.signature):
             return False, "invalid signature"
         return True, ""
@@ -2084,10 +2101,15 @@ class Blockchain:
         data = self._get_storage().get_chain_media(media_id)
         if data is not None:
             return data, True
-        waiting = any(
-            tx.tx_type == "space_photo" and tx.extra_data["media"]["id"] == media_id
-            for tx in list(self.pending_transactions)
-        )
+        with self.lock:
+            self._load_state(sweep_overdue=False)
+            waiting = any(
+                tx.tx_type == "space_photo"
+                and isinstance(tx.extra_data, dict)
+                and isinstance(tx.extra_data.get("media"), dict)
+                and tx.extra_data["media"].get("id") == media_id
+                for tx in self.pending_transactions
+            )
         return (self._get_pending_media().get(media_id) if waiting else None), False
 
     def like_space_post(self, liker: str, post_id: str, signature: str = "",
@@ -3109,6 +3131,21 @@ class Blockchain:
             s_sig = prop.get("sender_signature", "")
             s_pub = prop.get("sender_public_key", "")
             s_pl = prop.get("sender_signed_payload", "")
+
+            rec_tok_idx = {"bns": 3, "room": 3, "post_royalty": 3, "post_royalty_all": 2}.get(atype)
+            if rec_tok_idx is not None and s_pl:
+                self._load_in_memory_bns_index()
+                s_parts = str(s_pl).split(":")
+                s_tok = s_parts[rec_tok_idx].strip() if len(s_parts) > rec_tok_idx else ""
+                resolved_rec = self._resolve_bound_recipient(s_tok, self.bns_records)
+                if not resolved_rec or resolved_rec != clean_rec:
+                    prop["status"] = "cancelled"
+                    self._save_state()
+                    return (
+                        False,
+                        "The .bct handle signed in this proposal no longer points to your wallet; proposal cancelled so the sender can submit a fresh one.",
+                        None,
+                    )
 
             if atype == "bns":
                 ok, msg, res = self.bns_transfer(
@@ -6273,8 +6310,8 @@ class Blockchain:
                     if sv:
                         slashed.add(sv)
                         stakes_u[sv] = 0
-                elif tt == "burn_wallet" or (tt == "transfer" and normalize_bct_address(tx.receiver) == "BCT_BURN_000000000000000000000000000000000000000"):
-                    if tt == "burn_wallet":
+                elif tt in ("wallet_burn", "burn_wallet") or (tt == "transfer" and normalize_bct_address(tx.receiver) == "BCT_BURN_000000000000000000000000000000000000000"):
+                    if tt in ("wallet_burn", "burn_wallet"):
                         burned.add(normalize_bct_address(tx.sender))
                 if tt == "validator_reward":
                     active_vals_b.add(normalize_bct_address(tx.receiver))
@@ -6731,7 +6768,11 @@ class Blockchain:
         available_stakes = dict(self._confirmed_stakes_map)
         available_units = dict(self._confirmed_units_map)
 
-        has_bns_txs = any(tx.tx_type.startswith("bns_") for tx in self.pending_transactions)
+        has_bns_txs = any(
+            tx.tx_type.startswith("bns_")
+            or tx.tx_type in ("room_transfer", "space_royalty_transfer", "space_royalty_transfer_all")
+            for tx in self.pending_transactions
+        )
         sim_bns = None
         sim_bns_rev = None
         if has_bns_txs:
@@ -6768,7 +6809,9 @@ class Blockchain:
         deferred_posts_f = set()
         for tx in self.pending_transactions:
             if is_v3_filter and tx.tx_type not in non_user_filter_types:
-                ok_adm, err_adm = self._v3_user_tx_admissible(tx)
+                ok_adm, err_adm = self._v3_user_tx_admissible(
+                    tx, bns_records=sim_bns if sim_bns is not None else self._confirmed_bns_records
+                )
                 if not ok_adm:
                     logger.warning(f"[CONSENSUS GUARD] Evicting {tx.tx_type} tx {tx.hash()[:10]}: {err_adm}")
                     evict_hashes.add(tx.hash())
@@ -6815,6 +6858,7 @@ class Blockchain:
                     continue
                 welcome_recs_f.add(w_rec)
                 welcome_cnt_f += 1
+                available_units[w_rec] = available_units.get(w_rec, 0) + w_amt_u
             elif tx.tx_type == "validator_slash":
                 ex_s = tx.extra_data if isinstance(tx.extra_data, dict) else {}
                 s_addr = normalize_bct_address(ex_s.get("slashed_validator", ""))
@@ -6865,6 +6909,9 @@ class Blockchain:
                     evict_hashes.add(tx.hash())
                     continue
                 bridge_vault_u -= amt_u
+                bu_rec_f = normalize_bct_address(tx.receiver)
+                if bu_rec_f:
+                    available_units[bu_rec_f] = available_units.get(bu_rec_f, 0) + amt_u
                 if evm_h:
                     seen_bridge_evm_keys.add((evm_h, log_i))
             elif tx.tx_type == "validator_unstake":
@@ -6884,6 +6931,7 @@ class Blockchain:
                     continue
                 available_stakes[rec] -= amt_u
                 vault_u -= amt_u
+                available_units[rec] = available_units.get(rec, 0) + amt_u
             elif tx.tx_type.startswith("bns_"):
                 if sim_bns is not None:
                     bns_ok, bns_err = self._validate_bns_tx_transition(tx, sim_bns, now_filter_ts)
@@ -7331,7 +7379,11 @@ class Blockchain:
             units_check = dict(self._confirmed_units_map)
             sim_bns_sub = None
             sim_bns_rev_sub = None
-            if any(t.tx_type.startswith("bns_") for t in matched_user_txs):
+            if any(
+                t.tx_type.startswith("bns_")
+                or t.tx_type in ("room_transfer", "space_royalty_transfer", "space_royalty_transfer_all")
+                for t in matched_user_txs
+            ):
                 import copy
                 sim_bns_sub = copy.deepcopy(self._confirmed_bns_records)
                 sim_bns_rev_sub = dict(self._confirmed_bns_reverse)
@@ -7371,12 +7423,11 @@ class Blockchain:
                         return False, f"Block rejected: {err_roy}!", None
                     self._apply_tx_to_owner_maps(m_tx, owner_st_sub)
                 if is_v3_sub and (m_tx.tx_type in ("validator_unstake", "bns_expire_offer") or m_tx.tx_type not in sub_sys_types):
-                    ex_v3 = m_tx.extra_data if isinstance(m_tx.extra_data, dict) else {}
-                    spl_v3 = ex_v3.get("signed_payload")
-                    if not spl_v3 or not self._verify_signed_payload_binding(
-                        m_tx.tx_type, m_tx.sender, m_tx.receiver, m_tx.amount, m_tx.fee, str(spl_v3), ex_v3
-                    ):
-                        return False, f"Block contains invalid V3 payload binding for {m_tx.tx_type}!", None
+                    ok_adm_sub, err_adm_sub = self._v3_user_tx_admissible(
+                        m_tx, bns_records=sim_bns_sub if sim_bns_sub is not None else self._confirmed_bns_records
+                    )
+                    if not ok_adm_sub:
+                        return False, f"Block contains inadmissible V3 {m_tx.tx_type} transaction: {err_adm_sub}!", None
                 if m_tx.tx_type == "reward" and is_v3_sub:
                     w_rec = normalize_bct_address(m_tx.receiver)
                     w_amt_u = _to_units(m_tx.amount)
@@ -7391,6 +7442,7 @@ class Blockchain:
                         return False, "Block contains invalid or duplicate welcome reward transaction!", None
                     welcome_recs_sub.add(w_rec)
                     welcome_cnt_sub += 1
+                    units_check[w_rec] = units_check.get(w_rec, 0) + w_amt_u
                 elif m_tx.tx_type == "bridge_unlock":
                     ex_bu = m_tx.extra_data if isinstance(m_tx.extra_data, dict) else {}
                     evm_h_sub = str(ex_bu.get("evm_tx_hash", "")).strip().lower()
@@ -7406,6 +7458,9 @@ class Blockchain:
                     if m_tx.sender != BRIDGE_VAULT_ADDRESS or amt_u_bu <= 0 or amt_u_bu > bridge_vault_u_sub or is_dup_sub:
                         return False, f"Block contains insolvent or duplicate bridge_unlock ({evm_h_sub[:12]})!", None
                     bridge_vault_u_sub -= amt_u_bu
+                    bu_rec_sub = normalize_bct_address(m_tx.receiver)
+                    if bu_rec_sub:
+                        units_check[bu_rec_sub] = units_check.get(bu_rec_sub, 0) + amt_u_bu
                     if evm_h_sub:
                         seen_bridge_sub.add((evm_h_sub, log_i_sub))
                 elif m_tx.tx_type == "validator_slash":
@@ -7450,6 +7505,7 @@ class Blockchain:
                         return False, f"Block contains invalid validator_unstake: {rec} exceeds confirmed stake or vault balance!", None
                     stakes_check[rec] -= amt_u
                     vault_u_check -= amt_u
+                    units_check[rec] = units_check.get(rec, 0) + amt_u
                 elif m_tx.tx_type.startswith("bns_"):
                     if sim_bns_sub is not None:
                         b_ok, b_err = self._validate_bns_tx_transition(m_tx, sim_bns_sub, submitted_ts)
@@ -7511,6 +7567,11 @@ class Blockchain:
                         if units_check.get(snd, 0) < debit_u:
                             return False, f"Block contains insolvent transaction from {snd}!", None
                         units_check[snd] -= debit_u
+                        if m_tx.tx_type == "transfer":
+                            rec_norm_sub = normalize_bct_address(m_tx.receiver)
+                            if rec_norm_sub:
+                                credit_u_sub = amt_u if is_sender_pays else max(0, amt_u - _to_units(m_tx.fee))
+                                units_check[rec_norm_sub] = units_check.get(rec_norm_sub, 0) + credit_u_sub
 
             expected_reward_txs, breakdown = self._build_reward_transactions(
                 matched_user_txs, clean_miner, expected_idx, fixed_timestamp=submitted_ts
@@ -8763,7 +8824,7 @@ class Blockchain:
         is_v4_enforce = enforce and (blk.index >= v4_h)
         pre_stakes_snapshot = dict(stakes) if is_v4_enforce else None
         pre_slashed_snapshot = set(slashed) if is_v4_enforce else None
-        pre_burned_snapshot = set(st["burned"]) if is_v4_enforce else None
+        pre_burned_snapshot = (set(st["burned"]) | set(st["closed"])) if is_v4_enforce else None
         min_val_u = _to_units(MIN_VALIDATOR_STAKE)
 
         def _touch(addr: str):
@@ -8836,8 +8897,18 @@ class Blockchain:
                     stakes[s_addr] = int(stakes.get(s_addr, 0)) + _to_units(tx.amount)
             elif tt == "validator_unstake":
                 u_addr = normalize_bct_address(tx.receiver)
+                u_amt_u = _to_units(tx.amount)
+                if enforce and not partial:
+                    if (
+                        not u_addr
+                        or u_addr in slashed
+                        or u_addr in st["closed"]
+                        or u_amt_u <= 0
+                        or int(stakes.get(u_addr, 0)) < u_amt_u
+                    ):
+                        return False, f"invalid or under-collateralized validator_unstake for {u_addr} in block #{blk.index}"
                 if u_addr:
-                    stakes[u_addr] = max(0, int(stakes.get(u_addr, 0)) - _to_units(tx.amount))
+                    stakes[u_addr] = max(0, int(stakes.get(u_addr, 0)) - u_amt_u)
             elif tt == "validator_slash":
                 sv_addr = normalize_bct_address(ex.get("slashed_validator", ""))
                 if sv_addr:
@@ -9062,7 +9133,7 @@ class Blockchain:
                                 sl_idx = int(sl_ex.get("block_index", -1))
                             except (TypeError, ValueError):
                                 sl_idx = -1
-                            canon_h = self.chain[sl_idx].hash if (0 <= sl_idx < len(self.chain)) else ""
+                            canon_h = self.chain[sl_idx].hash if (0 <= sl_idx < i) else ""
                             if not canon_h or not self.verify_slash_evidence(
                                 tx,
                                 canonical_block_hash=canon_h,
@@ -9173,11 +9244,25 @@ class Blockchain:
                         if miner_rew_u > max_miner_u + 10:
                             self._chain_valid_cache = (len(self.chain), tip_hash, False)
                             return False
-                        if is_epoch_payout and obs_rew_u > 0:
-                            ep_pool_u, _ = self._compute_v4_epoch_observer_distribution(i, chain_slice=self.chain[:i])
+                        if is_epoch_payout and obs_txs:
+                            ep_pool_u, ep_payouts = self._compute_v4_epoch_observer_distribution(i, chain_slice=self.chain[:i])
                             if obs_rew_u > ep_pool_u + 100:
                                 self._chain_valid_cache = (len(self.chain), tip_hash, False)
                                 return False
+                            exp_obs_map = {normalize_bct_address(item[0]): int(item[1]) for item in ep_payouts}
+                            seen_obs_recs = set()
+                            for otx in obs_txs:
+                                o_rec = normalize_bct_address(otx.receiver)
+                                if (
+                                    otx.sender != TREASURY_ADDRESS
+                                    or not o_rec
+                                    or o_rec in seen_obs_recs
+                                    or o_rec not in exp_obs_map
+                                    or abs(_to_units(otx.amount) - exp_obs_map[o_rec]) > 1
+                                ):
+                                    self._chain_valid_cache = (len(self.chain), tip_hash, False)
+                                    return False
+                                seen_obs_recs.add(o_rec)
                     else:
                         obs_slack_u = obs_cnt * _to_units(0.25)
                         max_rew_u = _to_units(BLOCK_REWARD) + fee_u_tot + obs_slack_u + 100
@@ -12389,9 +12474,9 @@ class Blockchain:
                     snap_raw = d_state.get("snapshot_base_json", "")
                     if snap_raw:
                         try:
-                            parsed_snap = json.loads(snap_raw)
-                            if isinstance(parsed_snap, dict) and parsed_snap != self._snapshot_base:
-                                self._snapshot_base = parsed_snap
+                            loaded_snap = self._get_storage().load_snapshot_base()
+                            if isinstance(loaded_snap, dict) and loaded_snap != self._snapshot_base:
+                                self._snapshot_base = loaded_snap
                                 self._ledger_index_key = None
                                 self._confirmed_indexed_len = len(self.chain) + 1  # forces a clean rebuild
                                 self._confirmed_indexed_tip = ""

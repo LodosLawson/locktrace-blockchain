@@ -316,7 +316,10 @@
       const mine = ++run;
       try {
         const next = await loadOrientedBitmap(file);
-        if (mine !== run) return;
+        if (mine !== run) {
+          try { next?.close?.(); } catch (_) {}
+          return;
+        }
         closeSource();
         source = next;
       } catch (_) {
@@ -392,24 +395,31 @@
   async function publish(photo, content, bnsName = '') {
     const wallet = V2.state.wallet;
     if (!wallet?.address) throw new Error('Connect a wallet to publish a photo.');
+    await loadConfig();
+    await V2.requireLiveChain();
     const author = V2.normalizeAddr(wallet.address);
-    const text = content.trim();
+    const cleanBns = String(bnsName || '').trim().toLowerCase();
+    const text = String(content || '').replace(/\r\n/g, '\n').trim();
     const media = `${sha256(photo.bytes)}:${photo.bytes.length}:${photo.codec}:${photo.w}x${photo.h}`;
-    const payload = `SPACE_PHOTO:${config.network}:${author}:${media}:${photoCost(photo.bytes.length).toFixed(8)}:${sha256(utf8(bnsName + '\n' + text))}`;
+    const payload = `SPACE_PHOTO:${config.network}:${author}:${media}:${photoCost(photo.bytes.length).toFixed(8)}:${sha256(utf8(cleanBns + '\n' + text))}`;
     const auth = await V2.signAction(payload, true);
     V2.toast('Checking your photo…');
     const form = new FormData();
     form.append('photo', new Blob([photo.bytes], { type: 'image/' + photo.codec }), 'photo.' + photo.codec);
     form.append('author', author);
     form.append('content', text);
-    form.append('bns_name', bnsName);
+    form.append('bns_name', cleanBns);
     Object.entries(auth).forEach(([key, value]) => form.append(key, String(value)));
     let response, body;
+    const ctrl = new AbortController();
+    const tId = setTimeout(() => ctrl.abort(), 60000);
     try {
-      response = await fetch(apiBase() + '/api/v1/photos', { method: 'POST', body: form });
+      response = await fetch(apiBase() + '/api/v1/photos', { method: 'POST', body: form, signal: ctrl.signal });
       body = await response.json();
     } catch (_) {
-      throw new Error('Connection lost. Check your posts before trying again.');
+      throw new Error('Connection lost or timed out. Check your posts before trying again.');
+    } finally {
+      clearTimeout(tId);
     }
     V2.clearCache?.();
     if (response.ok && body.success) {
@@ -490,16 +500,21 @@
     host.querySelector('form').addEventListener('submit', async ev => {
       ev.preventDefault();
       if (busy || el('send').disabled) return;
+      const activeWallet = V2.state.wallet;
+      if (!activeWallet?.address) {
+        V2.toast('Connect a wallet first.', true);
+        return;
+      }
       const content = text.value.trim();
       busy = true;
       refresh();
       try {
         if (studio.selected()) {
-          await publish(studio.photo(), content, wallet.primary_bns || '');
+          await publish(studio.photo(), content, activeWallet.primary_bns || '');
           V2.toast('Your photo is waiting for the next block.');
         } else {
-          const auth = await V2.signAction(`SPACE_POST:${wallet.address}:${content}`, true);
-          await V2.apiPost('/api/v1/space/post', { author: wallet.address, content, ...auth });
+          const auth = await V2.signAction(`SPACE_POST:${activeWallet.address}:${content}`, true);
+          await V2.apiPost('/api/v1/space/post', { author: activeWallet.address, content, ...auth });
           void V2.refreshBalance(true);
           V2.toast('Published to Space!');
         }

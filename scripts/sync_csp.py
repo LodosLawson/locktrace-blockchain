@@ -180,8 +180,12 @@ def sync_release_notes_sri(check: bool) -> bool:
     stale = False
     for ext in ("js", "css"):
         name = f"vendor/locktrace-notes.{ext}"
-        with open(os.path.join(ROOT, "frontend", name), "rb") as asset:
-            digest = base64.b64encode(hashlib.sha256(asset.read()).digest()).decode("ascii")
+        asset_path = os.path.join(ROOT, "frontend", name)
+        raw_bytes = open(asset_path, "rb").read()
+        lf_bytes = raw_bytes.replace(b"\r\n", b"\n")
+        if not check and raw_bytes != lf_bytes:
+            open(asset_path, "wb").write(lf_bytes)
+        digest = base64.b64encode(hashlib.sha256(lf_bytes).digest()).decode("ascii")
         pattern = re.compile(r'((?:src|href)="/' + re.escape(name) + r'\?v=\d+" integrity="sha256-)[^"]+')
         for rel in [*INDEXES, "uiv2/index.html"]:
             path = os.path.join(ROOT, rel)

@@ -205,7 +205,19 @@
 
   let modalOpener;
   let _modalOnClose = null;
+  let _modalSeq = 0;
+  let _pinFailCount = 0;
+  let _pinLockUntil = 0;
+  V2.getModalSeq = () => _modalSeq;
+  V2.isModalActive = (seq) => seq === _modalSeq && !backdrop().hidden;
+
   V2.openModal = function openModal(title, html, opts) {
+    _modalSeq += 1;
+    if (_pendingResolver) {
+      const stale = _pendingResolver;
+      _pendingResolver = null;
+      try { stale(null); } catch (_e) {}
+    }
     if (_modalOnClose) {
       const prevClose = _modalOnClose;
       _modalOnClose = null;
@@ -219,6 +231,7 @@
     _lockBgScroll();
     backdrop().querySelector('.v2-modal').scrollTop = 0;
     document.getElementById('v2-modal-close')?.focus({ preventScroll: true });
+    return _modalSeq;
   };
 
   V2.review = (title, fields, action = 'Confirm & Sign') => new Promise(resolve => {
@@ -260,7 +273,6 @@
   /* ── PIN Vault Unlock Modal (PBKDF2-600k + AES-256-GCM) ── */
   V2.promptVaultPinUnlock = function promptVaultPinUnlock(w) {
     return new Promise((resolve) => {
-      _pendingResolver = resolve;
       V2.openModal('Unlock Vault (PIN)', `
         <form class="v2-stack" id="v2-pin-unlock-form">
           <p class="v2-page-sub" style="margin:0;">Your wallet (<span class="mono">${V2.esc(V2.shortAddr(w.address))}</span>) is protected by a PIN vault. Enter your PIN to sign this action locally on your device.</p>
@@ -275,6 +287,7 @@
           </button>
         </form>
       `);
+      _pendingResolver = resolve;
       const form = document.getElementById('v2-pin-unlock-form');
       const inp = document.getElementById('v2-pin-input');
       const errEl = document.getElementById('v2-pin-err');
@@ -283,18 +296,48 @@
       if (form) {
         form.addEventListener('submit', async (ev) => {
           ev.preventDefault();
-          const pin = inp.value;
-          if (!pin) return;
+          const nowMs = Date.now();
+          if (_pinLockUntil > nowMs) {
+            const waitSec = Math.ceil((_pinLockUntil - nowMs) / 1000);
+            errEl.textContent = `Too many failed attempts. Wait ${waitSec}s before retrying.`;
+            errEl.hidden = false;
+            return;
+          }
+          const rawPin = inp.value;
+          if (!rawPin) return;
           errEl.hidden = true;
           btn.disabled = true;
           btn.textContent = 'Decrypting…';
           try {
-            const secrets = await V2.decryptSecretsWithPin(w.vaultBundle, pin);
+            let secrets;
+            let usedPin = rawPin;
+            try {
+              secrets = await V2.decryptSecretsWithPin(w.vaultBundle, rawPin);
+            } catch (firstErr) {
+              const trimmed = rawPin.trim();
+              if (trimmed && trimmed !== rawPin) {
+                secrets = await V2.decryptSecretsWithPin(w.vaultBundle, trimmed);
+                usedPin = trimmed;
+              } else {
+                throw firstErr;
+              }
+            }
+            _pinFailCount = 0;
+            _pinLockUntil = 0;
+            // Silent upgrade of legacy 100k-iteration PBKDF2 vaults to 600k iterations
+            if (Number(w.vaultBundle?.iterations || 0) < 600000 && usedPin.length >= 8 && w === V2.state.wallet) {
+              Promise.resolve().then(() => V2.changeProtection(w, usedPin, usedPin)).catch(() => {});
+            }
             const done = _pendingResolver;
             _pendingResolver = null;
             V2.closeModal();
             if (done) done(secrets);
           } catch (_e) {
+            _pinFailCount += 1;
+            if (_pinFailCount >= 3) {
+              const backoffMs = Math.min(30000, 1000 * (2 ** (_pinFailCount - 3)));
+              _pinLockUntil = Date.now() + backoffMs;
+            }
             errEl.textContent = 'Incorrect PIN or unable to decrypt vault. Please try again.';
             errEl.hidden = false;
             btn.disabled = false;
@@ -309,7 +352,6 @@
   /* ── One-Time Interactive Key Unlock Fallback (Watch-Only / Unsynced Key) ── */
   V2.promptKeyUnlock = function promptKeyUnlock(w) {
     return new Promise((resolve) => {
-      _pendingResolver = resolve;
       V2.openModal('Unlock Signing Key', `
         <form class="v2-stack" id="v2-key-unlock-form">
           <p class="v2-page-sub" style="margin:0;">Your signing key for <span class="mono">${V2.esc(V2.shortAddr(w.address))}</span> is not yet stored in this browser's v4 encrypted keystore. Enter your 12-word phrase or 64-char private key once — it will be encrypted locally with AES-256-GCM and never sent to any server.</p>
@@ -324,6 +366,7 @@
           </button>
         </form>
       `);
+      _pendingResolver = resolve;
       const form = document.getElementById('v2-key-unlock-form');
       const inp = document.getElementById('v2-ku-secret');
       const errEl = document.getElementById('v2-ku-err');
@@ -463,7 +506,7 @@
       activity('transactions/' + w.address + '?limit=60','transactions', t => {
         const a = V2.activity(t,w.address);
         const hash = t.tx_hash || t.hash;
-        return {group:/space|follow|like|comment/.test(t.tx_type) ? 'Space' : 'Wallet',id:hash && hash + '.' + t.status,
+        return {group:/space|photo|follow|like|comment/.test(t.tx_type) ? 'Space' : 'Wallet',id:hash && hash + '.' + t.status,
           text:a.label + ' · ' + (Number.isFinite(a.value) ? V2.fmtBct(a.value) : '—') + ' · ' + t.status, go:() => V2.openTxModal(hash)};
       }),
       activity('bns/my-offers/' + w.address,'received_offers', o => ({group:'BNS',id:o.offer_id && o.offer_id + '.' + o.status,
@@ -548,13 +591,14 @@
     const radar = document.createElement('small');
     radar.setAttribute('role','status');
     amtInp.after(radar);
-    const opened = Date.now() / 1000;
+    const opened = Date.now() / 1000 - 30;
     const watch = async () => {
       if (!radar.isConnected || w !== V2.state.wallet) return;
       try {
         const res = await V2.apiGet('/api/v1/transactions/' + w.address + '?limit=30', {force:true,ttl:0});
-        const tx = V2.unwrapList(res,'transactions').find(t => t.timestamp >= opened && t.tx_type === 'transfer' &&
-          V2.normalizeAddr(t.receiver || t.recipient) === w.address && (!Number(amtInp.value) || V2.activity(t,w.address).value === Number(amtInp.value)));
+        const reqAmt = Number(amtInp.value);
+        const tx = V2.unwrapList(res,'transactions').find(t => Number(t.timestamp || 0) >= opened && t.tx_type === 'transfer' &&
+          V2.normalizeAddr(t.receiver || t.recipient) === w.address && (!reqAmt || Math.abs(V2.activity(t,w.address).value - reqAmt) < 1e-8));
         radar.textContent = tx ? (tx.status === 'confirmed' ? 'Incoming transfer confirmed · ' : 'Awaiting confirmation · ') +
           V2.fmtBct(V2.activity(tx,w.address).value) + ' · ' + V2.shortAddr(tx.sender) : 'Watching for new incoming transfers…';
         if (tx?.status === 'confirmed') { void V2.refreshBalance(true); return; }
@@ -564,10 +608,15 @@
     void watch();
     const qrImg = document.getElementById('v2-recv-qr-img');
     if (amtInp && qrImg) {
+      let qrDebounce = 0;
       amtInp.addEventListener('input', () => {
-        const val = Number(amtInp.value);
-        const payload = (Number.isFinite(val) && val > 0) ? `locktrace:${w.address}?amount=${val}` : w.address;
-        qrImg.src = buildQrUrl(payload);
+        clearTimeout(qrDebounce);
+        qrDebounce = setTimeout(() => {
+          if (!qrImg.isConnected) return;
+          const val = Number(amtInp.value);
+          const payload = (Number.isFinite(val) && val > 0) ? `locktrace:${w.address}?amount=${val}` : w.address;
+          qrImg.src = buildQrUrl(payload);
+        }, 250);
       });
     }
     const shareBtn = document.getElementById('v2-recv-share-btn');
@@ -587,9 +636,10 @@
   /* ── Shared Transaction Detail & SPV Merkle Proof Modal ── */
   V2.openTxModal = async function openTxModal(txHash) {
     if (!txHash) return;
-    V2.openModal('Transaction Details', V2.skeletonRows(3));
+    const seq = V2.openModal('Transaction Details', V2.skeletonRows(3));
     try {
       const r = await V2.apiGet('/api/v1/explorer/tx/' + encodeURIComponent(txHash));
+      if (!V2.isModalActive(seq)) return;
       const t = r.data || r;
       const toAddr = t.receiver || t.recipient || t.to || '';
       modalBody().innerHTML = `
@@ -819,7 +869,8 @@
       btn.disabled = true;
       try {
         const amtStr = Number(amount).toFixed(8).replace(/\.?0+$/, '') || '0';
-        const auth = await V2.signAction(`TX:mainnet:${w.address}:${dest}:${amtStr}`, true);
+        const txNet = String(V2.state.health?.network || 'mainnet').toLowerCase();
+        const auth = await V2.signAction(`TX:${txNet}:${w.address}:${dest}:${amtStr}`, true);
         const res = await V2.apiPost('/api/v1/transaction', {
           sender: w.address,
           receiver: dest,
@@ -1119,12 +1170,13 @@
 
   /* ── Network Information Modal (Triggered by UI v2 / Version Badge) ── */
   V2.openNetworkInfoModal = async function openNetworkInfoModal() {
-    V2.openModal('Network Information', V2.skeletonRows(4));
+    const seq = V2.openModal('Network Information', V2.skeletonRows(4));
     try {
       const [hRes, sRes] = await Promise.all([
         V2.apiGet('/api/v1/health', { force: true, ttl: 0 }).catch(() => null),
         V2.apiGet('/api/v1/stats', { force: true, ttl: 0 }).catch(() => null)
       ]);
+      if (!V2.isModalActive(seq)) return;
       const h = (hRes && (hRes.data || hRes)) || {};
       const s = (sRes && (sRes.data || sRes)) || V2.state.stats || {};
       V2.state.health = h;
@@ -1137,7 +1189,7 @@
 
       const online = Boolean(V2.state.netOnline || h.status === 'healthy');
       const netName = (h.network || 'mainnet').toUpperCase();
-      const protoVer = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.1';
+      const protoVer = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.2';
       const blkHash = s.latest_block_hash || '';
       const merkleRoot = s.latest_merkle_root || '';
       const shortHash = (val) => val ? (val.slice(0, 12) + '…' + val.slice(-10)) : '—';

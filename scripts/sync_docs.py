@@ -56,6 +56,10 @@ def verify_and_sync():
     for rel_file in [
         "node_runner.py",
         "package.json",
+        "crates/locktrace_core/Cargo.toml",
+        "crates/locktrace_core/pyproject.toml",
+        "crates/locktrace_core/src/lib.rs",
+        "uiv2/index.html",
         "frontend/index.html",
         "templates/index.html",
         "README.md",
@@ -65,7 +69,14 @@ def verify_and_sync():
     ]:
         content = open(os.path.join(ROOT, rel_file), "r", encoding="utf-8").read()
         assert ver in content, f"{rel_file} is missing current PROTOCOL_VERSION ({ver})!"
-        if rel_file not in ("node_runner.py", "package.json"):
+        if rel_file not in (
+            "node_runner.py",
+            "package.json",
+            "crates/locktrace_core/Cargo.toml",
+            "crates/locktrace_core/pyproject.toml",
+            "crates/locktrace_core/src/lib.rs",
+            "uiv2/index.html",
+        ):
             assert wbct.lower() in content.lower(), f"{rel_file} is missing current WBCT_CONTRACT_ADDRESS ({wbct})!"
 
     print("\n[SUCCESS] All documentation matches config.py with 100% precision!")

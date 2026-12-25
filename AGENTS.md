@@ -6,7 +6,7 @@
 ## 1. Repository & Live Infrastructure
 - **Repository**: `LodosLawson/locktrace-blockchain` (default branch: `master`)
 - **Live Mainnet**: `https://locktrace.space` (Classic Pro/Simple) & `https://locktrace.space/uiv2/` (UI v2 Recommended PWA)
-- **Protocol Version SSOT**: `Config.PROTOCOL_VERSION` in `config.py` (currently `2.39.0`)
+- **Protocol Version SSOT**: `Config.PROTOCOL_VERSION` in `config.py` (currently `2.39.2`)
 - **VPS Host**: `ubuntu@129.151.205.219` (`/opt/blockchaint`, `blockchaint.service`, `blockchaint-relayer.service`, `nginx`; photo check in `/opt/photo-ai`, `photo-ai.service`)
   - Local SSH key (gitignored): `.keys/vps.key` + `.keys/known_hosts` (`StrictHostKeyChecking=yes` ONLY)
   - Offline Release Signing Key (outside repo): `%USERPROFILE%\.locktrace\release_signing_key.json` (never upload to VPS or commit)

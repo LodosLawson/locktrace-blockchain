@@ -147,8 +147,11 @@ def _run_deploy_with_tarball(tar_path: str, protocol_version: str):
     # Y9 Hardening: enforce StrictHostKeyChecking=yes using LOCKTRACE_KNOWN_HOSTS or ~/.ssh/known_hosts (fail-closed in CI)
     known_hosts_file = os.environ.get("LOCKTRACE_KNOWN_HOSTS", "").strip()
     if not known_hosts_file:
+        repo_kh = os.path.join(ROOT_DIR, ".keys", "known_hosts") if "ROOT_DIR" in globals() else os.path.join(".keys", "known_hosts")
         default_kh = os.path.expanduser("~/.ssh/known_hosts")
-        if os.path.exists(default_kh):
+        if os.path.exists(repo_kh):
+            known_hosts_file = repo_kh
+        elif os.path.exists(default_kh):
             known_hosts_file = default_kh
     if known_hosts_file and os.path.exists(known_hosts_file):
         ssh_host_opts = ["-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known_hosts_file}"]
@@ -204,10 +207,20 @@ sudo cp "$STAGE_DIR/node_runner.py" /opt/blockchaint/node_runner.py
 sudo cp "$STAGE_DIR/README.md" /opt/blockchaint/README.md
 sudo cp "$STAGE_DIR/requirements.txt" /opt/blockchaint/requirements.txt
 sudo cp "$STAGE_DIR/config.py" /opt/blockchaint/config.py
+if [ -f "$STAGE_DIR/wsgi.py" ]; then
+    sudo install -m 644 "$STAGE_DIR/wsgi.py" /opt/blockchaint/wsgi.py
+fi
+if [ -f "$STAGE_DIR/scripts/wbct_market_maker.py" ]; then
+    sudo install -m 644 "$STAGE_DIR/scripts/wbct_market_maker.py" /opt/blockchaint/scripts/wbct_market_maker.py
+fi
 sudo install -m 644 "$STAGE_DIR/frontend/index.html" /opt/blockchaint/frontend/index.html
 sudo install -m 644 "$STAGE_DIR/frontend/sw.js" /opt/blockchaint/frontend/sw.js
 sudo install -m 644 "$STAGE_DIR/templates/index.html" /opt/blockchaint/templates/index.html
 sudo install -m 644 "$STAGE_DIR/templates/sw.js" /opt/blockchaint/templates/sw.js
+if [ -f "$STAGE_DIR/frontend/manifest.json" ]; then
+    sudo install -m 644 "$STAGE_DIR/frontend/manifest.json" /opt/blockchaint/frontend/manifest.json
+    sudo install -m 644 "$STAGE_DIR/frontend/manifest.json" /opt/blockchaint/templates/manifest.json
+fi
 sudo cp "$STAGE_DIR/scripts/sign_frontend.py" /opt/blockchaint/scripts/sign_frontend.py
 if [ -f "$STAGE_DIR/deploy/nginx_ssl.conf" ]; then
     # O28 Hardening: backup existing nginx config and auto-rollback if nginx -t fails
@@ -261,6 +274,9 @@ if [ -f "$STAGE_DIR/frontend/favicon.ico" ]; then
 fi
 sudo install -m 644 /opt/blockchaint/frontend/index.html /var/www/locktrace/index.html
 sudo install -m 644 /opt/blockchaint/frontend/sw.js /var/www/locktrace/sw.js
+if [ -f /opt/blockchaint/frontend/manifest.json ]; then
+    sudo install -m 644 /opt/blockchaint/frontend/manifest.json /var/www/locktrace/manifest.json
+fi
 sudo install -m 644 /opt/blockchaint/frontend/integrity.json /var/www/locktrace/integrity.json
 if [ -f /opt/blockchaint/frontend/node_integrity.json ]; then
     sudo rm -f /var/www/locktrace/node_integrity.json

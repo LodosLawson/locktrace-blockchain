@@ -84,8 +84,9 @@ pub fn verify_spv_proof(
             return false;
         }
 
-        let is_left = dir.eq_ignore_ascii_case("left");
-        let is_right = dir.eq_ignore_ascii_case("right");
+        let dir_clean = dir.trim();
+        let is_left = dir_clean.eq_ignore_ascii_case("left");
+        let is_right = dir_clean.eq_ignore_ascii_case("right");
         if !is_left && !is_right {
             return false;
         }

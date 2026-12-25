@@ -96,6 +96,7 @@ def fast_batch_verify_signatures(items: List[Tuple[str, str, str]]) -> List[bool
 
 HEX_64_PATTERN = re.compile(r"^[0-9a-fA-F]{64}$")
 MAX_SPV_DEPTH = 32
+MAX_MERKLE_LEAVES = 50_000
 
 
 def fast_verify_spv_proof(
@@ -127,22 +128,22 @@ def fast_verify_spv_proof(
     if len(proof_steps) > MAX_SPV_DEPTH:
         return False
 
+    clean_steps: List[Tuple[str, str]] = []
     for direction, sibling in proof_steps:
         d = str(direction).strip().lower()
         s = str(sibling).strip().lower()
         if d not in ("left", "right") or not HEX_64_PATTERN.match(s):
             return False
+        clean_steps.append((d, s))
 
     if is_rust_accelerated():
         try:
-            return bool(_RUST_CORE.verify_spv_proof(t_clean, r_clean, proof_steps))
+            return bool(_RUST_CORE.verify_spv_proof(t_clean, r_clean, clean_steps))
         except Exception:
             pass
 
     current = t_clean
-    for direction, sibling in proof_steps:
-        sib = str(sibling).strip().lower()
-        d = str(direction).strip().lower()
+    for d, sib in clean_steps:
         # Enforce solitary leaf direction: duplicated odd leaf must be on the right
         if sib == current and d != "right":
             return False
@@ -160,6 +161,8 @@ def fast_compute_merkle_root(tx_hashes: List[str]) -> str:
     """Computes SHA-256 Merkle root using Rust native engine or Python fallback (CVE-2012-2459 protected)."""
     if not tx_hashes:
         return "0" * 64
+    if len(tx_hashes) > MAX_MERKLE_LEAVES:
+        raise ValueError(f"compute_merkle_root limit exceeded: {len(tx_hashes)} > {MAX_MERKLE_LEAVES}")
 
     clean_hashes = [str(h).strip().lower() for h in tx_hashes]
     if any(not HEX_64_PATTERN.match(h) for h in clean_hashes):
@@ -292,6 +295,8 @@ def fast_verify_human_challenge_pow(challenge_prefix: str, nonce: str, difficult
     try:
         bits = int(difficulty_bits)
         if not challenge_prefix or not nonce or bits < 1 or bits > 32:
+            return False
+        if len(str(challenge_prefix)) > 256 or len(str(nonce)) > 128:
             return False
     except Exception:
         return False

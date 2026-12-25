@@ -4,14 +4,13 @@ pragma solidity ^0.8.20;
 /**
  * @title Wrapped BlocTag (wBCT)
  * @author BlocTag Engineering Team
- * @notice Official 1:1 cross-chain ERC-20 token for native BlocTag (BCT).
- *         Audit-Hardened, Limit-Free & Radar-Optimized Architecture:
- *         - Zero pausing mechanisms anywhere in the contract (100% Unstoppable & Honeypot-Free).
+ * @notice Official 1:1 cross-chain ERC-20 token for native BlocTag (BCT) — V2 Hardened Draft:
+ *         - Zero transfer or exit pause (`transfer`, `transferFrom`, and `burnToBridge` are 100% unstoppable).
  *         - Zero blacklists / account freezing mechanisms.
  *         - Zero buy/sell transaction taxes (0% transfer fee).
- *         - Zero artificial minting caps (100% 1:1 liquidity mobility for any verified Layer-1 lock amount).
+ *         - Timelocked mint-only circuit breakers (`maxMintPerTx`, `dailyMintLimit`, and guardian `mintPaused`).
  *         - Native Multi-Relayer Quorum Consensus (`requiredApprovals` M-of-N relayer attestation) with
- *           auto-synchronizing quorum bounds and live active-relayer vote verification.
+ *           auto-synchronizing quorum bounds and epoch-aware active-relayer vote verification.
  *         - Strict Separation of Duties: Governance Owner != Bridge Relayer (`onlyBridgeRelayer`).
  *         - Future-Proof Layer-1 Address Validation (`strictL1AddressCheck` configurable if L1 address format upgrades).
  */
@@ -129,6 +128,18 @@ contract WrappedBlocTag is Context, IERC20Metadata, Ownable2Step {
     mapping(bytes32 => mapping(address => bool)) public hasRelayerApproved;
     mapping(bytes32 => mapping(address => uint256)) public relayerApprovalEpoch;
     mapping(bytes32 => address[]) private _payloadApprovers;
+
+    /**
+     * @notice Epoch-aware check returning true ONLY if `relayer` is currently active and attested
+     *         `payloadHash` in their current `relayerEpoch` (prevents off-chain relayer deadlock after revoke+re-add).
+     */
+    function hasRelayerApprovedCurrentEpoch(bytes32 payloadHash, address relayer) public view returns (bool) {
+        return (
+            isBridgeRelayer[relayer]
+            && hasRelayerApproved[payloadHash][relayer]
+            && relayerApprovalEpoch[payloadHash][relayer] == relayerEpoch[relayer]
+        );
+    }
 
     // ── Future-Proof Layer-1 Address Format Validation Mode ──────────────────
     bool public strictL1AddressCheck = true;
@@ -421,6 +432,11 @@ contract WrappedBlocTag is Context, IERC20Metadata, Ownable2Step {
             require(activeRelayerCount < MAX_RELAYERS, "wBCT: Maximum relayer limit reached");
             relayerEpoch[relayer] += 1;
             activeRelayerCount += 1;
+            if (activeRelayerCount >= 2 && requiredApprovals < 2) {
+                uint256 oldQuorum = requiredApprovals;
+                requiredApprovals = 2;
+                emit RequiredApprovalsUpdated(oldQuorum, 2);
+            }
         } else {
             // Bump epoch on revocation so prior votes cannot resurrect if re-added later (D10)
             relayerEpoch[relayer] += 1;

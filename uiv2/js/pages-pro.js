@@ -397,10 +397,11 @@
             </div>
           `;
           resEl.querySelector('#v2-bns-reg-btn').addEventListener('click', async (e) => {
+            const w = V2.state.wallet;
+            if (!w?.address) { V2.toast('Connect a wallet first.', true); return; }
             const btn = e.currentTarget;
             btn.disabled = true;
             try {
-              const w = V2.state.wallet;
               const auth = await V2.signAction(`BNS_REGISTER:${full}:${w.address}:${cost}`, true);
               const r = await V2.apiPost('/api/v1/bns/register', { name: full, owner: w.address, ...auth });
               if (r.success === false) throw new Error(r.message || 'Registration failed');
@@ -595,18 +596,21 @@
 
       const buyBtn = ev.target.closest('[data-bns-buy]');
       if (buyBtn) {
+        const w = V2.state.wallet;
+        if (!w?.address) { V2.toast('Connect a wallet to buy handles.', true); return; }
         const nm = buyBtn.getAttribute('data-bns-buy');
         const price = Number(buyBtn.getAttribute('data-bns-price') || 0);
         const seller = buyBtn.getAttribute('data-bns-seller') || '';
         if (!seller) { V2.toast('Seller address unavailable. Refresh and retry.', true); return; }
         buyBtn.disabled = true;
         try {
-          const w = V2.state.wallet;
           const auth = await V2.signAction(`BNS_BUY:${nm}:${w.address}:${seller}:${price}`, true);
           const r = await V2.apiPost('/api/v1/bns/market/buy', { name: nm, buyer: w.address, ...auth });
           if (r.success === false) throw new Error(r.message || 'Purchase failed');
           V2.toast(nm + ' purchased!');
-          loadMarket();
+          void V2.refreshBalance(true);
+          if (!container.querySelector('#v2-bns-pane-market')?.hidden) loadMarket();
+          else container.querySelector('#v2-bns-search-form')?.requestSubmit();
         } catch (err) { V2.toast(err.message || 'Purchase failed', true); }
         finally { buyBtn.disabled = false; }
         return;
@@ -614,10 +618,11 @@
 
       const primBtn = ev.target.closest('[data-bns-primary]');
       if (primBtn) {
+        const w = V2.state.wallet;
+        if (!w?.address) { V2.toast('Connect a wallet first.', true); return; }
         const nm = primBtn.getAttribute('data-bns-primary');
         primBtn.disabled = true;
         try {
-          const w = V2.state.wallet;
           const auth = await V2.signAction(`BNS_SET_PRIMARY:${nm}:${w.address}`, true);
           const r = await V2.apiPost('/api/v1/bns/set-primary', { name: nm, owner: w.address, ...auth });
           if (r.success === false) throw new Error(r.message || 'Update failed');
@@ -632,6 +637,7 @@
       if (expired) {
         const {name, expire: offer_id} = expired.dataset;
         const actor = V2.state.wallet?.address;
+        if (!actor) { V2.toast('Connect a wallet first.', true); return; }
         expired.disabled = true;
         try {
           const auth = await V2.signAction(`BNS_EXPIRE_OFFER:${name}:${actor}:${offer_id}`, true);
@@ -645,13 +651,14 @@
       }
       const accBtn = ev.target.closest('[data-offer-accept]');
       if (accBtn) {
+        const w = V2.state.wallet;
+        if (!w?.address) { V2.toast('Connect a wallet first.', true); return; }
         const oid = accBtn.getAttribute('data-offer-accept');
         const oName = accBtn.getAttribute('data-offer-name') || '';
         const oBidder = accBtn.getAttribute('data-offer-bidder') || '';
         const oAmt = Number(accBtn.getAttribute('data-offer-amt') || 0);
         accBtn.disabled = true;
         try {
-          const w = V2.state.wallet;
           const auth = await V2.signAction(`BNS_ACCEPT_OFFER:${oName}:${w.address}:${oid}:${oBidder}:${oAmt}`, true);
           const r = await V2.apiPost('/api/v1/bns/offer/accept', { name: oName, owner: w.address, offer_id: oid, ...auth });
           if (r.success === false) throw new Error(r.message || 'Accept failed');
@@ -665,11 +672,12 @@
 
       const canBtn = ev.target.closest('[data-offer-cancel]');
       if (canBtn) {
+        const w = V2.state.wallet;
+        if (!w?.address) { V2.toast('Connect a wallet first.', true); return; }
         const oid = canBtn.getAttribute('data-offer-cancel');
         const oName = canBtn.getAttribute('data-offer-name') || '';
         canBtn.disabled = true;
         try {
-          const w = V2.state.wallet;
           const auth = await V2.signAction(`BNS_CANCEL_OFFER:${oName}:${w.address}:${oid}`, true);
           const r = await V2.apiPost('/api/v1/bns/offer/cancel', { name: oName, actor: w.address, offer_id: oid, ...auth });
           if (r.success === false) throw new Error(r.message || 'Cancel failed');
@@ -863,9 +871,10 @@
       const blkBtn = ev.target.closest('[data-open-block]');
       if (!blkBtn) return;
       const q = blkBtn.getAttribute('data-open-block');
-      V2.openModal('Block #' + q, V2.skeletonRows(2));
+      const seq = V2.openModal('Block #' + q, V2.skeletonRows(2));
       try {
         const r = await V2.apiGet('/api/v1/explorer/block/' + encodeURIComponent(q));
+        if (V2.isModalActive && !V2.isModalActive(seq)) return;
         const b = r.data || r;
         document.getElementById('v2-modal-body').innerHTML = `
           <div class="v2-stack">
@@ -878,7 +887,11 @@
             <div class="v2-list-item"><span style="font-size:12px;color:var(--v2-text-muted);">Miner</span><span class="mono" style="font-size:11.5px;">${V2.esc(b.miner || '—')}</span></div>
           </div>
         `;
-      } catch (_e) { document.getElementById('v2-modal-body').innerHTML = '<div class="v2-empty">Unable to load block details.</div>'; }
+      } catch (_e) {
+        if (!V2.isModalActive || V2.isModalActive(seq)) {
+          document.getElementById('v2-modal-body').innerHTML = '<div class="v2-empty">Unable to load block details.</div>';
+        }
+      }
     });
 
     const loadBaseL2 = async (page = 1) => {
@@ -1109,6 +1122,8 @@
       const remaining = Number((d.staked_amount + (withdraw ? -amt : amt)).toFixed(8));
       if (!Number.isFinite(amt) || amt <= 0 || remaining < 0 || remaining > d.max_stake ||
           (!withdraw && (amt > d.wallet_balance || remaining < d.min_observer_stake))) throw new Error('Check stake limits and available balance.');
+      if (withdraw && remaining > 0 && remaining < d.min_observer_stake)
+        throw new Error(`Partial unstake must leave at least ${d.min_observer_stake} BCT or unstake 100%.`);
       if (withdraw && d.unlock_at * 1000 > Date.now()) throw new Error('Stake is still locked.');
       const confirmed = await V2.review(withdraw ? 'Unstake' : 'Stake', [['Wallet',w.address],['Amount',V2.fmtBct(amt)],
         ['New stake',V2.fmtBct(remaining)],['Validator threshold',V2.fmtBct(d.min_validator_stake)],
@@ -1541,12 +1556,7 @@
           options:{address:CANONICAL_WBCT_CONTRACT, symbol:'wBCT',decimals:18}}});
       } catch (e) { V2.toast(e.message,true); }
     });
-    if (global.MutationObserver) {
-      const detached = new MutationObserver(() => {
-        if (!walletPanel.isConnected) { disconnect(false); detached.disconnect(); }
-      });
-      detached.observe(container, {childList:true});
-    }
+    V2.cleanupPage = () => disconnect(false);
     if (abi) {
       discover();
       if (bridgeSession && bridgeSession.owner === w?.address) void connect(sdkButton,null,bridgeSession);
@@ -1694,10 +1704,13 @@
           const balance = await V2.refreshBalance(true);
           if (!balance || balance.balance < amt || w !== V2.state.wallet || !lock.isConnected) throw new Error('Check wallet and balance.');
           const value = amt.toFixed(8).replace(/\.?0+$/, '');
-          const auth = await V2.signAction(`TX:mainnet:${w.address}:${vault}:${value}:${evm.toLowerCase()}`,true);
-          if (hashInput.value.trim() || localStorage.getItem(lockKey) || !lock.isConnected || w !== V2.state.wallet)
+          const txNet = String(V2.state.health?.network || 'mainnet').toLowerCase();
+          const auth = await V2.signAction(`TX:${txNet}:${w.address}:${vault}:${value}:${evm.toLowerCase()}`,true);
+          let hasPriorLock = false;
+          try { hasPriorLock = Boolean(localStorage.getItem(lockKey)); } catch (_) {}
+          if (hashInput.value.trim() || hasPriorLock || !lock.isConnected || w !== V2.state.wallet)
             throw new Error('Check existing lock before continuing.');
-          localStorage.setItem(lockKey,'attempted');
+          try { localStorage.setItem(lockKey,'attempted'); } catch (_) {}
           attempted = true;
           progress.textContent = 'Check history before any retry.';
           const result = await V2.apiPost('/api/v1/transaction',{sender:w.address,receiver:vault,amount:amt,evm_address:evm.toLowerCase(),...auth});
@@ -1705,10 +1718,14 @@
           if (!/^[a-f0-9]{64}$/i.test(hash)) throw new Error('Check activity for the submitted lock hash.');
           hashInput.value = hash;
           progress.textContent = 'Lock sent. Save this hash and verify once confirmed.';
-          localStorage.setItem(lockKey,hash);
+          try { localStorage.setItem(lockKey,hash); } catch (_) {}
           if (result.data.status === 'confirmed' && hashInput.isConnected) hashInput.form.requestSubmit();
         } catch (e) { V2.toast(e.message,true); }
-        finally { lock.disabled = attempted || Boolean(localStorage.getItem(lockKey)); }
+        finally {
+          let storedLock = false;
+          try { storedLock = Boolean(localStorage.getItem(lockKey)); } catch (_) { storedLock = true; }
+          lock.disabled = attempted || storedLock;
+        }
       });
       actBox.querySelector('#v2-br-confirm-form').addEventListener('submit', async (cev) => {
         cev.preventDefault();
@@ -1775,7 +1792,7 @@
       }
     });
 
-    container.querySelector('#v2-br-claim-btn').disabled = false;
+    container.querySelector('#v2-br-claim-btn').disabled = bridgeSecurityBlocked;
     container.querySelector('#v2-br-form-evm').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const evmTx = container.querySelector('#v2-br-burn-tx').value.trim().toLowerCase();
@@ -1800,7 +1817,7 @@
         burnHash.dispatchEvent(new Event('input'));
         burn.disabled = !provider || bridgeSecurityBlocked;
       } catch (err) { V2.toast(err.message || 'Claim failed', true); }
-      finally { btn.disabled = false; }
+      finally { btn.disabled = bridgeSecurityBlocked; }
     });
 
     const market = document.createElement('div');
@@ -2389,8 +2406,9 @@
         if (!registration?.active || new URL(registration.scope).pathname !== '/uiv2/') throw new Error('Install or reload UI v2 first.');
         let subscription = await registration.pushManager.getSubscription();
         if (!subscription && task === 'subscribe') {
-          const key = (await V2.apiGet('/api/v1/notifications/vapid-key')).data.public_key.replace(/-/g,'+').replace(/_/g,'/');
-          const bytes = Uint8Array.from(atob(key), c => c.charCodeAt(0));
+          const rawKey = (await V2.apiGet('/api/v1/notifications/vapid-key')).data.public_key.replace(/-/g,'+').replace(/_/g,'/');
+          const paddedKey = rawKey + '='.repeat((4 - (rawKey.length % 4)) % 4);
+          const bytes = Uint8Array.from(atob(paddedKey), c => c.charCodeAt(0));
           subscription = await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
         }
         if (!subscription) throw new Error('No active push subscription.');
@@ -2485,8 +2503,9 @@
           return;
         }
         const url = new URL(originInput.value);
-        if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash)
-          throw new Error('Enter an HTTPS origin without credentials or paths.');
+        const isLocalRpc = url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost');
+        if ((!isLocalRpc && url.protocol !== 'https:') || url.username || url.password || url.pathname !== '/' || url.search || url.hash)
+          throw new Error('Enter an HTTPS origin (or http://127.0.0.1:PORT for a local node) without credentials or paths.');
         const compare = async origin => {
           const get = async path => {
             const response = await fetch(origin + '/api/v1/' + path,{credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6000)});
@@ -2791,7 +2810,7 @@
         scoreChip.textContent = `${passed} / ${total} Passed`;
       }
       if (metaEl) {
-        const ver = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.1';
+        const ver = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.2';
         metaEl.innerHTML = `
           <span class="v2-chip ok">${V2.esc(host || 'locktrace.space')}</span>
           <span class="v2-chip">${isPwa ? 'PWA Standalone' : 'Web App'}</span>
