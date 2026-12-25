@@ -33,6 +33,8 @@ RestrictNamespaces=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 CapabilityBoundingSet=
+# Nothing of the other projects and services on this machine
+InaccessiblePaths=-/opt/blockchaint -/opt/yaban -/opt/salong-saman -/etc/letsencrypt -/etc/litestream.yml -/etc/locktrace-app -/etc/locktrace-relayer -/etc/locktrace-mm
 
 [Install]
 WantedBy=multi-user.target

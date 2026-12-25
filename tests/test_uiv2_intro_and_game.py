@@ -29,6 +29,42 @@ class GameDownloadTests(unittest.TestCase):
             self.assertNotIn("<iframe", read("uiv2", *page.split("/")))
 
 
+class ProjectIsolationTests(unittest.TestCase):
+    """The projects on the server must not be a way into each other."""
+
+    def test_wallet_pages_share_no_window_or_process_with_the_game(self):
+        conf = read("deploy", "nginx_ssl.conf")
+        site = conf[conf.index("server_name bloctag.space www.bloctag.space locktrace.space www.locktrace.space;"):]
+        index = re.search(r"location = /index\.html \{(.*?)\n    \}", site, re.S).group(1)
+        for part in (site[:site.index("    location ")], index):
+            self.assertIn('Cross-Origin-Opener-Policy "same-origin-allow-popups" always;', part)
+            self.assertIn('Origin-Agent-Cluster "?1" always;', part)
+
+    def test_services_cannot_see_each_others_keys(self):
+        own = {"blockchain": "app", "blockchaint-relayer": "relayer", "wbct-market-maker": "mm", "photo-ai": None}
+        for unit, mine in own.items():
+            hidden = re.search(r"^InaccessiblePaths=(.*)$", read("deploy", unit + ".service"), re.M).group(1).split()
+            for name in ("app", "relayer", "mm"):
+                (self.assertNotIn if name == mine else self.assertIn)("-/etc/locktrace-" + name, hidden, unit)
+            self.assertIn("-/opt/yaban", hidden, unit)
+        for name in ("litestream", "nginx", "yaban", "salong-saman"):
+            hidden = re.search(r"^InaccessiblePaths=(.*)$", read("deploy", "isolation", name + ".conf"), re.M).group(1).split()
+            for key in ("app", "relayer", "mm"):
+                self.assertIn("-/etc/locktrace-" + key, hidden, name)
+
+    def test_code_folder_is_read_only_for_node_and_relayer(self):
+        for unit in ("blockchain", "blockchaint-relayer"):
+            src = read("deploy", unit + ".service")
+            self.assertNotRegex(src, r"ReadWritePaths=(?:.* )?/opt/blockchaint(?: |$)")
+            self.assertIn("BCT_DB_PATH=/opt/blockchaint/data/bridge.db", src)
+
+    def test_github_deploy_works_without_the_optional_host_secret(self):
+        flow = read(".github", "workflows", "deploy.yml")
+        self.assertNotIn("VPS_SSH_HOST secret is not configured", flow)
+        for name in ("fast_deploy.py", "remote_ssh.py"):
+            self.assertIn('os.environ.get("LOCKTRACE_SSH_HOST") or "', read("scripts", name))
+
+
 class OpeningFilmTests(unittest.TestCase):
     def test_films_are_small_and_start_without_waiting_for_the_end_of_the_file(self):
         for name in ("intro-wide.mp4", "intro-tall.mp4"):

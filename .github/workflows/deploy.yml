@@ -91,10 +91,7 @@ jobs:
         env:
           LOCKTRACE_SSH_HOST: ${{ secrets.VPS_SSH_HOST }}
         run: |
-          if [ -z "$LOCKTRACE_SSH_HOST" ]; then
-            echo "::error::VPS_SSH_HOST secret is not configured."
-            exit 1
-          fi
+          # VPS_SSH_HOST is optional: without it fast_deploy.py uses its own default host.
           export LOCKTRACE_SSH_KEY="$HOME/.ssh/vps.key"
           if [ -f "$HOME/.ssh/known_hosts" ]; then
             export LOCKTRACE_KNOWN_HOSTS="$HOME/.ssh/known_hosts"
@@ -104,10 +101,10 @@ jobs:
       - name: Collect VPS service logs on failure
         if: failure()
         env:
-          VPS_SSH_HOST: ${{ secrets.VPS_SSH_HOST }}
+          LOCKTRACE_SSH_HOST: ${{ secrets.VPS_SSH_HOST }}
         run: |
-          if [ -n "$VPS_SSH_HOST" ] && [ -f "$HOME/.ssh/vps.key" ] && [ -f "$HOME/.ssh/known_hosts" ]; then
-            ssh -i "$HOME/.ssh/vps.key" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes -o ConnectTimeout=15 "$VPS_SSH_HOST" \
+          if [ -f "$HOME/.ssh/vps.key" ] && [ -f "$HOME/.ssh/known_hosts" ]; then
+            LOCKTRACE_SSH_KEY="$HOME/.ssh/vps.key" LOCKTRACE_KNOWN_HOSTS="$HOME/.ssh/known_hosts" python scripts/remote_ssh.py \
               "sudo systemctl status blockchaint.service blockchaint-relayer.service --no-pager || true; echo '--- blockchaint.service ---'; sudo journalctl -u blockchaint.service -n 80 --no-pager || true; echo '--- blockchaint-relayer.service ---'; sudo journalctl -u blockchaint-relayer.service -n 50 --no-pager || true"
           fi
 

@@ -93,6 +93,13 @@ All Python tests (about 300) and both `node --test tests/*.test.cjs` files MUST 
    python scripts/remote_ssh.py "sudo journalctl -u blockchaint.service -n 50 --no-pager"
    ```
 
+### Step 6a — GitHub Deploy and Isolation of the Projects on the Server
+- A push to `master` runs the tests and then `fast_deploy.py` on GitHub (`.github/workflows/deploy.yml`), with the manifests signed before the push. Do not start a manual deploy at the same time.
+- A manual deploy must start from a clean LF export: `git -c core.autocrlf=false archive HEAD`. A CRLF checkout changes signed vendor files.
+- Deploys do not install unit files. `deploy/*.service` go to `/etc/systemd/system/`, `deploy/isolation/<name>.conf` to `/etc/systemd/system/<name>.service.d/isolation.conf`. Always test each service after a change.
+- Every service sees only its own files and keys. The code folder is read-only for the services; the bridge database is `/opt/blockchaint/data/bridge.db` (`BCT_DB_PATH`).
+- The game Yaban runs on its own address and in its own sandbox. Never serve its pages from the wallet's address.
+
 ### Step 6b — Photo Check Service (only when the model or `core/photo_ai_service.py` changes)
 `fast_deploy.py` does not install the photo check. It has its own script and its own Python 3.11 environment under `/opt/photo-ai`:
 ```powershell

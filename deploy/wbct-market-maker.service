@@ -9,12 +9,15 @@ Group=bct-mm
 UMask=0077
 WorkingDirectory=/opt/blockchaint
 EnvironmentFile=/etc/locktrace-mm/bot_secrets.env
+# Its own state folder: this user has no access to the node's data folder
+StateDirectory=wbct-mm
+Environment="BOT_STATE_FILE=/var/lib/wbct-mm/mm_state.json"
 NoNewPrivileges=true
 ProtectHome=true
 PrivateTmp=true
-# Hardening (v2.37): needs a careful live check after deploy (systemd-analyze security, journalctl, health)
+# Hardening: nothing is writable except the state folder and the log opened by systemd
 ProtectSystem=strict
-ReadWritePaths=/opt/blockchaint
+ReadWritePaths=/var/lib/wbct-mm
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
@@ -23,6 +26,16 @@ LockPersonality=yes
 RestrictSUIDSGID=yes
 PrivateDevices=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+# The cloud metadata service is of no use to this process
+IPAddressDeny=169.254.0.0/16
+# Nothing of the other projects and services on this machine
+InaccessiblePaths=-/opt/yaban -/opt/salong-saman -/opt/photo-ai -/etc/letsencrypt -/etc/litestream.yml -/etc/locktrace-app -/etc/locktrace-relayer -/opt/blockchaint/data
 ExecStart=/opt/blockchaint/venv/bin/python3 /opt/blockchaint/scripts/wbct_market_maker.py
 Restart=always
 RestartSec=10

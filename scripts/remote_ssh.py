@@ -19,7 +19,7 @@ elif os.path.exists(DEFAULT_KEY):
 else:
     SSH_KEY = os.environ.get("LOCKTRACE_SSH_KEY", "deploy/id_rsa")
 
-VPS_HOST = os.environ.get("LOCKTRACE_SSH_HOST", "ubuntu@129.151.205.219")
+VPS_HOST = os.environ.get("LOCKTRACE_SSH_HOST") or "ubuntu@129.151.205.219"
 
 
 def _ssh_host_opts():

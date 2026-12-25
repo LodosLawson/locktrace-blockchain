@@ -11,13 +11,14 @@ WorkingDirectory=/opt/blockchaint
 # Y10 Hardening: keep relayer hot secrets isolated in root/bct-relayer-only env file
 EnvironmentFile=-/etc/locktrace-relayer/relayer.env
 Environment="PYTHONPATH=/opt/blockchaint"
+Environment="BCT_DB_PATH=/opt/blockchaint/data/bridge.db"
 Environment="RELAYER_KEY_PATH=/etc/locktrace-relayer/relayer_wallet.json"
 NoNewPrivileges=true
 ProtectHome=true
 PrivateTmp=true
-# Hardening (v2.37): needs a careful live check after deploy (systemd-analyze security, journalctl, health)
+# Hardening: only the databases and its own settings are writable
 ProtectSystem=strict
-ReadWritePaths=/opt/blockchaint -/etc/locktrace-relayer
+ReadWritePaths=/opt/blockchaint/data -/etc/locktrace-relayer
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
@@ -26,6 +27,18 @@ LockPersonality=yes
 RestrictSUIDSGID=yes
 PrivateDevices=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+# The cloud metadata service is of no use to this process
+IPAddressDeny=169.254.0.0/16
+# Nothing of the other projects and services on this machine
+InaccessiblePaths=-/opt/yaban -/opt/salong-saman -/opt/photo-ai -/etc/letsencrypt -/etc/litestream.yml -/etc/locktrace-app -/etc/locktrace-mm
+# When memory runs out, everything else on this machine is stopped first
+OOMScoreAdjust=-500
 ExecStart=/opt/blockchaint/venv/bin/python /opt/blockchaint/core/bridge_relayer.py
 Restart=always
 RestartSec=5

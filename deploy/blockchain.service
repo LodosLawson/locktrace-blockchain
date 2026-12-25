@@ -13,12 +13,14 @@ EnvironmentFile=-/opt/blockchaint/.env
 Environment="PATH=/opt/blockchaint/venv/bin:/usr/bin"
 Environment="BCT_LOG_LEVEL=INFO"
 Environment="BCT_DEV_MODE=false"
+# The bridge database lives in data/, so the code folder stays read-only for every service
+Environment="BCT_DB_PATH=/opt/blockchaint/data/bridge.db"
 NoNewPrivileges=true
 ProtectHome=true
 PrivateTmp=true
-# Hardening (v2.37): needs a careful live check after deploy (systemd-analyze security, journalctl, health)
+# Hardening: only data and logs are writable
 ProtectSystem=strict
-ReadWritePaths=/opt/blockchaint
+ReadWritePaths=/opt/blockchaint/data /opt/blockchaint/logs
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
@@ -27,6 +29,18 @@ LockPersonality=yes
 RestrictSUIDSGID=yes
 PrivateDevices=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+# The cloud metadata service is of no use to this process
+IPAddressDeny=169.254.0.0/16
+# Nothing of the other projects and services on this machine
+InaccessiblePaths=-/opt/yaban -/opt/salong-saman -/opt/photo-ai -/etc/letsencrypt -/etc/litestream.yml -/etc/locktrace-relayer -/etc/locktrace-mm
+# When memory runs out, everything else on this machine is stopped first
+OOMScoreAdjust=-600
 LimitNOFILE=65535
 LimitNPROC=65535
 ExecStart=/opt/blockchaint/venv/bin/gunicorn \
