@@ -2317,17 +2317,22 @@
       </section>
 
       <section class="v2-card v2-stack">
-        <div class="v2-card-title">Install App (PWA — Web, Android, iOS)</div>
-        <p class="v2-page-sub" style="margin:0;">Add BlocTag to your home screen for a native full-screen experience.</p>
-        <button type="button" class="v2-btn v2-btn-primary sm" id="v2-pwa-install-btn" ${V2.state.deferredInstallPrompt ? '' : 'hidden'}>
+        <div class="v2-row between wrap">
+          <div class="v2-card-title">Install App (PWA — iOS, Android, Desktop)</div>
+          ${V2.isStandalonePwa() ? '<span class="v2-chip ok">Installed · Standalone</span>' : '<span class="v2-chip info">Home Screen App</span>'}
+        </div>
+        <p class="v2-page-sub" style="margin:0;">${V2.isStandalonePwa()
+          ? 'BlocTag is running as an installed standalone app with isolated local vault storage.'
+          : 'Add BlocTag to your Home Screen or Dock for a native full-screen experience and isolated local vault storage.'}</p>
+        <button type="button" class="v2-btn v2-btn-primary sm" id="v2-pwa-install-btn" data-install-only ${V2.isStandalonePwa() ? 'hidden' : ''}>
           <span class="material-symbols-outlined">install_mobile</span>
-          <span>Install PWA</span>
+          <span>Install BlocTag App</span>
         </button>
         <details class="v2-details">
           <summary><span>iOS (Safari) &amp; Android Install Steps</span><span class="material-symbols-outlined">expand_more</span></summary>
           <div class="v2-details-body" style="font-size:13px;color:var(--v2-text-secondary);">
-            <div><strong>iOS (Safari):</strong> Tap <em>Share</em> at the bottom → select <em>Add to Home Screen</em>.</div>
-            <div style="margin-top:6px;"><strong>Android (Chrome):</strong> Tap the top-right menu → select <em>Install App</em>.</div>
+            <div><strong>iPhone &amp; iPad (Safari):</strong> Tap <em>Install BlocTag App</em> above (or Safari's <em>Share</em> icon) → select <em>Add to Home Screen</em>.</div>
+            <div style="margin-top:6px;"><strong>Android (Chrome):</strong> Tap <em>Install BlocTag App</em> above (or browser menu ⋮) → select <em>Install App</em>.</div>
           </div>
         </details>
       </section>
@@ -2376,10 +2381,10 @@
             <span class="material-symbols-outlined">security</span>
             <span>Bug Bounty</span>
           </a>
-          <a href="/" class="v2-btn v2-btn-secondary sm">
-            <span class="material-symbols-outlined">undo</span>
-            <span>Classic UI</span>
-          </a>
+          <button type="button" class="v2-btn v2-btn-secondary sm" data-nav="site-security">
+            <span class="material-symbols-outlined">verified_user</span>
+            <span>Verify Site Security</span>
+          </button>
         </div>
       </section>
 
@@ -2462,12 +2467,9 @@
     });
 
     const installBtn = container.querySelector('#v2-pwa-install-btn');
-    if (installBtn && V2.state.deferredInstallPrompt) {
-      installBtn.addEventListener('click', async () => {
-        V2.state.deferredInstallPrompt.prompt();
-        await V2.state.deferredInstallPrompt.userChoice;
-        V2.state.deferredInstallPrompt = null;
-        installBtn.hidden = true;
+    if (installBtn) {
+      installBtn.addEventListener('click', () => {
+        if (V2.triggerPwaInstall) V2.triggerPwaInstall();
       });
     }
 

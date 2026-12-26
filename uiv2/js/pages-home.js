@@ -9,16 +9,54 @@
   const icon = (name, size = 20) => `<span class="material-symbols-outlined" style="font-size:${size}px;" aria-hidden="true">${name}</span>`;
   const bct = n => String(Number(Number(n).toFixed(4)));
 
-  function heroHtml(w) {
+  function installCardHtml(plat) {
+    if (plat.isStandalone) return '';
+    const sub = plat.isIosAltBrowser
+      ? 'Open in Safari on iPhone or iPad to add BlocTag to your Home Screen for full-screen speed and isolated vault storage.'
+      : plat.isIos
+        ? 'Add BlocTag to your iPhone or iPad Home Screen in seconds for full-screen speed, push alerts, and encrypted local key storage.'
+        : plat.isAndroid
+          ? 'Install BlocTag on your Android Home Screen for full-screen speed, push alerts, and encrypted local key storage.'
+          : 'Install BlocTag as a standalone desktop app for instant launch, offline shell verification, and isolated local vault storage.';
+    const badge = plat.isMobile ? 'Required on mobile · Free Home Screen PWA' : 'Official Standalone App · Zero Store Middlemen';
+    const ctaLabel = plat.isIosAltBrowser ? 'Copy Link for Safari' : 'Install BlocTag App';
+    const ctaIcon = plat.isIosAltBrowser ? 'content_copy' : 'install_mobile';
+    return `
+      <section class="v2-pwa-hero-card" data-install-only>
+        <div class="v2-pwa-hero-main">
+          <img class="v2-pwa-hero-icon" src="/icons/icon-192.png" width="52" height="52" alt="">
+          <div class="v2-pwa-hero-copy">
+            <span class="v2-pwa-hero-badge">${icon('verified', 14)}<span>${badge}</span></span>
+            <h2>Get the BlocTag App</h2>
+            <p>${sub}</p>
+          </div>
+        </div>
+        <div class="v2-pwa-hero-actions">
+          <button type="button" class="v2-btn v2-btn-primary" data-action="install-pwa">${icon(ctaIcon)}<span>${ctaLabel}</span></button>
+        </div>
+      </section>`;
+  }
+
+  function heroHtml(w, plat) {
+    const mobileWeb = plat.isMobileBrowser;
+    const primaryAction = mobileWeb
+      ? `<button type="button" class="v2-btn v2-btn-primary" data-action="install-pwa">${icon('install_mobile')}<span>Install BlocTag App</span></button>`
+      : w
+        ? `<button type="button" class="v2-btn v2-btn-primary" data-home-post>${icon('add_a_photo')}<span>Share a photo</span></button>`
+        : `<button type="button" class="v2-btn v2-btn-primary" data-nav="create-wallet">${icon('account_balance_wallet')}<span>Create or import a wallet</span></button>`;
+    const desktopInstallBtn = (!plat.isStandalone && !mobileWeb)
+      ? `<button type="button" class="v2-btn v2-btn-soft" data-action="install-pwa" data-install-only>${icon('download')}<span>Install App</span></button>`
+      : '';
     return `
       <section class="v2-land-hero">
         <div class="v2-land-copy">
+          <span class="v2-land-eyebrow"><span class="v2-wallet-dot"></span><span>BlocTag · LockTrace MainNet</span></span>
           <h1>Share it. Own it.<br><em>Get paid for it.</em></h1>
           <p>BlocTag is a social network on its own blockchain. Your posts and photos are written into blocks, and every like and comment pays you directly.</p>
-          <div class="v2-row wrap" style="gap:10px;">
-            ${w ? `<button type="button" class="v2-btn v2-btn-primary" data-home-post>${icon('add_a_photo')}<span>Share a photo</span></button>`
-              : `<button type="button" class="v2-btn v2-btn-primary" data-nav="create-wallet">${icon('account_balance_wallet')}<span>Create or import a wallet</span></button>`}
-            <button type="button" class="v2-btn v2-btn-secondary" data-nav="space">Explore Space</button>
+          <div class="v2-land-cta-row">
+            ${primaryAction}
+            <button type="button" class="v2-btn v2-btn-secondary" data-nav="space">${icon('groups', 18)}<span>Explore Space</span></button>
+            ${desktopInstallBtn}
           </div>
         </div>
         <div class="v2-land-shots" data-shots hidden></div>
@@ -96,10 +134,13 @@
   P.home = async function renderHome(container) {
     container.className = 'v2-container v2-land';
     const w = V2.state.wallet;
+    const plat = V2.getInstallPlatform ? V2.getInstallPlatform() : { isStandalone: V2.isStandalonePwa(), isMobileBrowser: false };
+    const showWalletBar = Boolean(w && !plat.isMobileBrowser);
     const dark = document.documentElement.getAttribute('data-theme') === 'dark';
     container.innerHTML = `
-      ${heroHtml(w)}
-      <div data-balance>${w ? balanceHtml(w) : ''}</div>
+      ${plat.isMobileBrowser ? installCardHtml(plat) : ''}
+      ${heroHtml(w, plat)}
+      <div data-balance ${showWalletBar ? '' : 'hidden'}>${showWalletBar ? balanceHtml(w) : ''}</div>
       <div class="v2-grid-4 v2-compact-stats" data-stats aria-label="Network now"></div>
 
       ${gameHtml()}
@@ -157,15 +198,18 @@
           <a href="https://app.uniswap.org/#/swap?chain=base&outputCurrency=${WBCT}" target="_blank" rel="noopener">Uniswap</a>
           <a href="https://dexscreener.com/base/${WBCT}" target="_blank" rel="noopener">DexScreener</a>
         </div>
-        <div class="v2-row wrap" style="gap:4px;">
-          <button type="button" data-switch-classic="pro">Pro view</button>
-          <button type="button" data-switch-classic="simple">Simple view</button>
-          <button type="button" data-toggle-theme><span data-theme-lbl>${dark ? 'Light' : 'Dark'}</span></button>
+        <div class="v2-row wrap" style="gap:6px;">
+          ${!plat.isStandalone ? `<button type="button" class="v2-land-foot-install" data-action="install-pwa" data-install-only>${icon('install_mobile', 16)}<span>Install App</span></button>` : ''}
+          <button type="button" data-toggle-theme><span class="material-symbols-outlined" data-theme-ico style="font-size:16px;" aria-hidden="true">${dark ? 'light_mode' : 'dark_mode'}</span><span data-theme-lbl>${dark ? 'Light' : 'Dark'}</span></button>
         </div>
       </footer>
     `;
     const el = key => container.querySelector('[data-' + key + ']');
     el('home-post')?.addEventListener('click', () => {
+      if (V2.isMobileBrowser && V2.isMobileBrowser()) {
+        V2.openPwaGateModal('Install the BlocTag app to publish photos and posts on-chain.');
+        return;
+      }
       let composer = null;
       V2.openModal('New post', '<div id="v2-composer-host"></div>', () => composer?.clear());
       composer = V2.mountComposer(document.getElementById('v2-composer-host'), { onPublished: () => { V2.closeModal(); V2.navigate('space'); } });
@@ -184,7 +228,7 @@
 
     const load = async (task) => { try { await task(); } catch (_) { /* The rest of the page stays usable. */ } };
     await Promise.all([
-      load(async () => { if (w) { await V2.refreshBalance(); if (container.isConnected) el('balance').innerHTML = balanceHtml(w); } }),
+      load(async () => { if (showWalletBar) { await V2.refreshBalance(); if (container.isConnected) el('balance').innerHTML = balanceHtml(w); } }),
       load(async () => { await V2.refreshNetwork(); if (container.isConnected) stats(); }),
       load(async () => {
         const file = await fetch('/download/Yaban.html', { method: 'HEAD' });

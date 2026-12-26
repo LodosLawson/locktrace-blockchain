@@ -20,10 +20,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@300..600,0..1&display=block" rel="stylesheet">
 
-  <link rel="stylesheet" href="/uiv2/css/v2-tokens.css?v=73">
-  <link rel="stylesheet" href="/uiv2/css/v2-app.css?v=73">
-  <link rel="stylesheet" href="/vendor/locktrace-notes.css?v=73" integrity="sha256-SiGeek+BH369DJXtOG7JjfOa8Sp9ank3Q6vJRGVb+DI=" crossorigin="anonymous">
-  <script src="/vendor/locktrace-notes.js?v=73" integrity="sha256-Yr55vYjhyGn9rNftamPmBSMBZ/GVF2tWI90vaE/NhV8=" crossorigin="anonymous" defer></script>
+  <link rel="stylesheet" href="/uiv2/css/v2-tokens.css?v=74">
+  <link rel="stylesheet" href="/uiv2/css/v2-app.css?v=74">
+  <link rel="stylesheet" href="/vendor/locktrace-notes.css?v=74" integrity="sha256-SiGeek+BH369DJXtOG7JjfOa8Sp9ank3Q6vJRGVb+DI=" crossorigin="anonymous">
+  <script src="/vendor/locktrace-notes.js?v=74" integrity="sha256-Yr55vYjhyGn9rNftamPmBSMBZ/GVF2tWI90vaE/NhV8=" crossorigin="anonymous" defer></script>
 </head>
 <body>
   <!-- Opening film with the characters of Yaban. js/intro.js decides whether it plays. -->
@@ -31,7 +31,7 @@
     <video class="v2-intro-film" muted playsinline preload="none" disablepictureinpicture aria-hidden="true"></video>
     <button type="button" class="v2-intro-skip">Skip</button>
   </div>
-  <script src="/uiv2/js/intro.js?v=73"></script>
+  <script src="/uiv2/js/intro.js?v=74"></script>
 
   <div class="v2-shell">
     <!-- Desktop Sidebar -->
@@ -133,10 +133,10 @@
           </span>
           <span class="material-symbols-outlined" style="font-size:18px;color:var(--v2-text-muted)">unfold_more</span>
         </button>
-        <a href="/" class="v2-nav-btn" style="text-decoration:none;font-size:13px;padding:8px 12px;">
-          <span class="material-symbols-outlined" style="font-size:18px">undo</span>
-          <span>Classic UI</span>
-        </a>
+        <button type="button" class="v2-nav-btn v2-sidebar-install-btn" id="v2-sidebar-install-btn" data-action="install-pwa" data-install-only hidden>
+          <span class="material-symbols-outlined" style="font-size:18px;color:var(--v2-primary);">install_mobile</span>
+          <span>Install BlocTag App</span>
+        </button>
       </div>
     </aside>
 
@@ -236,12 +236,12 @@
   <div class="v2-toast-wrap" id="v2-toast-wrap" aria-live="polite"></div>
 
   <script src="/vendor/ethers.umd.min.js" integrity="sha384-NRAZj94DQk3dgtsOZzVYHbYVV1DFkF5QhL5RRxF0ILZLi6OQ7CsMlun748D42JbO" crossorigin="anonymous"></script>
-  <script src="/uiv2/js/api.js?v=73"></script>
-  <script src="/uiv2/js/photos.js?v=73"></script>
-  <script src="/uiv2/js/pages-home.js?v=73"></script>
-  <script src="/uiv2/js/pages-core.js?v=73"></script>
-  <script src="/uiv2/js/pages-profile.js?v=73"></script>
-  <script src="/uiv2/js/pages-pro.js?v=73"></script>
-  <script src="/uiv2/js/app.js?v=73"></script>
+  <script src="/uiv2/js/api.js?v=74"></script>
+  <script src="/uiv2/js/photos.js?v=74"></script>
+  <script src="/uiv2/js/pages-home.js?v=74"></script>
+  <script src="/uiv2/js/pages-core.js?v=74"></script>
+  <script src="/uiv2/js/pages-profile.js?v=74"></script>
+  <script src="/uiv2/js/pages-pro.js?v=74"></script>
+  <script src="/uiv2/js/app.js?v=74"></script>
 </body>
 </html>

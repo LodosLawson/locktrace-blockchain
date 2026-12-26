@@ -3098,7 +3098,7 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
 }
 
 /* ── Home ── */
-.v2-land { display: flex; flex-direction: column; gap: 22px; }
+.v2-land { display: flex; flex-direction: column; gap: 20px; }
 .v2-land-hero {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
@@ -3107,11 +3107,31 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
   padding: 34px 32px;
   border-radius: var(--v2-radius-2xl);
   border: 1px solid var(--v2-border);
-  background: var(--v2-surface-low);
+  background: radial-gradient(95% 120% at 0% 0%, var(--v2-primary-tint), transparent 56%), var(--v2-surface-low);
   overflow: hidden;
 }
 .v2-land-hero:has([data-shots][hidden]) { grid-template-columns: minmax(0, 1fr); }
-.v2-land-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+.v2-land-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 15px; }
+.v2-land-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: var(--v2-radius-full);
+  background: var(--v2-surface-container);
+  border: 1px solid var(--v2-border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--v2-text-secondary);
+  letter-spacing: 0.01em;
+}
+.v2-land-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
 .v2-land-copy h1 {
   margin: 0;
   font-size: clamp(32px, 4.6vw, 50px);
@@ -3121,7 +3141,241 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
   text-wrap: balance;
 }
 .v2-land-copy h1 em { font-style: normal; color: var(--v2-primary); }
-.v2-land-copy p { margin: 0; max-width: 46ch; font-size: 15.5px; line-height: 1.6; color: var(--v2-text-secondary); }
+.v2-land-copy p { margin: 0; max-width: 48ch; font-size: 15.5px; line-height: 1.6; color: var(--v2-text-secondary); }
+
+/* ── PWA Install Hero Card, Mobile Gate & iOS Install Sheet ── */
+.v2-pwa-hero-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 18px 22px;
+  border-radius: var(--v2-radius-2xl);
+  border: 1px solid color-mix(in srgb, var(--v2-primary) 34%, var(--v2-border));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--v2-primary-tint) 68%, var(--v2-surface-low)), var(--v2-surface-low) 64%);
+  box-shadow: var(--v2-shadow-sm);
+}
+.v2-pwa-hero-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.v2-pwa-hero-icon,
+.v2-pwa-gate-logo {
+  border-radius: 14px;
+  flex-shrink: 0;
+  background: #fff;
+  border: 1px solid var(--v2-border);
+  box-shadow: var(--v2-shadow-sm);
+}
+.v2-pwa-hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+.v2-pwa-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: var(--v2-radius-full);
+  background: var(--v2-primary-tint);
+  color: var(--v2-primary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.v2-pwa-hero-copy h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.v2-pwa-hero-copy p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--v2-text-secondary);
+  max-width: 58ch;
+}
+.v2-pwa-hero-actions {
+  flex-shrink: 0;
+}
+.v2-sidebar-install-btn {
+  font-size: 13px;
+  padding: 8px 12px;
+  font-weight: 600;
+  color: var(--v2-text);
+  background: var(--v2-primary-tint);
+  border-color: color-mix(in srgb, var(--v2-primary) 26%, transparent);
+}
+.v2-sidebar-install-btn:hover {
+  background: color-mix(in srgb, var(--v2-primary-tint) 80%, var(--v2-surface-high));
+}
+
+.v2-pwa-gate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+.v2-pwa-gate-top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.v2-pwa-gate-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+.v2-pwa-benefits {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+.v2-pwa-benefit-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 11px 13px;
+  border-radius: var(--v2-radius-lg);
+  background: var(--v2-surface-container);
+  border: 1px solid var(--v2-border-subtle);
+}
+.v2-pwa-benefit-row > .material-symbols-outlined {
+  font-size: 20px;
+  color: var(--v2-primary);
+  margin-top: 1px;
+}
+.v2-pwa-benefit-row strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--v2-text);
+}
+.v2-pwa-benefit-row span {
+  display: block;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--v2-text-secondary);
+  margin-top: 1px;
+}
+.v2-pwa-safari-note {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: var(--v2-radius-lg);
+  background: var(--v2-warning-tint);
+  color: var(--v2-text);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: left;
+}
+.v2-pwa-safari-note > .material-symbols-outlined {
+  color: var(--v2-warning);
+  font-size: 18px;
+  margin-top: 1px;
+}
+
+.v2-ios-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.v2-pwa-gate-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 2px;
+}
+.v2-pwa-gate-name {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.v2-pwa-gate-sub {
+  font-size: 12px;
+  color: var(--v2-text-muted);
+}
+.v2-ios-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.v2-ios-step-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 11px 13px;
+  border-radius: var(--v2-radius-lg);
+  background: var(--v2-surface-container);
+  border: 1px solid var(--v2-border-subtle);
+}
+.v2-ios-step-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--v2-primary-tint);
+  color: var(--v2-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.v2-ios-step-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.v2-ios-step-body strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--v2-text);
+}
+.v2-ios-step-body span {
+  font-size: 12px;
+  line-height: 1.42;
+  color: var(--v2-text-secondary);
+}
+.v2-ios-safari-pointer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: var(--v2-radius-full);
+  background: var(--v2-primary-tint);
+  border: 1px solid color-mix(in srgb, var(--v2-primary) 30%, transparent);
+  color: var(--v2-text);
+  font-size: 12.5px;
+  text-align: center;
+}
+.v2-ios-arrow-ico {
+  color: var(--v2-primary);
+  font-size: 18px;
+  animation: v2-ios-arrow-bob 1.35s ease-in-out infinite;
+}
+@keyframes v2-ios-arrow-bob {
+  0%, 100% { transform: translateY(-2px); }
+  50% { transform: translateY(3px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-ios-arrow-ico { animation: none; }
+}
 .v2-land-shots { display: grid; grid-template-columns: 1.25fr 1fr; grid-auto-rows: 138px; gap: 8px; }
 .v2-land-shots[hidden] { display: none; }
 .v2-land-shot {
@@ -3234,35 +3488,72 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
 .v2-land-links strong,
 .v2-land-links small { display: block; }
 .v2-land-links small { color: var(--v2-text-muted); font-size: 12px; }
-.v2-land-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding-bottom: 12px; }
+.v2-land-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0 12px;
+  border-top: 1px solid var(--v2-border-subtle);
+}
 .v2-land-foot a,
 .v2-land-foot button {
-  padding: 8px 10px;
-  border: 0;
-  border-radius: var(--v2-radius-md);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 11px;
+  border: 1px solid transparent;
+  border-radius: var(--v2-radius-full);
   background: transparent;
   color: var(--v2-text-secondary);
   font: inherit;
   font-size: 13px;
+  font-weight: 500;
   text-decoration: none;
   cursor: pointer;
+  transition: background var(--v2-ease-fast), color var(--v2-ease-fast), border-color var(--v2-ease-fast);
 }
 .v2-land-foot a:hover,
 .v2-land-foot button:hover { color: var(--v2-text); background: var(--v2-surface-high); }
+.v2-land-foot .v2-land-foot-install {
+  color: var(--v2-primary);
+  background: var(--v2-primary-tint);
+  border-color: color-mix(in srgb, var(--v2-primary) 26%, transparent);
+  font-weight: 600;
+}
+.v2-land-foot .v2-land-foot-install:hover {
+  background: color-mix(in srgb, var(--v2-primary-tint) 75%, var(--v2-surface-high));
+  color: var(--v2-primary);
+}
 @media (max-width: 760px) {
-  .v2-land { gap: 16px; }
-  .v2-land-hero { grid-template-columns: minmax(0, 1fr); padding: 22px 18px; gap: 20px; }
-  .v2-land-copy { align-items: stretch; }
-  .v2-land-copy .v2-btn { flex: 1 1 100%; }
+  .v2-land { gap: 14px; }
+  .v2-pwa-hero-card {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 16px;
+    gap: 13px;
+  }
+  .v2-pwa-hero-main { align-items: flex-start; }
+  .v2-pwa-hero-actions .v2-btn { width: 100%; }
+  .v2-land-hero { grid-template-columns: minmax(0, 1fr); padding: 22px 18px; gap: 18px; }
+  .v2-land-copy { align-items: flex-start; }
+  .v2-land-cta-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .v2-land-cta-row .v2-btn { width: 100%; }
   .v2-land-shots { grid-auto-rows: 104px; }
   .v2-land-game { grid-template-columns: minmax(0, 1fr); }
   .v2-land-game > img { min-height: 0; aspect-ratio: 16 / 9; }
   .v2-land-game-copy { align-items: stretch; padding: 20px 18px; }
   .v2-land-game-copy .v2-btn { flex: 1 1 100%; }
   .v2-land-replay { align-self: flex-start; }
-  .v2-land-split { grid-template-columns: minmax(0, 1fr); gap: 26px; }
-  .v2-land-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .v2-land-links .v2-list-item { flex-direction: column; align-items: flex-start; }
+  .v2-land-split { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .v2-land-earn > div {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 10px;
+    font-size: 13px;
+  }
+  .v2-land-links { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .v2-land-links .v2-list-item { flex-direction: column; align-items: flex-start; gap: 8px; }
 }
 
 /* ── On-chain photos: studio, blur ── */
