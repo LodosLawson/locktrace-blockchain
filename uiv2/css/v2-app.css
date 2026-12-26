@@ -2932,6 +2932,15 @@ html[data-theme="light"] .v2-directions [aria-pressed=true] { color: #04734f; }
 
 /* Compact navigation follows the same breakpoint as the mobile shell. */
 @media (max-width: 960px) {
+  .v2-morph-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 3px;
+  }
+  .v2-morph-tabs .v2-icon-pill:not(.active) .v2-ip-lbl,
+  :is(.v2-ledger-nav, .v2-directions, .v2-profile-nav) button[aria-pressed=false] .v2-ip-lbl {
+    display: none;
+  }
   .v2-ledger-nav, .v2-directions, .v2-profile-nav {
     display: flex;
     gap: 2px;
@@ -2939,13 +2948,13 @@ html[data-theme="light"] .v2-directions [aria-pressed=true] { color: #04734f; }
   }
   .v2-profile-nav button, .v2-directions button, .v2-ledger-nav button {
     flex: 1 0 auto;
-    padding: 0 9px;
-    min-width: auto;
+    padding: 0 8px;
+    min-width: 40px;
     white-space: nowrap;
   }
-  .v2-morph-tabs .v2-icon-pill { min-width: 42px; min-height: 42px; padding: 6px 10px; }
-  .v2-morph-tabs .v2-icon-pill.active { padding-inline: 12px; }
-  .v2-page-head > .v2-morph-tabs { flex-shrink: 0; }
+  .v2-morph-tabs .v2-icon-pill { flex-shrink: 0; min-width: 40px; min-height: 40px; padding: 6px 10px; }
+  .v2-morph-tabs .v2-icon-pill.active { padding-inline: 13px; }
+  .v2-page-head > .v2-morph-tabs { flex-shrink: 0; max-width: 100%; }
   #v2-space-search-btn, #v2-space-reels-toggle { min-width: 40px; height: 40px; }
 }
 @media (max-width: 420px) {

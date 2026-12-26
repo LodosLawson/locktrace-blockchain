@@ -1,10 +1,10 @@
 {
   "version": "2.39.2",
   "files": {
-    "uiv2/index.html": "3920c0bbebee3b0bd82307e30a8ed349038a7c3eb9a36aa8de5bfbee82be7e3e",
-    "uiv2/sw.js": "8556eea0389190841bd639f9ebdcd768cc886088b4ae09b8532d28bca3cde852",
+    "uiv2/index.html": "eec5eb9b73f05875d87f963b67c8b49c8eef2ebb71e3c13979336b3af4790e2f",
+    "uiv2/sw.js": "478554390af92550ac5e2bd804ec1616d911f777f2de5e31400c2b2fb0eb31fd",
     "uiv2/manifest.json": "244a3e52a0781e222a7c56ba976a5ca724758fa65fdb92aaf554410a806170a3",
-    "uiv2/css/v2-app.css": "0b0cab8e6e9abd226089d3910bb6d3e2557af7c4931fabc64716b484646c2eb0",
+    "uiv2/css/v2-app.css": "49f8968c751c5897b57d20b38b7238c5224bd6e82552f879a24f60d59d753aba",
     "uiv2/css/v2-tokens.css": "4cc9e2b6b4f982f51b4b757cb63e44533183d429fa04b76924201a426b981a5a",
     "uiv2/js/intro.js": "a778f7d45ff59277196fd8f95dcb4f432918a90d0a4e0a173b2fa489a4c8127f",
     "uiv2/js/api.js": "d1b9fc9397fb722e68295f510cad434223aa893bac7e9b0fd7fc49b98f1bf96b",
@@ -20,5 +20,5 @@
     "frontend/vendor/html5-qrcode.min.js": "660b12437b1d747e3e68b8be0685c08cb728140110ad213f167b14b66f8b1d8e",
     "frontend/vendor/metamask-sdk.js": "59c6a42dab12589c8fd806962577fe404ae0d3dbaa64327ac8faec74eacd32aa"
   },
-  "signature": "fcf797a536a8af0ae7547012cd253642cb6e0dcf1f3bbae072bc65b201f145e45db0dfb5245a8247885baba7b83fc530a7e7249aecb6a771cb361126ce46bcfb"
+  "signature": "886dc80f8fd259e47d49759cf2547331b9349b954cda9bd6b0bda52a19c9c50c60dc30c39cbfe61104cc8ca469acabcebc62b48476624cbe356599c4eba76e13"
 }
