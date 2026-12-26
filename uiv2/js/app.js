@@ -141,8 +141,10 @@
     return V2.getInstallPlatform().isMobileBrowser;
   };
 
+  const MOBILE_BROWSER_PREVIEW_ROUTES = new Set(['explorer', 'system-wallets', 'api-docs', 'site-security']);
+
   V2.isMobileBrowserAllowedRoute = function isMobileBrowserAllowedRoute(target, opts = {}) {
-    if (target === 'home' || target === 'site-security') return true;
+    if (target === 'home' || MOBILE_BROWSER_PREVIEW_ROUTES.has(target)) return true;
     if (target === 'post' && opts && opts.postId) return true;
     if (target === 'rooms' && opts && opts.roomId) return true;
     return false;
@@ -624,6 +626,38 @@
           </div>
         </section>
 
+        <section class="v2-mpw-explore" aria-label="Explore documentation and pages without installing">
+          <div class="v2-mpw-explore-head">
+            <span>Explore without installing</span>
+          </div>
+          <div class="v2-mpw-explore-grid">
+            <button type="button" class="v2-mpw-explore-item" id="v2-mpw-preview-home-btn">
+              <span class="material-symbols-outlined" aria-hidden="true">home</span>
+              <span>Home Page</span>
+            </button>
+            <button type="button" class="v2-mpw-explore-item" data-nav="explorer">
+              <span class="material-symbols-outlined" aria-hidden="true">explore</span>
+              <span>Explorer</span>
+            </button>
+            <button type="button" class="v2-mpw-explore-item" data-nav="system-wallets">
+              <span class="material-symbols-outlined" aria-hidden="true">account_balance</span>
+              <span>System Wallets</span>
+            </button>
+            <button type="button" class="v2-mpw-explore-item" data-nav="api-docs">
+              <span class="material-symbols-outlined" aria-hidden="true">code</span>
+              <span>API &amp; Docs</span>
+            </button>
+            <a href="/docs/LockTrace_Whitepaper.pdf" target="_blank" rel="noopener" class="v2-mpw-explore-item">
+              <span class="material-symbols-outlined" aria-hidden="true">description</span>
+              <span>Whitepaper</span>
+            </a>
+            <button type="button" class="v2-mpw-explore-item" data-release-notes aria-haspopup="dialog">
+              <span class="material-symbols-outlined" aria-hidden="true">history</span>
+              <span>Release Notes</span>
+            </button>
+          </div>
+        </section>
+
         <footer class="v2-mpw-footer">
           <div class="v2-mpw-foot-bar">
             <span class="v2-mpw-net-pill">
@@ -652,6 +686,12 @@
     if (copyBtn) {
       copyBtn.addEventListener('click', () => {
         void V2.triggerPwaInstall({ inlineWall: true, buttonEl: copyBtn });
+      });
+    }
+    const previewHomeBtn = container.querySelector('#v2-mpw-preview-home-btn');
+    if (previewHomeBtn) {
+      previewHomeBtn.addEventListener('click', () => {
+        void V2.navigate('home', { preview: true });
       });
     }
 
@@ -1821,10 +1861,15 @@
       }
     });
 
-    const isMobilePwaWall = V2.isMobileBrowser() && (target === 'home' || target === 'site-security');
+    const isMobileWallHome = V2.isMobileBrowser() && target === 'home' && !(opts && opts.preview);
+    const isMobilePreviewDoc = V2.isMobileBrowser() && (
+      MOBILE_BROWSER_PREVIEW_ROUTES.has(target)
+      || (target === 'home' && Boolean(opts && opts.preview))
+    );
+    const isMobilePwaWall = isMobileWallHome || isMobilePreviewDoc;
     document.body.classList.toggle('v2-mobile-pwa-wall', isMobilePwaWall);
 
-    document.title = (target === 'home' && V2.isMobileBrowser())
+    document.title = isMobileWallHome
       ? 'Install BlocTag App | LockTrace'
       : ((PAGE_TITLES[target] || 'Wallet') + ' | BlocTag');
 
@@ -1839,24 +1884,23 @@
     const mainEl = document.getElementById('v2-main');
     if (mainEl) mainEl.scrollTop = 0;
     try {
-      if (target === 'home' && V2.isMobileBrowser()) {
+      if (isMobileWallHome) {
         await V2.renderMobilePwaWall(view);
       } else {
         await V2.pages[target](view, { ..._currentOpts });
-        if (target === 'site-security' && V2.isMobileBrowser() && view.isConnected) {
+        if (isMobilePreviewDoc && view.isConnected) {
           const backBar = document.createElement('div');
           backBar.className = 'v2-mpw-sec-backbar';
-          const hostLbl = _verifiedHostLabel();
-          const useHistoryBack = Boolean(V2.state.guestSharedEntry && V2.state.navHistory.length);
+          const useHistoryBack = Boolean(target === 'site-security' && V2.state.guestSharedEntry && V2.state.navHistory.length);
           backBar.innerHTML = `
             <button type="button" class="v2-mpw-top-pill" ${useHistoryBack ? 'id="v2-mpw-sec-back-btn"' : 'data-nav="home"'}>
               <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
               <span>${useHistoryBack ? 'Back to Preview' : 'Back to Install'}</span>
             </button>
-            <span class="v2-mpw-top-pill is-static">
-              <span class="material-symbols-outlined v2-mpw-verified-ico" aria-hidden="true">verified_user</span>
-              <span class="mono">${V2.esc(hostLbl)}</span>
-            </span>
+            <button type="button" class="v2-mpw-top-pill is-install" data-action="install-pwa">
+              <span class="material-symbols-outlined" aria-hidden="true">install_mobile</span>
+              <span>Install App</span>
+            </button>
           `;
           view.prepend(backBar);
           const secBackBtn = backBar.querySelector('#v2-mpw-sec-back-btn');
