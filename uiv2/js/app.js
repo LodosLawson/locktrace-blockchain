@@ -210,21 +210,48 @@
   let _modalSeq = 0;
   let _pinFailCount = 0;
   let _pinLockUntil = 0;
+  const _modalStash = [];
   V2.getModalSeq = () => _modalSeq;
   V2.isModalActive = (seq) => seq === _modalSeq && !backdrop().hidden;
 
   V2.openModal = function openModal(title, html, opts) {
-    _modalSeq += 1;
-    if (_pendingResolver) {
-      const stale = _pendingResolver;
-      _pendingResolver = null;
-      try { stale(null); } catch (_e) {}
-    }
-    if (_modalOnClose) {
-      const prevClose = _modalOnClose;
+    const preserve = Boolean(opts && typeof opts === 'object' && opts.preservePrevious && !backdrop().hidden);
+    if (preserve) {
+      const bodyEl = modalBody();
+      const frag = document.createDocumentFragment();
+      while (bodyEl.firstChild) frag.appendChild(bodyEl.firstChild);
+      _modalStash.push({
+        title: modalTitle().textContent,
+        fragment: frag,
+        onClose: _modalOnClose,
+        seq: _modalSeq,
+        pendingResolver: _pendingResolver,
+        scrollTop: backdrop().querySelector('.v2-modal')?.scrollTop || 0
+      });
       _modalOnClose = null;
-      try { prevClose(); } catch (_e) {}
+      _pendingResolver = null;
+    } else {
+      while (_modalStash.length) {
+        const stashed = _modalStash.pop();
+        if (stashed.pendingResolver) {
+          try { stashed.pendingResolver(null); } catch (_e) {}
+        }
+        if (stashed.onClose) {
+          try { stashed.onClose(); } catch (_e) {}
+        }
+      }
+      if (_pendingResolver) {
+        const stale = _pendingResolver;
+        _pendingResolver = null;
+        try { stale(null); } catch (_e) {}
+      }
+      if (_modalOnClose) {
+        const prevClose = _modalOnClose;
+        _modalOnClose = null;
+        try { prevClose(); } catch (_e) {}
+      }
     }
+    _modalSeq += 1;
     if (backdrop().hidden) modalOpener = document.activeElement;
     modalTitle().textContent = title;
     modalBody().innerHTML = html;
@@ -260,16 +287,29 @@
       _modalOnClose = null;
       try { fn(); } catch (_e) {}
     }
+    const r = _pendingResolver;
+    _pendingResolver = null;
+    if (_modalStash.length > 0) {
+      const prev = _modalStash.pop();
+      modalTitle().textContent = prev.title;
+      modalBody().replaceChildren(prev.fragment);
+      _modalOnClose = prev.onClose;
+      _modalSeq = prev.seq;
+      _pendingResolver = prev.pendingResolver;
+      backdrop().hidden = false;
+      _lockBgScroll();
+      const modalEl = backdrop().querySelector('.v2-modal');
+      if (modalEl) modalEl.scrollTop = prev.scrollTop || 0;
+      document.getElementById('v2-modal-close')?.focus({ preventScroll: true });
+      if (r) r(null);
+      return;
+    }
     backdrop().hidden = true;
     modalBody().innerHTML = '';
     _unlockBgScroll();
     if (modalOpener?.isConnected) modalOpener.focus({ preventScroll: true });
     modalOpener = null;
-    if (_pendingResolver) {
-      const r = _pendingResolver;
-      _pendingResolver = null;
-      r(null);
-    }
+    if (r) r(null);
   };
 
   /* ── PIN Vault Unlock Modal (PBKDF2-600k + AES-256-GCM) ── */
@@ -288,7 +328,7 @@
             <span>Unlock &amp; Continue</span>
           </button>
         </form>
-      `);
+      `, { preservePrevious: true });
       _pendingResolver = resolve;
       const form = document.getElementById('v2-pin-unlock-form');
       const inp = document.getElementById('v2-pin-input');
@@ -367,7 +407,7 @@
             <span>Verify, Encrypt &amp; Sign</span>
           </button>
         </form>
-      `);
+      `, { preservePrevious: true });
       _pendingResolver = resolve;
       const form = document.getElementById('v2-key-unlock-form');
       const inp = document.getElementById('v2-ku-secret');

@@ -213,6 +213,90 @@ class TestNodePhotos(unittest.TestCase):
         self.assertEqual(got_code, 502)
         self.assertFalse(got_json.get("success", True))
 
+    def test_local_space_posts_attaches_photo_media_and_applies_reports(self):
+        nd = self.nd
+        nd.local_bns_state = lambda: ({}, {})
+        author = "BCT" + "a" * 40
+        rep1, rep2, rep3 = "BCT" + "1" * 40, "BCT" + "2" * 40, "BCT" + "3" * 40
+        media = {"id": pid(PHOTO), "bytes": len(PHOTO), "codec": "jpeg", "w": 100, "h": 100}
+        nd.chain_by_index = {
+            0: block(0),
+            1: {
+                "index": 1, "hash": "h1", "transactions": [
+                    {
+                        "tx_type": "space_photo", "sender": author, "timestamp": 1000.0, "tx_hash": "tx1",
+                        "extra_data": {"post_id": "photo_1", "content": "hi", "media": media, "gate": {"verdict": "publish"}},
+                    },
+                    {"tx_type": "photo_report", "sender": rep1, "extra_data": {"post_id": "photo_1"}},
+                    {"tx_type": "photo_report", "sender": rep2, "extra_data": {"post_id": "photo_1"}},
+                    {"tx_type": "photo_report", "sender": rep2, "extra_data": {"post_id": "photo_1"}},  # duplicate ignored
+                ],
+            },
+        }
+        posts = nd.local_space_posts()
+        self.assertEqual(posts["photo_1"]["media"], media)
+        self.assertEqual(posts["photo_1"]["reporters"], [rep1, rep2])
+        self.assertFalse(posts["photo_1"]["blurred"])
+
+        nd.chain_by_index[2] = {
+            "index": 2, "hash": "h2", "transactions": [
+                {"tx_type": "photo_report", "sender": rep3, "extra_data": {"post_id": "photo_1"}},
+            ],
+        }
+        posts = nd.local_space_posts()
+        self.assertEqual(posts["photo_1"]["reporters"], [rep1, rep2, rep3])
+        self.assertTrue(posts["photo_1"]["blurred"])
+
+    def test_reorg_clears_photos_missing_cache(self):
+        nd = self.nd
+        nd.chain_by_index = {0: block(0), 1: block(1, PHOTO), 2: block(2, OTHER)}
+        nd.local_height = 3
+        nd.snapshot_height = 0
+        nd.snapshot_balances = {}
+        nd.snapshot_nonces = {}
+        nd._photos_scanned = 2
+        nd._photos_missing = {pid(OTHER): None}
+        nd._persist_local_chain = lambda: None
+        nd.request = lambda _ep, **_kw: {"success": True, "data": {"blocks": [{"index": 0, "hash": "h0"}, {"index": 1, "hash": "h1"}]}}
+        self.assertTrue(nd.reorg_to_common_ancestor())
+        self.assertEqual(nd._photos_scanned, 1)
+        self.assertIsNone(nd._photos_missing)
+
+    def test_autonomous_p2p_block_uses_v4_proposer_reward_at_social_split_height(self):
+        nd = self.nd
+        nd.wallet_address = "BCT" + "f" * 40
+        nd.blocks_mined = 0
+        nd.gossip_block_to_peers = lambda _b: None
+        nd.local_calc_balance_and_nonce = lambda _a: (1000.0, 0, {})
+        nd.chain_by_index = {2000: {"index": 2000, "hash": "000" + "a" * 61, "transactions": []}}
+        stored = []
+        nd._verify_and_store_blocks = lambda blks: stored.extend(blks) or True
+
+        class InstantMiner:
+            def solve_pow(self, cand, **_kw):
+                return True, 1, "0000" + "b" * 60, 1
+
+        nd.miner_engine = InstantMiner()
+        user_tx = {
+            "sender": "BCT" + "1" * 40,
+            "receiver": node_runner.TREASURY_ADDRESS,
+            "amount": 0.10,
+            "fee": 0.05,
+            "net_amount": 0.05,
+            "signature": "sig",
+            "timestamp": 1000.0,
+            "tx_type": "space_post",
+            "extra_data": {"post_id": "p1", "content": "hi", "treasury_cut": 0.05},
+        }
+        with mock.patch.object(node_runner, "V4_CONSENSUS_HEIGHT", 2000), \
+             mock.patch.object(node_runner, "SOCIAL_SPLIT_HEIGHT", 2000):
+            blk = nd._mine_autonomous_p2p_block(user_tx)
+        rew = [t for t in blk["transactions"] if t["tx_type"] == "mining_reward"]
+        self.assertEqual(len(rew), 1)
+        # pool = 0.05 (BLOCK_REWARD) + 0.05 (space_post fee) = 0.10 BCT; split_fee = 0.05 BCT
+        # proposer = (0.05 * 45%) + (0.05 * 40%) = 0.0225 + 0.02 = 0.0425 BCT
+        self.assertAlmostEqual(rew[0]["amount"], 0.0425, places=8)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -45,8 +45,23 @@ def jpeg(seed=0, size=2000, w=640, h=480, extra=b""):
     return head + b"\xff\xda" + seed.to_bytes(4, "big") + b"\x11" * size + b"\xff\xd9"
 
 
-def webp(chunk=b""):
-    body = b"WEBPVP8X\x0a\x00\x00\x00" + b"\x00" * 4 + b"\x7f\x02\x00\xdf\x01\x00" + chunk + b"VP8 \x04\x00\x00\x00data"
+def webp(chunk=b"", flags=None):
+    if flags is None:
+        flags = 0
+        if b"ICCP" in chunk:
+            flags |= 0x20
+        if b"ALPH" in chunk:
+            flags |= 0x10
+    body = b"WEBPVP8X\x0a\x00\x00\x00" + bytes([flags, 0, 0, 0]) + b"\x7f\x02\x00\xdf\x01\x00" + chunk + b"VP8 \x04\x00\x00\x00data"
+    return b"RIFF" + len(body).to_bytes(4, "little") + body
+
+
+def simple_webp(chunk_id=b"VP8 ", payload=None, pad_byte=b"\x00", extra_chunk=b""):
+    if payload is None:
+        # Valid VP8 keyframe header for 640x480
+        payload = b"\x00\x00\x00\x9d\x01\x2a" + (640).to_bytes(2, "little") + (480).to_bytes(2, "little")
+    pad = pad_byte if len(payload) % 2 == 1 else b""
+    body = b"WEBP" + chunk_id + len(payload).to_bytes(4, "little") + payload + pad + extra_chunk
     return b"RIFF" + len(body).to_bytes(4, "little") + body
 
 
@@ -202,6 +217,47 @@ class TestPhotoFormat(unittest.TestCase):
             dirty_prog = b"\xff\xd8" + sof2 + dht + sos1 + hidden + sos2 + b"\xff\xd9"
             with self.assertRaises(PhotoFormatError):
                 describe_photo(dirty_prog, "a" * 64)
+
+    def test_webp_strict_chunk_order_flags_pad_and_iccp_bounds(self):
+        # Valid simple WebP (even and odd payload with 0x00 pad)
+        self.assertEqual(describe_photo(simple_webp(), "a" * 64)["codec"], "webp")
+        odd_vp8 = b"\x00\x00\x00\x9d\x01\x2a" + (640).to_bytes(2, "little") + (480).to_bytes(2, "little") + b"\x01"
+        self.assertEqual(describe_photo(simple_webp(payload=odd_vp8, pad_byte=b"\x00"), "a" * 64)["codec"], "webp")
+
+        # Valid extended WebP with ICCP + ALPH + VP8 in strict order
+        iccp = b"ICCP\x04\x00\x00\x00icc!"
+        alph = b"ALPH\x04\x00\x00\x00alph"
+        self.assertEqual(describe_photo(webp(iccp + alph, flags=0x30), "a" * 64)["codec"], "webp")
+
+        # Smuggling & spec violations must be rejected
+        bad_cases = [
+            # Simple WebP with non-zero pad byte
+            simple_webp(payload=odd_vp8, pad_byte=b"\x42"),
+            # Simple WebP with trailing chunk
+            simple_webp(extra_chunk=b"ICCP\x04\x00\x00\x00icc!"),
+            # VP8X with animation/XMP/EXIF flags set
+            webp(flags=0x02),
+            webp(flags=0x04),
+            webp(flags=0x08),
+            # ICCP present without 0x20 flag
+            webp(iccp, flags=0x00),
+            # ALPH present without 0x10 flag
+            webp(alph, flags=0x00),
+            # ICCP > 8192 bytes
+            webp(b"ICCP" + (8193).to_bytes(4, "little") + (b"x" * 8193) + b"\x00", flags=0x20),
+            # Duplicate ICCP
+            webp(iccp + iccp, flags=0x20),
+            # Wrong order: ALPH before ICCP
+            webp(alph + iccp, flags=0x30),
+            # Trailing VP8 chunk after VP8
+            b"RIFF" + (len(b"WEBPVP8X\x0a\x00\x00\x00\x00\x00\x00\x00\x7f\x02\x00\xdf\x01\x00VP8 \x04\x00\x00\x00dataVP8 \x04\x00\x00\x00evil")).to_bytes(4, "little")
+            + b"WEBPVP8X\x0a\x00\x00\x00\x00\x00\x00\x00\x7f\x02\x00\xdf\x01\x00VP8 \x04\x00\x00\x00dataVP8 \x04\x00\x00\x00evil",
+            # Non-zero pad byte in VP8X ICCP chunk
+            webp(b"ICCP\x03\x00\x00\x00icc\xff", flags=0x20),
+        ]
+        for bad in bad_cases:
+            with self.assertRaises(PhotoFormatError):
+                describe_photo(bad, "a" * 64)
 
 
 class TestPhotoApi(unittest.TestCase):
@@ -361,6 +417,149 @@ class TestPhotoApi(unittest.TestCase):
             content_type="multipart/form-data",
         )
         self.assertEqual(res.status_code, 400)
+
+    def test_prevalidation_rejects_bad_caption_and_bns_before_ai_check(self):
+        calls_before = self.check.calls
+        res = self.upload(self.a, jpeg(20), "bad\u200dtext")
+        self.assertEqual((res.status_code, self.check.calls), (400, calls_before))
+
+        image = jpeg(21)
+        media = describe_photo(image, hashlib.sha256(image).hexdigest())
+        bad_bns = "alice\nbob"
+        payload = rules.cr_photo_payload("mainnet", self.a.address, media, rules.cr_photo_text_hash("ok", bad_bns))
+        form = {"author": self.a.address, "content": "ok", "bns_name": bad_bns, **self.sign(self.a, payload)}
+        res2 = self.client.post("/api/v1/photos", data={**form, "photo": (io.BytesIO(image), "p")},
+                                content_type="multipart/form-data")
+        self.assertEqual((res2.status_code, self.check.calls), (400, calls_before))
+
+    def test_concurrent_same_wallet_upload_returns_429(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        class BlockingCheck:
+            def check(self, _raw):
+                entered.set()
+                release.wait(timeout=5)
+                return dict(CLEAN)
+
+        with mock.patch.object(self.server, "_PHOTO_CHECK", BlockingCheck()):
+            results = []
+            def worker():
+                results.append(self.upload(self.a, jpeg(30), "first").status_code)
+            t = threading.Thread(target=worker)
+            t.start()
+            self.assertTrue(entered.wait(timeout=5))
+            res2 = self.upload(self.a, jpeg(31), "second")
+            release.set()
+            t.join(timeout=5)
+            self.assertEqual(res2.status_code, 429)
+            self.assertIn("already in progress", res2.get_json()["message"])
+            self.assertEqual(results, [201])
+
+    def test_failed_penalty_charge_escalates_pause_to_24h(self):
+        self.check.result = SEXUAL
+        for i in range(5):
+            self.assertEqual(self.upload(self.a, jpeg(40 + i)).status_code, 422)
+        with mock.patch.object(self.bc, "charge_photo_penalty", return_value=(False, "Insufficient balance", None)):
+            res = self.upload(self.a, jpeg(46))
+        self.assertEqual(res.status_code, 422)
+        data = res.get_json()["data"]
+        self.assertTrue(data["fee_returned"])
+        self.assertGreaterEqual(data["pause_seconds"], pm.NEXT_PAUSE_SECONDS)
+        self.assertGreater(self.server._get_photo_rules().paused_seconds(self.a.address), pm.FIRST_PAUSE_SECONDS)
+
+    def test_photo_config_rate_limit_and_withheld_cache(self):
+        asked = []
+        with mock.patch.object(self.server, "check_rate_limit", lambda scope, **k: asked.append(scope) or True):
+            self.assertEqual(self.client.get("/api/v1/photos/config").status_code, 200)
+        self.assertIn("photo_config", asked)
+
+        mid1 = "1" * 64
+        mid2 = "2" * 64
+        wpath = os.path.join(self.h.dir, "withheld_photos.txt")
+        with open(wpath, "w") as f:
+            f.write(mid1 + "\n")
+        self.assertTrue(self.server._photo_is_withheld(mid1))
+        self.assertFalse(self.server._photo_is_withheld(mid2))
+        with open(wpath, "w") as f:
+            f.write(mid1 + "\n" + mid2 + "\n")
+        self.assertTrue(self.server._photo_is_withheld(mid2))
+
+    def test_photo_ai_token_and_slowloris_deadline(self):
+        import importlib
+        import socket
+        import sys
+        import types
+        import urllib.error
+        import urllib.request
+
+        stubs = {}
+        if "numpy" not in sys.modules:
+            try:
+                importlib.import_module("numpy")
+            except ModuleNotFoundError:
+                fake_np = mock.MagicMock()
+                stubs["numpy"] = fake_np
+        if "PIL" not in sys.modules:
+            try:
+                importlib.import_module("PIL")
+            except ModuleNotFoundError:
+                fake_pil = types.ModuleType("PIL")
+                fake_image = types.ModuleType("PIL.Image")
+                fake_image.MAX_IMAGE_PIXELS = None
+                fake_image.Image = object
+                fake_cms = types.ModuleType("PIL.ImageCms")
+                fake_cms.createProfile = lambda _name: object()
+                fake_ops = types.ModuleType("PIL.ImageOps")
+                fake_pil.Image = fake_image
+                fake_pil.ImageCms = fake_cms
+                fake_pil.ImageOps = fake_ops
+                stubs["PIL"] = fake_pil
+                stubs["PIL.Image"] = fake_image
+                stubs["PIL.ImageCms"] = fake_cms
+                stubs["PIL.ImageOps"] = fake_ops
+
+        with mock.patch.dict(sys.modules, stubs):
+            sys.modules.pop("core.photo_ai_service", None)
+            ais = importlib.import_module("core.photo_ai_service")
+            self.addCleanup(sys.modules.pop, "core.photo_ai_service", None)
+
+        self.assertEqual(ais.Image.MAX_IMAGE_PIXELS, ais.MAX_PIXELS)
+
+        class DummyHandler(ais._Handler):
+            pass
+
+        with mock.patch.object(ais, "analyze", return_value=CLEAN), \
+             mock.patch.object(ais, "BODY_READ_DEADLINE_SECONDS", 0.25), \
+             mock.patch.dict(os.environ, {"PHOTO_AI_TOKEN": "s3cr3t-token"}):
+            httpd = HTTPServer(("127.0.0.1", 0), DummyHandler)
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            self.addCleanup(httpd.server_close)
+            self.addCleanup(httpd.shutdown)
+            port = httpd.server_port
+
+            # Matching token via PhotoCheckClient succeeds
+            client = pm.PhotoCheckClient(f"http://127.0.0.1:{port}")
+            self.assertEqual(client.check(b"abc")["sexual_full"], CLEAN["sexual_full"])
+
+            # Wrong or missing token rejected with 403
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            for hdrs in ({}, {"X-Photo-AI-Token": "wrong"}):
+                req = urllib.request.Request(f"http://127.0.0.1:{port}/check", data=b"abc", headers=hdrs, method="POST")
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    opener.open(req, timeout=3)
+                self.assertEqual(ctx.exception.code, 403)
+                ctx.exception.close()
+
+            # Slowloris incomplete body times out with 408
+            s = socket.create_connection(("127.0.0.1", port), timeout=3)
+            self.addCleanup(s.close)
+            s.sendall(
+                b"POST /check HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                b"X-Photo-AI-Token: s3cr3t-token\r\nContent-Length: 100\r\n\r\nhi"
+            )
+            resp = s.recv(4096)
+            self.assertIn(b"408", resp)
 
 
 if __name__ == "__main__":

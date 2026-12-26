@@ -591,7 +591,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-IOpoCsqFOw5Bm0o82Uig7oTkSMe5qB9JTlzRcOBlLUw=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-h/HKn886VyCBFq5skln5nmyMFu27JsKwqIm8Nw90F4A=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -5845,6 +5845,7 @@ def api_bridge_claim_burn():
 # ON-CHAIN PHOTOS
 # ══════════════════════════════════════════════════════════════════════
 import core.consensus_rules as _photo_consensus
+from core.blockchain import _USER_TEXT_FORBIDDEN_RE as _PHOTO_TEXT_FORBIDDEN_RE
 from core.photo_format import CODEC_NAMES, PhotoFormatError, describe_photo, detect_raw_codec
 from core.photo_gate import PhotoGate
 from core.photo_moderation import (
@@ -5858,10 +5859,14 @@ from core.photo_moderation import (
 )
 
 _PHOTO_LOCK = threading.Lock()
+_PHOTO_INFLIGHT_LOCK = threading.Lock()
+_photo_inflight_wallets: set = set()
 _PHOTO_RULES: Optional[PhotoRulesStore] = None
 _PHOTO_CHECK: Optional[PhotoCheckClient] = None
 _PHOTO_GATE: Tuple[bool, Optional[PhotoGate]] = (False, None)
 _PHOTO_ID_RE = re.compile(r"[0-9a-f]{64}")
+_WITHHELD_CACHE_KEY: Tuple[str, int, int] = ("", -1, -1)
+_WITHHELD_CACHE_IDS: frozenset = frozenset()
 
 
 def _get_photo_rules() -> PhotoRulesStore:
@@ -5901,17 +5906,39 @@ def _photo_network() -> str:
 
 def _photo_is_withheld(media_id: str) -> bool:
     """Photos this operator refuses to serve, one id per line. The blockchain itself is not changed."""
+    global _WITHHELD_CACHE_KEY, _WITHHELD_CACHE_IDS
     path = os.path.join(blockchain._get_active_data_dir(), "withheld_photos.txt")
     try:
+        st = os.stat(path)
+        key = (path, st.st_mtime_ns, st.st_size)
+    except OSError:
+        with _PHOTO_LOCK:
+            _WITHHELD_CACHE_KEY = (path, -1, -1)
+            _WITHHELD_CACHE_IDS = frozenset()
+        return False
+    with _PHOTO_LOCK:
+        if _WITHHELD_CACHE_KEY == key:
+            return media_id in _WITHHELD_CACHE_IDS
+    try:
         with open(path, "r", encoding="ascii", errors="ignore") as f:
-            return any(line.split("#")[0].strip().lower() == media_id for line in f)
+            ids = frozenset(
+                line.split("#")[0].strip().lower()
+                for line in f
+                if line.split("#")[0].strip()
+            )
     except OSError:
         return False
+    with _PHOTO_LOCK:
+        _WITHHELD_CACHE_KEY = key
+        _WITHHELD_CACHE_IDS = ids
+    return media_id in ids
 
 
 @app.route("/api/v1/photos/config", methods=["GET"])
 def api_photo_config():
     """Prices and limits of on-chain photos, and whether uploads are open."""
+    if not check_rate_limit("photo_config", limit=120, window_seconds=60):
+        return api_response(False, message="Too many requests. Please slow down.", status=429)
     params = _photo_consensus.CR_PARAMS
     height, start = len(blockchain.chain), int(Config.SOCIAL_SPLIT_HEIGHT)
     return api_response(True, data={
@@ -5958,6 +5985,10 @@ def api_photo_publish():
     bns_name = str(request.form.get("bns_name", "")).strip().lower()
     if len(content) > 280:
         return api_response(False, message="The caption can be at most 280 characters.", status=400)
+    if _PHOTO_TEXT_FORBIDDEN_RE.search(content):
+        return api_response(False, message="Post text contains forbidden control or invisible characters.", status=400)
+    if "\n" in bns_name or "\r" in bns_name:
+        return api_response(False, message="Invalid handle format.", status=400)
 
     payload = _photo_consensus.cr_photo_payload(
         _photo_network(), author, media, _photo_consensus.cr_photo_text_hash(content, bns_name)
@@ -5968,53 +5999,67 @@ def api_photo_publish():
     if not auth_ok:
         return api_response(False, message=auth_err, status=auth_status)
 
-    rules = _get_photo_rules()
-    paused = rules.paused_seconds(author)
-    if paused:
-        minutes = max(1, (paused + 59) // 60)
-        wait = f"{minutes} minute(s)" if minutes < 120 else f"{(minutes + 59) // 60} hours"
-        return api_response(
-            False,
-            data={"code": "photo_uploads_paused", "pause_seconds": paused},
-            message=f"Your photo uploads are paused. Please try again in {wait}.",
-            status=423,  # not 429: repeated 429 answers block the whole IP address
-        )
-    cost = _photo_consensus.cr_photo_amount_units(media["bytes"]) / 100_000_000
-    if blockchain.get_balance(author) < cost:
-        return api_response(False, message=f"Insufficient balance! This photo costs {cost:.2f} BCT.", status=400)
-
-    try:
-        check = _get_photo_check().check(image)
-    except PhotoCheckInvalid as exc:
-        return api_response(False, message=str(exc), status=400)
-    except PhotoCheckUnavailable:
-        return api_response(
-            False,
-            data={"code": "photo_check_unavailable"},
-            message="The photo check is not available right now. Your photo was not published and nothing was charged. Please try again later.",
-            status=503,
-        )
-    if check["size"] != [media["w"], media["h"]]:
-        return api_response(False, message="The photo is damaged: its real size differs from its description.", status=400)
-    verdict = decide_photo(check, rules.is_similar_to_rejected(check["fingerprints"]))
-    if verdict == "reject":
-        outcome = rules.record_rejection(author, media["id"], check["fingerprints"][0], fee_bct=cost)
-        if not outcome["fee_returned"]:
-            charged, charge_err, _ = blockchain.charge_photo_penalty(
-                author, media, gate.sign("reject", signed_payload, signature), signature, public_key, signed_payload
+    with _PHOTO_INFLIGHT_LOCK:
+        if author in _photo_inflight_wallets:
+            return api_response(
+                False,
+                message="Another photo upload is already in progress for this wallet.",
+                status=429,
             )
-            if not charged:
-                logger.warning(f"[PHOTO] Penalty not charged to {author[:10]}...: {charge_err}")
-                outcome["fee_returned"] = True
-        return api_response(
-            False, data={"code": "photo_rejected", **outcome}, message=photo_rejection_message(outcome), status=422
-        )
+        _photo_inflight_wallets.add(author)
+    try:
+        rules = _get_photo_rules()
+        paused = rules.paused_seconds(author)
+        if paused:
+            minutes = max(1, (paused + 59) // 60)
+            wait = f"{minutes} minute(s)" if minutes < 120 else f"{(minutes + 59) // 60} hours"
+            return api_response(
+                False,
+                data={"code": "photo_uploads_paused", "pause_seconds": paused},
+                message=f"Your photo uploads are paused. Please try again in {wait}.",
+                status=423,  # not 429: repeated 429 answers block the whole IP address
+            )
+        cost = _photo_consensus.cr_photo_amount_units(media["bytes"]) / 100_000_000
+        if blockchain.get_balance(author) < cost:
+            return api_response(False, message=f"Insufficient balance! This photo costs {cost:.2f} BCT.", status=400)
 
-    ok, message, result = blockchain.publish_space_photo(
-        author, image, media, content, bns_name, gate.sign(verdict, signed_payload, signature),
-        signature, public_key, signed_payload,
-    )
-    return api_response(ok, data=result, message=message, status=201 if ok else 400)
+        try:
+            check = _get_photo_check().check(image)
+        except PhotoCheckInvalid as exc:
+            return api_response(False, message=str(exc), status=400)
+        except PhotoCheckUnavailable:
+            return api_response(
+                False,
+                data={"code": "photo_check_unavailable"},
+                message="The photo check is not available right now. Your photo was not published and nothing was charged. Please try again later.",
+                status=503,
+            )
+        if check["size"] != [media["w"], media["h"]]:
+            return api_response(False, message="The photo is damaged: its real size differs from its description.", status=400)
+        verdict = decide_photo(check, rules.is_similar_to_rejected(check["fingerprints"]))
+        if verdict == "reject":
+            outcome = rules.record_rejection(author, media["id"], check["fingerprints"][0], fee_bct=cost)
+            if not outcome["fee_returned"]:
+                charged, charge_err, _ = blockchain.charge_photo_penalty(
+                    author, media, gate.sign("reject", signed_payload, signature), signature, public_key, signed_payload
+                )
+                if not charged:
+                    logger.warning(f"[PHOTO] Penalty not charged to {author[:10]}...: {charge_err}")
+                    outcome["fee_returned"] = True
+                    escalated = rules.escalate_pause(author)
+                    outcome["pause_seconds"] = max(int(outcome.get("pause_seconds") or 0), escalated)
+            return api_response(
+                False, data={"code": "photo_rejected", **outcome}, message=photo_rejection_message(outcome), status=422
+            )
+
+        ok, message, result = blockchain.publish_space_photo(
+            author, image, media, content, bns_name, gate.sign(verdict, signed_payload, signature),
+            signature, public_key, signed_payload,
+        )
+        return api_response(ok, data=result, message=message, status=201 if ok else 400)
+    finally:
+        with _PHOTO_INFLIGHT_LOCK:
+            _photo_inflight_wallets.discard(author)
 
 
 @app.route("/api/v1/photos/<media_id>", methods=["GET"])

@@ -31048,7 +31048,7 @@
       'lt_click_a287125d6f': function(event) { changeExplorerTxPage(1) },
       'lt_click_a3a63d9fcc': function(event) { loadExplorerBaseTransactions(); showToast('BaseScan wBCT transactions refreshed'); },
       'lt_click_a3cca41890': function(event) { toggleCurrentWalletAsNode() },
-      'lt_click_a40b4702a7': function(event) { const _a0 = (this.dataset.ltA0 ?? ''); openSpacePostDetail(_a0) },
+      'lt_click_a40b4702a7': function(event) { if (event.target.closest('details, summary')) return; const _a0 = (this.dataset.ltA0 ?? ''); openSpacePostDetail(_a0) },
       'lt_click_a537f50c2a': function(event) { changeExplorerTxPage(-1) },
       'lt_click_a54fd92a43': function(event) { closeNetworkSecurityModal() },
       'lt_click_a59359bce3': function(event) { openWalletBurnModal() },

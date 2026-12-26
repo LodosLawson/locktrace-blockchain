@@ -371,6 +371,7 @@
                     <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-primary);">payments</span>
                   </button>
                 ` : ''}
+                ${p.media && !isRoyaltyOwner ? V2.photos.reportButton(pid) : ''}
                 ${isRoyaltyOwner ? `
                   <button type="button" class="v2-icon-btn xs" data-transfer-asset="${V2.esc(pid)}" data-transfer-type="post_royalty" data-transfer-title="Post ${V2.esc(pid)}" data-transfer-meta="Earned: ${V2.esc(V2.fmtNum(earned, 4))} BCT" aria-label="Transfer Content Rights" title="Transfer Royalty Rights">
                     <span class="material-symbols-outlined" style="font-size:16px;">swap_horiz</span>

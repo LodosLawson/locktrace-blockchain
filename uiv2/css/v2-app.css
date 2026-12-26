@@ -3363,6 +3363,14 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
   font-size: 13px;
   cursor: pointer;
 }
+.v2-reel-photo-bg .v2-ph-reveal {
+  padding: 140px 76px 120px 16px;
+}
+.v2-reel-photo-slide.v2-reel-text-focus .v2-ph-reveal,
+.v2-post-media.v2-feed-text-focus .v2-ph-reveal {
+  display: none !important;
+  pointer-events: none !important;
+}
 .v2-space-media-card.v2-ph-full,
 .v2-space-media-card.v2-ph-full img { max-height: 80vh; }
 .v2-ph-missing { padding: 48px 16px; font-size: 13px; color: var(--v2-text-muted); text-align: center; }

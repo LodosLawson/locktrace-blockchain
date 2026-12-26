@@ -20,15 +20,57 @@
   };
 
   /* ── Prices and status ── */
-  let config = DEFAULTS;
+  const posNum = (val, fallback) => {
+    if (typeof val === 'boolean' || val === null || val === '') return fallback;
+    const n = Number(val);
+    return Number.isFinite(n) && n > 0 ? n : fallback;
+  };
+  const posInt = (val, fallback) => {
+    const n = posNum(val, NaN);
+    return Number.isFinite(n) && Math.floor(n) > 0 ? Math.floor(n) : fallback;
+  };
+  const nonNegInt = (val, fallback) => {
+    if (typeof val === 'boolean' || val === null || val === '') return fallback;
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+  };
+  function sanitizeConfig(raw) {
+    const d = (raw && typeof raw === 'object') ? raw : {};
+    const netRaw = typeof d.network === 'string' ? d.network.trim() : '';
+    return {
+      open: typeof d.open === 'boolean' ? d.open : DEFAULTS.open,
+      new_split_active: typeof d.new_split_active === 'boolean' ? d.new_split_active : DEFAULTS.new_split_active,
+      network: /^[a-z0-9_-]{1,32}$/i.test(netRaw) ? netRaw.toLowerCase() : DEFAULTS.network,
+      post_fee_bct: posNum(d.post_fee_bct, DEFAULTS.post_fee_bct),
+      fee_per_kb_bct: posNum(d.fee_per_kb_bct, DEFAULTS.fee_per_kb_bct),
+      like_fee_bct: posNum(d.like_fee_bct, DEFAULTS.like_fee_bct),
+      comment_fee_bct: posNum(d.comment_fee_bct, DEFAULTS.comment_fee_bct),
+      report_fee_bct: posNum(d.report_fee_bct, DEFAULTS.report_fee_bct),
+      max_bytes: posInt(d.max_bytes, DEFAULTS.max_bytes),
+      free_rejections: nonNegInt(d.free_rejections, DEFAULTS.free_rejections),
+      reports_to_blur: posInt(d.reports_to_blur, DEFAULTS.reports_to_blur)
+    };
+  }
+
+  let config = { ...DEFAULTS };
   let configAt = 0;
+  let configBase = '';
   async function loadConfig(fresh = false) {
-    if (!fresh && Date.now() - configAt < 60000) return config;
+    const base = apiBase();
+    if (!fresh && configBase === base && Date.now() - configAt < 60000) return config;
     try {
       const res = await V2.apiGet('/api/v1/photos/config', { force: true, ttl: 0 });
-      config = { ...DEFAULTS, ...(res.data || {}) };
+      if (apiBase() !== base) return config;
+      config = sanitizeConfig(res?.data);
       configAt = Date.now();
-    } catch (_) { /* Keep the last known values. */ }
+      configBase = base;
+    } catch (_) {
+      if (configBase !== base) {
+        config = { ...DEFAULTS };
+        configAt = 0;
+        configBase = '';
+      }
+    }
     return config;
   }
   const isPhoto = pid => String(pid || '').startsWith('photo_');
@@ -230,7 +272,7 @@
             <button type="button" data-mode="reels">Reels</button>
           </div>
           <div class="v2-row" style="gap:6px;">
-            <label class="v2-btn v2-btn-ghost xs" for="${uid}">Change</label>
+            <label class="v2-btn v2-btn-ghost xs" for="${uid}" data-change>Change</label>
             <button type="button" class="v2-btn v2-btn-ghost xs" data-remove>Remove</button>
           </div>
         </div>
@@ -256,6 +298,7 @@
     let run = 0;
     let timer = 0;
     let shownUrl = '';
+    let locked = false;
 
     const show = blob => {
       if (shownUrl) URL.revokeObjectURL(shownUrl);
@@ -309,7 +352,7 @@
       onChange();
     };
     const choose = async file => {
-      if (!file) return;
+      if (locked || !file) return;
       await loadConfig();
       if (!config.open) return V2.toast('Photo publishing is not open yet.', true);
       if (file.size > MAX_SOURCE_BYTES) return V2.toast('This file is larger than 30 MB.', true);
@@ -338,7 +381,7 @@
     el('edit').addEventListener('click', ev => {
       const preset = ev.target.closest('[data-preset]');
       const mode = ev.target.closest('[data-mode]');
-      if (preset) { range.value = preset.dataset.preset; clearTimeout(timer); void prepare(); }
+      if (preset && !locked) { range.value = preset.dataset.preset; clearTimeout(timer); void prepare(); }
       if (mode) {
         const reels = mode.dataset.mode === 'reels';
         host.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b === mode));
@@ -346,24 +389,36 @@
         el('reel').hidden = !reels;
         syncCaption();
       }
-      if (ev.target.closest('[data-remove]')) clear();
+      if (!locked && ev.target.closest('[data-remove]')) clear();
     });
     for (const name of ['dragenter', 'dragover', 'dragleave', 'drop']) {
       host.addEventListener(name, ev => {
         ev.preventDefault();
-        el('drop').classList.toggle('over', name === 'dragenter' || name === 'dragover');
-        if (name === 'drop') void choose(ev.dataTransfer?.files?.[0]);
+        el('drop').classList.toggle('over', !locked && (name === 'dragenter' || name === 'dragover'));
+        if (name === 'drop' && !locked) void choose(ev.dataTransfer?.files?.[0]);
       });
     }
     const showStatus = () => {
-      input.disabled = !config.open;
+      input.disabled = locked || !config.open;
       el('drop').classList.toggle('closed', !config.open);
       el('drop-title').textContent = config.open ? 'Add a photo' : 'Photos open soon';
       el('drop-sub').textContent = config.open ? 'Choose from your device or drop it here' : 'Tap to check again';
     };
+    const setLocked = next => {
+      locked = Boolean(next);
+      input.disabled = locked || !config.open;
+      range.disabled = locked;
+      host.querySelectorAll('[data-preset], [data-remove]').forEach(b => { b.disabled = locked; });
+      const changeLbl = el('change');
+      if (changeLbl) {
+        changeLbl.setAttribute('aria-disabled', String(locked));
+        changeLbl.style.pointerEvents = locked ? 'none' : '';
+        changeLbl.style.opacity = locked ? '0.5' : '';
+      }
+    };
     let checking = false;
     el('drop').addEventListener('click', async () => {
-      if (!input.disabled || checking) return;
+      if (locked || !input.disabled || checking) return;
       checking = true;
       try {
         await loadConfig(true);
@@ -374,9 +429,10 @@
         checking = false;
       }
     });
+    showStatus();
     void loadConfig().then(() => { if (host.isConnected) showStatus(); });
     return {
-      pick: () => input.click(), clear, syncCaption,
+      pick: () => { if (!locked) input.click(); }, clear, syncCaption, setLocked,
       selected: () => Boolean(source), photo: () => photo, cost: () => (photo ? photoCost(photo.bytes.length) : 0)
     };
   }
@@ -392,17 +448,54 @@
     `);
   }
 
+  function assertConsistentContext(wallet, base, action) {
+    if (V2.state.wallet?.address !== wallet.address) {
+      throw new Error(`Active wallet changed while ${action}. Please try again.`);
+    }
+    if (apiBase() !== base) {
+      throw new Error(`RPC node changed while ${action}. Please try again.`);
+    }
+  }
+
+  function applyBlurToDom(pid, data) {
+    const pidStr = String(pid || '');
+    const mediaIdFromData = String(data?.photo_id || data?.media_id || '');
+    document.querySelectorAll('[data-chain-photo]').forEach(img => {
+      const imgMediaId = img.dataset.chainPhoto || '';
+      const imgPostId = img.dataset.postId || '';
+      const matchesPost = pidStr && (imgPostId === pidStr || img.closest?.(`[data-open-post="${pidStr.replace(/"/g, '\\"')}"]`));
+      const matchesMedia = mediaIdFromData && imgMediaId === mediaIdFromData;
+      if (!matchesPost && !matchesMedia) return;
+      const revealKey = imgMediaId || mediaIdFromData;
+      if (revealKey) revealed.delete(revealKey);
+      img.classList.add('v2-ph-blur');
+      const parent = img.parentElement;
+      if (parent && !parent.querySelector('[data-reveal-photo]')) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'v2-ph-reveal';
+        btn.dataset.revealPhoto = revealKey;
+        btn.innerHTML = '<span class="material-symbols-outlined">visibility_off</span><strong>Reported by users</strong><span>Show anyway</span>';
+        img.insertAdjacentElement('afterend', btn);
+      }
+    });
+  }
+
   async function publish(photo, content, bnsName = '') {
     const wallet = V2.state.wallet;
     if (!wallet?.address) throw new Error('Connect a wallet to publish a photo.');
-    await loadConfig();
+    const base = apiBase();
+    await loadConfig(true);
+    assertConsistentContext(wallet, base, 'publishing');
     await V2.requireLiveChain();
+    assertConsistentContext(wallet, base, 'publishing');
     const author = V2.normalizeAddr(wallet.address);
     const cleanBns = String(bnsName || '').trim().toLowerCase();
     const text = String(content || '').replace(/\r\n/g, '\n').trim();
     const media = `${sha256(photo.bytes)}:${photo.bytes.length}:${photo.codec}:${photo.w}x${photo.h}`;
     const payload = `SPACE_PHOTO:${config.network}:${author}:${media}:${photoCost(photo.bytes.length).toFixed(8)}:${sha256(utf8(cleanBns + '\n' + text))}`;
     const auth = await V2.signAction(payload, true);
+    assertConsistentContext(wallet, base, 'publishing');
     V2.toast('Checking your photo…');
     const form = new FormData();
     form.append('photo', new Blob([photo.bytes], { type: 'image/' + photo.codec }), 'photo.' + photo.codec);
@@ -414,7 +507,7 @@
     const ctrl = new AbortController();
     const tId = setTimeout(() => ctrl.abort(), 60000);
     try {
-      response = await fetch(apiBase() + '/api/v1/photos', { method: 'POST', body: form, signal: ctrl.signal });
+      response = await fetch(base + '/api/v1/photos', { method: 'POST', body: form, signal: ctrl.signal });
       body = await response.json();
     } catch (_) {
       throw new Error('Connection lost or timed out. Check your posts before trying again.');
@@ -438,17 +531,25 @@
   async function report(pid) {
     const wallet = V2.state.wallet;
     if (!wallet?.address) return V2.toast('Connect a wallet to report a photo.', true);
+    const base = apiBase();
     try {
-      await loadConfig();
+      await loadConfig(true);
+      assertConsistentContext(wallet, base, 'reporting');
       const agreed = await V2.review('Report photo', [
         ['Report fee', config.report_fee_bct.toFixed(2) + ' BCT'],
         ['What happens', `Reports from ${config.reports_to_blur} wallets blur the photo. It is not deleted.`]
       ], 'Sign & report');
       if (!agreed) return;
+      assertConsistentContext(wallet, base, 'reporting');
       const reporter = V2.normalizeAddr(wallet.address);
       const auth = await V2.signAction(`PHOTO_REPORT:${config.network}:${reporter}:${pid}`, true);
+      assertConsistentContext(wallet, base, 'reporting');
       const res = await V2.apiPost(`/api/v1/photos/${encodeURIComponent(pid)}/report`, { reporter, ...auth });
       void V2.refreshBalance(true);
+      const data = res?.data || res || {};
+      if (data.blurred === true || (Number.isFinite(Number(data.reports_count)) && Number(data.reports_count) >= config.reports_to_blur)) {
+        applyBlurToDom(pid, data);
+      }
       V2.toast(res.message || 'Report received. Thank you.');
     } catch (err) {
       V2.toast(err.message || 'The report could not be sent.', true);
@@ -507,6 +608,7 @@
       }
       const content = text.value.trim();
       busy = true;
+      studio.setLocked(true);
       refresh();
       try {
         if (studio.selected()) {
@@ -521,11 +623,13 @@
         text.value = '';
         studio.clear();
         busy = false;
+        studio.setLocked(false);
         onPublished();
       } catch (err) {
         if (!err.shown) V2.toast(err.message || 'Publishing failed.', true);
       } finally {
         busy = false;
+        studio.setLocked(false);
         if (host.isConnected && el('send')) refresh();
       }
     });
@@ -539,19 +643,23 @@
   /** `<img>` plus the cover of a blurred photo. */
   function imageHtml(p) {
     const m = p.media;
+    const pid = p.id || p.post_id || '';
     const covered = p.blurred && !revealed.has(m.id);
     const why = p.reports_count >= config.reports_to_blur ? 'Reported by users' : 'Sensitive photo';
-    return `<img class="${covered ? 'v2-ph-blur' : ''}" src="${V2.esc(photoUrl(m.id))}" width="${Number(m.w)}" height="${Number(m.h)}" loading="lazy" decoding="async" alt="${V2.esc(p.content || 'Photo')}" data-chain-photo>` +
+    return `<img class="${covered ? 'v2-ph-blur' : ''}" src="${V2.esc(photoUrl(m.id))}" width="${Number(m.w)}" height="${Number(m.h)}" loading="lazy" decoding="async" alt="${V2.esc(p.content || 'Photo')}" data-chain-photo="${V2.esc(m.id)}" data-post-id="${V2.esc(pid)}">` +
       (covered ? `<button type="button" class="v2-ph-reveal" data-reveal-photo="${V2.esc(m.id)}"><span class="material-symbols-outlined">visibility_off</span><strong>${why}</strong><span>Show anyway</span></button>` : '');
   }
-  const reportButton = (pid, cls = 'v2-icon-btn xs') => `<button type="button" class="${cls}" data-report-photo="${V2.esc(pid)}" aria-label="Report photo (${config.report_fee_bct} BCT)" title="Report photo · ${config.report_fee_bct} BCT"><span class="material-symbols-outlined" style="font-size:16px;">flag</span></button>`;
+  const reportButton = (pid, cls = 'v2-icon-btn xs') => {
+    const fee = V2.esc(Number(config.report_fee_bct).toFixed(2));
+    return `<button type="button" class="${cls}" data-report-photo="${V2.esc(pid)}" aria-label="Report photo (${fee} BCT)" title="Report photo · ${fee} BCT"><span class="material-symbols-outlined" style="font-size:16px;">flag</span></button>`;
+  };
 
   document.addEventListener('click', ev => {
     const reveal = ev.target.closest?.('[data-reveal-photo]');
     if (reveal) {
       ev.stopPropagation();
       revealed.add(reveal.dataset.revealPhoto);
-      reveal.parentElement.querySelector('.v2-ph-blur')?.classList.remove('v2-ph-blur');
+      reveal.parentElement?.querySelector('.v2-ph-blur')?.classList.remove('v2-ph-blur');
       reveal.remove();
       return;
     }
@@ -567,7 +675,7 @@
     const note = document.createElement('div');
     note.className = 'v2-ph-missing';
     note.textContent = 'This photo is not available on this node.';
-    img.parentElement.querySelector('[data-reveal-photo]')?.remove();
+    img.parentElement?.querySelector('[data-reveal-photo]')?.remove();
     img.replaceWith(note);
   }, true);
 

@@ -84,7 +84,7 @@ class PendingMediaStore:
         finally:
             conn.close()
 
-    def put(self, data: bytes) -> Optional[str]:
+    def put(self, data: bytes, keep_ids=None) -> Optional[str]:
         """Stores a photo and returns its id, or None when the photo is too large or the store is full."""
         if not data or len(data) > MAX_CHAIN_MEDIA_BYTES:
             return None
@@ -94,8 +94,24 @@ class PendingMediaStore:
             used = conn.execute("SELECT COALESCE(SUM(size), 0) FROM pending_media").fetchone()[0]
             known = conn.execute("SELECT 1 FROM pending_media WHERE media_id = ?", (media_id,)).fetchone()
             if not known and used + len(data) > self.MAX_BYTES:
-                conn.execute("ROLLBACK;")
-                return None
+                if keep_ids is not None:
+                    keep = set(keep_ids)
+                    evict_rows = conn.execute(
+                        "SELECT media_id, size FROM pending_media ORDER BY created_at ASC"
+                    ).fetchall()
+                    to_drop = []
+                    for r_id, r_size in evict_rows:
+                        if r_id in keep:
+                            continue
+                        to_drop.append((r_id,))
+                        used -= int(r_size)
+                        if used + len(data) <= self.MAX_BYTES:
+                            break
+                    if to_drop:
+                        conn.executemany("DELETE FROM pending_media WHERE media_id = ?", to_drop)
+                if used + len(data) > self.MAX_BYTES:
+                    conn.execute("ROLLBACK;")
+                    return None
             conn.execute(
                 "INSERT INTO pending_media VALUES (?, ?, ?, ?) "
                 "ON CONFLICT(media_id) DO UPDATE SET created_at = excluded.created_at",
@@ -103,6 +119,14 @@ class PendingMediaStore:
             )
             conn.execute("COMMIT;")
         return media_id
+
+    def delete(self, media_id: str) -> bool:
+        """Deletes a single photo from the pending store."""
+        with self._open() as conn:
+            conn.execute("BEGIN IMMEDIATE;")
+            cur = conn.execute("DELETE FROM pending_media WHERE media_id = ?", (media_id,))
+            conn.execute("COMMIT;")
+        return cur.rowcount > 0
 
     def get(self, media_id: str) -> Optional[bytes]:
         with self._open() as conn:
@@ -114,18 +138,24 @@ class PendingMediaStore:
             row = conn.execute("SELECT size FROM pending_media WHERE media_id = ?", (media_id,)).fetchone()
         return row is not None and row[0] == size
 
-    def prune(self, keep_ids, max_age_seconds: float = 600.0) -> int:
-        """Deletes old photos that no waiting transaction in `keep_ids` needs."""
+    def prune(self, keep_ids, max_age_seconds: float = 600.0, confirmed_ids=None) -> int:
+        """Deletes confirmed photos immediately and old photos that no waiting transaction in `keep_ids` needs."""
         keep = set(keep_ids)
+        confirmed = set(confirmed_ids) if confirmed_ids else set()
         with self._open() as conn:
             conn.execute("BEGIN IMMEDIATE;")
+            drop_ids = set()
+            if confirmed:
+                rows = conn.execute("SELECT media_id FROM pending_media").fetchall()
+                drop_ids.update(r[0] for r in rows if r[0] in confirmed)
             old = conn.execute(
                 "SELECT media_id FROM pending_media WHERE created_at < ?", (time.time() - max_age_seconds,)
             ).fetchall()
-            drop = [(r[0],) for r in old if r[0] not in keep]
-            conn.executemany("DELETE FROM pending_media WHERE media_id = ?", drop)
+            drop_ids.update(r[0] for r in old if r[0] not in keep)
+            if drop_ids:
+                conn.executemany("DELETE FROM pending_media WHERE media_id = ?", [(m,) for m in drop_ids])
             conn.execute("COMMIT;")
-        return len(drop)
+        return len(drop_ids)
 
 
 class SQLiteStorage:

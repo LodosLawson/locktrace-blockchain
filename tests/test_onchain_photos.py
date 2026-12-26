@@ -339,6 +339,45 @@ class TestOnChainPhotos(unittest.TestCase):
             self.assertFalse(ok)
             self.assertIn("do not own", msg)
 
+    def test_pending_media_cleanup_on_failure_confirmation_and_quota(self):
+        from core.storage import PendingMediaStore
+
+        # 1. Failed publish_space_photo (insufficient balance) deletes orphan bytes from pending_media
+        poor = Wallet()
+        self.bc.register_wallet(poor.address, poor.get_public_key_hex(), grant_welcome_bonus=False)
+        up_poor = self.upload(poor, 2048)
+        ok, _, _ = self.publish(poor, up_poor)
+        self.assertFalse(ok)
+        self.assertIsNone(self.bc._get_pending_media().get(up_poor[1]["id"]))
+
+        # 2. Mining a block immediately prunes confirmed media_id from pending_media regardless of age
+        up_ok = self.upload(self.a, 2048)
+        self.ok(self.publish(self.a, up_ok))
+        self.assertIsNotNone(self.bc._get_pending_media().get(up_ok[1]["id"]))
+        self.mine()
+        self.assertIsNone(self.bc._get_pending_media().get(up_ok[1]["id"]))
+        self.assertEqual(self.bc.get_photo_bytes(up_ok[1]["id"]), (up_ok[0], True))
+
+        # 3. PendingMediaStore.put(..., keep_ids=...) evicts oldest unreferenced entries when full
+        store = PendingMediaStore(os.path.join(self.h.dir, "quota_test.db"))
+        with patch.object(PendingMediaStore, "MAX_BYTES", 5000):
+            img1, img2, img3 = os.urandom(2000), os.urandom(2000), os.urandom(2000)
+            id1 = store.put(img1)
+            id2 = store.put(img2)
+            self.assertIsNotNone(id1)
+            self.assertIsNotNone(id2)
+            # Without keep_ids, 3rd insert fails
+            self.assertIsNone(store.put(img3))
+            # With keep_ids keeping only id2, id1 is evicted and img3 succeeds
+            id3 = store.put(img3, keep_ids={id2})
+            self.assertIsNotNone(id3)
+            self.assertIsNone(store.get(id1))
+            self.assertIsNotNone(store.get(id2))
+            self.assertIsNotNone(store.get(id3))
+            # delete() removes single entry
+            self.assertTrue(store.delete(id3))
+            self.assertIsNone(store.get(id3))
+
 
 if __name__ == "__main__":
     unittest.main()

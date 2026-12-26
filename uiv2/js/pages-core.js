@@ -2286,6 +2286,15 @@
 
     });
 
+    contentEl.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter' && ev.key !== ' ') return;
+      const toggleEl = ev.target.closest('[data-toggle-feed-text-focus], [data-toggle-reel-text-focus]');
+      if (!toggleEl) return;
+      if (ev.target.closest('a, button, input, textarea, [data-filter-tag]')) return;
+      ev.preventDefault();
+      toggleEl.click();
+    });
+
     const feedOptions = document.createElement('div');
     feedOptions.className = 'v2-row wrap';
     feedOptions.innerHTML = '<select class="v2-input" aria-label="Feed filter" style="width:auto"><option value="">All topics</option><option value="$">Financial tags</option><option value="@">Mentions</option></select><label><input type="checkbox"> Compact feed</label><select name="rank" aria-label="For You ranking" class="v2-input" style="width:auto"><option value="for_you">For You</option><option value="trending">Popular posts</option></select><label>Author<input class="v2-input" name="author" placeholder="Address or BNS" maxlength="80"></label>';
@@ -2300,13 +2309,17 @@
     feedOptions.querySelector('input').addEventListener('change', e => contentEl.classList.toggle('compact-feed', e.target.checked));
     const composeForm = container.querySelector('#v2-space-compose');
     if (composeForm) {
+      let submitting = false;
       composeForm.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         const btn = container.querySelector('#v2-space-post-btn');
+        if (submitting || btn?.disabled) return;
         if (studio?.selected()) {
           if (!studio.photo()) return V2.toast('Your photo is still being prepared.', true);
           if (Array.from(postContent()).length > 280) return V2.toast('Use at most 280 characters including tags.', true);
-          btn.disabled = true;
+          submitting = true;
+          if (btn) btn.disabled = true;
+          studio.setLocked(true);
           try {
             const bns = container.querySelector('#post-identity select')?.value || w.primary_bns || '';
             await V2.photos.publish(studio.photo(), postContent(), bns);
@@ -2319,14 +2332,18 @@
           } catch (err) {
             if (!err.shown) V2.toast(err.message || 'The photo was not published.', true);
           } finally {
-            btn.disabled = false;
+            submitting = false;
+            studio.setLocked(false);
+            if (btn) btn.disabled = false;
           }
           return;
         }
         const text = postContent();
         const length = Array.from(text).length;
         if (length < 3 || length > 280) return V2.toast('Use 3 to 280 characters including tags.', true);
-        btn.disabled = true;
+        submitting = true;
+        if (btn) btn.disabled = true;
+        studio?.setLocked(true);
         try {
           const bns_name = container.querySelector('#post-identity select')?.value || '';
           const auth = await V2.signAction(`SPACE_POST:${w.address}:${bns_name ? bns_name + ':' : ''}${text}`, true);
@@ -2342,7 +2359,9 @@
         } catch (err) {
           V2.toast(err.message || 'Publish failed', true);
         } finally {
-          btn.disabled = false;
+          submitting = false;
+          studio?.setLocked(false);
+          if (btn) btn.disabled = false;
         }
       });
     }

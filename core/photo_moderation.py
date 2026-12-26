@@ -76,8 +76,12 @@ class PhotoCheckClient:
         if not self._slots.acquire(blocking=False):
             raise PhotoCheckUnavailable("busy")
         try:
+            headers = {"Content-Type": "application/octet-stream"}
+            token = os.environ.get("PHOTO_AI_TOKEN", "").strip()
+            if token:
+                headers["X-Photo-AI-Token"] = token
             req = urllib.request.Request(
-                self.url + "/check", data=raw_image, headers={"Content-Type": "application/octet-stream"}, method="POST"
+                self.url + "/check", data=raw_image, headers=headers, method="POST"
             )
             with self._opener.open(req, timeout=AI_TIMEOUT_SECONDS) as resp:
                 result = json.loads(resp.read(65536))
@@ -119,7 +123,9 @@ class PhotoRulesStore:
     def __init__(self, db_path: str):
         self.db_path = os.path.abspath(db_path)
         self._lock = threading.RLock()
+        self._fingerprints = set()
         with self._lock, self._session() as conn:
+            conn.execute("PRAGMA journal_mode=WAL;")
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS photo_rejections (
@@ -139,6 +145,12 @@ class PhotoRulesStore:
                 );
                 """
             )
+            rows = conn.execute("SELECT fingerprint FROM photo_fingerprints;").fetchall()
+            for r in rows:
+                try:
+                    self._fingerprints.add(int(r["fingerprint"], 16))
+                except (ValueError, TypeError):
+                    pass
 
     def _session(self) -> "_Session":
         return _Session(self.db_path)
@@ -149,6 +161,29 @@ class PhotoRulesStore:
         with self._lock, self._session() as conn:
             row = conn.execute("SELECT MAX(paused_until) AS t FROM photo_rejections WHERE wallet = ?;", (wallet,)).fetchone()
         return max(0, int((row["t"] or 0) - now + 0.999))
+
+    def escalate_pause(self, wallet: str, pause_seconds: int = NEXT_PAUSE_SECONDS, now: Optional[float] = None) -> int:
+        """Applies at least `pause_seconds` (default 24h) pause, e.g. when a penalty charge fails."""
+        now = time.time() if now is None else now
+        until = now + pause_seconds
+        with self._lock, self._session() as conn:
+            conn.execute("BEGIN IMMEDIATE;")
+            row = conn.execute(
+                "SELECT id, paused_until FROM photo_rejections WHERE wallet = ? ORDER BY id DESC LIMIT 1;",
+                (wallet,),
+            ).fetchone()
+            if row is not None:
+                new_until = max(float(row["paused_until"] or 0.0), until)
+                conn.execute(
+                    "UPDATE photo_rejections SET paused_until = ?, fee_returned = 1 WHERE id = ?;",
+                    (new_until, row["id"]),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO photo_rejections (wallet, created_at, paused_until, fee_bct, fee_returned) VALUES (?, ?, ?, 0, 1);",
+                    (wallet, now, until),
+                )
+        return pause_seconds
 
     def record_rejection(
         self, wallet: str, media_id: str, fingerprint: str, fee_bct: float = 0.0, now: Optional[float] = None
@@ -172,9 +207,14 @@ class PhotoRulesStore:
                 "INSERT OR IGNORE INTO photo_fingerprints (media_id, fingerprint, created_at) VALUES (?, ?, ?);",
                 (media_id, fingerprint, now),
             )
-            conn.execute(
+            deleted = conn.execute(
                 "DELETE FROM photo_fingerprints WHERE id <= (SELECT MAX(id) FROM photo_fingerprints) - ?;", (MAX_FINGERPRINTS,)
-            )
+            ).rowcount
+            if deleted > 0:
+                rows = conn.execute("SELECT fingerprint FROM photo_fingerprints;").fetchall()
+                self._fingerprints = {int(r["fingerprint"], 16) for r in rows}
+            else:
+                self._fingerprints.add(int(fingerprint, 16))
         return {
             "rejections": total,
             "free_left": max(0, FREE_REJECTIONS - total),
@@ -188,9 +228,9 @@ class PhotoRulesStore:
         wanted = [v for v in (int(f, 16) for f in fingerprints) if not _is_flat(v)]
         if not wanted:
             return False
-        with self._lock, self._session() as conn:
-            rows = conn.execute("SELECT fingerprint FROM photo_fingerprints;").fetchall()
-        return any(bin(int(r["fingerprint"], 16) ^ v).count("1") <= SIMILAR_MAX_BITS for r in rows for v in wanted)
+        with self._lock:
+            cached = tuple(self._fingerprints)
+        return any(bin(fp ^ v).count("1") <= SIMILAR_MAX_BITS for fp in cached for v in wanted)
 
 
 class _Session:
@@ -200,17 +240,18 @@ class _Session:
         self._path = db_path
 
     def __enter__(self) -> sqlite3.Connection:
-        self._conn = sqlite3.connect(self._path, timeout=5.0)
+        self._conn = sqlite3.connect(self._path, timeout=15.0, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA journal_mode=WAL;")
+        self._conn.execute("PRAGMA busy_timeout=15000;")
         return self._conn
 
     def __exit__(self, exc_type, exc, tb) -> None:
         try:
-            if exc_type:
-                self._conn.rollback()
-            else:
-                self._conn.commit()
+            if self._conn.in_transaction:
+                if exc_type:
+                    self._conn.rollback()
+                else:
+                    self._conn.commit()
         finally:
             self._conn.close()
 

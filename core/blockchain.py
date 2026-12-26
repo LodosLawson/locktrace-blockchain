@@ -2039,9 +2039,14 @@ class Blockchain:
                     clean_bns = f"{clean_bns}.bct"
                 if (self.bns_records.get(clean_bns) or {}).get("owner") != sender:
                     return False, f"You do not own the handle '@{clean_bns}'.", None
+            pending_media_ids = {
+                t.extra_data["media"]["id"]
+                for t in self.pending_transactions
+                if t.tx_type == "space_photo" and isinstance(t.extra_data, dict) and isinstance(t.extra_data.get("media"), dict)
+            }
             store = self._get_pending_media()
-            store.prune(t.extra_data["media"]["id"] for t in self.pending_transactions if t.tx_type == "space_photo")
-            if store.put(image) is None:
+            store.prune(pending_media_ids)
+            if store.put(image, keep_ids=pending_media_ids) is None:
                 return False, "Too many photos are waiting for a block. Please try again in a few minutes.", None
             post_id = cr_photo_post_id(signed_payload)
             ok, msg, tx = self._photo_transaction(
@@ -2051,6 +2056,15 @@ class Blockchain:
                 signature, public_key, signed_payload,
             )
             if not ok:
+                still_referenced = any(
+                    t.tx_type == "space_photo"
+                    and isinstance(t.extra_data, dict)
+                    and isinstance(t.extra_data.get("media"), dict)
+                    and t.extra_data["media"].get("id") == media["id"]
+                    for t in self.pending_transactions
+                )
+                if not still_referenced:
+                    store.delete(media["id"])
                 return False, msg, None
             return True, "Your photo is queued for the next block.", {
                 "post_id": post_id, "tx_hash": tx.hash(), "status": "mempool", "cost": tx.amount,
@@ -12322,6 +12336,25 @@ class Blockchain:
                 pending_asset_transfers=self.pending_asset_transfers,
                 media_source=lambda media_id: self._get_pending_media().get(media_id),
             )
+            committed_media_ids = {
+                tx.extra_data["media"]["id"]
+                for b in new_blocks
+                for tx in b.transactions
+                if tx.tx_type == "space_photo"
+                and isinstance(tx.extra_data, dict)
+                and isinstance(tx.extra_data.get("media"), dict)
+                and tx.extra_data["media"].get("id")
+            }
+            if committed_media_ids:
+                pending_media_ids = {
+                    tx.extra_data["media"]["id"]
+                    for tx in self.pending_transactions
+                    if tx.tx_type == "space_photo"
+                    and isinstance(tx.extra_data, dict)
+                    and isinstance(tx.extra_data.get("media"), dict)
+                    and tx.extra_data["media"].get("id")
+                }
+                self._get_pending_media().prune(pending_media_ids, confirmed_ids=committed_media_ids)
             for addr, row in dirty_wallets.items():
                 self.wallets[addr]["nonce"] = row["nonce"]
             self.wallets.dirty.clear()

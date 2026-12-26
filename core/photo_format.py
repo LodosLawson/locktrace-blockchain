@@ -94,17 +94,53 @@ def has_extra_data(raw: bytes, codec_id: int) -> bool:
     """
     n = len(raw)
     if codec_id == CODEC_WEBP:
-        if n < 12:
+        if n < 20:
             return True
         pos, end = 12, int.from_bytes(raw[4:8], "little") + 8
         if end != n:
             return True
-        while pos + 8 <= end and raw[pos:pos + 4] in (b"VP8X", b"VP8 ", b"VP8L", b"ALPH", b"ICCP"):
-            size = int.from_bytes(raw[pos + 4:pos + 8], "little")
-            if pos + 8 + size > end:
+        first_id = raw[12:16]
+        first_size = int.from_bytes(raw[16:20], "little")
+        first_pad = first_size % 2
+        if pos + 8 + first_size + first_pad > end:
+            return True
+        if first_pad and raw[pos + 8 + first_size] != 0:
+            return True
+        if first_id in (b"VP8 ", b"VP8L"):
+            return (pos + 8 + first_size + first_pad) != end
+        if first_id != b"VP8X" or first_size != 10:
+            return True
+        flags = raw[20]
+        if flags & (0x02 | 0x04 | 0x08):  # animation, XMP, EXIF
+            return True
+        pos = 12 + 8 + 10
+        stage = 0  # 0: before ICCP, 1: after ICCP, 2: after ALPH, 3: after VP8/VP8L
+        while pos < end:
+            if pos + 8 > end:
                 return True
-            pos += 8 + size + size % 2
-        return pos != end
+            cid = raw[pos:pos + 4]
+            csize = int.from_bytes(raw[pos + 4:pos + 8], "little")
+            pad = csize % 2
+            if pos + 8 + csize + pad > end:
+                return True
+            if pad and raw[pos + 8 + csize] != 0:
+                return True
+            if cid == b"ICCP":
+                if stage >= 1 or not (flags & 0x20) or csize > 8192:
+                    return True
+                stage = 1
+            elif cid == b"ALPH":
+                if stage >= 2 or not (flags & 0x10):
+                    return True
+                stage = 2
+            elif cid in (b"VP8 ", b"VP8L"):
+                if stage >= 3:
+                    return True
+                stage = 3
+            else:
+                return True
+            pos += 8 + csize + pad
+        return pos != end or stage != 3
 
     if n < 4 or raw[0:2] != b"\xff\xd8":
         return True

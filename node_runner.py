@@ -1150,6 +1150,8 @@ def cr_verify_payload_binding(tx_type, sender, receiver, amount, fee, signed_pl,
     return True
 # <<< LOCKTRACE-SHARED-CONSENSUS-RULES END <<<
 
+CR_PARAMS["network_name"] = os.environ.get("BCT_NETWORK", "mainnet").strip().lower() or "mainnet"
+
 
 def _photo_content_type(data) -> str:
     """Content type of a photo from its first bytes, or '' if it is not a supported photo."""
@@ -2459,9 +2461,11 @@ class LockTraceNode:
                         author_bns = ""
                         if "bns_name" in ed:
                             raw_bns = str(ed.get("bns_name") or "").strip().lower()
+                            if raw_bns.startswith("@"):
+                                raw_bns = raw_bns[1:]
                             if raw_bns in ("anonymous", "anon"):
                                 author_bns = "anonymous"
-                            elif raw_bns:
+                            elif raw_bns and raw_bns not in ("none", "false", "address", "public"):
                                 norm = raw_bns if raw_bns.endswith(".bct") else f"{raw_bns}.bct"
                                 if records.get(norm, {}).get("owner") == sender:
                                     author_bns = norm
@@ -2484,6 +2488,18 @@ class LockTraceNode:
                             "comments_count": 0,
                             "author_earnings": 0.0,
                         }
+                        if tt == "space_photo":
+                            posts[pid].update(
+                                media=dict(ed.get("media") or {}),
+                                reporters=[],
+                                blurred=(ed.get("gate") or {}).get("verdict") == "blur",
+                            )
+                    elif tt == "photo_report" and ed.get("post_id") in posts:
+                        pid = ed["post_id"]
+                        photo = posts[pid]
+                        if "media" in photo and sender not in photo["reporters"]:
+                            photo["reporters"].append(sender)
+                            photo["blurred"] = photo["blurred"] or len(photo["reporters"]) >= CR_PHOTO_REPORTS_TO_BLUR
                     elif tt == "space_like" and ed.get("post_id") in posts:
                         pid = ed["post_id"]
                         liker = sender
@@ -2792,10 +2808,41 @@ class LockTraceNode:
         user_tx["tx_hash"] = calculate_tx_hash_dict(user_tx, include_signature=False)
         txs = [user_tx]
 
-        # Standard 0.05 BCT + 50% fee reward from Treasury if Treasury has funds
+        # Compute proposer reward matching V4/SOCIAL_SPLIT consensus rules when new_idx >= V4_CONSENSUS_HEIGHT
         treasury_bal, _, _ = self.local_calc_balance_and_nonce(TREASURY_ADDRESS)
-        reward_amt = round(BLOCK_REWARD + round(float(user_tx.get("fee", 0.0)) * 0.5, 8), 8)
-        if treasury_bal >= reward_amt and self.wallet_address.startswith("BCT"):
+        if new_idx >= V4_CONSENSUS_HEIGHT:
+            non_sub = {
+                "frontend_release", "reward", "validator_stake", "validator_unstake",
+                "validator_slash", "bns_expire_offer", "mining_reward", "validator_reward",
+                "observer_reward", "genesis", "bridge_unlock",
+            }
+            cm = _normalize_bct_address(self.wallet_address or "")
+            u_tt = str(user_tx.get("tx_type", ""))
+            u_fee_f = float(user_tx.get("fee", 0.0) or 0.0)
+            u_fee_u = _to_units(u_fee_f)
+            u_snd = _normalize_bct_address(str(user_tx.get("sender", "")))
+            u_rcv = _normalize_bct_address(str(user_tx.get("receiver", "")))
+            is_gen = (
+                (not cm or (u_snd != cm and u_rcv != cm))
+                and u_tt not in non_sub
+                and u_fee_f > 0
+                and not (u_snd and u_snd == u_rcv)
+            )
+            t_fees = u_fee_u if u_tt in ("transfer", "bns_buy", "bns_accept_offer") else 0
+            s_fees = u_fee_u if u_tt in (
+                "space_post", "space_photo", "photo_penalty", "photo_report", "space_like", "space_comment", "space_follow",
+                "space_royalty_transfer", "space_royalty_transfer_all",
+                "bns_register", "bns_transfer", "bns_set_price", "bns_set_primary", "bns_offer", "bns_cancel_offer",
+                "avatar_mint", "avatar_equip",
+                "room_create", "room_set_avatar", "room_transfer", "room_topic", "room_reply", "room_upvote",
+            ) else 0
+            pool_u = (_to_units(BLOCK_REWARD) if is_gen else 0) + (t_fees // 2) + s_fees
+            split_fee_u = u_fee_u if (new_idx >= SOCIAL_SPLIT_HEIGHT and u_tt in CR_SPLIT_V2) else 0
+            proposer_u, _, _ = cr_v4_reward_units(pool_u, split_fee_u, V4_PROPOSER_BASE_PERCENT, 0)
+            reward_amt = round(proposer_u / ATOMIC_UNIT, 8)
+        else:
+            reward_amt = round(BLOCK_REWARD + round(float(user_tx.get("fee", 0.0)) * 0.5, 8), 8)
+        if reward_amt > 0 and treasury_bal >= reward_amt and self.wallet_address.startswith("BCT"):
             rew_tx = {
                 "sender": TREASURY_ADDRESS,
                 "receiver": self.wallet_address,
@@ -3415,7 +3462,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self'; script-src 'self' 'sha256-IOpoCsqFOw5Bm0o82Uig7oTkSMe5qB9JTlzRcOBlLUw=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; connect-src 'self' https://bloctag.space https://www.bloctag.space https://locktrace.space https://www.locktrace.space https://mainnet.base.org https://base-rpc.publicnode.com https://basescan.org https://*.api.cx.metamask.io wss://*.api.cx.metamask.io https://api.coinbase.com https://api.geckoterminal.com https://api.dexscreener.com http://127.0.0.1:* http://localhost:*; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; frame-src 'self' https://dexscreener.com https://*.dexscreener.com https://www.geckoterminal.com https://geckoterminal.com; object-src 'none'; frame-ancestors 'self'; form-action 'self'; base-uri 'self';"
+                node_csp = "default-src 'self'; script-src 'self' 'sha256-h/HKn886VyCBFq5skln5nmyMFu27JsKwqIm8Nw90F4A=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; connect-src 'self' https://bloctag.space https://www.bloctag.space https://locktrace.space https://www.locktrace.space https://mainnet.base.org https://base-rpc.publicnode.com https://basescan.org https://*.api.cx.metamask.io wss://*.api.cx.metamask.io https://api.coinbase.com https://api.geckoterminal.com https://api.dexscreener.com http://127.0.0.1:* http://localhost:*; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; frame-src 'self' https://dexscreener.com https://*.dexscreener.com https://www.geckoterminal.com https://geckoterminal.com; object-src 'none'; frame-ancestors 'self'; form-action 'self'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -5310,7 +5357,9 @@ class LockTraceNode:
                     return False
 
             self.chain_by_index[idx] = blk
-            self._photos_scanned = min(self._photos_scanned, idx - 1)
+            if idx - 1 < self._photos_scanned:
+                self._photos_scanned = idx - 1
+                self._photos_missing = None
             self.local_height = max(self.local_height, idx + 1)
             self.network_height = max(self.network_height, self.local_height)
         self._persist_local_chain()
@@ -5534,6 +5583,7 @@ class LockTraceNode:
                 self.chain_by_index.pop(k, None)
                 pruned += 1
             self._photos_scanned = min(self._photos_scanned, common_idx)
+            self._photos_missing = None
             self.local_height = common_idx + 1
             self.integrity_ok = True
             if self.snapshot_height > 0 and common_idx < self.snapshot_height:

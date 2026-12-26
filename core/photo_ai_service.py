@@ -15,11 +15,13 @@ Measured 2026-12-22 on a PC: about 0.4 s per photo, at most 225 MB of memory.
 """
 
 import hashlib
+import hmac
 import io
 import json
 import math
 import os
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Dict, List
 
@@ -31,6 +33,8 @@ DEFAULT_PORT = 8791
 MAX_BODY_BYTES = 256 * 1024  # Largest photo the blockchain accepts
 MAX_EDGE_PX = 2560
 MAX_PIXELS = 3_000_000  # Keeps peak memory low on a small server
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+BODY_READ_DEADLINE_SECONDS = 2.5
 MODEL_NAME = "image-safety-classifier-m"
 MODEL_SHA256 = "ddef8084eeee5b460bbb70744b15747f07fd1538d39efe0f448212b87bb3aee7"
 ALLOWED_FORMATS = ("JPEG", "WEBP")
@@ -150,14 +154,49 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if self.path != "/check":
             return self._send(404, {"ok": False})
+        expected_token = os.environ.get("PHOTO_AI_TOKEN", "").strip()
+        if expected_token:
+            provided = self.headers.get("X-Photo-AI-Token", "")
+            if not hmac.compare_digest(provided, expected_token):
+                try:
+                    drain = min(int(self.headers.get("Content-Length", "0") or 0), 4096)
+                    if drain > 0:
+                        self.rfile.read(drain)
+                except Exception:
+                    pass
+                return self._send(403, {"ok": False, "error": "unauthorized"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             size = 0
         if not 0 < size <= MAX_BODY_BYTES:
             return self._send(413, {"ok": False, "error": "invalid_size"})
+        deadline = time.monotonic() + BODY_READ_DEADLINE_SECONDS
+        chunks = []
+        remaining = size
+        orig_timeout = self.connection.gettimeout()
+        read_fn = getattr(self.rfile, "read1", self.rfile.read)
         try:
-            result = analyze(self.session, self.rfile.read(size))
+            while remaining > 0:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    return self._send(408, {"ok": False, "error": "read_timeout"})
+                self.connection.settimeout(left)
+                chunk = read_fn(min(remaining, 16384))
+                if not chunk:
+                    return self._send(400, {"ok": False, "error": "incomplete_body"})
+                chunks.append(chunk)
+                remaining -= len(chunk)
+        except (TimeoutError, OSError):
+            return self._send(408, {"ok": False, "error": "read_timeout"})
+        finally:
+            try:
+                self.connection.settimeout(orig_timeout)
+            except OSError:
+                pass
+        raw_body = b"".join(chunks)
+        try:
+            result = analyze(self.session, raw_body)
         except InvalidPhoto as exc:
             return self._send(422, {"ok": False, "error": "invalid_photo", "message": str(exc)})
         except Exception as exc:
