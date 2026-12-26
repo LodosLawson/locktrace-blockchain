@@ -162,19 +162,21 @@
         const displayName = d.primary_bns || d.name || (isOwn ? 'Unnamed wallet' : 'BlocTag user');
         const isFollowing = Boolean(myWallet && followers.some((f) => String(typeof f === 'string' ? f : (f.address || '')).toLowerCase() === myWallet.address.toLowerCase()));
 
+        const avInitials = (d.primary_bns || d.name || String(targetAddr || '').replace(/^BCT/i, '') || 'LT').slice(0, 2).toUpperCase();
+
         headerEl.innerHTML = `
           <div class="v2-row between wrap">
             <div class="v2-row" style="min-width:0;">
               ${isOwn ? `
                 <button type="button" class="v2-avatar-edit-wrap" id="v2-prof-own-avatar" data-jump-tab="avatars" aria-label="Change Avatar" title="Change Avatar">
-                  <span class="v2-avatar" style="width:56px;height:56px;background:${avBg};">
-                    ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : `<span class="material-symbols-outlined" style="font-size:28px;">person</span>`}
+                  <span class="v2-avatar" style="width:56px;height:56px;background:${avBg};font-size:18px;font-weight:700;">
+                    ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : `<span>${V2.esc(avInitials)}</span>`}
                   </span>
                   <span class="v2-avatar-edit-badge"><span class="material-symbols-outlined">edit</span></span>
                 </button>
               ` : `
-                <span class="v2-avatar" style="width:56px;height:56px;background:${avBg};">
-                  ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : `<span class="material-symbols-outlined" style="font-size:28px;">person</span>`}
+                <span class="v2-avatar" style="width:56px;height:56px;background:${avBg};font-size:18px;font-weight:700;">
+                  ${avUrl ? `<img src="${V2.esc(avUrl)}" alt="">` : `<span>${V2.esc(avInitials)}</span>`}
                 </span>
               `}
               <div style="min-width:0;">

@@ -17,12 +17,13 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Material+Symbols+Outlined:wght,FILL@300..600,0..1&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@300..600,0..1&display=block" rel="stylesheet">
 
-  <link rel="stylesheet" href="/uiv2/css/v2-tokens.css?v=71">
-  <link rel="stylesheet" href="/uiv2/css/v2-app.css?v=71">
-  <link rel="stylesheet" href="/vendor/locktrace-notes.css?v=71" integrity="sha256-SiGeek+BH369DJXtOG7JjfOa8Sp9ank3Q6vJRGVb+DI=" crossorigin="anonymous">
-  <script src="/vendor/locktrace-notes.js?v=71" integrity="sha256-Yr55vYjhyGn9rNftamPmBSMBZ/GVF2tWI90vaE/NhV8=" crossorigin="anonymous" defer></script>
+  <link rel="stylesheet" href="/uiv2/css/v2-tokens.css?v=72">
+  <link rel="stylesheet" href="/uiv2/css/v2-app.css?v=72">
+  <link rel="stylesheet" href="/vendor/locktrace-notes.css?v=72" integrity="sha256-SiGeek+BH369DJXtOG7JjfOa8Sp9ank3Q6vJRGVb+DI=" crossorigin="anonymous">
+  <script src="/vendor/locktrace-notes.js?v=72" integrity="sha256-Yr55vYjhyGn9rNftamPmBSMBZ/GVF2tWI90vaE/NhV8=" crossorigin="anonymous" defer></script>
 </head>
 <body>
   <!-- Opening film with the characters of Yaban. js/intro.js decides whether it plays. -->
@@ -30,7 +31,7 @@
     <video class="v2-intro-film" muted playsinline preload="none" disablepictureinpicture aria-hidden="true"></video>
     <button type="button" class="v2-intro-skip">Skip</button>
   </div>
-  <script src="/uiv2/js/intro.js?v=71"></script>
+  <script src="/uiv2/js/intro.js?v=72"></script>
 
   <div class="v2-shell">
     <!-- Desktop Sidebar -->
@@ -79,8 +80,8 @@
           </a>
         </nav>
 
-        <div class="v2-nav-group-label">Pro (Simplified)</div>
-        <nav class="v2-nav-list" aria-label="Simplified Pro Pages">
+        <div class="v2-nav-group-label">Network &amp; Pro</div>
+        <nav class="v2-nav-list" aria-label="Network and Pro Pages">
           <button type="button" class="v2-nav-btn" data-nav="bns">
             <span class="material-symbols-outlined">alternate_email</span>
             <span>BNS Domains</span>
@@ -103,11 +104,11 @@
           </button>
           <button type="button" class="v2-nav-btn" data-nav="api-docs">
             <span class="material-symbols-outlined">code</span>
-            <span>API &amp; Dev</span>
+            <span>API &amp; Developer</span>
           </button>
           <button type="button" class="v2-nav-btn" data-release-notes aria-haspopup="dialog">
             <span class="material-symbols-outlined" aria-hidden="true">history</span>
-            <span>Release notes</span>
+            <span>Release Notes</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="settings">
             <span class="material-symbols-outlined">tune</span>
@@ -119,7 +120,8 @@
       <div class="v2-sidebar-footer">
         <div class="v2-row between" style="padding:0 4px 2px;gap:6px;">
           <button type="button" class="v2-net-pill" id="v2-net-pill" data-action="open-network-info" title="Network Information">Connecting…</button>
-          <button type="button" class="v2-sec-dot-btn" id="v2-desktop-sec-btn" data-nav="site-security" aria-label="Verify Site Security" title="Site Security Verification">
+          <button type="button" class="v2-sec-dot-btn" id="v2-desktop-sec-btn" data-nav="site-security" aria-label="Verify Site Security" title="Verify Site Security" style="gap:4px;padding:4px 8px;width:auto;">
+            <span class="material-symbols-outlined" style="font-size:15px;color:var(--v2-text-secondary);">verified_user</span>
             <span class="v2-wallet-dot offline" id="v2-desktop-net-dot"></span>
           </button>
         </div>
@@ -160,7 +162,8 @@
           </button>
         </div>
         <div class="v2-mobile-actions">
-          <button type="button" class="v2-sec-dot-btn" id="v2-mobile-sec-btn" data-nav="site-security" aria-label="Verify Site Security" title="Site Security Verification">
+          <button type="button" class="v2-sec-dot-btn" id="v2-mobile-sec-btn" data-nav="site-security" aria-label="Verify Site Security" title="Verify Site Security" style="gap:3px;padding:4px 7px;width:auto;">
+            <span class="material-symbols-outlined" style="font-size:15px;color:var(--v2-text-secondary);">verified_user</span>
             <span class="v2-wallet-dot offline" id="v2-mobile-net-dot"></span>
           </button>
           <button type="button" class="v2-icon-btn" id="v2-mobile-notif-btn" aria-label="Notifications">
@@ -233,12 +236,12 @@
   <div class="v2-toast-wrap" id="v2-toast-wrap" aria-live="polite"></div>
 
   <script src="/vendor/ethers.umd.min.js" integrity="sha384-NRAZj94DQk3dgtsOZzVYHbYVV1DFkF5QhL5RRxF0ILZLi6OQ7CsMlun748D42JbO" crossorigin="anonymous"></script>
-  <script src="/uiv2/js/api.js?v=71"></script>
-  <script src="/uiv2/js/photos.js?v=71"></script>
-  <script src="/uiv2/js/pages-home.js?v=71"></script>
-  <script src="/uiv2/js/pages-core.js?v=71"></script>
-  <script src="/uiv2/js/pages-profile.js?v=71"></script>
-  <script src="/uiv2/js/pages-pro.js?v=71"></script>
-  <script src="/uiv2/js/app.js?v=71"></script>
+  <script src="/uiv2/js/api.js?v=72"></script>
+  <script src="/uiv2/js/photos.js?v=72"></script>
+  <script src="/uiv2/js/pages-home.js?v=72"></script>
+  <script src="/uiv2/js/pages-core.js?v=72"></script>
+  <script src="/uiv2/js/pages-profile.js?v=72"></script>
+  <script src="/uiv2/js/pages-pro.js?v=72"></script>
+  <script src="/uiv2/js/app.js?v=72"></script>
 </body>
 </html>

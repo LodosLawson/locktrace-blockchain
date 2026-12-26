@@ -127,7 +127,7 @@
     const pool = '0xf38d2770459e2c4b5fa14af657c8726f1e96242af36d75ba4db1e57a911a9139';
     const sources = [['DEX Screener','https://dexscreener.com/base/' + pool + '?embed=1&theme=dark'],
       ['GeckoTerminal','https://www.geckoterminal.com/base/pools/' + pool + '?embed=1&info=0&swaps=0']];
-    host.innerHTML = '<details class="v2-details"><summary>wBCT market · Base</summary><small>Select an external chart provider to load market data.</small><div class="v2-row wrap"></div><section></section></details>';
+    host.innerHTML = '<details class="v2-details"><summary>wBCT Market · Base</summary><small>Select an external chart provider to load market data.</small><div class="v2-row wrap"></div><section></section></details>';
     for (const [label,url] of sources) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -380,19 +380,20 @@
         const cost = Number(d.cost ?? d.fee ?? d.price ?? 0);
         const tier = d.tier || '';
 
+        const feeLabel = cost === 0 ? 'Free (0 BCT · First handle)' : V2.fmtBct(cost);
         if (available) {
           resEl.innerHTML = `
             <div class="v2-card hero v2-stack">
               <div class="v2-row between wrap">
                 <div>
                   <div class="mono" style="font-size:20px;font-weight:700;">${V2.esc(full)}</div>
-                  <div style="font-size:13px;color:var(--v2-text-secondary);margin-top:3px;">${tier ? V2.esc(tier) + ' · ' : ''}Registration Fee: <strong class="mono" style="color:var(--v2-primary);">${V2.esc(V2.fmtBct(cost))}</strong></div>
+                  <div style="font-size:13px;color:var(--v2-text-secondary);margin-top:3px;">${tier ? V2.esc(tier) + ' · ' : ''}Registration Fee: <strong class="mono" style="color:var(--v2-primary);">${V2.esc(feeLabel)}</strong></div>
                 </div>
                 <span class="v2-chip ok">Available</span>
               </div>
               <button type="button" class="v2-btn v2-btn-primary block" id="v2-bns-reg-btn">
                 <span class="material-symbols-outlined">verified</span>
-                <span>Register ${V2.esc(full)} (${V2.esc(V2.fmtBct(cost))})</span>
+                <span>Register ${V2.esc(full)} (${V2.esc(cost === 0 ? 'Free' : V2.fmtBct(cost))})</span>
               </button>
             </div>
           `;
@@ -439,7 +440,7 @@
 
     const tools = document.createElement('div');
     tools.className = 'v2-row wrap';
-    tools.innerHTML = '<button type="button" class="v2-btn v2-btn-secondary sm">BNS analytics</button><button type="button" class="v2-btn v2-btn-secondary sm">Name history</button>';
+    tools.innerHTML = '<button type="button" class="v2-btn v2-btn-secondary sm">BNS Analytics</button><button type="button" class="v2-btn v2-btn-secondary sm">Name History</button>';
     container.querySelector('#v2-bns-search-form').after(tools);
     tools.firstChild.addEventListener('click', () => V2.inspect('Market activity', '/api/v1/bns/analytics'));
     tools.lastChild.addEventListener('click', () => {
@@ -493,8 +494,8 @@
       const offersBox = container.querySelector('#v2-bns-my-offers');
       const w = V2.state.wallet;
       if (!w) {
-        namesBox.innerHTML = `<div class="v2-empty"><div class="v2-empty-title">Connect a wallet</div><div class="v2-empty-desc">Connect your wallet to manage your .bct handles and offers.</div></div>`;
-        offersBox.innerHTML = '';
+        namesBox.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">badge</span><div class="v2-empty-title">Connect a wallet</div><div class="v2-empty-desc">Connect your wallet to manage your .bct handles and offers.</div><button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">Create or Import Wallet</button></div>`;
+        offersBox.innerHTML = `<div class="v2-empty"><div class="v2-empty-desc">Connect a wallet to view incoming and outgoing BNS offers.</div></div>`;
         return;
       }
       namesBox.innerHTML = V2.skeletonRows(2);
@@ -555,10 +556,32 @@
                   ${o._dir === 'in' && isActive ? `
                     <button type="button" class="v2-btn v2-btn-primary xs" data-offer-accept="${V2.esc(oId)}" data-offer-name="${V2.esc(oName)}" data-offer-bidder="${V2.esc(oBidder)}" data-offer-amt="${oAmt}">Accept</button>
                     <button type="button" class="v2-btn v2-btn-danger xs" data-offer-cancel="${V2.esc(oId)}" data-offer-name="${V2.esc(oName)}">Reject</button>
-                  ` : ''}
+                  ` : `
+        <section class="v2-card hero v2-row between wrap" style="gap:12px;">
+          <div>
+            <div class="v2-card-title">Stake BCT &amp; Earn Block Rewards</div>
+            <div style="font-size:13px;color:var(--v2-text-muted);margin-top:2px;">Connect your wallet to stake 100+ BCT as an Observer or 1,000+ BCT as an Active Validator.</div>
+          </div>
+          <button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">
+            <span class="material-symbols-outlined">account_balance_wallet</span>
+            <span>Connect Wallet</span>
+          </button>
+        </section>
+      `}
                   ${o._dir === 'out' && isActive ? `
                     <button type="button" class="v2-btn v2-btn-danger xs" data-offer-cancel="${V2.esc(oId)}" data-offer-name="${V2.esc(oName)}">Cancel</button>
-                  ` : ''}
+                  ` : `
+        <section class="v2-card hero v2-row between wrap" style="gap:12px;">
+          <div>
+            <div class="v2-card-title">Stake BCT &amp; Earn Block Rewards</div>
+            <div style="font-size:13px;color:var(--v2-text-muted);margin-top:2px;">Connect your wallet to stake 100+ BCT as an Observer or 1,000+ BCT as an Active Validator.</div>
+          </div>
+          <button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">
+            <span class="material-symbols-outlined">account_balance_wallet</span>
+            <span>Connect Wallet</span>
+          </button>
+        </section>
+      `}
                 </div>
               </div>
             `;
@@ -731,7 +754,7 @@
       <div class="v2-grid-4" id="v2-ex-stats"></div>
 
       <details class="v2-details">
-        <summary><span>Supply, Vaults &amp; Consensus Breakdown (1T Fixed Cap · 50/40/10)</span><span class="material-symbols-outlined">expand_more</span></summary>
+        <summary><span>Supply, Vaults &amp; Block Reward Split (1T Fixed Cap · 50% Miner · 40% Validator · 10% Observer)</span><span class="material-symbols-outlined">expand_more</span></summary>
         <div class="v2-details-body v2-grid-2" id="v2-ex-supply-detail"></div>
       </details>
 
@@ -797,7 +820,7 @@
                   <span class="v2-chip ok mono">#${V2.esc(b.index ?? b.height ?? 0)}</span>
                   <div>
                     <div class="mono" style="font-size:12.5px;font-weight:600;">${V2.esc(V2.shortAddr(b.hash, 12, 10))}</div>
-                    <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(b.transaction_count ?? (b.transactions || []).length)} txs · ${V2.esc(V2.timeAgo(b.timestamp))}</div>
+                    <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(b.transaction_count ?? (b.transactions || []).length)} ${(b.transaction_count ?? (b.transactions || []).length) === 1 ? 'tx' : 'txs'} · ${V2.esc(V2.timeAgo(b.timestamp))}</div>
                   </div>
                 </div>
                 <span class="mono" style="font-size:11.5px;color:var(--v2-text-secondary);">${V2.esc(V2.shortAddr(b.miner || b.validator || ''))}</span>
@@ -927,6 +950,7 @@
               const ts = t.created_at || t.updated_at || t.timestamp || t.timeStamp;
               const displayAmt = t.net_amount ?? t.amount ?? t.value ?? 0;
               const statusTxt = contractVerified ? String(t.status || 'COMPLETED').toUpperCase() : 'CONTRACT MISMATCH';
+              const statusCls = !contractVerified || statusTxt === 'FAILED' ? 'err' : (['COMPLETED', 'MINTED'].includes(statusTxt) ? 'ok' : 'warn');
               const evLabel = t.event_type || (isToL1 ? 'Base Burn → L1 Unlock' : 'L1 Lock → Base Mint');
               return `
                 <a href="${V2.esc(href)}" target="_blank" rel="noopener" class="v2-list-item clickable" style="text-decoration:none;color:inherit;">
@@ -938,8 +962,10 @@
                       <div class="mono v2-truncate" style="font-size:12.5px;font-weight:600;">
                         <span style="color:var(--v2-text-muted);">${fromChain}</span> ${V2.esc(V2.shortAddr(fromAddr, 8, 6))} → <span style="color:var(--v2-text-muted);">${toChain}</span> ${V2.esc(V2.shortAddr(toAddr, 8, 6))}
                       </div>
-                      <div class="v2-truncate" style="font-size:11.5px;color:var(--v2-text-muted);">
-                        ${V2.esc(evLabel)} · ${V2.esc(statusTxt)} · ${V2.esc(V2.timeAgo(ts))}
+                      <div class="v2-row wrap" style="gap:6px;margin-top:3px;font-size:11.5px;color:var(--v2-text-muted);">
+                        <span>${V2.esc(evLabel)}</span>
+                        <span class="v2-chip ${statusCls}" style="font-size:10px;padding:1px 7px;">${V2.esc(statusTxt)}</span>
+                        <span>${V2.esc(V2.timeAgo(ts))}</span>
                       </div>
                     </div>
                   </div>
@@ -979,7 +1005,7 @@
       <div class="v2-stat"><span class="v2-stat-lbl">Blocks</span><span class="v2-stat-val mono">${V2.esc(st.total_blocks == null ? '—' : V2.fmtNum(st.total_blocks, 0))}</span></div>
       <div class="v2-stat"><span class="v2-stat-lbl">Difficulty</span><span class="v2-stat-val mono">${V2.esc(st.difficulty ?? '—')}</span></div>
       <div class="v2-stat"><span class="v2-stat-lbl">Transactions</span><span class="v2-stat-val mono">${V2.esc(st.total_transactions == null ? '—' : V2.fmtNum(st.total_transactions, 0))}</span></div>
-      <div class="v2-stat"><span class="v2-stat-lbl">Circulating</span><span class="v2-stat-val mono">${V2.esc(st.circulating_supply == null ? '—' : V2.fmtNum(st.circulating_supply, 0))}</span></div>
+      <div class="v2-stat"><span class="v2-stat-lbl">Circulating</span><span class="v2-stat-val mono">${V2.esc(st.circulating_supply == null ? '—' : (V2.fmtNum(st.circulating_supply, 0) + ' BCT'))}</span></div>
     `;
 
     const supEl = container.querySelector('#v2-ex-supply-detail');
@@ -1040,7 +1066,18 @@
             </form>
           </div>
         </section>
-      ` : ''}
+      ` : `
+        <section class="v2-card hero v2-row between wrap" style="gap:12px;">
+          <div>
+            <div class="v2-card-title">Stake BCT &amp; Earn Block Rewards</div>
+            <div style="font-size:13px;color:var(--v2-text-muted);margin-top:2px;">Connect your wallet to stake 100+ BCT as an Observer or 1,000+ BCT as an Active Validator.</div>
+          </div>
+          <button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">
+            <span class="material-symbols-outlined">account_balance_wallet</span>
+            <span>Connect Wallet</span>
+          </button>
+        </section>
+      `}
 
       <div class="v2-grid-2">
         <section class="v2-card v2-stack">
@@ -1072,9 +1109,9 @@
 
     const tools = document.createElement('section');
     tools.className = 'v2-card v2-stack';
-    tools.innerHTML = '<strong>Node operator</strong><div class="v2-row wrap">' +
-      '<button class="v2-btn v2-btn-secondary sm" id="local-node">Check local node</button>' +
-      (w ? '<button class="v2-btn v2-btn-secondary sm" id="node-telemetry">Validator activity</button><button class="v2-btn v2-btn-secondary sm" id="node-role"></button>' : '') +
+    tools.innerHTML = '<div class="v2-card-title">Node Operator Tools</div><div style="font-size:12.5px;color:var(--v2-text-muted);">Probe a local node RPC, inspect validator telemetry, or manage your local node role.</div><div class="v2-row wrap">' +
+      '<button class="v2-btn v2-btn-secondary sm" id="local-node">Check Local Node</button>' +
+      (w ? '<button class="v2-btn v2-btn-secondary sm" id="node-telemetry">Validator Activity</button><button class="v2-btn v2-btn-secondary sm" id="node-role"></button>' : '') +
       '</div><div role="status" id="local-result"></div>';
     container.append(tools);
     const localStatus = tools.querySelector('#local-result');
@@ -1152,7 +1189,7 @@
         const input = container.querySelector('#v2-' + type + '-amt');
         const max = document.createElement('button');
         max.type = 'button';
-        max.className = 'v2-btn v2-btn-ghost xs';
+        max.className = 'v2-btn v2-btn-secondary xs';
         max.textContent = 'Max';
         max.addEventListener('click',async () => {
           try {
@@ -1217,7 +1254,7 @@
     ]);
 
     const nodes = V2.unwrapList(nodesRes, 'nodes');
-    container.querySelector('#v2-nodes-count').textContent = nodes.length + ' nodes';
+    container.querySelector('#v2-nodes-count').textContent = nodes.length + (nodes.length === 1 ? ' node' : ' nodes');
     container.querySelector('#v2-nodes-list').innerHTML = !nodes.length
       ? `<div class="v2-empty"><span class="material-symbols-outlined">dns</span><div class="v2-empty-title">No active nodes</div></div>`
       : nodes.map((n) => `
@@ -1420,9 +1457,10 @@
       submitBtn.disabled = !isOp;
       const feePct = d.fee_rate != null ? ((Number(d.fee_rate) * 100).toFixed(2).replace(/\.00$/, '') + '%') : '0.2%';
       container.querySelector('#v2-br-peg').textContent = d.conversion_ratio || '1 BCT = 1 wBCT';
+      const readOnly = document.documentElement.classList.contains('v2-readonly');
       if (!bridgeSecurityBlocked) {
-        stChip.textContent = isOp ? 'Operational' : 'Maintenance';
-        stChip.className = 'v2-chip ' + (isOp ? 'ok' : 'warn');
+        stChip.textContent = readOnly ? 'Read-Only' : (isOp ? 'Operational' : 'Maintenance');
+        stChip.className = 'v2-chip ' + (!readOnly && isOp ? 'ok' : 'warn');
       }
       container.querySelector('#v2-br-limits').textContent = `Min ${d.min_amount ?? 15} · Max ${d.max_amount ?? 50} BCT`;
       cfgEl.innerHTML = `
@@ -1451,11 +1489,11 @@
     const walletPanel = document.createElement('section');
     walletPanel.className = 'v2-card v2-stack';
     walletPanel.innerHTML = `
-      <div class="v2-row between wrap"><strong>Base wallet</strong>
-        <button type="button" class="v2-btn v2-btn-secondary xs" id="evm-refresh">Refresh wallets</button>
+      <div class="v2-row between wrap"><strong class="v2-card-title">Base Wallet</strong>
+        <button type="button" class="v2-btn v2-btn-secondary xs" id="evm-refresh">Refresh Wallets</button>
       </div>
       <div class="v2-row wrap" id="providers"></div>
-      <button type="button" class="v2-btn v2-btn-secondary sm" id="evm-sdk">Connect or resume MetaMask Mobile</button>
+      <button type="button" class="v2-btn v2-btn-secondary sm" id="evm-sdk">Connect MetaMask / EVM Wallet</button>
       <small id="evm-info" role="status" style="overflow-wrap:anywhere">Connect a browser wallet to view ETH and wBCT.</small>
       <div class="v2-row wrap" id="evm-actions" hidden>
         <button type="button" class="v2-btn v2-btn-secondary xs" id="evm-use">Use address</button>
@@ -1826,7 +1864,7 @@
     const histEl = container.querySelector('#v2-bridge-history');
     V2.mountArchive(histEl,w,'unlocks');
     if (!w) {
-      histEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">sync_alt</span><div class="v2-empty-title">Connect a wallet to view history</div></div>`;
+      histEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">sync_alt</span><div class="v2-empty-title">Connect a wallet to view history</div><div class="v2-empty-desc">Track your LockTrace ↔ Base wBCT bridge orders and claims here.</div><button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">Create or Import Wallet</button></div>`;
     }
     const filters = document.createElement('div');
     filters.className = 'v2-grid-2';
@@ -1836,7 +1874,8 @@
     histEl.before(filters);
     histEl.after(historyPages);
     let historyRequest = 0;
-    for (const status of ['PENDING','PENDING_CONFIRMATION','LOCKED','MINTING','MINTED','BURNED','HELD','COMPLETED','FAILED']) filters.firstChild.add(new Option(status, status));
+    const fmtStatus = (s) => String(s || '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+    for (const status of ['PENDING','PENDING_CONFIRMATION','LOCKED','MINTING','MINTED','BURNED','HELD','COMPLETED','FAILED']) filters.firstChild.add(new Option(fmtStatus(status), status));
     filters.addEventListener('change', () => loadBridgeHistory());
     const loadBridgeHistory = async (page = 1) => {
       if (!w) return;
@@ -1885,8 +1924,30 @@
                         <span class="material-symbols-outlined" style="font-size:15px;">verified_user</span>
                         <span>Sign &amp; Resume</span>
                       </button>
-                    ` : ''}
-                  ` : ''}
+                    ` : `
+        <section class="v2-card hero v2-row between wrap" style="gap:12px;">
+          <div>
+            <div class="v2-card-title">Stake BCT &amp; Earn Block Rewards</div>
+            <div style="font-size:13px;color:var(--v2-text-muted);margin-top:2px;">Connect your wallet to stake 100+ BCT as an Observer or 1,000+ BCT as an Active Validator.</div>
+          </div>
+          <button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">
+            <span class="material-symbols-outlined">account_balance_wallet</span>
+            <span>Connect Wallet</span>
+          </button>
+        </section>
+      `}
+                  ` : `
+        <section class="v2-card hero v2-row between wrap" style="gap:12px;">
+          <div>
+            <div class="v2-card-title">Stake BCT &amp; Earn Block Rewards</div>
+            <div style="font-size:13px;color:var(--v2-text-muted);margin-top:2px;">Connect your wallet to stake 100+ BCT as an Observer or 1,000+ BCT as an Active Validator.</div>
+          </div>
+          <button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">
+            <span class="material-symbols-outlined">account_balance_wallet</span>
+            <span>Connect Wallet</span>
+          </button>
+        </section>
+      `}
                 </div>
               `;
             }).join('');
@@ -1978,20 +2039,20 @@
 
     const s = st || {};
     const vaults = [
-      { name: 'Protocol Treasury', val: (s.treasury_formatted || V2.fmtNum(s.treasury_balance || 0)) + ' BCT', addr: 'BCT_HAZINE_00000000000000000000000000000000', tag: 'L1 Treasury' },
-      { name: 'Bridge Vault', val: (s.bridge_vault_formatted || V2.fmtNum(s.bridge_vault_locked || 0)) + ' BCT', addr: CANONICAL_BRIDGE_VAULT, tag: '1:1 Peg Lock' },
-      { name: 'Validator Stake Vault', val: (s.validator_stake_vault_formatted || V2.fmtNum(s.validator_stake_vault_locked || 0)) + ' BCT', addr: s.validator_stake_vault_address || 'BCT_STAKE_VAULT_00000000000000000000000000000000', tag: 'Staking' },
-      { name: 'Burn Address', val: (s.burn_address_formatted || V2.fmtNum(s.burn_address_balance || 0)) + ' BCT', addr: 'BCT0000000000000000000000000000000000000000', tag: 'Burned' },
-      { name: 'Frontend Release Authority', val: 'SECP256k1 Seal', addr: 'BCT885bc383a03ebed0aa11cedfbfac0d52be3d4080', tag: 'Integrity' },
-      { name: 'Official Base wBCT Contract', val: 'ERC-20 (Base 8453)', addr: CANONICAL_WBCT_CONTRACT, tag: 'Base L2' }
+      { name: 'Protocol Treasury', val: (s.treasury_formatted || V2.fmtNum(s.treasury_balance || 0)) + ' BCT', addr: 'BCT_HAZINE_00000000000000000000000000000000', tag: 'L1 Treasury', cls: 'ok' },
+      { name: 'Bridge Vault', val: (s.bridge_vault_formatted || V2.fmtNum(s.bridge_vault_locked || 0)) + ' BCT', addr: CANONICAL_BRIDGE_VAULT, tag: '1:1 Peg Lock', cls: 'ok' },
+      { name: 'Validator Stake Vault', val: (s.validator_stake_vault_formatted || V2.fmtNum(s.validator_stake_vault_locked || 0)) + ' BCT', addr: s.validator_stake_vault_address || 'BCT_STAKE_VAULT_00000000000000000000000000000000', tag: 'Staking', cls: 'warn' },
+      { name: 'Burn Address', val: (s.burn_address_formatted || V2.fmtNum(s.burn_address_balance || 0)) + ' BCT', addr: 'BCT0000000000000000000000000000000000000000', tag: 'Burned', cls: 'err' },
+      { name: 'Frontend Release Authority', val: 'SECP256k1 Seal', addr: 'BCT885bc383a03ebed0aa11cedfbfac0d52be3d4080', tag: 'Integrity', cls: 'info' },
+      { name: 'Official Base wBCT Contract', val: 'ERC-20 (Base 8453)', addr: CANONICAL_WBCT_CONTRACT, tag: 'Base L2', cls: 'info' }
     ];
     container.querySelector('#v2-l1-vaults').innerHTML = vaults.map((v) => `
       <div class="v2-list-item" style="flex-direction:column;align-items:stretch;gap:6px;">
-        <div class="v2-row between"><span style="font-weight:600;font-size:13.5px;">${V2.esc(v.name)}</span><span class="v2-chip ok">${V2.esc(v.tag)}</span></div>
+        <div class="v2-row between"><span style="font-weight:600;font-size:13.5px;">${V2.esc(v.name)}</span><span class="v2-chip ${v.cls}">${V2.esc(v.tag)}</span></div>
         <div class="mono" style="font-size:16px;font-weight:700;color:var(--v2-primary);">${V2.esc(v.val)}</div>
         <div class="v2-row between">
-          <span class="mono" style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(v.addr, 12, 8))}</span>
-          <button type="button" class="v2-btn v2-btn-ghost xs" data-copy="${V2.esc(v.addr)}">Copy</button>
+          <span class="mono" style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(v.addr.length > 26 ? (v.addr.slice(0, 14) + '…' + v.addr.slice(-8)) : v.addr)}</span>
+          <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(v.addr)}">Copy</button>
         </div>
       </div>
     `).join('');
@@ -2014,7 +2075,7 @@
         </div>
         <div class="v2-row between">
           <span class="mono" style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(b.address, 10, 8))}</span>
-          <button type="button" class="v2-btn v2-btn-ghost xs" data-copy="${V2.esc(b.address)}">Copy</button>
+          <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(b.address)}">Copy</button>
           <button type="button" class="v2-btn v2-btn-secondary xs" data-bot="${V2.esc(b.address)}">Details</button>
         </div>
       </div>
@@ -2029,7 +2090,7 @@
           <div class="mono" style="font-size:15px;font-weight:700;color:var(--v2-primary);">${V2.esc(relayer.balance_formatted || '—')} <span style="font-size:12px;color:var(--v2-text-muted);">(${V2.esc(relayer.balance_usd_formatted || '')})</span></div>
           <div class="v2-row between">
             <span class="mono" style="font-size:11px;color:var(--v2-text-muted);">${V2.esc(V2.shortAddr(relayer.relayer_address, 10, 8))}</span>
-            <button type="button" class="v2-btn v2-btn-ghost xs" data-copy="${V2.esc(relayer.relayer_address)}">Copy</button>
+            <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="${V2.esc(relayer.relayer_address)}">Copy</button>
           </div>
         </div>
       `);
@@ -2040,7 +2101,8 @@
     });
     const checkRelayer = document.createElement('button');
     checkRelayer.className = 'v2-btn v2-btn-secondary sm';
-    checkRelayer.textContent = 'Relayer details';
+    checkRelayer.style.alignSelf = 'flex-start';
+    checkRelayer.textContent = 'Relayer Details';
     checkRelayer.addEventListener('click',() => V2.inspect('Bridge relayer','/api/v1/bridge/relayer?refresh=1'));
     box.before(checkRelayer);
     box.innerHTML = cards.length ? cards.join('') : `<div class="v2-empty"><div class="v2-empty-desc">Unable to load bot wallets.</div></div>`;
@@ -2051,17 +2113,17 @@
     container.className = 'v2-container';
     const endpoints = [
       { method: 'GET', path: '/api/v1/frontend/integrity', desc: 'Frontend SHA-256 checksum, IPFS CIDv1, and ECDSA Release Authority signature' },
-      { method: 'GET', path: '/api/v1/profile/<address_or_bns_handle>', desc: 'On-chain user portfolio, balance, BNS handles, and post history' },
-      { method: 'GET', path: '/api/v1/bns/lookup/<query>', desc: 'BNS handle lookup & reverse address resolution (.bct handle to address)' },
-      { method: 'GET', path: '/api/v1/bns/check/<name>', desc: 'Check .bct handle availability and character-tier registration pricing' },
+      { method: 'GET', path: '/api/v1/profile/{address_or_bns_handle}', desc: 'On-chain user portfolio, balance, BNS handles, and post history' },
+      { method: 'GET', path: '/api/v1/bns/lookup/{query}', desc: 'BNS handle lookup & reverse address resolution (.bct handle to address)' },
+      { method: 'GET', path: '/api/v1/bns/check/{name}', desc: 'Check .bct handle availability and character-tier registration pricing' },
       { method: 'POST', path: '/api/v1/bns/register', desc: 'Register a new .bct handle with 80% Treasury pool return (Returned to Reserve) and 20% miner rewards' },
       { method: 'POST', path: '/api/v1/space/post', desc: 'Publish a permanent, censorship-resistant thought to the blockchain (0.10 BCT fee)' },
       { method: 'POST', path: '/api/v1/photos', desc: 'Publish a photo on-chain (multipart; 0.10 BCT + 1 BCT per started KB)' },
       { method: 'POST', path: '/api/v1/photos/{post_id}/report', desc: 'Report a photo (2 BCT; three wallets blur it)' },
-      { method: 'POST', path: '/api/v1/space/like', desc: 'Like a Space post (0.01 BCT text / 0.05 BCT photo) delivering 80% creator royalty (+0.008 / +0.04 BCT)' },
-      { method: 'POST', path: '/api/v1/space/comment', desc: 'Comment on a Space post (0.02 BCT text / 0.07 BCT photo) delivering 80% creator royalty (+0.016 / +0.056 BCT)' },
+      { method: 'POST', path: '/api/v1/space/like', desc: 'Like a Space post (0.01 BCT text / 0.05 BCT photo) delivering 20% creator royalty (+0.002 / +0.01 BCT)' },
+      { method: 'POST', path: '/api/v1/space/comment', desc: 'Comment on a Space post (0.02 BCT text / 0.07 BCT photo) delivering 20% creator royalty (+0.004 / +0.014 BCT)' },
       { method: 'POST', path: '/api/v1/transaction', desc: 'Broadcast client-signed Non-Custodial SECP256k1 ECDSA transfer' },
-      { method: 'GET', path: '/api/v1/explorer/merkle-proof/<tx_hash>', desc: 'SPV Merkle cryptographic inclusion proof for light clients' },
+      { method: 'GET', path: '/api/v1/explorer/merkle-proof/{tx_hash}', desc: 'SPV Merkle cryptographic inclusion proof for light clients' },
       { method: 'GET', path: '/p2p/peers', desc: 'Direct peer-to-peer (P2P Gossip) discovery directory' },
       { method: 'GET', path: '/api/v1/mining/template', desc: 'Block mining template for external PoW miners' },
       { method: 'POST', path: '/api/v1/mining/submit', desc: 'Submit solved block from external PoW miner to network' },
@@ -2090,29 +2152,37 @@
         </div>
       </div>
 
+      <section class="v2-card v2-stack" id="v2-api-output-card" hidden>
+        <div class="v2-row between wrap" style="gap:8px;">
+          <span class="v2-card-title mono" id="v2-api-output-title">Response</span>
+          <div class="v2-row" style="gap:6px;">
+            <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-api-copy-btn">Copy JSON</button>
+            <span class="v2-chip ok" id="v2-api-output-status">200 OK</span>
+          </div>
+        </div>
+        <pre class="v2-code" id="v2-api-output"></pre>
+      </section>
+
       <section class="v2-card v2-stack" id="v2-api-list">
         ${endpoints.map((ep) => `
           <div class="v2-list-item">
             <div style="min-width:0;">
               <div class="v2-row">
-                <span class="v2-chip ok mono">${ep.method}</span>
+                <span class="v2-chip ${ep.method === 'POST' ? 'warn' : 'info'} mono">${ep.method}</span>
                 <span class="mono" style="font-size:13px;font-weight:600;word-break:break-all;">${V2.esc(ep.path)}</span>
               </div>
               <div style="font-size:12px;color:var(--v2-text-muted);margin-top:4px;">${V2.esc(ep.desc)}</div>
             </div>
-            ${ep.method === 'GET' && !ep.path.includes('<') && !ep.path.includes('snapshot') ? `<button type="button" class="v2-btn v2-btn-secondary xs" data-test-api="${V2.esc(ep.path)}">Test</button>` : '<small>Reference</small>'}
+            ${ep.method === 'GET' && !ep.path.includes('{') && !ep.path.includes('snapshot') ? `<button type="button" class="v2-btn v2-btn-secondary xs" data-test-api="${V2.esc(ep.path)}">Test</button>` : '<span class="v2-chip" style="font-size:11px;">Reference</span>'}
           </div>
         `).join('')}
       </section>
-
-      <section class="v2-card v2-stack" id="v2-api-output-card" hidden>
-        <div class="v2-row between">
-          <span class="v2-card-title mono" id="v2-api-output-title">Response</span>
-          <span class="v2-chip ok" id="v2-api-output-status">200 OK</span>
-        </div>
-        <pre class="v2-code" id="v2-api-output"></pre>
-      </section>
     `;
+
+    container.querySelector('#v2-api-copy-btn')?.addEventListener('click', () => {
+      const txt = container.querySelector('#v2-api-output')?.textContent || '';
+      if (txt) V2.copyText(txt, 'JSON response copied');
+    });
 
     container.querySelector('#v2-api-list').addEventListener('click', async (ev) => {
       const btn = ev.target.closest('[data-test-api]');
@@ -2124,9 +2194,12 @@
       const pre = container.querySelector('#v2-api-output');
       card.hidden = false;
       title.textContent = path;
-      stChip.textContent = '…';
+      stChip.textContent = 'Loading…';
       stChip.className = 'v2-chip';
       pre.textContent = 'Requesting…';
+      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      btn.disabled = true;
+      btn.textContent = 'Testing…';
       try {
         const res = await V2.apiGet(path, { force: true, ttl: 0 });
         stChip.textContent = '200 OK';
@@ -2136,6 +2209,9 @@
         stChip.textContent = 'ERROR';
         stChip.className = 'v2-chip err';
         pre.textContent = 'Error: ' + (err.message || err);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Test';
       }
     });
   };
@@ -2152,9 +2228,6 @@
           <p class="v2-page-sub">Wallet setup, vault encryption, appearance, PWA install, health, and notifications.</p>
         </div>
       </div>
-      <button type="button" class="v2-btn v2-btn-secondary sm" data-release-notes aria-haspopup="dialog">
-        <span class="material-symbols-outlined" aria-hidden="true">history</span>Release notes
-      </button>
 
       <section class="v2-card hero v2-stack">
         <div class="v2-row between wrap">
@@ -2184,7 +2257,7 @@
               ${V2.esc(V2.protectionLabel(V2.state.wallet))}
             </div>
           </div>
-          <span class="v2-chip ok">${V2.state.wallet && V2.isVaultUnlockedInMemory(V2.state.wallet.address) ? 'Unlocked' : 'No session'}</span>
+          <span class="v2-chip ${V2.state.wallet && V2.isVaultUnlockedInMemory(V2.state.wallet.address) ? 'ok' : ''}">${V2.state.wallet && V2.isVaultUnlockedInMemory(V2.state.wallet.address) ? 'Unlocked' : 'No session'}</span>
         </div>
         ${V2.state.wallet ? `
           <details class="v2-details">
@@ -2202,7 +2275,18 @@
             <span class="material-symbols-outlined">lock</span>
             <span>Lock Session Keys</span>
           </button>
-        ` : ''}
+        ` : `
+        <section class="v2-card hero v2-row between wrap" style="gap:12px;">
+          <div>
+            <div class="v2-card-title">Stake BCT &amp; Earn Block Rewards</div>
+            <div style="font-size:13px;color:var(--v2-text-muted);margin-top:2px;">Connect your wallet to stake 100+ BCT as an Observer or 1,000+ BCT as an Active Validator.</div>
+          </div>
+          <button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">
+            <span class="material-symbols-outlined">account_balance_wallet</span>
+            <span>Connect Wallet</span>
+          </button>
+        </section>
+      `}
       </section>
 
       <section class="v2-card v2-stack">
@@ -2249,8 +2333,8 @@
       </section>
 
       <section class="v2-card v2-stack">
-        <div class="v2-card-title">Network Health &amp; Integrity</div>
-        <fieldset id="delivery-options" class="v2-stack" disabled>
+        <div class="v2-card-title">Push Notifications</div>
+        <fieldset id="delivery-options" class="v2-fieldset" disabled>
           <legend>Push on this device</legend>
           <label><input type="checkbox" name="quiet"> Silent delivery (no sound or vibration)</label>
           <label><input type="checkbox" name="vibrate" checked> Allow device vibration</label>
@@ -2258,23 +2342,16 @@
         </fieldset>
         <div class="v2-row wrap" id="alert-tools">
           <button type="button" class="v2-btn v2-btn-secondary sm" data-alert="list">Notifications</button>
-          <button type="button" class="v2-btn v2-btn-secondary sm" data-alert="subscribe">Enable push</button>
-          <button type="button" class="v2-btn v2-btn-secondary sm" data-alert="test-push">Test push</button>
-          <button type="button" class="v2-btn v2-btn-ghost sm" data-alert="unsubscribe">Disable push</button>
+          <button type="button" class="v2-btn v2-btn-secondary sm" data-alert="subscribe">Enable Push</button>
+          <button type="button" class="v2-btn v2-btn-secondary sm" data-alert="test-push">Test Push</button>
+          <button type="button" class="v2-btn v2-btn-secondary sm" data-alert="unsubscribe">Disable Push</button>
         </div>
+      </section>
+
+      <section class="v2-card v2-stack">
+        <div class="v2-card-title">Network Health &amp; Integrity</div>
         <div class="v2-list-item" id="v2-health-row"><span style="font-size:13px;color:var(--v2-text-secondary);">Checking server health…</span></div>
         <div class="v2-list-item" id="v2-integrity-row"><span style="font-size:13px;color:var(--v2-text-secondary);">Checking frontend integrity…</span></div>
-        <div class="v2-row wrap">
-          <a href="/docs/LockTrace_Whitepaper.pdf" target="_blank" rel="noopener" class="v2-btn v2-btn-secondary sm">
-            <span class="material-symbols-outlined">description</span>
-            <span>Whitepaper (PDF)</span>
-          </a>
-          <a href="https://github.com/LodosLawson/locktrace-blockchain/security" target="_blank" rel="noopener" class="v2-btn v2-btn-ghost sm">Bug Bounty</a>
-          <a href="/" class="v2-btn v2-btn-ghost sm">
-            <span class="material-symbols-outlined">undo</span>
-            <span>Classic UI</span>
-          </a>
-        </div>
         <details class="v2-details">
           <summary><span>Security Policy &amp; Responsible Disclosure (6 Pillars)</span><span class="material-symbols-outlined">expand_more</span></summary>
           <div class="v2-details-body v2-stack" style="font-size:12.5px;color:var(--v2-text-secondary);">
@@ -2286,6 +2363,24 @@
             <div>6. <strong>User Safety:</strong> Never share your 12-word phrase; always verify <span class="mono">https://locktrace.space</span>.</div>
           </div>
         </details>
+      </section>
+
+      <section class="v2-card v2-stack">
+        <div class="v2-card-title">Resources &amp; Documentation</div>
+        <div class="v2-row wrap">
+          <a href="/docs/LockTrace_Whitepaper.pdf" target="_blank" rel="noopener" class="v2-btn v2-btn-secondary sm">
+            <span class="material-symbols-outlined">description</span>
+            <span>Whitepaper (PDF)</span>
+          </a>
+          <a href="https://github.com/LodosLawson/locktrace-blockchain/security" target="_blank" rel="noopener" class="v2-btn v2-btn-secondary sm">
+            <span class="material-symbols-outlined">security</span>
+            <span>Bug Bounty</span>
+          </a>
+          <a href="/" class="v2-btn v2-btn-secondary sm">
+            <span class="material-symbols-outlined">undo</span>
+            <span>Classic UI</span>
+          </a>
+        </div>
       </section>
 
       ${V2.state.wallet ? `
@@ -2308,7 +2403,18 @@
           </div>
           <button type="submit" class="v2-btn v2-btn-primary sm" id="v2-notif-save-btn">Sign &amp; Save Preferences</button>
         </form>
-      ` : ''}
+      ` : `
+        <section class="v2-card hero v2-row between wrap" style="gap:12px;">
+          <div>
+            <div class="v2-card-title">Stake BCT &amp; Earn Block Rewards</div>
+            <div style="font-size:13px;color:var(--v2-text-muted);margin-top:2px;">Connect your wallet to stake 100+ BCT as an Observer or 1,000+ BCT as an Active Validator.</div>
+          </div>
+          <button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">
+            <span class="material-symbols-outlined">account_balance_wallet</span>
+            <span>Connect Wallet</span>
+          </button>
+        </section>
+      `}
     `;
 
     const protectedWallet = V2.state.wallet;
@@ -2587,6 +2693,7 @@
      SITE SECURITY & PWA VERIFICATION (Dedicated UI v2 Page)
      ══════════════════════════════════════════════════════ */
   V2.pages['site-security'] = async function renderSiteSecurity(container) {
+    container.className = 'v2-container narrow';
     container.innerHTML = `
       <div class="v2-stack" style="gap:14px;">
         <div class="v2-sec-hero" id="v2-sec-hero">
@@ -2731,11 +2838,13 @@
 
       const checks = [
         {
-          ok: isOfficialHost && (isHttps || isLocal),
-          warn: false,
+          ok: isOfficialHost && isHttps,
+          warn: isLocal && !isHttps,
           icon: 'https',
           title: 'Official Domain & TLS Encryption',
-          detail: `${global.location.protocol.replace(':', '').toUpperCase()} · ${host || 'unknown'}`
+          detail: isLocal && !isHttps
+            ? `Local development (HTTP · ${host}) — HTTPS enforced on locktrace.space`
+            : `${global.location.protocol.replace(':', '').toUpperCase()} · ${host || 'unknown'}`
         },
         {
           ok: backendVerified,
@@ -2795,15 +2904,16 @@
       ];
 
       const passed = checks.filter((c) => c.ok).length;
+      const failedCount = checks.filter((c) => !c.ok && !c.warn).length;
       const total = checks.length;
       const allGood = passed === total;
       const checkedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
       if (ring) {
-        ring.className = 'v2-sec-ring ' + (allGood ? 'ok' : (passed >= total - 1 ? 'warn' : 'bad'));
+        ring.className = 'v2-sec-ring ' + (allGood ? 'ok' : (failedCount === 0 ? 'warn' : 'bad'));
         ring.innerHTML = `<span class="material-symbols-outlined">${allGood ? 'verified_user' : 'gpp_maybe'}</span>`;
       }
-      if (titleEl) titleEl.textContent = allGood ? 'All checks passed' : 'Checks incomplete or failed';
+      if (titleEl) titleEl.textContent = allGood ? 'All checks passed' : (failedCount === 0 ? 'Checks passed with notices' : 'Checks incomplete or failed');
       if (subEl) subEl.textContent = `${passed}/${total} live checks passed · Checked at ${checkedAt}`;
       if (scoreChip) {
         scoreChip.className = 'v2-chip ' + (allGood ? 'ok' : 'warn');
@@ -2836,19 +2946,19 @@
       const srvHash = h.frontend_sha256 || integ.sha256 || integ.hash || '';
       if (fpEl) {
         fpEl.innerHTML = `
-          <div class="v2-list-item clickable" ${srvHash ? `data-copy="${V2.esc(srvHash)}"` : ''} style="padding:10px 12px;">
+          <div class="v2-list-item ${srvHash ? 'clickable' : ''}" ${srvHash ? `data-copy="${V2.esc(srvHash)}"` : ''} style="padding:10px 12px;">
             <div style="min-width:0;">
               <div style="font-size:11px;color:var(--v2-text-muted);text-transform:uppercase;letter-spacing:.04em;">Server Build SHA-256</div>
               <div class="mono" style="font-size:11.5px;word-break:break-all;margin-top:2px;">${V2.esc(srvHash || 'Unavailable')}</div>
             </div>
-            <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);flex-shrink:0;">content_copy</span>
+            ${srvHash ? '<span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);flex-shrink:0;">content_copy</span>' : ''}
           </div>
-          <div class="v2-list-item clickable" ${clientDigest ? `data-copy="${V2.esc(clientDigest)}"` : ''} style="padding:10px 12px;">
+          <div class="v2-list-item ${clientDigest ? 'clickable' : ''}" ${clientDigest ? `data-copy="${V2.esc(clientDigest)}"` : ''} style="padding:10px 12px;">
             <div style="min-width:0;">
-              <div style="font-size:11px;color:var(--v2-text-muted);text-transform:uppercase;letter-spacing:.04em;">Signed UI v2 inventory SHA-256</div>
+              <div style="font-size:11px;color:var(--v2-text-muted);text-transform:uppercase;letter-spacing:.04em;">Signed UI v2 Inventory SHA-256</div>
               <div class="mono" style="font-size:11.5px;word-break:break-all;margin-top:2px;">${V2.esc(clientDigest || 'Unavailable')}</div>
             </div>
-            <span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);flex-shrink:0;">content_copy</span>
+            ${clientDigest ? '<span class="material-symbols-outlined" style="font-size:16px;color:var(--v2-text-muted);flex-shrink:0;">content_copy</span>' : ''}
           </div>
         `;
       }

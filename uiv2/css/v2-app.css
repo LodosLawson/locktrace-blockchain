@@ -62,6 +62,11 @@ body.v2-modal-open {
   align-items: center;
   justify-content: center;
   font-size: 20px;
+  width: 1em;
+  height: 1em;
+  overflow: hidden;
+  white-space: nowrap;
+  flex-shrink: 0;
   line-height: 1;
   user-select: none;
   vertical-align: middle;
@@ -90,7 +95,7 @@ body.v2-modal-open {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 20px 14px;
+  padding: 10px 10px;
   z-index: 40;
   overflow-y: auto;
 }
@@ -103,7 +108,7 @@ body.v2-modal-open {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 8px 18px;
+  padding: 2px 6px 6px;
 }
 
 .v2-brand {
@@ -222,32 +227,32 @@ body.v2-modal-open {
 }
 
 .v2-nav-group-label {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--v2-text-muted);
-  padding: 14px 12px 6px;
+  padding: 7px 10px 3px;
 }
 
 .v2-nav-list {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 1px;
 }
 
 .v2-nav-btn {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 10px 12px;
-  border-radius: 14px;
+  gap: 9px;
+  padding: 6.5px 10px;
+  border-radius: 11px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--v2-text-secondary);
   font-family: var(--v2-font-sans);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -282,12 +287,23 @@ body.v2-modal-open {
 }
 
 .v2-sidebar-footer {
-  margin-top: 18px;
-  padding-top: 14px;
+  margin-top: 6px;
+  padding-top: 8px;
   border-top: 1px solid var(--v2-border-subtle);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
+}
+
+.v2-brand-logo {
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+html:not([data-theme="light"]) .v2-brand-logo {
+  border: 1px solid var(--v2-outline-variant);
+  background: var(--v2-surface-lowest);
+  filter: brightness(0.92) contrast(1.06);
 }
 
 .v2-wallet-chip {
@@ -490,19 +506,32 @@ body.v2-kbd-open .v2-bottom-nav {
 
 .v2-bottom-center {
   position: relative;
-  color: var(--v2-primary);
-  font-weight: 600;
+  color: var(--v2-text-muted);
+  font-weight: 500;
 }
 
 .v2-bnav-fab {
   width: 44px;
-  height: 32px;
+  height: 30px;
   border-radius: 9999px;
-  background: var(--v2-primary-container);
-  color: var(--v2-on-primary-container);
+  background: var(--v2-surface-high);
+  color: var(--v2-text);
+  border: 1px solid var(--v2-border);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  transition: background var(--v2-ease-fast), color var(--v2-ease-fast), border-color var(--v2-ease-fast), box-shadow var(--v2-ease-fast);
+}
+
+.v2-bottom-center.active {
+  color: var(--v2-primary);
+  font-weight: 600;
+}
+
+.v2-bottom-center.active .v2-bnav-fab {
+  background: var(--v2-primary-container);
+  color: var(--v2-on-primary-container);
+  border-color: transparent;
   box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);
 }
 
@@ -756,6 +785,7 @@ body.v2-kbd-open .v2-bottom-nav {
   flex-direction: column;
   gap: 4px;
   overflow: hidden;
+  color: var(--v2-text);
 }
 
 button.v2-stat.clickable {
@@ -1521,7 +1551,7 @@ body.v2-guest-shared .v2-main {
 }
 
 .v2-icon-pill .v2-ip-lbl {
-  display: none;
+  display: inline;
 }
 
 .v2-icon-pill.active {
@@ -1560,6 +1590,11 @@ body.v2-guest-shared .v2-main {
   transition: border-color var(--v2-ease-fast), box-shadow var(--v2-ease-fast);
 }
 
+.v2-input::placeholder, .v2-textarea::placeholder {
+  color: var(--v2-text-muted);
+  opacity: 0.6;
+}
+
 .v2-input:focus, .v2-textarea:focus, .v2-select:focus {
   border-color: var(--v2-primary);
   box-shadow: 0 0 0 3px var(--v2-primary-tint);
@@ -1590,8 +1625,6 @@ body.v2-guest-shared .v2-main {
   border: 1px solid var(--v2-border-subtle);
   color: var(--v2-text);
   font-family: var(--v2-font-sans);
-  content-visibility: auto;
-  contain-intrinsic-size: auto 64px;
   transition: border-color var(--v2-ease-fast), background var(--v2-ease-fast);
 }
 
@@ -1897,7 +1930,9 @@ body.v2-guest-shared .v2-main {
   font-size: 12px;
   color: var(--v2-text-secondary);
   overflow-x: auto;
-  max-height: 260px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 280px;
 }
 
 /* ── Modal / Bottom Sheet ── */
@@ -2511,7 +2546,13 @@ body.v2-guest-shared .v2-main {
 .v2-cw-reveal { align-self: center; }
 .v2-check { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; cursor: pointer; color: var(--v2-text); }
 .v2-check input { width: 18px; height: 18px; accent-color: var(--v2-primary-container); flex-shrink: 0; }
-.v2-btn:disabled { opacity: .5; cursor: not-allowed; filter: grayscale(.2); }
+.v2-btn:disabled { opacity: .65; cursor: not-allowed; }
+.v2-btn-primary:disabled {
+  background: var(--v2-surface-high);
+  color: var(--v2-text-muted);
+  border-color: var(--v2-border);
+  opacity: 1;
+}
 
 /* F3 — Status dot matches the network state; write actions look unavailable in read-only mode */
 .v2-wallet-dot.degraded { background: var(--v2-warning); box-shadow: 0 0 0 3px var(--v2-warning-tint); }
@@ -2519,7 +2560,48 @@ html.v2-readonly :is(#v2-send-submit, #v2-cw-confirm, #v2-imp-submit, #v2-space-
   #v2-br-submit, #v2-stake-btn, #v2-unstake-btn, #v2-tip-submit, #v2-ct-submit, #v2-global-offer-submit,
   #v2-list-submit, #v2-tr-submit, #v2-burn-confirm-submit, .v2-cmp-send, #v2-bns-reg-btn, #v2-pd-comment-btn,
   #v2-topic-reply-btn, #v2-notif-save-btn) {
-  opacity: .5; cursor: not-allowed; pointer-events: none;
+  opacity: .55; cursor: not-allowed;
+}
+
+.v2-fieldset {
+  border: 1px solid var(--v2-border);
+  border-radius: var(--v2-radius-lg);
+  background: var(--v2-surface-container);
+  padding: 12px 14px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.v2-fieldset legend {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--v2-text-muted);
+  padding: 0 6px;
+}
+
+.v2-fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  color: var(--v2-text);
+  cursor: pointer;
+}
+
+.v2-fieldset input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--v2-primary-container);
+  flex-shrink: 0;
+}
+
+.v2-fieldset small {
+  font-size: 12px;
+  color: var(--v2-text-muted);
 }
 
 /* F8 — chip used as a button */
@@ -2850,16 +2932,17 @@ html[data-theme="light"] .v2-directions [aria-pressed=true] { color: #04734f; }
 
 /* Compact navigation follows the same breakpoint as the mobile shell. */
 @media (max-width: 960px) {
-  :is(.v2-ledger-nav, .v2-directions, .v2-profile-nav) button[aria-pressed=false] .v2-ip-lbl {
-    display: none;
-  }
-  .v2-profile-nav {
+  .v2-ledger-nav, .v2-directions, .v2-profile-nav {
     display: flex;
     gap: 2px;
     overflow-x: auto;
   }
-  .v2-profile-nav button { flex: 1 0 auto; padding: 0 6px; min-width: 40px; }
-  .v2-directions button, .v2-ledger-nav button { min-width: 40px; }
+  .v2-profile-nav button, .v2-directions button, .v2-ledger-nav button {
+    flex: 1 0 auto;
+    padding: 0 9px;
+    min-width: auto;
+    white-space: nowrap;
+  }
   .v2-morph-tabs .v2-icon-pill { min-width: 42px; min-height: 42px; padding: 6px 10px; }
   .v2-morph-tabs .v2-icon-pill.active { padding-inline: 12px; }
   .v2-page-head > .v2-morph-tabs { flex-shrink: 0; }

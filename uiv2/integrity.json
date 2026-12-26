@@ -1,17 +1,17 @@
 {
   "version": "2.39.2",
   "files": {
-    "uiv2/index.html": "4258c057b59a66f7b39105b4c6429da9fb7ccaa849f1b51f55060253ed9d77c0",
-    "uiv2/sw.js": "f3ce30ae48155ed7a0392be694b616825b4e6a344828526710de9a899065978f",
+    "uiv2/index.html": "e9a60dd25c32dfc381507a075184b8f8a4af3352c88aa53fbd169368fd841eed",
+    "uiv2/sw.js": "f2520995592f9eead8e47d2caf64fe2dc6d78e9b5679553cc0d686ca057d0b9b",
     "uiv2/manifest.json": "244a3e52a0781e222a7c56ba976a5ca724758fa65fdb92aaf554410a806170a3",
-    "uiv2/css/v2-app.css": "b4cdab8be4fd3990768553ba9fa21b9f8b24f2bd96437e0f316a8af8e8ccaea6",
+    "uiv2/css/v2-app.css": "b16241038becb6bb839a8640880abbd7d6d9fbadeb34c0316b9696a50c3fb6b8",
     "uiv2/css/v2-tokens.css": "4cc9e2b6b4f982f51b4b757cb63e44533183d429fa04b76924201a426b981a5a",
     "uiv2/js/intro.js": "61d3a1854e5a8d1dd007bb2c7dcda25efbe12149c4c1495893d4495e21310258",
     "uiv2/js/api.js": "d1b9fc9397fb722e68295f510cad434223aa893bac7e9b0fd7fc49b98f1bf96b",
-    "uiv2/js/app.js": "17749c07a6736ad1efb8c76f8868575bb64c5cda436aa2880b65a2d4dd65c165",
-    "uiv2/js/pages-core.js": "f107051a9ac049e5f6fdee6a290962dba38c0d48ccf1273f0ca63a77be2b714d",
-    "uiv2/js/pages-profile.js": "b7ed95d7d367016893a924717c1c21218727a0e4737a80be4c8562cdb12e1092",
-    "uiv2/js/pages-pro.js": "bac52676590c8cf6ecff44076fdf7e0f360e166099f4b6215ae8d7d58adf17ff",
+    "uiv2/js/app.js": "f2ac2e14ec8e03a3d3d42e22fcd3ae8209b153fdfb9af9cd5437a1e9b40ce928",
+    "uiv2/js/pages-core.js": "468ce75b0c6212dd46be1657a5014dba08f2a89dcc76e2a2eb8b7eeec40ed4cd",
+    "uiv2/js/pages-profile.js": "929d2cb90fc25fb3063a7c909f7cc222852f9f9156d7903a954b91691eabea9c",
+    "uiv2/js/pages-pro.js": "4c23797dba08f20fbc1c7edf98b27fab17d941617f3f8e7e8bf22eb7d9bef3c7",
     "uiv2/js/photos.js": "fc6d9d56a7df4183438ba529bc6eb253ab249f5643b4fd06e12b9d24b352f518",
     "uiv2/js/pages-home.js": "62496a361382f70c7a89648a9d3d80fac1c6709239aa56d6b5fd47ec68d0c64f",
     "frontend/vendor/locktrace-notes.js": "62be79bd88e1c869fdacd7ed6a63e605230167f195176b5623dd2f684fcd855f",
@@ -20,5 +20,5 @@
     "frontend/vendor/html5-qrcode.min.js": "660b12437b1d747e3e68b8be0685c08cb728140110ad213f167b14b66f8b1d8e",
     "frontend/vendor/metamask-sdk.js": "59c6a42dab12589c8fd806962577fe404ae0d3dbaa64327ac8faec74eacd32aa"
   },
-  "signature": "c06dd0a10f580e0c3c2f0b9819a2ea1e2a0866de661047c217629992bf6c95c341332094005d3b4a31f8d3d87845e9f513ba30eed52fb187c6df928ac1de0c82"
+  "signature": "285992c3e5afabb42bdec37235dea33fb685c4dd27a668b089d3fc802b53d3c14699422d72fbbe3873702e4433356839bd4a510aa4e5c0d06b0b5b87da9fc083"
 }

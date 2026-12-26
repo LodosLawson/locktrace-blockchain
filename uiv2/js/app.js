@@ -24,6 +24,8 @@
     try {
       localStorage.setItem(tapKey, enabled ? 'on' : 'off');
       return true;
+      const rnBtn = modalBody().querySelector('#v2-net-release-notes-btn');
+      if (rnBtn) rnBtn.addEventListener('click', () => V2.closeModal(), { capture: true });
     } catch (_err) { return false; }
   };
   global.addEventListener?.('storage', ev => {
@@ -1188,6 +1190,7 @@
       V2.syncNetworkBadge();
 
       const online = Boolean(V2.state.netOnline || h.status === 'healthy');
+      const degraded = online && h.status === 'degraded' && !V2.isHistoricalOnly(h);
       const netName = (h.network || 'mainnet').toUpperCase();
       const protoVer = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.2';
       const blkHash = s.latest_block_hash || '';
@@ -1196,18 +1199,18 @@
 
       modalBody().innerHTML = `
         <div class="v2-stack" style="gap:12px;">
-          <button type="button" class="v2-btn v2-btn-secondary sm" data-release-notes aria-haspopup="dialog">
-            <span class="material-symbols-outlined" aria-hidden="true">history</span>Release notes
+          <button type="button" class="v2-btn v2-btn-secondary sm" id="v2-net-release-notes-btn" data-release-notes aria-haspopup="dialog">
+            <span class="material-symbols-outlined" aria-hidden="true">history</span>Release Notes
           </button>
           <div class="v2-row between" style="padding:12px 14px;border-radius:var(--v2-radius-lg);background:var(--v2-surface-container);border:1px solid var(--v2-border);">
             <div class="v2-row" style="gap:10px;">
-              <span class="v2-wallet-dot ${online ? '' : 'offline'}"></span>
+              <span class="v2-wallet-dot ${!online ? 'offline' : degraded ? 'degraded' : ''}"></span>
               <div>
                 <div style="font-weight:700;font-size:14px;">LockTrace ${V2.esc(netName)}</div>
-                <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(h.consensus || 'pow-v2-merkle-quorum')}</div>
+                <div style="font-size:11.5px;color:var(--v2-text-muted);">${V2.esc(h.consensus || 'pow-v2-merkle-quorum')}${degraded ? ' · Solvency/health degraded' : ''}</div>
               </div>
             </div>
-            <span class="v2-chip ${online && h.chain_valid === true ? 'ok' : 'warn'}">${online ? 'Online' : 'Offline'}</span>
+            <span class="v2-chip ${online && !degraded && h.chain_valid === true ? 'ok' : 'warn'}">${!online ? 'Offline' : degraded ? 'Degraded' : 'Online'}</span>
           </div>
 
           <div class="v2-net-grid">
@@ -1217,7 +1220,7 @@
             </div>
             <div class="v2-net-stat">
               <div class="v2-net-stat-label">Interface</div>
-              <div class="v2-net-stat-val mono">UI v2 (v${V2.esc(document.querySelector('script[src*="/uiv2/js/app.js?v="]')?.src.split('?v=')[1] || '?')})</div>
+              <div class="v2-net-stat-val mono">UI v2 · Build ${V2.esc(document.querySelector('script[src*="/uiv2/js/app.js?v="]')?.src.split('?v=')[1] || '?')}</div>
             </div>
             <div class="v2-net-stat">
               <div class="v2-net-stat-label">Block Height</div>
@@ -1310,6 +1313,11 @@
       ev.preventDefault();
       V2.copyText(copyEl.getAttribute('data-copy'), 'Copied to clipboard', { sensitive: copyEl.hasAttribute('data-copy-sensitive') });
       return;
+    }
+
+    const relNotesEl = ev.target.closest('[data-release-notes]');
+    if (relNotesEl) {
+      V2.closeModal();
     }
 
     const actionEl = ev.target.closest('[data-action]');

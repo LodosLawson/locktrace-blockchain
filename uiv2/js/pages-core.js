@@ -708,7 +708,7 @@
             <div class="v2-row between">
               <label class="v2-label" for="v2-send-to">Recipient (BCT Address or name.bct)</label>
               <div class="v2-row" style="gap:6px;">
-                <button type="button" class="v2-btn v2-btn-ghost xs" id="v2-send-paste">Paste</button>
+                <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-send-paste">Paste</button>
                 <button type="button" class="v2-btn v2-btn-secondary xs" id="v2-qr-scan-btn">
                   <span class="material-symbols-outlined" style="font-size:15px;">qr_code_scanner</span>
                   <span>Scan QR</span>
@@ -1135,6 +1135,10 @@
 
     container.querySelector('#v2-cw-confirm').addEventListener('click', async () => {
       const btn = container.querySelector('#v2-cw-confirm');
+      if (document.documentElement.classList.contains('v2-readonly')) {
+        V2.toast('Network is in read-only mode. Wallet creation is paused until node checks pass.', true);
+        return;
+      }
       if (btn.disabled || registering) return;
       registering = true;
       syncConfirm();
@@ -1171,6 +1175,10 @@
 
     container.querySelector('#v2-cw-import').addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      if (document.documentElement.classList.contains('v2-readonly')) {
+        V2.toast('Network is in read-only mode. Wallet import is paused until node checks pass.', true);
+        return;
+      }
       const secret = container.querySelector('#v2-imp-secret').value.trim();
       if (!secret) return;
       const btn = container.querySelector('#v2-imp-submit');
@@ -1316,6 +1324,10 @@
             <p class="v2-page-sub">On-chain social stream · <span data-royalty>${V2.photos.royaltyPercent()}</span>% creator royalties</p>
           </div>
           <div class="v2-space-right-tools">
+            <button type="button" class="v2-btn v2-btn-primary xs" data-open-space-photo-composer="1" aria-label="New Space Post" title="New Space Post">
+              <span class="material-symbols-outlined" style="font-size:16px;">edit_square</span>
+              <span>New Post</span>
+            </button>
             <button type="button" class="v2-icon-btn xs" id="v2-space-search-btn" aria-label="Search Space" title="Search Space">
               <span class="material-symbols-outlined" style="font-size:18px;">search</span>
             </button>
@@ -1457,9 +1469,10 @@
       const authorAddr = p.author || p.address || '';
       const avUrl = V2.safeAvatarUrl(p.avatar_url || (p.author_avatar && p.author_avatar.image_url) || '');
       const avBg = V2.safeColor(p.author_avatar && p.author_avatar.bg_color);
+      const authorInitials = (p.author_bns || p.author_name || String(authorAddr || author).replace(/^BCT/i, '')).slice(0, 2).toUpperCase();
       const avatarHtml = avUrl
         ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">`
-        : `<span>${V2.esc(String(author).slice(0, 2).toUpperCase())}</span>`;
+        : `<span>${V2.esc(authorInitials)}</span>`;
       const likeCnt = p.likes_count ?? (Array.isArray(p.likes) ? p.likes.length : (p.likes || 0));
       const commentCnt = p.comments_count ?? p.comment_count ?? (Array.isArray(p.comments) ? p.comments.length : 0);
       const earned = Number(p.author_earnings || 0);
@@ -1540,7 +1553,7 @@
       const generation = tabGeneration;
       contentEl.innerHTML = V2.skeletonRows(4);
       if (currentSort === 'mine' && !w) {
-        contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">person</span><div class="v2-empty-title">Connect a wallet</div><div class="v2-empty-desc">Connect your wallet to view your own posts.</div></div>`;
+        contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">person</span><div class="v2-empty-title">Connect a wallet</div><div class="v2-empty-desc">Connect your wallet to view and manage your own posts.</div><button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">Create or Import Wallet</button></div>`;
         return;
       }
       try {
@@ -1664,7 +1677,7 @@
       const generation = tabGeneration;
       contentEl.innerHTML = V2.skeletonRows(2);
       if (currentSort === 'mine' && !w) {
-        contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">person</span><div class="v2-empty-title">Connect a wallet</div><div class="v2-empty-desc">Connect your wallet to view your own posts in Reels mode.</div></div>`;
+        contentEl.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">person</span><div class="v2-empty-title">Connect a wallet</div><div class="v2-empty-desc">Connect your wallet to view your own posts in Reels mode.</div><button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">Create or Import Wallet</button></div>`;
         return;
       }
       try {
@@ -1690,9 +1703,10 @@
           const author = p.author_bns || p.author_name || V2.shortAddr(authorAddr);
           const avUrl = V2.safeAvatarUrl((p.author_avatar && p.author_avatar.image_url) || p.avatar_url || '');
           const avBg = V2.safeColor(p.author_avatar && p.author_avatar.bg_color);
+          const avInitials = (p.author_bns || p.author_name || String(authorAddr || author).replace(/^BCT/i, '')).slice(0, 2).toUpperCase();
           const avHtml = avUrl
             ? `<img src="${V2.esc(avUrl)}" alt="" loading="lazy">`
-            : `<span style="font-weight:700;font-size:13px;">${V2.esc(author.slice(0, 2).toUpperCase())}</span>`;
+            : `<span style="font-weight:700;font-size:13px;">${V2.esc(avInitials)}</span>`;
           const pid = String(p.id || p.post_id || '');
           const likeCnt = p.likes_count ?? (Array.isArray(p.likes) ? p.likes.length : (p.likes || 0));
           const commentCnt = p.comments_count ?? p.comment_count ?? (Array.isArray(p.comments) ? p.comments.length : 0);
@@ -1763,7 +1777,7 @@
                       <span class="v2-truncate" style="font-weight:700;font-size:14.5px;color:#fff;">${V2.esc(author)}</span>
                       ${p.author_is_validator ? `<span class="v2-chip ok" style="font-size:9.5px;padding:1px 6px;">Validator</span>` : ''}
                     </div>
-                    <div class="mono v2-truncate" style="font-size:11px;color:rgba(255,255,255,0.7);">${V2.esc(V2.shortAddr(authorAddr, 8, 6))}</div>
+                    ${(p.author_bns || p.author_name) ? `<div class="mono v2-truncate" style="font-size:11px;color:rgba(255,255,255,0.7);">${V2.esc(V2.shortAddr(authorAddr, 8, 6))}</div>` : `<div style="font-size:11px;color:rgba(255,255,255,0.7);">${V2.esc(V2.timeAgo(p.timestamp || p.created_at))}</div>`}
                   </div>
                 </button>
               </div>
@@ -2344,7 +2358,9 @@
       voices.className = 'v2-btn v2-btn-secondary xs';
       voices.textContent = 'Suggested voices';
       voices.addEventListener('click', () => V2.inspect('Suggested voices', '/api/v1/space/suggested-voices?viewer=' + encodeURIComponent(w.address)));
-      composeBox.append(voices);
+      const topbar = container.querySelector('.v2-space-topbar');
+      if (topbar) topbar.append(voices);
+      else composeBox.after(voices);
     }
     if (opts.quote && spText) {
       // Quoting needs the composer; switch to the feed for this visit without changing the saved preference.
@@ -2815,7 +2831,7 @@
       body.innerHTML = `
         <div class="v2-room-bar">
           <div style="min-width:0;flex:1;">
-            <div class="v2-room-bar-title">Rooms</div>
+            <h1 class="v2-room-bar-title" style="margin:0;">Rooms</h1>
             <div class="v2-room-bar-sub v2-truncate">Community rooms, on-chain topics &amp; replies</div>
           </div>
           <button type="button" class="v2-btn v2-btn-primary sm" id="v2-new-room-btn" style="white-space:nowrap;flex-shrink:0;">
@@ -2845,7 +2861,7 @@
         const res = await V2.apiGet('/api/v1/rooms?' + new URLSearchParams({sort:roomSort,q:roomQuery,limit:100}));
         const rooms = V2.unwrapList(res, 'rooms');
         if (!rooms.length) {
-          wrap.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No rooms yet</div></div>`;
+          wrap.innerHTML = `<div class="v2-empty"><span class="material-symbols-outlined">forum</span><div class="v2-empty-title">No rooms yet</div><div class="v2-empty-desc">Rooms are permanent on-chain public communities where members open topics, reply, and earn creator rewards.</div>${V2.state.wallet ? '' : '<button type="button" class="v2-btn v2-btn-primary sm" data-nav="create-wallet">Connect Wallet to Create a Room</button>'}</div>`;
           return;
         }
         wrap.innerHTML = `<div class="v2-grid-2">${rooms.map((r) => {
