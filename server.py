@@ -992,6 +992,72 @@ def serve_uiv2_assets(filename):
     return send_from_directory(uiv2_dir, filename)
 
 
+_IOS_MOBILECONFIG_ICON_CACHE: Optional[bytes] = None
+
+
+def _load_ios_webclip_icon() -> bytes:
+    global _IOS_MOBILECONFIG_ICON_CACHE
+    if _IOS_MOBILECONFIG_ICON_CACHE is not None:
+        return _IOS_MOBILECONFIG_ICON_CACHE
+    for rel in ("apple-touch-icon.png", "icon-192.png"):
+        path = os.path.join(ROOT_DIR, "frontend", "icons", rel)
+        if os.path.isfile(path):
+            with open(path, "rb") as f:
+                _IOS_MOBILECONFIG_ICON_CACHE = f.read()
+            return _IOS_MOBILECONFIG_ICON_CACHE
+    _IOS_MOBILECONFIG_ICON_CACHE = b""
+    return b""
+
+
+@app.route("/download/bloctag.mobileconfig", methods=["GET"])
+def download_ios_mobileconfig():
+    """Serve an Apple Web Clip (.mobileconfig) profile for 1-tap iPhone Home Screen install."""
+    if not check_rate_limit("ios_profile_dl", limit=60, window_seconds=60):
+        return api_response(False, message="Too many download requests. Please slow down.", status=429)
+    import plistlib
+
+    host = (request.host or "").split(":")[0].strip().lower()
+    target_url = (
+        "https://bloctag.space/uiv2/"
+        if host in ("bloctag.space", "www.bloctag.space")
+        else "https://locktrace.space/uiv2/"
+    )
+    webclip: Dict[str, Any] = {
+        "PayloadType": "com.apple.webClip.managed",
+        "PayloadVersion": 1,
+        "PayloadIdentifier": "space.locktrace.bloctag.webclip",
+        "PayloadUUID": "F1E2D3C4-B5A6-4978-8765-43210FEDCBA9",
+        "PayloadDisplayName": "BlocTag",
+        "PayloadDescription": "Adds BlocTag by LockTrace to your Home Screen.",
+        "Label": "BlocTag",
+        "URL": target_url,
+        "FullScreen": True,
+        "IsRemovable": True,
+        "Precomposed": True,
+        "IgnoreManifestScope": False,
+    }
+    icon_bytes = _load_ios_webclip_icon()
+    if icon_bytes:
+        webclip["Icon"] = icon_bytes
+
+    profile = {
+        "PayloadType": "Configuration",
+        "PayloadVersion": 1,
+        "PayloadIdentifier": "space.locktrace.bloctag.webclip.profile",
+        "PayloadUUID": "A1B2C3D4-5E6F-4A7B-8C9D-0E1F2A3B4C5D",
+        "PayloadDisplayName": "BlocTag by LockTrace",
+        "PayloadOrganization": "LockTrace",
+        "PayloadDescription": "Installs the full-screen BlocTag app icon on your iPhone Home Screen.",
+        "PayloadContent": [webclip],
+    }
+    xml_bytes = plistlib.dumps(profile, fmt=plistlib.FMT_XML)
+    resp = Response(xml_bytes, mimetype="application/x-apple-aspen-config")
+    resp.headers["Content-Disposition"] = 'attachment; filename="BlocTag.mobileconfig"'
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
 @app.route("/api/v1/frontend/integrity", methods=["GET"])
 def api_frontend_integrity():
     check = _inspect_local_frontend_integrity()

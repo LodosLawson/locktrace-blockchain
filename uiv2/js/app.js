@@ -166,69 +166,51 @@
   }
 
   V2.openIosInstallSheet = function openIosInstallSheet() {
-    const canNativeShare = typeof global.navigator?.share === 'function';
-    V2.openModal('Add BlocTag to Home Screen', `
+    V2.openModal('Install BlocTag on iPhone', `
       <div class="v2-ios-sheet">
         <div class="v2-pwa-gate-brand">
           <img src="/icons/icon-192.png" width="52" height="52" alt="" class="v2-pwa-gate-logo">
           <div>
             <div class="v2-pwa-gate-name">BlocTag</div>
-            <div class="v2-pwa-gate-sub">Full-screen iOS App · LockTrace MainNet</div>
+            <div class="v2-pwa-gate-sub">iOS App Profile · LockTrace MainNet</div>
           </div>
         </div>
 
         <div class="v2-ios-steps">
           <div class="v2-ios-step-card">
-            <span class="v2-ios-step-badge"><span class="material-symbols-outlined">ios_share</span></span>
+            <span class="v2-ios-step-badge"><span class="material-symbols-outlined">download</span></span>
             <div class="v2-ios-step-body">
-              <strong>1. Tap Share</strong>
-              <span>Use the iOS Share menu${canNativeShare ? ' open now' : ''}, or tap <em>Share</em> in Safari's toolbar.</span>
+              <strong>1. Tap "Allow" to download profile</strong>
+              <span>Safari will prompt you to download the <em>BlocTag.mobileconfig</em> app profile.</span>
             </div>
           </div>
           <div class="v2-ios-step-card">
-            <span class="v2-ios-step-badge"><span class="material-symbols-outlined">add_box</span></span>
+            <span class="v2-ios-step-badge"><span class="material-symbols-outlined">settings</span></span>
             <div class="v2-ios-step-body">
-              <strong>2. Tap "Add to Home Screen"</strong>
-              <span>Scroll down the share sheet actions and select <em>Add to Home Screen</em>.</span>
+              <strong>2. Open Settings → Profile Downloaded</strong>
+              <span>Tap <em>Profile Downloaded</em> at the top of iPhone Settings (or General → VPN &amp; Device Management).</span>
             </div>
           </div>
           <div class="v2-ios-step-card">
             <span class="v2-ios-step-badge"><span class="material-symbols-outlined">check_circle</span></span>
             <div class="v2-ios-step-body">
-              <strong>3. Tap "Add"</strong>
-              <span>Open BlocTag directly from your Home Screen with full local vault protection.</span>
+              <strong>3. Tap "Install"</strong>
+              <span>BlocTag appears on your Home Screen and launches full-screen.</span>
             </div>
           </div>
         </div>
 
-        ${canNativeShare ? `
-          <button type="button" class="v2-btn v2-btn-primary block" id="v2-ios-reshare-btn">
-            <span class="material-symbols-outlined">ios_share</span>
-            <span>Open iOS Share Sheet</span>
-          </button>
-        ` : ''}
+        <a href="/download/bloctag.mobileconfig" class="v2-btn v2-btn-primary block" id="v2-ios-profile-btn">
+          <span class="material-symbols-outlined">download</span>
+          <span>Download iPhone App Profile</span>
+        </a>
 
         <div class="v2-ios-safari-pointer" role="note">
-          <span class="material-symbols-outlined v2-ios-arrow-ico" aria-hidden="true">south</span>
-          <span>Safari's <strong>Share</strong> button is in the toolbar below</span>
+          <span class="material-symbols-outlined v2-ios-arrow-ico" aria-hidden="true">ios_share</span>
+          <span>Or use Safari's <strong>Share → Add to Home Screen</strong> directly</span>
         </div>
       </div>
     `);
-
-    const reshareBtn = document.getElementById('v2-ios-reshare-btn');
-    if (reshareBtn && canNativeShare) {
-      reshareBtn.addEventListener('click', () => {
-        try {
-          global.navigator.share({
-            title: 'BlocTag by LockTrace',
-            text: 'Install BlocTag on your Home Screen',
-            url: _uiv2EntryUrl()
-          }).catch((err) => {
-            if (err && err.name === 'AbortError') return;
-          });
-        } catch (_e) { /* keep visual guide open */ }
-      });
-    }
   };
 
   V2.openIosSafariRequiredSheet = function openIosSafariRequiredSheet() {
@@ -376,16 +358,10 @@
 
     if (plat.isIosSafari) {
       V2.openIosInstallSheet();
-      if (!opts.skipAutoShare && typeof global.navigator?.share === 'function') {
+      if (!opts.skipAutoDownload) {
         try {
-          global.navigator.share({
-            title: 'BlocTag by LockTrace',
-            text: 'Install BlocTag on your Home Screen',
-            url: _uiv2EntryUrl()
-          }).catch((err) => {
-            if (err && err.name === 'AbortError') return;
-          });
-        } catch (_e) { /* leave visual guide open */ }
+          global.location.assign('/download/bloctag.mobileconfig');
+        } catch (_e) { /* user can tap the Download button in the sheet */ }
       }
       return;
     }

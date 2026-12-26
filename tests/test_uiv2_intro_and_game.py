@@ -90,6 +90,23 @@ class OpeningFilmTests(unittest.TestCase):
             self.assertIn(guard, js)
         self.assertIn('id="v2-intro" tabindex="-1" role="region" aria-label="Opening film" hidden>', read("uiv2", "index.html"))
 
+    def test_ios_mobileconfig_webclip_download(self):
+        import plistlib
+        import server
+        with server.app.test_client() as client:
+            res = client.get("/download/bloctag.mobileconfig", headers={"Host": "locktrace.space"})
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.mimetype, "application/x-apple-aspen-config")
+            profile = plistlib.loads(res.data)
+            self.assertEqual(profile["PayloadType"], "Configuration")
+            clip = profile["PayloadContent"][0]
+            self.assertEqual(clip["PayloadType"], "com.apple.webClip.managed")
+            self.assertEqual(clip["URL"], "https://locktrace.space/uiv2/")
+            self.assertTrue(clip["FullScreen"])
+            self.assertTrue(clip["IsRemovable"])
+            self.assertTrue(isinstance(clip.get("Icon"), (bytes, bytearray)) and len(clip["Icon"]) > 100)
+            res.close()
+
 
 if __name__ == "__main__":
     unittest.main()
