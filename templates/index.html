@@ -22,11 +22,22 @@
   <link rel="apple-touch-icon" sizes="192x192" href="/icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="/icons/icon-512.png" />
 
-  <!-- Canonical Apex to WWW Redirect + Early T=0ms PWA Install Prompt Capture & Zero-FOUC Boot -->
+  <!-- Canonical Apex to WWW Redirect + Mobile Browser UI v2 Redirect + Early T=0ms PWA Install Prompt Capture & Zero-FOUC Boot -->
   <script>
-    if (window.location.hostname === 'locktrace.space') {
-      window.location.replace('https://www.locktrace.space' + window.location.pathname + window.location.search + window.location.hash);
-    }
+    (function () {
+      var _p = window.location.pathname;
+      var _ua = String((window.navigator && window.navigator.userAgent) || '');
+      var _isMobUa = /iPhone|iPad|iPod|Android/i.test(_ua) || (/\bMacintosh\b/i.test(_ua) && Number((window.navigator && window.navigator.maxTouchPoints) || 0) > 1);
+      var _isStandalone = Boolean((window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches)) || window.navigator.standalone === true);
+      var _goUiv2 = (_p === '/' || _p === '/index.html') && _isMobUa && !_isStandalone && !window.location.search.includes('classic=1');
+      if (window.location.hostname === 'locktrace.space') {
+        window.location.replace('https://www.locktrace.space' + (_goUiv2 ? ('/uiv2/' + (window.location.hash || '')) : (window.location.pathname + window.location.search + window.location.hash)));
+        return;
+      }
+      if (_goUiv2) {
+        window.location.replace('/uiv2/' + (window.location.hash || ''));
+      }
+    })();
     try {
       var _savedSimple = localStorage.getItem('locktrace_ui_simple_mode_v1');
       var _isSimpleBoot = (_savedSimple === 'true' || _savedSimple === '1');

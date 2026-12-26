@@ -152,17 +152,68 @@
     const plat = V2.getInstallPlatform();
     document.body.classList.toggle('v2-standalone-pwa', plat.isStandalone);
     document.body.classList.toggle('v2-mobile-browser', plat.isMobileBrowser);
+    if (!plat.isMobileBrowser) {
+      document.body.classList.remove('v2-mobile-pwa-wall');
+    }
     document.querySelectorAll('[data-install-only]').forEach((el) => {
       el.hidden = plat.isStandalone;
     });
+    const readyBar = document.getElementById('v2-mpw-android-ready');
+    const manualSteps = document.getElementById('v2-mpw-android-manual');
+    if (readyBar && manualSteps) {
+      readyBar.hidden = !plat.hasPrompt;
+      manualSteps.hidden = plat.hasPrompt;
+    }
   };
 
   V2.isGuestSharedLocked = function isGuestSharedLocked() {
-    return Boolean(V2.state.guestSharedEntry && !V2.state.wallet && !V2.isStandalonePwa());
+    return Boolean(V2.state.guestSharedEntry && (!V2.state.wallet || V2.isMobileBrowser()) && !V2.isStandalonePwa());
   };
 
   function _uiv2EntryUrl() {
     return global.location.origin + '/uiv2/';
+  }
+
+  function _verifiedHostLabel() {
+    const h = String(global.location.hostname || '').toLowerCase();
+    return h.includes('bloctag.space') ? 'bloctag.space' : 'locktrace.space';
+  }
+
+  async function _copyAppUrlForBrowser(btn, copiedLabel, toastMsg) {
+    const url = _uiv2EntryUrl();
+    let ok = false;
+    try {
+      if (global.navigator?.clipboard?.writeText) {
+        await global.navigator.clipboard.writeText(url);
+        ok = true;
+      }
+    } catch (_e) { ok = false; }
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.setAttribute('readonly', '');
+        ta.className = 'v2-sr-file';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, url.length);
+        ok = Boolean(document.execCommand && document.execCommand('copy'));
+        ta.remove();
+      } catch (_e2) { ok = false; }
+    }
+    if (ok) {
+      V2.toast(toastMsg);
+      if (btn) {
+        btn.classList.add('is-copied');
+        const ico = btn.querySelector('.material-symbols-outlined');
+        const lbl = btn.querySelector('[data-cta-label]') || btn.querySelector('span:last-child');
+        if (ico) ico.textContent = 'check_circle';
+        if (lbl) lbl.textContent = copiedLabel;
+      }
+    } else {
+      V2.toast('Copy unavailable — enter ' + _verifiedHostLabel() + '/uiv2/ directly', true);
+    }
+    return ok;
   }
 
   V2.openIosInstallSheet = function openIosInstallSheet() {
@@ -256,9 +307,7 @@
     const copyBtn = document.getElementById('v2-ios-copy-safari-btn');
     if (copyBtn) {
       copyBtn.addEventListener('click', () => {
-        V2.copyText(appUrl, 'Link copied — paste in Safari');
-        const lbl = copyBtn.querySelector('span:last-child');
-        if (lbl) lbl.textContent = 'Copied — Paste in Safari';
+        void _copyAppUrlForBrowser(copyBtn, 'Copied — Paste in Safari', 'Link copied — paste in Safari');
       });
     }
   };
@@ -352,11 +401,27 @@
     }
 
     if (plat.isIosAltBrowser) {
+      if (opts.inlineWall) {
+        await _copyAppUrlForBrowser(opts.buttonEl, 'Copied — Paste in Safari', 'Link copied — paste in Safari');
+        return;
+      }
       V2.openIosSafariRequiredSheet();
       return;
     }
 
     if (plat.isIosSafari) {
+      if (opts.inlineWall) {
+        const stepsEl = document.getElementById('v2-mpw-ios-steps');
+        const statusEl = document.getElementById('v2-mpw-ios-status');
+        if (stepsEl) stepsEl.classList.add('is-active');
+        if (statusEl) statusEl.hidden = false;
+        if (!opts.skipAutoDownload) {
+          try {
+            global.location.assign('/download/bloctag.mobileconfig');
+          } catch (_e) { /* user can retry or use Share -> Add to Home Screen */ }
+        }
+        return;
+      }
       V2.openIosInstallSheet();
       if (!opts.skipAutoDownload) {
         try {
@@ -366,7 +431,238 @@
       return;
     }
 
+    if (plat.isAndroidInApp && opts.inlineWall) {
+      await _copyAppUrlForBrowser(opts.buttonEl, 'Copied — Paste in Chrome', 'Link copied — open Chrome and paste');
+      return;
+    }
+
+    if (opts.inlineWall) {
+      const manualEl = document.getElementById('v2-mpw-android-manual');
+      const readyEl = document.getElementById('v2-mpw-android-ready');
+      if (readyEl) readyEl.hidden = true;
+      if (manualEl) {
+        manualEl.hidden = false;
+        manualEl.classList.add('is-active');
+      }
+      V2.toast('Tap the browser menu (⋮) → Install app');
+      return;
+    }
+
     V2.openFallbackInstallModal(plat);
+  };
+
+  V2.renderMobilePwaWall = async function renderMobilePwaWall(container) {
+    container.className = 'v2-container v2-mpw-wrap';
+    const plat = V2.getInstallPlatform();
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const hostLbl = _verifiedHostLabel();
+    const cleanUrl = hostLbl + '/uiv2/';
+    const blocks = V2.state.stats?.total_blocks;
+    const liveLabel = blocks != null ? ('MainNet · Live · #' + V2.fmtNum(blocks, 0)) : 'MainNet · Live';
+
+    let installCardBody = '';
+    if (plat.isIosSafari) {
+      installCardBody = `
+        <button type="button" class="v2-mpw-cta" id="v2-mpw-primary-btn">
+          <span class="material-symbols-outlined" aria-hidden="true">install_mobile</span>
+          <span data-cta-label>Install BlocTag for iPhone</span>
+        </button>
+        <div class="v2-mpw-status-note" id="v2-mpw-ios-status" role="status" hidden>
+          <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+          <span>Tap <strong>"Allow"</strong> on the iOS prompt, then open <strong>Settings</strong>.</span>
+        </div>
+        <ol class="v2-mpw-steps" id="v2-mpw-ios-steps" aria-label="iPhone installation steps">
+          <li class="v2-mpw-step">
+            <span class="v2-mpw-step-num mono" aria-hidden="true">1</span>
+            <div class="v2-mpw-step-copy"><strong>Tap "Allow"</strong><span>on the iOS download prompt</span></div>
+          </li>
+          <li class="v2-mpw-step">
+            <span class="v2-mpw-step-num mono" aria-hidden="true">2</span>
+            <div class="v2-mpw-step-copy"><strong>Settings → Profile Downloaded</strong><span>at the top of iPhone Settings</span></div>
+          </li>
+          <li class="v2-mpw-step">
+            <span class="v2-mpw-step-num mono" aria-hidden="true">3</span>
+            <div class="v2-mpw-step-copy"><strong>Tap "Install"</strong><span>BlocTag appears on your Home Screen</span></div>
+          </li>
+        </ol>
+        <details class="v2-mpw-alt">
+          <summary>
+            <span class="material-symbols-outlined" aria-hidden="true">ios_share</span>
+            <span>Prefer Safari Share? Tap Share (↑) → Add to Home Screen</span>
+            <span class="material-symbols-outlined v2-mpw-alt-chev" aria-hidden="true">expand_more</span>
+          </summary>
+          <div class="v2-mpw-alt-body">
+            Tap Safari's <strong>Share (↑)</strong> icon in the address bar, scroll down and tap <strong>Add to Home Screen</strong>, then confirm <strong>Add</strong>.
+          </div>
+        </details>
+      `;
+    } else if (plat.isIosAltBrowser) {
+      installCardBody = `
+        <div class="v2-mpw-notice">
+          <span class="material-symbols-outlined" aria-hidden="true">explore</span>
+          <div>
+            <strong>Open in Safari to install on iPhone</strong>
+            <span>iOS requires Safari to install Home Screen apps with isolated wallet storage.</span>
+          </div>
+        </div>
+        <button type="button" class="v2-mpw-cta" id="v2-mpw-copy-btn">
+          <span class="material-symbols-outlined" aria-hidden="true">content_copy</span>
+          <span data-cta-label>Copy Link for Safari</span>
+        </button>
+        <ol class="v2-mpw-steps compact" aria-label="Open in Safari steps">
+          <li class="v2-mpw-step">
+            <span class="v2-mpw-step-num mono" aria-hidden="true">1</span>
+            <div class="v2-mpw-step-copy"><strong>Copy link</strong><span class="mono">${V2.esc(cleanUrl)}</span></div>
+          </li>
+          <li class="v2-mpw-step">
+            <span class="v2-mpw-step-num mono" aria-hidden="true">2</span>
+            <div class="v2-mpw-step-copy"><strong>Open Safari &amp; paste</strong><span>to install BlocTag on your Home Screen</span></div>
+          </li>
+        </ol>
+      `;
+    } else if (plat.isAndroidInApp) {
+      installCardBody = `
+        <div class="v2-mpw-notice">
+          <span class="material-symbols-outlined" aria-hidden="true">open_in_browser</span>
+          <div>
+            <strong>Open in Chrome to install on Android</strong>
+            <span>In-app browsers block Home Screen app installation and isolated vault storage.</span>
+          </div>
+        </div>
+        <button type="button" class="v2-mpw-cta" id="v2-mpw-copy-btn">
+          <span class="material-symbols-outlined" aria-hidden="true">content_copy</span>
+          <span data-cta-label>Copy Link for Chrome</span>
+        </button>
+        <ol class="v2-mpw-steps compact" aria-label="Open in Chrome steps">
+          <li class="v2-mpw-step">
+            <span class="v2-mpw-step-num mono" aria-hidden="true">1</span>
+            <div class="v2-mpw-step-copy"><strong>Tap ⋮ → Open in Chrome</strong><span>or paste <span class="mono">${V2.esc(cleanUrl)}</span></span></div>
+          </li>
+          <li class="v2-mpw-step">
+            <span class="v2-mpw-step-num mono" aria-hidden="true">2</span>
+            <div class="v2-mpw-step-copy"><strong>Tap "Install app"</strong><span>BlocTag launches full-screen from Home Screen</span></div>
+          </li>
+        </ol>
+      `;
+    } else {
+      installCardBody = `
+        <button type="button" class="v2-mpw-cta" id="v2-mpw-primary-btn">
+          <span class="material-symbols-outlined" aria-hidden="true">install_mobile</span>
+          <span data-cta-label>Install BlocTag App</span>
+        </button>
+        <div class="v2-mpw-ready-bar" id="v2-mpw-android-ready" ${plat.hasPrompt ? '' : 'hidden'}>
+          <span class="material-symbols-outlined" aria-hidden="true">verified</span>
+          <span>One-tap Home Screen install ready · Zero store middlemen</span>
+        </div>
+        <ol class="v2-mpw-steps compact" id="v2-mpw-android-manual" aria-label="Android browser install steps" ${plat.hasPrompt ? 'hidden' : ''}>
+          <li class="v2-mpw-step">
+            <span class="v2-mpw-step-num mono" aria-hidden="true">1</span>
+            <div class="v2-mpw-step-copy"><strong>Tap browser menu (⋮)</strong><span>in the top-right corner of Chrome</span></div>
+          </li>
+          <li class="v2-mpw-step">
+            <span class="v2-mpw-step-num mono" aria-hidden="true">2</span>
+            <div class="v2-mpw-step-copy"><strong>Tap "Install app"</strong><span>or Add to Home screen to launch full-screen</span></div>
+          </li>
+        </ol>
+      `;
+    }
+
+    container.innerHTML = `
+      <div class="v2-mpw">
+        <header class="v2-mpw-topbar">
+          <button type="button" class="v2-mpw-top-pill" data-nav="site-security" aria-label="Verify site security for ${V2.esc(hostLbl)}">
+            <span class="material-symbols-outlined v2-mpw-verified-ico" aria-hidden="true">verified_user</span>
+            <span class="mono">${V2.esc(hostLbl)}</span>
+            <span class="material-symbols-outlined v2-mpw-pill-chev" aria-hidden="true">chevron_right</span>
+          </button>
+          <button type="button" class="v2-mpw-top-pill" data-toggle-theme aria-label="Toggle color theme">
+            <span class="material-symbols-outlined" data-theme-ico aria-hidden="true">${isDark ? 'light_mode' : 'dark_mode'}</span>
+            <span data-theme-lbl>${isDark ? 'Light' : 'Dark'}</span>
+          </button>
+        </header>
+
+        <section class="v2-mpw-hero" aria-labelledby="v2-mpw-title">
+          <div class="v2-mpw-icon-halo">
+            <img class="v2-mpw-icon" src="/icons/icon-192.png" width="72" height="72" alt="BlocTag">
+          </div>
+          <div class="v2-mpw-brand-row">
+            <span class="v2-mpw-brand-title">BlocTag</span>
+            <span class="v2-mpw-official-pill">
+              <span class="v2-mpw-live-dot" aria-hidden="true"></span>
+              <span>UI v2 · Official App</span>
+            </span>
+          </div>
+          <h1 class="v2-mpw-headline" id="v2-mpw-title">Own your posts. <span>Earn from every like.</span></h1>
+          <p class="v2-mpw-subtitle">Install the BlocTag app to unlock your encrypted wallet, Space Reels, on-chain photos, and BCT rewards.</p>
+        </section>
+
+        <section class="v2-mpw-card" aria-label="Install BlocTag">
+          ${installCardBody}
+        </section>
+
+        <section class="v2-mpw-features" aria-label="Why BlocTag runs as an installed app">
+          <div class="v2-mpw-feat">
+            <span class="v2-mpw-feat-ico" aria-hidden="true"><span class="material-symbols-outlined">shield_lock</span></span>
+            <div class="v2-mpw-feat-copy">
+              <strong>Non-Custodial Vault</strong>
+              <span>12-word keys stay encrypted on your device</span>
+            </div>
+          </div>
+          <div class="v2-mpw-feat">
+            <span class="v2-mpw-feat-ico" aria-hidden="true"><span class="material-symbols-outlined">bolt</span></span>
+            <div class="v2-mpw-feat-copy">
+              <strong>Instant BCT Royalties</strong>
+              <span>Earn directly from likes, comments &amp; photos</span>
+            </div>
+          </div>
+          <div class="v2-mpw-feat">
+            <span class="v2-mpw-feat-ico" aria-hidden="true"><span class="material-symbols-outlined">fullscreen</span></span>
+            <div class="v2-mpw-feat-copy">
+              <strong>Native Full-Screen Feel</strong>
+              <span>Zero browser bars, isolated local storage</span>
+            </div>
+          </div>
+        </section>
+
+        <footer class="v2-mpw-footer">
+          <div class="v2-mpw-foot-bar">
+            <span class="v2-mpw-net-pill">
+              <span class="v2-mpw-live-dot" aria-hidden="true"></span>
+              <span class="mono" data-mpw-net-label>${V2.esc(liveLabel)}</span>
+            </span>
+            <button type="button" class="v2-mpw-sec-btn" data-nav="site-security">
+              <span class="material-symbols-outlined" aria-hidden="true">verified_user</span>
+              <span>Verify Site Security</span>
+            </button>
+          </div>
+          <div class="v2-mpw-domains">
+            Official domains: <span class="mono">locktrace.space</span> · <span class="mono">bloctag.space</span>
+          </div>
+        </footer>
+      </div>
+    `;
+
+    const primaryBtn = container.querySelector('#v2-mpw-primary-btn');
+    if (primaryBtn) {
+      primaryBtn.addEventListener('click', () => {
+        void V2.triggerPwaInstall({ inlineWall: true, buttonEl: primaryBtn });
+      });
+    }
+    const copyBtn = container.querySelector('#v2-mpw-copy-btn');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', () => {
+        void V2.triggerPwaInstall({ inlineWall: true, buttonEl: copyBtn });
+      });
+    }
+
+    V2.refreshNetwork?.().then(() => {
+      if (!container.isConnected) return;
+      const netLbl = container.querySelector('[data-mpw-net-label]');
+      const blk = V2.state.stats?.total_blocks;
+      if (netLbl && blk != null) {
+        netLbl.textContent = 'MainNet · Live · #' + V2.fmtNum(blk, 0);
+      }
+    }).catch(() => {});
   };
 
   V2.openPwaGateModal = function openPwaGateModal(reasonText) {
@@ -376,12 +672,48 @@
       ? 'On mobile, BlocTag runs as an installed Home Screen app to deliver a full-screen native experience and protect your local encrypted wallet storage.'
       : 'You are viewing a shared preview in Guest mode. Install the BlocTag app to browse Space, follow creators, send tips, join Rooms, and manage your BCT wallet.';
 
+    const gateTitle = plat.isIosAltBrowser
+      ? 'Open in Safari to Install BlocTag'
+      : plat.isAndroidInApp
+        ? 'Open in Chrome to Install BlocTag'
+        : 'Install BlocTag to Continue';
+
+    let gateCtaHtml = `
+      <button type="button" class="v2-btn v2-btn-primary block" id="v2-gate-install-btn">
+        <span class="material-symbols-outlined">install_mobile</span>
+        <span>${plat.isIosSafari ? 'Install BlocTag for iPhone' : 'Install BlocTag App'}</span>
+      </button>
+    `;
+    if (plat.isIosAltBrowser) {
+      gateCtaHtml = `
+        <div class="v2-pwa-safari-note">
+          <span class="material-symbols-outlined">info</span>
+          <span>iOS requires <strong>Safari</strong> to add apps to your Home Screen. Tap below to copy the link and paste it in Safari.</span>
+        </div>
+        <button type="button" class="v2-btn v2-btn-primary block" id="v2-gate-copy-safari-btn">
+          <span class="material-symbols-outlined">content_copy</span>
+          <span data-cta-label>Copy Link for Safari</span>
+        </button>
+      `;
+    } else if (plat.isAndroidInApp) {
+      gateCtaHtml = `
+        <div class="v2-pwa-safari-note">
+          <span class="material-symbols-outlined">info</span>
+          <span>In-app browsers block Home Screen installation. Tap below to copy the link and open it in <strong>Chrome</strong>.</span>
+        </div>
+        <button type="button" class="v2-btn v2-btn-primary block" id="v2-gate-copy-chrome-btn">
+          <span class="material-symbols-outlined">content_copy</span>
+          <span data-cta-label>Copy Link for Chrome</span>
+        </button>
+      `;
+    }
+
     V2.openModal('Install BlocTag App', `
       <div class="v2-pwa-gate">
         <div class="v2-pwa-gate-top">
           <img src="/icons/icon-192.png" width="58" height="58" alt="" class="v2-pwa-gate-logo">
-          <span class="v2-pwa-hero-badge"><span class="material-symbols-outlined" style="font-size:14px;">verified</span><span>Official Home Screen PWA</span></span>
-          <h3 class="v2-pwa-gate-title">${plat.isIosAltBrowser ? 'Open in Safari to Install BlocTag' : 'Install BlocTag to Continue'}</h3>
+          <span class="v2-pwa-hero-badge"><span class="material-symbols-outlined" style="font-size:14px;">verified</span><span>UI v2 · Official App</span></span>
+          <h3 class="v2-pwa-gate-title">${gateTitle}</h3>
           <p class="v2-page-sub" style="margin:0;max-width:360px;">
             ${V2.esc(reasonText || defaultReason)}
           </p>
@@ -398,38 +730,28 @@
           </div>
         </div>
 
-        ${plat.isIosAltBrowser ? `
-          <div class="v2-pwa-safari-note">
-            <span class="material-symbols-outlined">info</span>
-            <span>iOS requires <strong>Safari</strong> to add apps to your Home Screen. Tap below to copy the link and paste it in Safari.</span>
-          </div>
-          <button type="button" class="v2-btn v2-btn-primary block" id="v2-gate-copy-safari-btn">
-            <span class="material-symbols-outlined">content_copy</span>
-            <span>Copy Link for Safari</span>
-          </button>
-        ` : `
-          <button type="button" class="v2-btn v2-btn-primary block" id="v2-gate-install-btn">
-            <span class="material-symbols-outlined">install_mobile</span>
-            <span>Install App</span>
-          </button>
-        `}
+        ${gateCtaHtml}
 
-        <button type="button" class="v2-btn v2-btn-ghost sm" id="v2-gate-dismiss-btn">${isPreviewPage ? 'Continue Viewing Preview' : 'Back to Welcome Screen'}</button>
+        <button type="button" class="v2-btn v2-btn-ghost sm" id="v2-gate-dismiss-btn">${isPreviewPage ? 'Continue Viewing Preview' : (plat.isMobileBrowser ? 'Back to Install Screen' : 'Continue')}</button>
       </div>
     `);
 
     const instBtn = document.getElementById('v2-gate-install-btn');
     if (instBtn) {
       instBtn.addEventListener('click', () => {
-        V2.triggerPwaInstall();
+        void V2.triggerPwaInstall();
       });
     }
     const copySafariBtn = document.getElementById('v2-gate-copy-safari-btn');
     if (copySafariBtn) {
       copySafariBtn.addEventListener('click', () => {
-        V2.copyText(_uiv2EntryUrl(), 'Link copied — paste in Safari');
-        const lbl = copySafariBtn.querySelector('span:last-child');
-        if (lbl) lbl.textContent = 'Copied — Paste in Safari';
+        void _copyAppUrlForBrowser(copySafariBtn, 'Copied — Paste in Safari', 'Link copied — paste in Safari');
+      });
+    }
+    const copyChromeBtn = document.getElementById('v2-gate-copy-chrome-btn');
+    if (copyChromeBtn) {
+      copyChromeBtn.addEventListener('click', () => {
+        void _copyAppUrlForBrowser(copyChromeBtn, 'Copied — Paste in Chrome', 'Link copied — open Chrome and paste');
       });
     }
     const disBtn = document.getElementById('v2-gate-dismiss-btn');
@@ -1421,28 +1743,33 @@
     if (V2.isGuestSharedLocked() && !opts._allowGuestInitial) {
       const samePost = target === 'post' && opts && opts.postId && _currentOpts && opts.postId === _currentOpts.postId;
       const sameRoom = target === 'rooms' && opts && opts.roomId && _currentOpts && opts.roomId === _currentOpts.roomId;
-      if (!samePost && !sameRoom) {
+      const allowSec = target === 'site-security';
+      if (!samePost && !sameRoom && !allowSec) {
         V2.openPwaGateModal('Install the BlocTag app to explore other pages, profiles, and your BCT wallet.');
         return;
       }
     }
 
-    /* Mobile Browser PWA Gate: allow Welcome (#home), Site Security, and shared post/room previews; gate interactive app tabs */
+    /* Mobile Browser Mandatory PWA Wall: allow #home (Mandatory Install Screen), #site-security, and shared #post/<id> & #rooms/<id> previews */
     if (V2.isMobileBrowser() && !V2.isMobileBrowserAllowedRoute(target, opts)) {
       const existingView = document.getElementById('v2-view');
       const hasRendered = Boolean(existingView && !existingView.querySelector(':scope > .v2-empty'));
-      if (!hasRendered) {
-        await V2.navigate('home');
-      } else {
-        let activeHash = '#' + (V2.state.page || 'home');
-        if (V2.state.page === 'post' && _currentOpts && _currentOpts.postId) {
-          activeHash = '#post/' + encodeURIComponent(_currentOpts.postId);
-        } else if (V2.state.page === 'rooms' && _currentOpts && _currentOpts.roomId) {
-          activeHash = '#rooms/' + encodeURIComponent(_currentOpts.roomId) + (_currentOpts.topicId ? '/' + encodeURIComponent(_currentOpts.topicId) : '');
+      if (!hasRendered || V2.state.page === 'home') {
+        if (V2.state.page !== 'home' || !hasRendered) {
+          await V2.navigate('home');
+        } else if (global.location.hash !== '#home') {
+          try { global.history.replaceState(null, '', '#home'); } catch (_e) {}
         }
-        if (global.location.hash !== activeHash) {
-          try { global.history.replaceState(null, '', activeHash); } catch (_e) {}
-        }
+        return;
+      }
+      let activeHash = '#' + (V2.state.page || 'home');
+      if (V2.state.page === 'post' && _currentOpts && _currentOpts.postId) {
+        activeHash = '#post/' + encodeURIComponent(_currentOpts.postId);
+      } else if (V2.state.page === 'rooms' && _currentOpts && _currentOpts.roomId) {
+        activeHash = '#rooms/' + encodeURIComponent(_currentOpts.roomId) + (_currentOpts.topicId ? '/' + encodeURIComponent(_currentOpts.topicId) : '');
+      }
+      if (global.location.hash !== activeHash) {
+        try { global.history.replaceState(null, '', activeHash); } catch (_e) {}
       }
       V2.openPwaGateModal();
       return;
@@ -1494,7 +1821,12 @@
       }
     });
 
-    document.title = (PAGE_TITLES[target] || 'Wallet') + ' | BlocTag';
+    const isMobilePwaWall = V2.isMobileBrowser() && (target === 'home' || target === 'site-security');
+    document.body.classList.toggle('v2-mobile-pwa-wall', isMobilePwaWall);
+
+    document.title = (target === 'home' && V2.isMobileBrowser())
+      ? 'Install BlocTag App | LockTrace'
+      : ((PAGE_TITLES[target] || 'Wallet') + ' | BlocTag');
 
     const previous = document.getElementById('v2-view');
     if (!previous) return;
@@ -1507,7 +1839,30 @@
     const mainEl = document.getElementById('v2-main');
     if (mainEl) mainEl.scrollTop = 0;
     try {
-      await V2.pages[target](view, { ..._currentOpts });
+      if (target === 'home' && V2.isMobileBrowser()) {
+        await V2.renderMobilePwaWall(view);
+      } else {
+        await V2.pages[target](view, { ..._currentOpts });
+        if (target === 'site-security' && V2.isMobileBrowser() && view.isConnected) {
+          const backBar = document.createElement('div');
+          backBar.className = 'v2-mpw-sec-backbar';
+          const hostLbl = _verifiedHostLabel();
+          const useHistoryBack = Boolean(V2.state.guestSharedEntry && V2.state.navHistory.length);
+          backBar.innerHTML = `
+            <button type="button" class="v2-mpw-top-pill" ${useHistoryBack ? 'id="v2-mpw-sec-back-btn"' : 'data-nav="home"'}>
+              <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+              <span>${useHistoryBack ? 'Back to Preview' : 'Back to Install'}</span>
+            </button>
+            <span class="v2-mpw-top-pill is-static">
+              <span class="material-symbols-outlined v2-mpw-verified-ico" aria-hidden="true">verified_user</span>
+              <span class="mono">${V2.esc(hostLbl)}</span>
+            </span>
+          `;
+          view.prepend(backBar);
+          const secBackBtn = backBar.querySelector('#v2-mpw-sec-back-btn');
+          if (secBackBtn) secBackBtn.addEventListener('click', () => V2.goBack());
+        }
+      }
     } catch (err) {
       if (view.isConnected) V2.toast(err.message || 'Unable to load page.', true);
     }
@@ -1938,6 +2293,9 @@
       dmQuery?.addEventListener?.('change', () => {
         V2.syncInstallUi();
         V2.applyNav();
+        if (V2.state.page === 'home') {
+          void V2.navigate(V2.state.wallet && !V2.isMobileBrowser() ? 'wallet' : 'home');
+        }
       });
     } catch (_e) { /* ignore */ }
 
@@ -1980,7 +2338,7 @@
     });
 
     const initial = parseHashRoute(global.location.hash);
-    if ((initial.page === 'post' || (initial.page === 'rooms' && initial.opts.roomId)) && !V2.state.wallet && !V2.isStandalonePwa()) {
+    if ((initial.page === 'post' || (initial.page === 'rooms' && initial.opts.roomId)) && (!V2.state.wallet || V2.isMobileBrowser()) && !V2.isStandalonePwa()) {
       V2.state.guestSharedEntry = true;
       document.body.classList.add('v2-guest-shared');
     }

@@ -72,7 +72,11 @@
 
   global.LTv2Intro = { play };
 
+  const ua = String((global.navigator && global.navigator.userAgent) || '');
+  const isMob = /iPhone|iPad|iPod|Android|IEMobile|Opera Mini|Mobile Safari/i.test(ua) || (/\bMacintosh\b/i.test(ua) && Number((global.navigator && global.navigator.maxTouchPoints) || 0) > 1);
+  const isStandalone = matches('(display-mode: standalone)') || matches('(display-mode: fullscreen)') || Boolean(global.navigator && global.navigator.standalone === true);
+  const mobileBrowser = Boolean(isMob && !isStandalone);
   const page = String(global.location.hash || '').replace(/^#/, '');
   const saveData = Boolean(global.navigator.connection && global.navigator.connection.saveData);
-  if (['', 'home', 'wallet'].includes(page) && !seen() && !saveData && !doc.hidden && !matches('(prefers-reduced-motion: reduce)')) play();
+  if (!mobileBrowser && ['', 'home', 'wallet'].includes(page) && !seen() && !saveData && !doc.hidden && !matches('(prefers-reduced-motion: reduce)')) play();
 })(window);

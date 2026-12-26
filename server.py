@@ -591,7 +591,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-h/HKn886VyCBFq5skln5nmyMFu27JsKwqIm8Nw90F4A=' 'sha256-iI/MTYSEidfsxL5DH92N4ADFI0bIoRM/H8uDt97c39Y='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-7wNc8pAOCnaLufvP70KZA8Nx/682e+sy4NPPc4dJCxA=' 'sha256-h/HKn886VyCBFq5skln5nmyMFu27JsKwqIm8Nw90F4A='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
