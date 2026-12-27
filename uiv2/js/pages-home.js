@@ -169,6 +169,27 @@
           </button>`).join('')}
       </div>
 
+      <section class="v2-card v2-stack">
+        <div class="v2-card-head">
+          <div>
+            <h2 class="v2-card-title">Switch interface</h2>
+            <p class="v2-page-sub" style="margin:2px 0 0;">You are using UI v2. Open Classic Pro Mode or Simple Mode anytime.</p>
+          </div>
+        </div>
+        <div class="v2-land-modes">
+          <a href="/?classic=1&amp;mode=pro" class="v2-list-item clickable v2-land-mode-link">
+            <span class="v2-avatar">${icon('bolt')}</span>
+            <span style="min-width:0;text-align:left;flex:1;"><strong class="v2-truncate">Pro Mode</strong><small class="v2-truncate">Full classic protocol dashboard &amp; tools</small></span>
+            ${icon('arrow_forward', 18)}
+          </a>
+          <a href="/?classic=1&amp;mode=simple" class="v2-list-item clickable v2-land-mode-link">
+            <span class="v2-avatar">${icon('smartphone')}</span>
+            <span style="min-width:0;text-align:left;flex:1;"><strong class="v2-truncate">Simple Mode</strong><small class="v2-truncate">Classic streamlined mobile interface</small></span>
+            ${icon('arrow_forward', 18)}
+          </a>
+        </div>
+      </section>
+
       <section class="v2-card">
         <div class="v2-card-head">
           <h2 class="v2-card-title">Latest on the network</h2>

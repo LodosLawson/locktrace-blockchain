@@ -2492,7 +2492,15 @@
               </div>
               <span class="font-headline-sm text-[17px] font-semibold tracking-tight text-on-surface truncate">${esc(title)}</span>
             </div>
-            <span class="px-2.5 py-1 rounded-full bg-surface-container-high border border-outline-variant/20 text-[10px] font-mono text-primary font-semibold shrink-0">BlocTag</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <a href="/uiv2/"
+                title="Switch to UI v2" aria-label="Switch to UI v2"
+                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-[10px] font-mono font-bold no-underline active:scale-95 transition-all shrink-0">
+                <span class="material-symbols-outlined notranslate text-[13px]" translate="no">auto_awesome</span>
+                <span>UI v2</span>
+              </a>
+              <span class="px-2.5 py-1 rounded-full bg-surface-container-high border border-outline-variant/20 text-[10px] font-mono text-primary font-semibold shrink-0">BlocTag</span>
+            </div>
           </div>
         </header>
       `;
@@ -2519,6 +2527,14 @@
 
           <div class="flex items-center gap-1.5 shrink-0">
             ${rightActionHtml}
+
+            <!-- Quick Switch to UI v2 -->
+            <a href="/uiv2/"
+              title="Switch to UI v2" aria-label="Switch to UI v2"
+              class="inline-flex items-center gap-1 px-2.5 h-8 rounded-full bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-[11px] font-mono font-bold no-underline active:scale-95 transition-all shrink-0">
+              <span class="material-symbols-outlined notranslate text-[14px]" translate="no">auto_awesome</span>
+              <span>UI v2</span>
+            </a>
 
             <!-- Notification Bell Icon -->
             <button type="button" data-lt-click="sm_click_47b8bded29"
@@ -4676,6 +4692,28 @@
           </button>
 
         </div>
+
+        <!-- Mode Switch Banner (UI v2 Switch) -->
+        <a href="/uiv2/"
+          class="block bg-gradient-to-r from-primary/15 via-surface-container-low to-primary/10 rounded-2xl p-4 border border-primary/30 shadow-sm mb-3.5 no-underline hover:brightness-105 transition-all">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-primary text-on-primary flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined notranslate text-[20px]" translate="no">auto_awesome</span>
+              </div>
+              <div class="flex flex-col min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-xs font-bold text-on-surface">UI v2</span>
+                  <span class="px-1.5 py-0.5 rounded-full bg-primary/20 text-primary font-mono text-[9px] font-bold uppercase">Recommended</span>
+                </div>
+                <span class="text-[10px] text-on-surface-variant">Clean, fast Web &amp; PWA interface</span>
+              </div>
+            </div>
+            <span class="px-3 py-1.5 rounded-full bg-primary text-on-primary text-[11px] font-bold shrink-0">
+              Open v2 →
+            </span>
+          </div>
+        </a>
 
         <!-- Mode Switch Banner (Pro Mode Switch) -->
         <div class="bg-gradient-to-r from-primary/15 via-surface-container-low to-secondary/15 rounded-2xl p-4 border border-primary/25 shadow-sm mb-3.5">
@@ -7760,7 +7798,21 @@
         document.documentElement.classList.add('bloctag-guest-shared-lock');
       }
     }
-    const saved = mobile ? isSimpleModeEnabled() : false;
+    const _urlMode = (() => {
+      try { return (new URLSearchParams(window.location.search).get('mode') || '').toLowerCase(); } catch (_e) { return ''; }
+    })();
+    if (_urlMode === 'simple') {
+      try {
+        localStorage.setItem(SIMPLE_MODE_STORAGE_KEY, 'true');
+        localStorage.setItem(WEB3_ONBOARDING_STORAGE_KEY, 'simple');
+      } catch (_e) { }
+    } else if (_urlMode === 'pro') {
+      try {
+        localStorage.setItem(SIMPLE_MODE_STORAGE_KEY, 'false');
+        localStorage.setItem(WEB3_ONBOARDING_STORAGE_KEY, 'pro');
+      } catch (_e) { }
+    }
+    const saved = _urlMode === 'simple' ? true : (_urlMode === 'pro' ? false : (mobile ? isSimpleModeEnabled() : false));
     syncModeToggleControls(saved);
     if (sharedTarget) {
       // Unified Mode-Agnostic Guest Preview Standard:

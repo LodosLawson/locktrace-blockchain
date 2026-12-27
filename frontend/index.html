@@ -39,6 +39,15 @@
       }
     })();
     try {
+      var _modeParam = '';
+      try { _modeParam = (new URLSearchParams(window.location.search).get('mode') || '').toLowerCase(); } catch (_mErr) {}
+      if (_modeParam === 'simple') {
+        localStorage.setItem('locktrace_ui_simple_mode_v1', 'true');
+        localStorage.setItem('locktrace_web3_onboarding_v1', 'simple');
+      } else if (_modeParam === 'pro') {
+        localStorage.setItem('locktrace_ui_simple_mode_v1', 'false');
+        localStorage.setItem('locktrace_web3_onboarding_v1', 'pro');
+      }
       var _savedSimple = localStorage.getItem('locktrace_ui_simple_mode_v1');
       var _isSimpleBoot = (_savedSimple === 'true' || _savedSimple === '1');
       if (_isSimpleBoot) {
@@ -130,7 +139,7 @@
 
   <!-- Stitch Simplified Mobile UI Module (Modular Pro / Simple Mode) -->
   <link rel="stylesheet" href="/simple-mode/simple-mode.css?v=153" integrity="sha256-NhnRfndLrRJA4erlRSLw4q/lOVa5ZHsMILTVqWqlJuU=" crossorigin="anonymous" />
-  <script src="/simple-mode/simple-mode.js?v=153" integrity="sha256-h/exKB32g2WSWvdS6V/InW+dlfwxkeYsl8dLHJTbRUI=" crossorigin="anonymous" defer></script>
+  <script src="/simple-mode/simple-mode.js?v=154" integrity="sha256-fGDmAQajhTLEbyK4ymn+BT+1Pg6m6gp8r5rinpA4nW8=" crossorigin="anonymous" defer></script>
 
   <!-- Self-hosted Precompiled Tailwind CSS (Exact Stitch Design Tokens, SRI Verified) -->
   <link rel="stylesheet" href="/vendor/tailwind.min.css?v=2.39.2" integrity="sha256-Psabu4JTsjvuxSQ4DwycNDY0diVgJmnW5V/WxipAdZc=" crossorigin="anonymous" />
@@ -1292,8 +1301,16 @@
         </button>
       </div>
 
-      <!-- Right: Action Buttons (PWA, Bell, Wallet Address, Menu) -->
+      <!-- Right: Action Buttons (UI v2, PWA, Bell, Wallet Address, Menu) -->
       <div class="flex items-center gap-1 shrink-0 ml-auto">
+        <!-- Quick Return to UI v2 (Mobile Pro Header) -->
+        <a href="/uiv2/"
+          class="flex items-center gap-0.5 px-2 h-7 rounded-full bg-primary/15 hover:bg-primary/25 text-primary shrink-0 transition-all active:scale-95 border border-primary/35 text-[10px] font-mono font-bold no-underline"
+          title="Return to UI v2" aria-label="Return to UI v2">
+          <span class="material-symbols-outlined notranslate text-[13px]" translate="no">auto_awesome</span>
+          <span>v2</span>
+        </a>
+
         <!-- PWA Install Button (Mobile Header) -->
         <button id="btnPwaMobileHeader"
           class="hidden items-center justify-center w-7 h-7 rounded-full bg-primary/15 hover:bg-primary/25 text-primary shrink-0 transition-all active:scale-95 border border-primary/25"
@@ -1399,6 +1416,12 @@
     </div>
 
     <div class="flex items-center gap-2.5">
+      <a href="/uiv2/"
+        class="flex items-center gap-1.5 bg-primary/15 hover:bg-primary/25 text-primary px-3 py-1.5 rounded-full border border-primary/35 transition-all cursor-pointer active:scale-95 text-xs font-bold no-underline shadow-sm"
+        title="Return to LockTrace UI v2">
+        <span class="material-symbols-outlined notranslate text-[15px]" translate="no">auto_awesome</span>
+        <span class="font-label-sm text-[11px]">UI v2</span>
+      </a>
       <button id="desktopThemeToggleBtn"
         class="flex items-center gap-1.5 bg-surface-container-low hover:bg-surface-container px-3 py-1.5 rounded-full border border-outline-variant/30 transition-all cursor-pointer active:scale-95 text-xs font-semibold text-on-surface"
         data-lt-click="lt_click_b9be2557b2"
