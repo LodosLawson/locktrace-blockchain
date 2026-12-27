@@ -13058,9 +13058,10 @@
         } : null,
         deviceEncryptedEnvelope: (!account.vaultEncrypted && existingV4) ? existingV4 : null
       };
-      if (!account.vaultEncrypted && !base.deviceEncryptedEnvelope && (account.private_key || account.mnemonic)) {
-        // Keep synchronous v3 safety fallback until async persistDeviceEnvelopeV4() confirms
-        // writing the IndexedDB non-extractable AES-256-GCM v4 envelope (prevents secret loss on immediate tab close or IDB failure).
+      const hasWebCryptoV4 = Boolean(window.crypto && window.crypto.subtle && typeof indexedDB !== 'undefined');
+      if (!account.vaultEncrypted && !base.deviceEncryptedEnvelope && !hasWebCryptoV4 && (account.private_key || account.mnemonic)) {
+        // Legacy v3 XOR fallback only when WebCrypto/IndexedDB v4 is unavailable;
+        // modern browsers persist exclusively via async non-extractable AES-256-GCM (persistDeviceEnvelopeV4).
         base.deviceEncryptedEnvelope = encryptDeviceSecrets({
           k: String(account.private_key || ''),
           m: String(account.mnemonic || '')

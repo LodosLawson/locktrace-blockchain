@@ -147,7 +147,7 @@ def _run_deploy_with_tarball(tar_path: str, protocol_version: str):
     # Y9 Hardening: enforce StrictHostKeyChecking=yes using LOCKTRACE_KNOWN_HOSTS or ~/.ssh/known_hosts (fail-closed in CI)
     known_hosts_file = os.environ.get("LOCKTRACE_KNOWN_HOSTS", "").strip()
     if not known_hosts_file:
-        repo_kh = os.path.join(ROOT_DIR, ".keys", "known_hosts") if "ROOT_DIR" in globals() else os.path.join(".keys", "known_hosts")
+        repo_kh = os.path.join(WORKSPACE_DIR, ".keys", "known_hosts") if "WORKSPACE_DIR" in globals() else os.path.join(".keys", "known_hosts")
         default_kh = os.path.expanduser("~/.ssh/known_hosts")
         if os.path.exists(repo_kh):
             known_hosts_file = repo_kh

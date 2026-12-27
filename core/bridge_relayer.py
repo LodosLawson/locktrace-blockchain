@@ -646,6 +646,13 @@ class BridgeRelayer:
             except Exception:
                 return False, "Sealed L1 lock extra_data is unreadable."
         onchain_evm = str((extra or {}).get("evm_address", "") or "").strip().lower()
+        try:
+            l1_block_idx = int(_g(tx_row, "block_index") or 0)
+        except Exception:
+            l1_block_idx = 0
+        v3_binding_height = 1500
+        if l1_block_idx >= v3_binding_height and not onchain_evm:
+            return False, "Sealed V3+ L1 lock transaction is missing on-chain evm_address binding."
         if onchain_evm and onchain_evm != db_evm:
             return False, "EVM destination mismatch against sealed L1 transaction."
         return True, ""

@@ -591,7 +591,7 @@ def after_request(response):
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
-        "script-src 'self' 'sha256-I7zjeCcUc1iTCL8ukxNaTdiuhSXqKxLNntrYbsweb88=' 'sha256-iHZAWVnLhYBu6GsBUWzEYWzWHcuqbqUFEHI9VbOEg8o='; script-src-attr 'none'; "
+        "script-src 'self' 'sha256-I7zjeCcUc1iTCL8ukxNaTdiuhSXqKxLNntrYbsweb88=' 'sha256-IwklLVo3jqXXK5CsS+M+SYmJJTRySsI5pe9ndKP9DcU='; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: https: blob:; "
@@ -962,12 +962,30 @@ def serve_avatars(filename):
 
 
 # ── UI v2 (Stitch v2 Ultra-Simple Web / Android / iOS PWA) ───
+def _uiv2_tamper_lock_response():
+    """Fail-closed 403 guard for UI v2 assets when release manifest verification fails outside dev/LAN."""
+    if is_local_or_lan_request():
+        return None
+    if release_status(ROOT_DIR, Config.PROTOCOL_VERSION, RELEASE_AUTHORITY_PUBKEY):
+        return None
+    return Response(
+        "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><title>Security Lock - LockTrace UI v2</title></head>"
+        "<body style='background:#131315;color:#ffb4ab;font-family:system-ui,sans-serif;padding:32px;'>"
+        "<h2>WARNING: UI v2 release integrity check failed. Execution blocked.</h2></body></html>",
+        status=403,
+        mimetype="text/html; charset=utf-8",
+    )
+
+
 @app.route("/uiv2", methods=["GET"])
 @app.route("/uiv2/", methods=["GET"])
 def serve_uiv2_index():
     uiv2_dir = os.path.join(ROOT_DIR, "uiv2")
     if not os.path.exists(os.path.join(uiv2_dir, "index.html")):
         return api_response(False, message="UI v2 not installed.", status=404)
+    lock_resp = _uiv2_tamper_lock_response()
+    if lock_resp is not None:
+        return lock_resp
     resp = send_from_directory(uiv2_dir, "index.html", mimetype="text/html")
     resp.headers["Cache-Control"] = "no-cache"
     return resp
@@ -980,6 +998,9 @@ def serve_uiv2_manifest():
 
 @app.route("/uiv2/sw.js", methods=["GET"])
 def serve_uiv2_sw():
+    lock_resp = _uiv2_tamper_lock_response()
+    if lock_resp is not None:
+        return Response("/* 403 Security Lock: UI v2 Service Worker integrity check failed */", status=403, mimetype="application/javascript")
     resp = send_from_directory(os.path.join(ROOT_DIR, "uiv2"), "sw.js", mimetype="application/javascript")
     resp.headers["Service-Worker-Allowed"] = "/uiv2/"
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
@@ -989,6 +1010,13 @@ def serve_uiv2_sw():
 @app.route("/uiv2/<path:filename>", methods=["GET"])
 def serve_uiv2_assets(filename):
     uiv2_dir = os.path.join(ROOT_DIR, "uiv2")
+    if filename == "integrity.json":
+        resp = send_from_directory(uiv2_dir, filename, mimetype="application/json")
+        resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        return resp
+    lock_resp = _uiv2_tamper_lock_response()
+    if lock_resp is not None:
+        return lock_resp
     return send_from_directory(uiv2_dir, filename)
 
 
@@ -4462,6 +4490,8 @@ def api_rooms_upvote_topic(topic_id):
 @app.route("/api/v1/rooms/notifications/<address>", methods=["GET"])
 def api_rooms_notifications(address):
     """Returns recent on-chain Protocol Rooms notifications (replies, mentions, topics, transfers) for a wallet."""
+    if not check_rate_limit("rooms_notifications", limit=30, window_seconds=60):
+        return api_response(False, message="Too many requests. Please wait.", status=429)
     limit = safe_int(request.args.get("limit", 30), default=30, min_val=1, max_val=60)
     items = blockchain.get_room_notifications_for_wallet(address, limit=limit)
     return api_response(True, data={"notifications": items, "count": len(items)})

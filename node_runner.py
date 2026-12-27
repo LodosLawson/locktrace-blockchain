@@ -3462,7 +3462,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self'; script-src 'self' 'sha256-I7zjeCcUc1iTCL8ukxNaTdiuhSXqKxLNntrYbsweb88=' 'sha256-iHZAWVnLhYBu6GsBUWzEYWzWHcuqbqUFEHI9VbOEg8o='; script-src-attr 'none'; connect-src 'self' https://bloctag.space https://www.bloctag.space https://locktrace.space https://www.locktrace.space https://mainnet.base.org https://base-rpc.publicnode.com https://basescan.org https://*.api.cx.metamask.io wss://*.api.cx.metamask.io https://api.coinbase.com https://api.geckoterminal.com https://api.dexscreener.com http://127.0.0.1:* http://localhost:*; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; frame-src 'self' https://dexscreener.com https://*.dexscreener.com https://www.geckoterminal.com https://geckoterminal.com; object-src 'none'; frame-ancestors 'self'; form-action 'self'; base-uri 'self';"
+                node_csp = "default-src 'self'; script-src 'self' 'sha256-I7zjeCcUc1iTCL8ukxNaTdiuhSXqKxLNntrYbsweb88=' 'sha256-IwklLVo3jqXXK5CsS+M+SYmJJTRySsI5pe9ndKP9DcU='; script-src-attr 'none'; connect-src 'self' https://bloctag.space https://www.bloctag.space https://locktrace.space https://www.locktrace.space https://mainnet.base.org https://base-rpc.publicnode.com https://basescan.org https://*.api.cx.metamask.io wss://*.api.cx.metamask.io https://api.coinbase.com https://api.geckoterminal.com https://api.dexscreener.com http://127.0.0.1:* http://localhost:*; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; frame-src 'self' https://dexscreener.com https://*.dexscreener.com https://www.geckoterminal.com https://geckoterminal.com; object-src 'none'; frame-ancestors 'self'; form-action 'self'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -4353,6 +4353,12 @@ class LockTraceNode:
                 return False
             if int(st.get("stakes", {}).get(rec, 0)) < amt_u:
                 return False
+        elif tt == "validator_slash" and not partial:
+            sv_addr = cr_norm(str(ex.get("slashed_validator", "")))
+            if not sv_addr or sv_addr in st.get("slashed", set()) or amt_u <= 0:
+                return False
+            if amt_u > int(st.get("stakes", {}).get(sv_addr, 0)):
+                return False
 
         def _known(mapping, k):
             return k in mapping
@@ -5085,7 +5091,7 @@ class LockTraceNode:
                 snd = _normalize_bct_address(str(t.get("sender", "")))
 
                 if ttype in system_tx_types or ttype in ("validator_unstake", "bns_expire_offer", "validator_slash", "genesis"):
-                    if ttype == "validator_unstake" and amt_u > 0:
+                    if ttype in ("validator_unstake", "validator_slash") and amt_u > 0:
                         v_bal, _, _ = self.local_calc_balance_and_nonce(VALIDATOR_STAKE_VAULT_ADDRESS)
                         v_avail_u = _to_units(v_bal) + block_received_u.get(VALIDATOR_STAKE_VAULT_ADDRESS, 0) - block_spent_u.get(VALIDATOR_STAKE_VAULT_ADDRESS, 0)
                         if v_avail_u < amt_u:

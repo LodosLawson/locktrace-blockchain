@@ -87,29 +87,40 @@ def main():
     if os.path.exists(VPS_KEY):
         print("[*] Taking safe hot SQLite snapshots from live mainnet VPS...")
         remote_py = (
-            "import os, sqlite3\n"
-            "os.makedirs('/tmp/lt_backup', exist_ok=True)\n"
-            "for src, dst in [('data/blockchain.db', '/tmp/lt_backup/mainnet_ledger.db'), ('blockchain.db', '/tmp/lt_backup/mainnet_bridge.db')]:\n"
+            "import os, sqlite3, tempfile\n"
+            "tmp_dir = tempfile.mkdtemp(prefix='lt_backup_')\n"
+            "os.chmod(tmp_dir, 0o700)\n"
+            "print('TMPDIR', tmp_dir)\n"
+            "for src, name in [('data/blockchain.db', 'mainnet_ledger.db'), ('blockchain.db', 'mainnet_bridge.db')]:\n"
             "  if os.path.exists(src):\n"
-            "    s = sqlite3.connect(src); d = sqlite3.connect(dst); s.backup(d); d.close(); s.close(); print('OK', dst)\n"
+            "    dst = os.path.join(tmp_dir, name)\n"
+            "    s = sqlite3.connect(src); d = sqlite3.connect(dst); s.backup(d); d.close(); s.close(); os.chmod(dst, 0o600); print('OK', dst)\n"
         )
         res = subprocess.run(
             ["ssh", "-i", VPS_KEY, *_ssh_host_opts(), VPS_HOST, "cd /opt/blockchaint && sudo /opt/blockchaint/venv/bin/python3 -"],
             input=remote_py, capture_output=True, text=True, timeout=60
         )
+        remote_tmp_dir = ""
         if res.returncode == 0:
-            for fname in ("mainnet_ledger.db", "mainnet_bridge.db"):
-                local_db = os.path.join(BACKUP_ROOT, fname)
-                scp = subprocess.run(
-                    ["scp", "-i", VPS_KEY, *_ssh_host_opts(), f"{VPS_HOST}:/tmp/lt_backup/{fname}", local_db],
-                    capture_output=True, text=True, timeout=60
+            for line in res.stdout.splitlines():
+                if line.startswith("TMPDIR "):
+                    remote_tmp_dir = line.split(" ", 1)[1].strip()
+                    break
+        if res.returncode == 0 and remote_tmp_dir.startswith("/tmp/lt_backup_"):
+            try:
+                for fname in ("mainnet_ledger.db", "mainnet_bridge.db"):
+                    local_db = os.path.join(BACKUP_ROOT, fname)
+                    scp = subprocess.run(
+                        ["scp", "-i", VPS_KEY, *_ssh_host_opts(), f"{VPS_HOST}:{remote_tmp_dir}/{fname}", local_db],
+                        capture_output=True, text=True, timeout=60
+                    )
+                    if scp.returncode == 0 and os.path.exists(local_db):
+                        db_artifacts.append((fname, local_db))
+            finally:
+                subprocess.run(
+                    ["ssh", "-i", VPS_KEY, *_ssh_host_opts(), VPS_HOST, f"sudo rm -rf {remote_tmp_dir}"],
+                    capture_output=True, text=True, timeout=30
                 )
-                if scp.returncode == 0 and os.path.exists(local_db):
-                    db_artifacts.append((fname, local_db))
-            subprocess.run(
-                ["ssh", "-i", VPS_KEY, *_ssh_host_opts(), VPS_HOST, "sudo rm -rf /tmp/lt_backup"],
-                capture_output=True, text=True, timeout=30
-            )
         else:
             print(f"[!] Mainnet DB snapshot skipped: {res.stderr.strip()}")
 

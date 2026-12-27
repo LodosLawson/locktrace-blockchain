@@ -24,8 +24,6 @@
     try {
       localStorage.setItem(tapKey, enabled ? 'on' : 'off');
       return true;
-      const rnBtn = modalBody().querySelector('#v2-net-release-notes-btn');
-      if (rnBtn) rnBtn.addEventListener('click', () => V2.closeModal(), { capture: true });
     } catch (_err) { return false; }
   };
   global.addEventListener?.('storage', ev => {

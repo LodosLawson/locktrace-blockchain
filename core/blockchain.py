@@ -8925,6 +8925,14 @@ class Blockchain:
                     stakes[u_addr] = max(0, int(stakes.get(u_addr, 0)) - u_amt_u)
             elif tt == "validator_slash":
                 sv_addr = normalize_bct_address(ex.get("slashed_validator", ""))
+                if enforce and not partial:
+                    if (
+                        not sv_addr
+                        or sv_addr in slashed
+                        or tx_amt_u <= 0
+                        or tx_amt_u > int(stakes.get(sv_addr, 0))
+                    ):
+                        return False, f"invalid or over-slashed validator_slash for {sv_addr} in block #{blk.index}"
                 if sv_addr:
                     slashed.add(sv_addr)
                     stakes[sv_addr] = 0
@@ -11777,9 +11785,15 @@ class Blockchain:
 
             notifs.sort(key=lambda x: x["timestamp"], reverse=True)
             out = notifs[:max(1, min(int(limit or 30), 60))]
-            if len(self._room_notif_cache) > 500:
-                self._room_notif_cache.clear()
-            self._room_notif_cache[cache_key] = (time.time(), out)
+            now_store = time.time()
+            if len(self._room_notif_cache) >= 250:
+                expired = [k for k, v in self._room_notif_cache.items() if (now_store - v[0]) >= 15.0]
+                for k in expired:
+                    self._room_notif_cache.pop(k, None)
+                while len(self._room_notif_cache) >= 250:
+                    oldest_k = min(self._room_notif_cache, key=lambda k: self._room_notif_cache[k][0])
+                    self._room_notif_cache.pop(oldest_k, None)
+            self._room_notif_cache[cache_key] = (now_store, out)
             return out
 
     # ── ON-CHAIN SOULBOUND PROFILE AVATARS (Bonding Curve + Color Variants) ──

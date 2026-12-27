@@ -1,14 +1,14 @@
 {
   "version": "2.39.2",
   "files": {
-    "uiv2/index.html": "8438eae488fd57b6ec520faad0317cc20546b668bb14e6a9c641cb4bed3e74e1",
-    "uiv2/sw.js": "09b1d59c93564b5560f85cc7e6e74070d73553e9d3de464a4e023d9368b0f027",
+    "uiv2/index.html": "545fae57db81b4b0f5593b64809ed390b18186fddd147bb9cf6a8020f29b9f12",
+    "uiv2/sw.js": "8c6d40284a1b530f9366478f54593a503b3ba47b3c15cf55c8e745d1a0f7d5b9",
     "uiv2/manifest.json": "244a3e52a0781e222a7c56ba976a5ca724758fa65fdb92aaf554410a806170a3",
     "uiv2/css/v2-app.css": "a5f0a171a9566e13d779e9592fa51829adfd9fa2320cf07c3e306e148de6a844",
     "uiv2/css/v2-tokens.css": "4cc9e2b6b4f982f51b4b757cb63e44533183d429fa04b76924201a426b981a5a",
     "uiv2/js/intro.js": "a778f7d45ff59277196fd8f95dcb4f432918a90d0a4e0a173b2fa489a4c8127f",
     "uiv2/js/api.js": "d1b9fc9397fb722e68295f510cad434223aa893bac7e9b0fd7fc49b98f1bf96b",
-    "uiv2/js/app.js": "e590f709b25478e0d50b16004d009da2f8311b03d4ffb16231f3c67cb26c68e7",
+    "uiv2/js/app.js": "98ab0b013d71a40bcd9e4e57d2decc8e53a2cfdbf2254f5c3c4dcc3d38a4bf1a",
     "uiv2/js/pages-core.js": "2c8359f6f96038c587b3512d88244834e9e47db00a2ab2b6deebeff2cd4cbf21",
     "uiv2/js/pages-profile.js": "753e39152435a415acd975babfd5e51b00a98a05373fa38368d8c57f8267bd59",
     "uiv2/js/pages-pro.js": "b4c0b1aca995c6031de447bb98e7a4270749f6565be460dfe7786bb1c6c0fb16",
@@ -20,5 +20,5 @@
     "frontend/vendor/html5-qrcode.min.js": "660b12437b1d747e3e68b8be0685c08cb728140110ad213f167b14b66f8b1d8e",
     "frontend/vendor/metamask-sdk.js": "59c6a42dab12589c8fd806962577fe404ae0d3dbaa64327ac8faec74eacd32aa"
   },
-  "signature": "247caa3353b6874447d6763c6002f03fb55a7c9d9dc3f7e876bbe1f8833b39c4647a0cd0334a28f88ccadcdf0f64dfc05e83ddf5375fc17c697d85b260091106"
+  "signature": "966169c901d3e36001db2c3807ae65e632c434a0ae37ba0c67889fe33f290b6355f15c5af8d615cbccf8f84e9bf9f36ee3ee908823dcbd1f7fd0c39931b328c7"
 }
