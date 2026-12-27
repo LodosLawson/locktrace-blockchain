@@ -9,4 +9,4 @@ eth-account==0.13.7
 pywebpush==2.1.2
 py-vapid==1.9.6
 reportlab==4.4.3
-Pillow==10.4.0
+Pillow==13.0.0
