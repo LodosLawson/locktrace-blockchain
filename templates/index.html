@@ -11792,7 +11792,7 @@
     function spacePhotoHtml(post) {
       const media = post && post.media;
       if (!media || !/^[0-9a-f]{64}$/.test(String(media.id))) return '';
-      const img = `<img src="${API_URL}/photos/${media.id}" width="${Number(media.w) || 0}" height="${Number(media.h) || 0}" loading="lazy" alt="Photo" style="width:100%;height:auto;max-height:70vh;object-fit:contain;border-radius:16px;background:#0e0e10" />`;
+      const img = `<img src="${API_BASE}/photos/${media.id}" width="${Number(media.w) || 0}" height="${Number(media.h) || 0}" loading="lazy" alt="Photo" style="width:100%;height:auto;max-height:70vh;object-fit:contain;border-radius:16px;background:#0e0e10" />`;
       return post.blurred
         ? `<details class="rounded-2xl border border-outline-variant/20 p-3 text-xs text-on-surface-variant"><summary class="cursor-pointer">Sensitive or reported photo · Show anyway</summary><div class="pt-3">${img}</div></details>`
         : img;
@@ -25932,7 +25932,7 @@
         : null;
 
       try {
-        const res = await fetch(`${API_BASE}/api/v1/space/post/${encodeURIComponent(postId || '')}`);
+        const res = await fetch(`${API_BASE}/space/post/${encodeURIComponent(postId || '')}`);
         const json = await res.json();
         if (json && json.success && json.data) {
           post = json.data;
