@@ -23,12 +23,12 @@
 Open [Safe{Wallet} on Base](https://app.safe.global/) for `0x59699Ae96C27164dd4f5c048c84d41662FcE8620`, open **Transaction Builder**, paste the `WrappedBlocTag` address `0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28`, and batch these two calls:
 
 1. **Authorize Relayer #2:**
-   - Function: `setBridgeRelayer(address relayer, bool authorized)`
+   - Function: `setBridgeRelayer(address relayer, bool active)`
    - `relayer`: `<RELAYER_2_EVM_ADDRESS>`
-   - `authorized`: `true`
+   - `active`: `true`
 2. **Enable 2-of-2 Quorum:**
-   - Function: `setRequiredApprovals(uint256 newRequiredApprovals)`
-   - `newRequiredApprovals`: `2`
+   - Function: `setRequiredApprovals(uint256 newQuorum)`
+   - `newQuorum`: `2`
 
 Collect 2-of-3 Safe hardware/wallet signatures and execute on Base Mainnet.
 

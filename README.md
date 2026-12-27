@@ -42,11 +42,11 @@
 | **Asset Symbol** | **BCT** (BlockChain Trace) | Native Layer-1 cryptographic ledger unit |
 | **Total Supply** | **1,000,000,000,000.00 BCT** (1 Trillion) | Fixed in Genesis Block #0. Mathematically hard-capped; zero future minting or inflation. |
 | **Genesis Treasury Vault** | `BCT_HAZINE_0000000000000000000000000000000000000000` | Holds uncirculated reserves, genesis subsidies, and welcome grants. |
-| **Cross-Chain Bridge Vault** | `BCT_BRIDGE_VAULT_000000000000000000000000000000000` | Holds 1:1 escrowed L1 collateral backing EVM wrapped tokens (43 chars). |
+| **Cross-Chain Bridge Vault** | `BCT_BRIDGE_VAULT_000000000000000000000000000000000` | Holds 1:1 escrowed L1 collateral backing EVM wrapped tokens (50 chars). |
 | **Validator Staking Vault** | `BCT_STAKE_VAULT_00000000000000000000000000000000` | Holds 1,000.00 BCT PoS validator collateral qualifying for 40% Active Validator Quorum Pool (24h unbonding on unstake). |
 | **Provable Burn Address** | `BCT0000000000000000000000000000000000000000` | Deflationary burn address (effectively provable lost key sink). |
 | **Welcome Grant** | **1.00 BCT** automated protocol grant | Granted directly from Treasury Vault to every newly generated wallet address. |
-| **Transaction Fee** | **1.0%** automated protocol fee | **50% permanently locked to Treasury** (deflationary supply reduction). Remaining 50% split **50% to Block Proposer/Miner**, **40% to Validator Quorum**, and **10% to Observer Stakers Pool**. |
+| **Transaction Fee** | **1.0%** automated protocol fee (min `0.001 BCT`) | **50% returned to Treasury Vault** (ecosystem reserve pool funding block subsidies and welcome grants). Remaining 50% split **50% to Block Proposer/Miner**, **40% to Validator Quorum**, and **10% to Observer Stakers Pool**. |
 | **Key Derivation** | **BIP-39 Mnemonic** + ECDSA SECP256k1 | 12-word seed phrase + 256-bit private key. |
 | **Consensus Engine** | **Tri-Tier Hybrid 50% PoW + 40% Quorum + 10% Observer** | Dynamic SHA-256 target difficulty + validator multi-signature confirmation. |
 | **EVM Bridge (Base L2)**| **Wrapped BCT (wBCT)** | ERC-20 token on Base Mainnet (`0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28`), 1:1 backed. |
@@ -64,7 +64,6 @@ BlocTag embeds social interactions directly into the Layer-1 transaction graph. 
 - **Report Photo (`photo_report`):** Cost is **2 BCT**. Reports from three wallets blur the photo; it is not deleted.
 - **Follow Creator (`space_follow`):** Cost is **1.00 BCT**. **+0.50 BCT is transferred directly to the creator's wallet** (30% miner/quorum pool, 20% Treasury).
 - **Anti-Spam Action Cooldowns:** Enforced per-wallet cooldowns to prevent spam and double-spend race conditions (Transfer: 3s, Post: 10s, Like: 0s Instant, Comment: 5s, Follow: 3s, BNS Register: 10s).
-- **Tip Royalty (`space_tip`):** Readers can tip creators directly in any custom amount of BCT with 0% intermediary commission.
 - **Creator Identity:** Verified via on-chain BNS `.bct` handles or verified public ECDSA wallet addresses.
 
 ### ⚡ Hybrid Batching & Sequencer Architecture (Time + Quota)
@@ -95,7 +94,7 @@ LockTrace features a native on-chain domain and identity protocol that maps huma
 - **5+ Character Handles (General Tier):** `10.0 BCT` (e.g. `satoshi.bct`, `locktrace.bct`)
 
 **Tokenomics Breakdown:**
-- **🏦 80% Returns to Protocol Treasury Pool:** 80% of paid registration fees return directly into the Protocol Treasury Vault pool (Hazine havuzuna geri aktarım, yakım değil), replenishing the ecosystem reserves.
+- **🏦 80% Returns to Protocol Treasury Pool:** 80% of paid registration fees return directly into the Protocol Treasury Vault pool (returned to reserve, not burned), replenishing ecosystem reserves.
 - **⚡ 20% Returned to Active Participants:** 20% flows to active PoW miners (50%), Quorum validators (40%), and Observer stakers (10%) as transaction fee rewards.
 - **Peer-to-Peer Marketplace & Bidding System:** Handles can be transferred, listed for sale, or bid on via decentralized non-custodial offers in BCT coins.
 
@@ -261,7 +260,7 @@ curl -s "https://locktrace.space/api/v1/health"
   "data": {
     "status": "healthy",
     "network": "mainnet",
-    "version": "2.39.2",
+    "version": "2.39.3",
     "chain_valid": true,
     "consensus": "pow-v2-merkle-quorum",
     "storage_engine": "sqlite-wal",
@@ -296,10 +295,10 @@ curl -s "https://locktrace.space/api/v1/profile/locktrace.bct"
 
 ### 5. BNS Handle Availability & Pricing
 ```http
-GET /api/v1/bns/available/<name>
+GET /api/v1/bns/check/<name>
 ```
 ```bash
-curl -s "https://locktrace.space/api/v1/bns/available/satoshi"
+curl -s "https://locktrace.space/api/v1/bns/check/satoshi"
 ```
 
 ### 6. BNS Handle Lookup (Direct & Reverse Resolution)
@@ -334,7 +333,7 @@ curl -s "https://locktrace.space/api/v1/validator/telemetry/BCT3fec00e39c728050c
       "last_seen_seconds_ago": 0,
       "is_online": true,
       "hashrate_hs": 59369.73,
-      "version": "2.39.2"
+      "version": "2.39.3"
     },
     "blocks_produced": 139,
     "rewards_earned": 157.6394503
@@ -689,6 +688,11 @@ MIT License. Built for decentralization, transparency, and sovereign peer-to-pee
 - **Frontend XSS Defense, Nginx & Stitch Day/Night Theme Suite (`frontend/`, `templates/`, `deploy/nginx_ssl.conf`):**
   - **Stitch Night/Day Theme across Web, Pro Mobile & Simple Mode:** Full Day/Light & Night/Dark Stitch theme engine with desktop top-bar toggle, Pro Mode Preferences & PWA settings toggle, Simple Mode frame/header/glass-solid bottom nav contrast overrides, and Day/Night adaptation for toast popups, notification drawer, and modals.
   - Replaced inline `onclick` `esc()`/`escapeHtml()` sinks with `sanitizeJsAttr()`, validated `basescan_tx_url` (`https://basescan.org/tx/0x...`), `/avatars/` image paths, and `#RRGGBB` hex colors, added `server_tokens off` + HSTS `preload` in `nginx_ssl.conf`, synced pinned CSP/SRI hashes, and verified **58/58 automated local security & consensus tests passing**.
+
+### v2.39.3 Release: Deep Security Audit Remediation & Narrative/Doc Parity (uiv2 v81, Classic v154)
+- **Consensus & Bridge Security (`core/blockchain.py`, `node_runner.py`, `core/bridge_relayer.py`):** enforced `validator_slash` stake-cap (`<= staked`), double-slash rejection, and `VALIDATOR_STAKE_VAULT_ADDRESS` balance guards in both `is_chain_valid()` and `node_runner.py`; enforced fail-closed V3+ (`block_index >= 1500`) on-chain `evm_address` verification in `core/bridge_relayer.py`.
+- **API, UI v2 & Classic Hardening (`server.py`, `uiv2/`, `frontend/index.html`):** enforced server-side fail-closed HTTP 403 tamper lock on `/uiv2/` routes and `Cache-Control: no-store` on `/uiv2/integrity.json`; added dedicated `30/60s` rate limiting and bounded cache eviction on `/api/v1/rooms/notifications/<address>`; stopped writing legacy `v3` XOR wallet envelopes in Classic/Pro on modern WebCrypto/IndexedDB browsers; removed dead code in `uiv2/js/app.js` and bumped UI v2 shell to `v81`.
+- **Infra, Dependencies & Cross-Document Parity (`requirements.txt`, `scripts/`, `deploy/nginx_ssl.conf`, `docs/WHITEPAPER.md`, `README.md`, `SECURITY.md`):** pinned all 12 production Python dependencies (`==`), switched `create_backup.py` to `0700` `tempfile.mkdtemp`, added `server_tokens off` on Nginx Port 80, configured shared VPS `PHOTO_AI_TOKEN` via root-only systemd drop-in, fixed `build_whitepaper_pdf.py` H1 header filter, and synchronized all Whitepaper, README, Security, and in-app API Docs with active v2.39.x protocol rules (`341/341` Python unit tests passing).
 
 ### v2.39.2 Release: Full-Stack Consensus, Bridge & UI v2 / Classic Hardening (uiv2 v70)
 - **Consensus, Replica & Storage Hardening (`core/blockchain.py`, `node_runner.py`, `core/storage.py`, `server.py`):** accepted chain-bound ECDSA validator attestations in `server.py` pre-verification (restoring `node_runner.py` quorum attestations); enforced live `.bct` handle resolution on 2-step asset transfer acceptance and V3 block assembly; enforced per-staker collateral & slashed checks on V3/V4 `validator_unstake`; enforced V4 epoch observer payout recipient maps and V4 validator stake eligibility in `node_runner.py`; guarded `SQLiteStorage._connect()` across `os.fork()`; and aligned intra-block recipient credits (`A→B`, `B→C`) in `submit_mined_block` and `node_runner.py`.

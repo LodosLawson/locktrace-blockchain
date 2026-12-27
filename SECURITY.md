@@ -6,7 +6,7 @@ The following versions of LockTrace are actively supported with security patches
 
 | Version | Supported          | Status |
 | ------- | ------------------ | ------ |
-| 2.39.x | :white_check_mark: | **Current Release** (on-chain photos with a local AI check, 80% creator royalties; all nodes must update before the activation block) |
+| 2.39.x | :white_check_mark: | **Current Release (`2.39.3`)** (on-chain photos with a local AI check, 80% creator royalties, `/uiv2/` tamper lock, `validator_slash` parity) |
 | < 2.39.0 | :x: | Upgrade required: older nodes reject blocks that follow the new fee and photo rules |
 
 ## Security Architecture & Core Guarantees
@@ -22,8 +22,8 @@ The following versions of LockTrace are actively supported with security patches
    - Immunity to CVE-2012-2459 duplicate transaction Merkle tree collision attacks.
 
 3. **Cross-Chain Bridge Defense:**
-   - Base L2 `WrappedBlocTag` ERC-20 (`0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28`) is an immutable, verified contract governed by a 2-of-3 Gnosis Safe owner (`0x59699ae96c27164dd4f5c048c84d41662fce8620`) with M-of-N multi-relayer mint approval support (`setBridgeRelayer`, `setRequiredApprovals`).
-   - Off-chain relayer circuit breakers (`core/bridge.py`) enforce `maxMintPerTx` (5,000 BCT) and `dailyMintLimit` (50,000 BCT) alongside multi-RPC burn quorum verification (`>= 2` independent Base RPCs) and isolated `/etc/locktrace-relayer/relayer.env` key storage.
+   - Base L2 `WrappedBlocTag` ERC-20 (`0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28`) is an immutable, verified contract governed by a 2-of-3 Gnosis Safe owner (`0x59699Ae96C27164dd4f5c048c84d41662FcE8620`) with M-of-N multi-relayer mint approval support (`setBridgeRelayer`, `setRequiredApprovals`; currently operating 1-of-1 with 2-of-3 migration planned).
+   - Off-chain relayer circuit breakers (`core/bridge_relayer.py`, with per-tx also enforced in `core/bridge.py`) enforce `maxMintPerTx` (5,000 BCT) and `dailyMintLimit` (50,000 BCT) alongside multi-RPC burn quorum verification (`>= 2` independent Base RPCs), fail-closed Base `"safe"` finality head checks, V3+ on-chain `evm_address` binding, and isolated `/etc/locktrace-relayer/relayer.env` key storage. Live `WrappedBlocTag.sol` has no on-chain mint cap (on-chain caps are drafted in `contracts/WrappedBlocTagV2.sol`).
    - Proof-of-Reserve validation requires at least 12 EVM confirmations on Base Mainnet and 3-block confirmation depth on Layer-1 to defend against chain reorgs.
    - Staking unstake requests enforce a 24-hour (`86400s`) unbonding period before principal release to prevent post-slash stake withdrawal.
 

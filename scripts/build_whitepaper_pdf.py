@@ -22,9 +22,9 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT_DIR)
 try:
     from config import Config
-    PROTOCOL_VERSION = getattr(Config, "PROTOCOL_VERSION", "2.36.0")
+    PROTOCOL_VERSION = getattr(Config, "PROTOCOL_VERSION", "2.39.3")
 except Exception:
-    PROTOCOL_VERSION = "2.36.0"
+    PROTOCOL_VERSION = "2.39.3"
 WP_MD_PATH = os.path.join(ROOT_DIR, "docs", "WHITEPAPER.md")
 PDF_OUTPUT_PATH = os.path.join(ROOT_DIR, "docs", "LockTrace_Whitepaper.pdf")
 
@@ -307,7 +307,7 @@ def generate_pdf():
         stripped = line.strip()
 
         # Skip main header lines already rendered in cover (AUD19-04: Robust version string prefix)
-        if stripped.startswith("# LockTrace") or stripped.startswith("*Version ") or stripped.startswith("*Genesis Release Authority") or stripped.startswith("*Treasury Vault") or stripped.startswith("*Bridge Proof") or stripped.startswith("*Validator Staking") or stripped.startswith("*Provable Burn") or stripped.startswith("*Base Mainnet wBCT"):
+        if stripped.startswith("# BlocTag") or stripped.startswith("# LockTrace") or stripped.startswith("*Version ") or stripped.startswith("*Official Socials") or stripped.startswith("*Genesis Release Authority") or stripped.startswith("*Treasury Vault") or stripped.startswith("*Bridge Proof") or stripped.startswith("*Validator Staking") or stripped.startswith("*Provable Burn") or stripped.startswith("*Base Mainnet wBCT"):
             continue
 
         # Code block toggle

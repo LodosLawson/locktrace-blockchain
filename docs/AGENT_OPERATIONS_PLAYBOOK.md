@@ -12,10 +12,10 @@
 | **Workspace Root** | `c:\Users\mehem\Documents\BlockChainT` |
 | **GitHub Repository** | `LodosLawson/locktrace-blockchain` (default branch: `master`) |
 | **Live Production URLs** | `https://locktrace.space` (Classic Pro/Simple) · `https://locktrace.space/uiv2/` (UI v2 Recommended PWA) |
-| **Protocol Version SSOT** | `Config.PROTOCOL_VERSION` in `config.py` (currently `2.39.2`) |
-| **Canonical Vaults (L1)** | Treasury: `BCT_HAZINE_0000000000000000000000000000000` · Bridge: `BCT_BRIDGE_VAULT_000000000000000000000000000000000` · Stake: `BCT_STAKE_VAULT_00000000000000000000000000000000` · BNS Escrow: `BCT_BNS_ESCROW_0000000000000000000000000000000` |
+| **Protocol Version SSOT** | `Config.PROTOCOL_VERSION` in `config.py` (currently `2.39.3`) |
+| **Canonical Vaults (L1)** | Treasury: `BCT_HAZINE_0000000000000000000000000000000000000000` · Bridge: `BCT_BRIDGE_VAULT_000000000000000000000000000000000` · Stake: `BCT_STAKE_VAULT_00000000000000000000000000000000` · BNS Escrow: `BCT_BNS_ESCROW_0000000000000000000000000000000` |
 | **Live Base L2 wBCT Contract** | `0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28` (Base Mainnet, Chain ID `8453`, **immutable**) |
-| **VPS Host & Path** | `ubuntu@129.151.205.219` → `/opt/blockchaint` (`blockchaint.service`, `blockchaint-relayer.service`, `nginx`) |
+| **VPS Host & Path** | `ubuntu@129.151.205.219` → `/opt/blockchaint` (`blockchaint.service`, `blockchaint-relayer.service`, `nginx`; photo check in `/opt/photo-ai`, `photo-ai.service` with `PHOTO_AI_TOKEN`) |
 | **VPS SSH Key (Local, Gitignored)** | `.keys/vps.key` + pinned host key `.keys/known_hosts` (`StrictHostKeyChecking=yes` ONLY) |
 | **Offline Release Signing Key** | `%USERPROFILE%\.locktrace\release_signing_key.json` (local only — **NEVER** upload to VPS or commit to Git) |
 | **Beyin (Second Brain) CLI** | `C:\Python315\python.exe C:\Users\mehem\Beyin\beyin.py` (Vault: `C:\Users\mehem\Beyin`, Project: `BlockChainT`) |
@@ -51,11 +51,11 @@ Every non-trivial change MUST follow these 7 steps in order:
   3. **Mobile PWA Bottom-Nav Rule:** Never put `position: fixed; inset: 0` or `height: 100dvh` flex-shell on `body`/`.v2-shell` on mobile (causes Android PWA bottom-nav upward drift). Keep `interactive-widget=overlays-content` in viewport meta and `position: fixed; bottom: 0` on `.v2-bottom-nav` (`body.v2-kbd-open .v2-bottom-nav { display: none !important; }`).
 
 ### Step 3 — Offline Cryptographic Manifest Signing
-Whenever `frontend/index.html`, `frontend/sw.js`, `frontend/simple-mode/*`, or `node_runner.py` changes, sign the release manifests locally before running the test suite:
+Whenever `frontend/index.html`, `frontend/sw.js`, `frontend/simple-mode/*`, `uiv2/*`, or `node_runner.py` changes, sign the release manifests locally before running the test suite (live `/uiv2/` enforces a fail-closed HTTP 403 tamper lock):
 ```powershell
-python scripts/sign_frontend.py --version 2.39.2 --key-file "$env:USERPROFILE\.locktrace\release_signing_key.json"
+python scripts/sign_frontend.py --version 2.39.3 --key-file "$env:USERPROFILE\.locktrace\release_signing_key.json"
 ```
-*(Replace `2.39.2` with current `Config.PROTOCOL_VERSION` if bumped.)*
+*(Replace `2.39.3` with current `Config.PROTOCOL_VERSION` if bumped.)*
 
 ### Step 4 — Mandatory Verification & Full Test Suite
 Before committing or deploying, run syntax checks and the complete unit test suite:
@@ -71,7 +71,7 @@ node --check uiv2/js/pages-home.js
 node --check uiv2/js/photos.js
 python -m unittest discover -s tests -p "test_*.py"
 ```
-All Python tests (about 300) and both `node --test tests/*.test.cjs` files MUST pass with `OK` before pushing or deploying.
+All 341 Python tests MUST pass with `OK` before pushing or deploying.
 
 ### Step 5 — Git Commit & GitHub Sync
 - Never stage untracked local folders/files such as `assets/`, `.env*`, `.keys/`, or temporary audit scratchpads.

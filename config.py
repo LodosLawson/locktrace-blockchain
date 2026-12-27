@@ -41,7 +41,7 @@ if os.path.exists(env_path):
 
 class Config:
     # ── Protokol & Versiyon ───────────────────────────
-    PROTOCOL_VERSION = "2.39.2"
+    PROTOCOL_VERSION = "2.39.3"
     NETWORK_NAME = os.environ.get("BCT_NETWORK", "mainnet")
 
     # ── Anti-Stall & Resilience Parameters (v2.5.0) ───
@@ -69,10 +69,10 @@ class Config:
             ", ".join([k for k, f in (("BCT_SECRET_KEY", _ephemeral_secret), ("BCT_ADMIN_KEY", _ephemeral_admin)) if f]),
         )
 
-    # ── Tokenomik & SocialFi Ücretleri (BCT) ───────────
-    SPACE_POST_FEE = 0.10       # 80% Treasury reserve, 20% Validator/Miner fee
-    SPACE_LIKE_FEE = 0.01       # 20% Creator royalty, 70% Treasury reserve, 10% Validator fee
-    SPACE_COMMENT_FEE = 0.02    # 20% Creator royalty, 70% Treasury reserve, 10% Validator fee
+    # ── Tokenomics & SocialFi Fees (BCT) ──────────────
+    SPACE_POST_FEE = 0.10       # CR_SPLIT_V2 (from SOCIAL_SPLIT_HEIGHT=1509): 50% Treasury, 50% network pool (40% nodes / 10% observers)
+    SPACE_LIKE_FEE = 0.01       # CR_SPLIT_V2 (from SOCIAL_SPLIT_HEIGHT=1509): 80% royalty owner, 20% network pool, 0% Treasury
+    SPACE_COMMENT_FEE = 0.02    # CR_SPLIT_V2 (from SOCIAL_SPLIT_HEIGHT=1509): 80% royalty owner, 20% network pool, 0% Treasury
     PHOTO_LIKE_FEE = 0.05       # Like on a photo, from SOCIAL_SPLIT_HEIGHT
     PHOTO_COMMENT_FEE = 0.07    # Comment on a photo, from SOCIAL_SPLIT_HEIGHT
     SPACE_FOLLOW_FEE = 1.00     # 50% Creator, 30% Miner/Validator pool, 20% Treasury reserve

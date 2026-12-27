@@ -1932,7 +1932,7 @@
       const online = Boolean(V2.state.netOnline || h.status === 'healthy');
       const degraded = online && h.status === 'degraded' && !V2.isHistoricalOnly(h);
       const netName = (h.network || 'mainnet').toUpperCase();
-      const protoVer = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.2';
+      const protoVer = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.3';
       const blkHash = s.latest_block_hash || '';
       const merkleRoot = s.latest_merkle_root || '';
       const shortHash = (val) => val ? (val.slice(0, 12) + '…' + val.slice(-10)) : '—';

@@ -4,10 +4,10 @@ This public ledger documents known immutable historical artifacts, resolved vuln
 
 ## 1. Historical Immutable Ledger Notes
 
-### A. Block #749 Slashed Malicious Validator (`-989.986 BCT`)
+### A. Legacy Block #476 `bns_accept_offer` Solvency Discrepancy (`-989.968 BCT`)
 - **Address:** `BCTa3cf1fe94acd83ea39b247665ccb8fcee080cb44`
-- **What happened:** At Block #749, this validator attempted a double-unstake & dust-mining exploit, leaving a permanent `-989.986 BCT` negative balance artifact on the immutable ledger.
-- **Resolution:** The validator was permanently slashed and blacklisted in protocol configuration (`SLASHED_MALICIOUS_VALIDATORS`), and the underlying atomic unstake/nonce vulnerability was permanently patched in protocol v2.9.4/v2.9.5.
+- **What happened:** A pre-escrow Block #476 `bns_accept_offer` transaction under the later fail-closed buyer-debit rule left a permanent historical `-989.96800000 BCT` (`-98_996_800_000` atomic units) accounting discrepancy on the immutable ledger (documented in full in `docs/SOLVENCY_ANOMALY_NOTE.md`).
+- **Resolution:** The underlying BNS offer escrow and atomic settlement rules were hardened in `v2.32.0` (`BNS_ESCROW_VAULT_ADDRESS`), and `/api/v1/health` explicitly flags this exact historical record as `historical_solvency_only: true` while honestly keeping `solvency_ok: false` and `status: "degraded"`.
 
 ### B. Decommissioned Legacy wBCT v1 Contract (`0xa3c743113a41cfd0146917065d4578337bb77254`)
 - **BaseScan display:** Still shows `60,175,825.84 wBCT` on Base Mainnet because ERC-20 historical contracts are immutable.

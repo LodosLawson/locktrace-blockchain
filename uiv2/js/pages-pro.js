@@ -1093,8 +1093,8 @@
       <details class="v2-details">
         <summary><span>Tri-Tier Rewards (50/40/10), Rules &amp; Node CLI Commands</span><span class="material-symbols-outlined">expand_more</span></summary>
         <div class="v2-details-body v2-stack" style="font-size:12.5px;color:var(--v2-text-secondary);">
-          <div>• <strong>Block Reward Split:</strong> 50% PoW Proposer · 40% Active Validator Quorum (1,000+ BCT + running node) · 10% Observer Stakers (100+ BCT, auto-settled on-chain).</div>
-          <div>• <strong>Lockup &amp; Slashing:</strong> 1-hour minimum lockup after staking; partial unstake must leave ≥ 100 BCT or 0 BCT. Double-signing (equivocation) results in 100% collateral slash.</div>
+          <div>• <strong>Block Reward Split:</strong> 50% PoW Proposer (V4: 45% base + 5% attestation bonus) · 40% Active Validator Quorum (1,000+ BCT + running node; solo decays 40%→25%) · 10% Observer Stakers (100+ BCT, 100-block epoch in V4).</div>
+          <div>• <strong>Lockup, Unbonding &amp; Slashing:</strong> 1-hour minimum lockup after staking; 24-hour post-attestation unbonding delay for active validators; partial unstake must leave ≥ 100 BCT or 0 BCT. Double-signing (equivocation) results in 100% collateral slash.</div>
           <div class="v2-list-item">
             <span class="mono" style="font-size:11.5px;word-break:break-all;">python node_runner.py --wallet ${V2.esc(w ? w.address : 'YOUR_BCT_ADDRESS')} --open</span>
             <button type="button" class="v2-btn v2-btn-secondary xs" data-copy="python node_runner.py --wallet ${V2.esc(w ? w.address : 'YOUR_BCT_ADDRESS')} --open">Copy</button>
@@ -2039,7 +2039,7 @@
 
     const s = st || {};
     const vaults = [
-      { name: 'Protocol Treasury', val: (s.treasury_formatted || V2.fmtNum(s.treasury_balance || 0)) + ' BCT', addr: 'BCT_HAZINE_00000000000000000000000000000000', tag: 'L1 Treasury', cls: 'ok' },
+      { name: 'Protocol Treasury', val: (s.treasury_formatted || V2.fmtNum(s.treasury_balance || 0)) + ' BCT', addr: 'BCT_HAZINE_0000000000000000000000000000000000000000', tag: 'L1 Treasury', cls: 'ok' },
       { name: 'Bridge Vault', val: (s.bridge_vault_formatted || V2.fmtNum(s.bridge_vault_locked || 0)) + ' BCT', addr: CANONICAL_BRIDGE_VAULT, tag: '1:1 Peg Lock', cls: 'ok' },
       { name: 'Validator Stake Vault', val: (s.validator_stake_vault_formatted || V2.fmtNum(s.validator_stake_vault_locked || 0)) + ' BCT', addr: s.validator_stake_vault_address || 'BCT_STAKE_VAULT_00000000000000000000000000000000', tag: 'Staking', cls: 'warn' },
       { name: 'Burn Address', val: (s.burn_address_formatted || V2.fmtNum(s.burn_address_balance || 0)) + ' BCT', addr: 'BCT0000000000000000000000000000000000000000', tag: 'Burned', cls: 'err' },
@@ -2120,11 +2120,11 @@
       { method: 'POST', path: '/api/v1/space/post', desc: 'Publish a permanent, censorship-resistant thought to the blockchain (0.10 BCT fee)' },
       { method: 'POST', path: '/api/v1/photos', desc: 'Publish a photo on-chain (multipart; 0.10 BCT + 1 BCT per started KB)' },
       { method: 'POST', path: '/api/v1/photos/{post_id}/report', desc: 'Report a photo (2 BCT; three wallets blur it)' },
-      { method: 'POST', path: '/api/v1/space/like', desc: 'Like a Space post (0.01 BCT text / 0.05 BCT photo) delivering 20% creator royalty (+0.002 / +0.01 BCT)' },
-      { method: 'POST', path: '/api/v1/space/comment', desc: 'Comment on a Space post (0.02 BCT text / 0.07 BCT photo) delivering 20% creator royalty (+0.004 / +0.014 BCT)' },
+      { method: 'POST', path: '/api/v1/space/like', desc: 'Like a Space post (0.01 BCT text / 0.05 BCT photo) delivering 80% creator royalty (+0.008 / +0.04 BCT) and 20% network pool' },
+      { method: 'POST', path: '/api/v1/space/comment', desc: 'Comment on a Space post (0.02 BCT text / 0.07 BCT photo) delivering 80% creator royalty (+0.016 / +0.056 BCT) and 20% network pool' },
       { method: 'POST', path: '/api/v1/transaction', desc: 'Broadcast client-signed Non-Custodial SECP256k1 ECDSA transfer' },
       { method: 'GET', path: '/api/v1/explorer/merkle-proof/{tx_hash}', desc: 'SPV Merkle cryptographic inclusion proof for light clients' },
-      { method: 'GET', path: '/p2p/peers', desc: 'Direct peer-to-peer (P2P Gossip) discovery directory' },
+      { method: 'GET', path: '/api/v1/peers', desc: 'Direct peer-to-peer (P2P Gossip) discovery directory' },
       { method: 'GET', path: '/api/v1/mining/template', desc: 'Block mining template for external PoW miners' },
       { method: 'POST', path: '/api/v1/mining/submit', desc: 'Submit solved block from external PoW miner to network' },
       { method: 'POST', path: '/api/v1/bridge/order', desc: 'Create a bridge order before locking BCT and confirming the L1 transaction' },
@@ -2922,7 +2922,7 @@
         scoreChip.textContent = `${passed} / ${total} Passed`;
       }
       if (metaEl) {
-        const ver = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.2';
+        const ver = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.3';
         metaEl.innerHTML = `
           <span class="v2-chip ok">${V2.esc(host || 'locktrace.space')}</span>
           <span class="v2-chip">${isPwa ? 'PWA Standalone' : 'Web App'}</span>

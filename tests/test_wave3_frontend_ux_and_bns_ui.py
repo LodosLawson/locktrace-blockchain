@@ -53,7 +53,7 @@ class TestWave3FrontendUxAndBnsUi(unittest.TestCase):
     def test_v236_full_version_parity(self):
         from config import Config
         ver = Config.PROTOCOL_VERSION
-        self.assertEqual(ver, "2.39.2")
+        self.assertEqual(ver, "2.39.3")
 
         pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
         self.assertEqual(pkg["version"], ver)

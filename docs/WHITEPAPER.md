@@ -1,7 +1,7 @@
-# BlocTag (BCT) Technical Whitepaper — v2.39.2
+# BlocTag (BCT) Technical Whitepaper — v2.39.3
 **A High-Throughput Hybrid Proof-of-Work, 3-Phase Atomic CAS Sequencer & Quorum-Attested Layer-1 Blockchain for Censorship-Resistant SocialFi, Decentralized Naming (.bct), and Self-Sovereign Cross-Chain DeFi**
 
-*Version 2.39.2 — December 2026*
+*Version 2.39.3 — December 2026*
 *Developed by LockTrace — Core Architecture Team & Decentralized Validator Community*  
 *Official Mainnet Explorer:* [https://www.locktrace.space](https://www.locktrace.space)  
 *Official Socials:* X: [@bloctag](https://x.com/bloctag) | Telegram Channel: [@LOCKTRACESPACE](https://t.me/LOCKTRACESPACE) | Community: [t.me/+boFrw-gPj0g5ODEy](https://t.me/+boFrw-gPj0g5ODEy) | Instagram: [@bloctag](https://www.instagram.com/bloctag) | YouTube: [@bloctag](https://youtube.com/@bloctag) | TikTok: [@bloctag](https://www.tiktok.com/@bloctag)  
@@ -77,7 +77,7 @@ In **Version 2.39.0**, photos become part of the blockchain itself: the photo by
 18. **Constant-Time SECP256k1 Cryptography Engine (v2.5.0):** Full migration to OpenSSL C-backed constant-time cryptography eliminating Minerva timing side-channels (CVE-2024-23342).
 19. **O(1) Reverse-Cursor Transaction Indexing & Query Scalability (v2.5.0):** Zero-overhead paginated transaction lookup and indexed SQLite access eliminating linear memory/CPU degradation.
 14. **Consensus Quorum Proof-of-Attestation & Fake Uptime Immunity (LT-01):** Eliminates Sybil stake spoofing and idle heartbeat emission exploitation by strictly requiring both collateral locked in `BCT_STAKE_VAULT_...` (minimum 1,000.0 BCT) and real-time cryptographic ECDSA block attestations within the last 3 blocks for 40% Active Validator Quorum reward participation.
-15. **Cross-Chain Bridge Reorg & Concurrency Guard (LT-02):** Enforces 8-to-10 block L1 confirmation depth prior to Base EVM minting, strict *fail-closed* 12-block Base confirmation depth verification, SQLite unique index constraints on EVM burn hashes, and in-flight mutex locks preventing double-spend race conditions.
+15. **Cross-Chain Bridge Reorg & Concurrency Guard (LT-02):** Enforces `BRIDGE_MIN_L1_CONFIRMATIONS` (default `3` blocks, configurable) L1 confirmation depth prior to Base EVM minting, strict *fail-closed* 12-block Base confirmation depth + Base `"safe"` finality head verification, SQLite unique index constraints on EVM burn hashes, and in-flight mutex locks preventing double-spend race conditions.
 16. **BIP-62/146 Low-S Signature Malleability Immunity & Deterministic Canonical Signatures (LT-04):** Strictly enforces canonical ECDSA Low-S ($s \le \lfloor N/2 \rfloor$) in SECP256k1 signature validation, rejecting all malleable signatures, and mandates deterministic canonical payload templates (`TX:mainnet:<sender>:<receiver>:<amount>:<nonce>`) with strictly sequential nonces.
 17. **Zero-Disk TOCTOU-Free Atomic In-Memory Serving (LT-07):** Serves `index.html`, `sw.js`, and `manifest.json` directly from cryptographically verified in-memory byte buffers, eliminating Time-of-Check to Time-of-Use tampering risks.
 
@@ -186,9 +186,9 @@ LockTrace v2.7.0 separates transaction admission from block sealing via a strict
 - **Dirty Wallet Upserts:** The engine tracks `_saved_wallet_nonces` as `(public_key, nonce)` tuples per address, writing only mutated accounts (`dirty_wallets`) per transaction rather than rewriting the entire wallet registry.
 - **$O(\Delta)$ Cross-Worker Synchronization (`load_delta_state`):** When Gunicorn worker processes detect a bumped `state_revision`, they verify their local tip hash against `SELECT hash FROM blocks WHERE block_index = ?` and fetch only `WHERE block_index > ?`, reducing multi-process synchronization overhead from $O(|\mathcal{C}|)$ to $O(\Delta)$.
 
-### 2.4 Emergency LWMA Stall Failsafe (v2.5.0)
-If the network encounters an acute miner drop-off causing the elapsed time between the tip and current time to exceed $6 \times T_{\text{target}} = 120\text{ seconds}$, the Linear Weighted Moving Average algorithm dynamically relaxes target difficulty:
-$$\text{If } (t_{\text{current}} - t_{\text{tip}}) > 120\text{s} \implies D_{\text{effective}} = \max\left(1, \lfloor D_{\text{LWMA}} / 2 \rfloor\right)$$
+### 2.4 Emergency LWMA Stall Failsafe (v2.5.0 / Hardened v2.21.0)
+If the network encounters an acute miner drop-off causing the elapsed time between the tip and current time to exceed $6 \times T_{\text{target}} = 120\text{ seconds}$, the Linear Weighted Moving Average algorithm steps target difficulty down by 1 hex zero every 60 seconds, floored at `HARDENED_MIN_DIFFICULTY = 4` from `POW_HARDENING_HEIGHT = 1304` (pre-1304 floor was `1`):
+$$\text{If } \Delta t > 120\text{s} \implies D_{\text{effective}} = \max\!\left(D_{\text{floor}},\; D_{\text{LWMA}} - \left(\left\lfloor \frac{\Delta t - 120}{60} \right\rfloor + 1\right)\right), \quad D_{\text{floor}} = 4\ (\text{height} \ge 1304)$$
 This decentralized failsafe guarantees that the blockchain cannot permanently freeze during severe hashrate declines without requiring hard forks or human intervention.
 
 ### 2.5 Priority Replace-By-Fee (RBF) & Mempool Eviction (v2.5.0)
@@ -234,9 +234,9 @@ LockTrace implements a hybrid consensus model that balances the decentralized pe
 For each successfully mined and verified block $B_k$, the gross reward pool consists of the block mining subsidy plus distributed transaction fees:
 $$R_{\text{total}}(B_k) = R_{\text{subsidy}} + \sum_{tx \in B_k} \text{Fee}_{\text{reward}}(tx)$$
 This reward pool is split deterministically across three tiers:
-- **50% Block Proposer (PoW Miner):** $R_{\text{proposer}} = \lfloor 0.50 \times R_{\text{total}}(B_k) \rfloor$
-- **40% Active Quorum Validators ($\ge 1{,}000$ BCT Stake + Attestation):** $R_{\text{quorum}} = \lfloor 0.40 \times R_{\text{total}}(B_k) \rfloor$
-- **10% Passive Observer Stakers ($\ge 100$ BCT Stake):** $R_{\text{observer}} = \lfloor 0.10 \times R_{\text{total}}(B_k) \rfloor$
+- **50% Block Proposer (PoW Miner):** $R_{\text{proposer}} = \lfloor 0.50 \times R_{\text{total}}(B_k) \rfloor$ *(from `V4_CONSENSUS_HEIGHT = 2000`: 45% base + 5% attestation inclusion bonus)*
+- **40% Active Quorum Validators ($\ge 1{,}000$ BCT Stake + Attestation):** $R_{\text{quorum}} = \lfloor 0.40 \times R_{\text{total}}(B_k) \rfloor$ *(from V4: solo validator decays 40% → 25% at -1%/block, resetting after 30,240 blocks)*
+- **10% Passive Observer Stakers ($\ge 100$ BCT Stake):** $R_{\text{observer}} = \lfloor 0.10 \times R_{\text{total}}(B_k) \rfloor$ *(from V4: settled deterministically over 100-block epochs with minimum 10 staked blocks; `CR_SPLIT_V2` social fee pool shares split 40/40/20 across producer/validators/observers)*
 
 ### 4.2 Proof-of-Attestation Participation Invariant (LT-01)
 To qualify for the 40% Active Validator Quorum Pool, a node must satisfy two cryptographic conditions:
@@ -246,7 +246,7 @@ Nodes failing either criterion are pruned from quorum payout calculation.
 
 ### 4.3 Staking Vault & Non-Custodial Slashing Mechanism
 Validators and passive observers lock collateral via a 100% non-custodial transaction to `BCT_STAKE_VAULT_...` (`100.00 – 100,000.00 BCT` cumulative cap per wallet; $\ge 1{,}000.00\text{ BCT}$ for Active Validator Quorum eligibility). Unstaking enforces a consensus-level **1-hour anti-flash-staking lockup (`STAKE_LOCKUP_SECONDS = 3600`)**, a **24-hour unbonding delay (`UNSTAKE_UNBONDING_SECONDS = 86400`)**, per-wallet stake/unstake cooldowns, and a `< 100 BCT` partial-unstake dust guard. The vault accounting endpoint (`/api/v1/staking/participants`) transparently exposes `vault_total_bct = total_staked_bct + forfeited_vault_bct` so active yield-bearing stake and slashed/forfeited collateral reconcile 1:1 with the System ledger.
-- **Equivocation Slashing:** If a validator signs two conflicting block proposals or attestations at the identical block height, any node can submit cryptographic proof of double-signing, triggering an on-chain **100% stake slash** ($1,000.0\text{ BCT}$ permanently burned to `BCT0000000000000000000000000000000000000000`) and permanent protocol blacklisting.
+- **Equivocation Slashing:** If a validator signs two conflicting block proposals or attestations at the identical block height, any node can submit cryptographic proof of double-signing, triggering an on-chain **100% stake slash** (slashed collateral is forfeited from active stake and tracked transparently as `forfeited_vault_bct` / swept to Treasury in `validator_slash`) and permanent protocol blacklisting.
 - **Anti-Dust Spam & Self-Loop Subsidy Siphoning Defense:**
   - Mandatory minimum Layer-1 transfer amount: **$3.00\text{ BCT}$** (`MIN_TRANSACTION = 3.0`, temporary anti-spam & welcome-bonus Sybil guard; will be adjusted in the future). Transfers below $3.00\text{ BCT}$ are unconditionally rejected at both API and consensus mempool layers.
   - Mandatory minimum network transfer fee: $0.001\text{ BCT}$ (zero-fee transfers are rejected; $1\%$ fee with $0.001\text{ BCT}$ floor).
@@ -332,8 +332,12 @@ Registration fees follow an **80% Treasury Return / 20% Miner Distribution** spl
 ### 8.1 Total Capped Supply
 The maximum lifetime supply is hard-capped at **1,000,000,000,000.00000000 BCT** (1 Trillion BCT). New token minting is mathematically and architecturally prohibited.
 
-### 8.2 Deflationary Treasury Return (Havuza Dönüş)
-Unlike inflationary networks that dilute holders, LockTrace channels 50% of all standard transfer fees, 80% of Space post and BNS registration fees, and 70% of social interaction fees back into the Genesis Treasury Vault (`BCT_HAZINE_...`). This reduces circulating velocity and strengthens token scarcity with every network interaction.
+### 8.2 Treasury Return & Creator-First Fee Splits (`CR_SPLIT_V2`, Height $\ge 1509$)
+Unlike inflationary networks that dilute holders, LockTrace recycles protocol revenue into the Genesis Treasury Vault (`BCT_HAZINE_...`, funding block subsidies and welcome grants) while prioritizing creators:
+- **Standard Transfers (`1%`, min `0.001 BCT`):** 50% Treasury Vault / 50% network reward pool.
+- **Space Posts, On-Chain Photos & Photo Reports:** 50% Treasury Vault / 50% network reward pool (40% node operators, 10% observers).
+- **Space Likes & Comments (Text & Photo):** **80% instant royalty** to the content/royalty owner, **20% network reward pool**, and **0% Treasury**.
+- **BNS `.bct` Registration (`100 / 50 / 10 BCT`):** 80% Treasury Vault / 20% network reward pool.
 
 ### 8.3 Welcome Faucet Anti-Sybil Bounding & Adaptive API Human Challenge (v2.23.0)
 New wallet creation remains permissionless (users can create unlimited non-custodial wallets), while Treasury welcome bonus ($1.00\text{ BCT}$) disbursement is protected by three interlocking anti-bot layers:
@@ -354,8 +358,8 @@ $$\text{Supply}_{\text{wBCT}}(\text{Base}) \equiv \text{Balance}_{\text{native}}
 - **Temporary Two-Way Transfer Limits (`L1 ↔ Base wBCT`):** Minimum **`15.00 BCT`** — Maximum **`50.00 BCT`** per bridge transfer in both directions (enforced across `config.py`, `core/bridge.py`, `core/blockchain.py`, and `server.py`). This safety limit is temporary and will be lifted in the future.
 
 ### 9.2 Reorg Depth, Canonical Block Hash & Mutex Concurrency Guards (LT-02)
-- **L1 to Base Minting:** Relayers require a minimum confirmation depth of **`BRIDGE_MIN_L1_CONFIRMATIONS` (default `3` blocks, configurable)** on LockTrace Layer-1 prior to initiating an EVM mint transaction on `WrappedBlocTag.sol`.
-- **Base to L1 Unlocking:** Unlock claims fail-closed unless Base RPC confirms `status == 0x1`, at least **12 confirmations** (`MIN_EVM_CONFIRMATIONS`), and exact `receipt.blockHash == eth_getBlockByNumber(blockNumber).hash` canonical chain parity.
+- **L1 to Base Minting:** Relayers require a minimum confirmation depth of **`BRIDGE_MIN_L1_CONFIRMATIONS` (default `3` blocks, configurable)** on LockTrace Layer-1, fail-closed V3+ on-chain `evm_address` binding (`block_index >= 1500`), and off-chain relayer circuit breakers (`MAX_MINT_PER_TX_BCT = 5,000`, `DAILY_MINT_LIMIT_BCT = 50,000`) prior to initiating an EVM mint transaction on `WrappedBlocTag.sol`.
+- **Base to L1 Unlocking:** Unlock claims fail-closed unless multi-RPC quorum (`>= 2` independent Base RPCs) confirms `status == 0x1`, at least **12 confirmations** (`MIN_EVM_CONFIRMATIONS`), Base `"safe"` finality head inclusion (`blockNumber <= safe_block`), and exact `receipt.blockHash == eth_getBlockByNumber(blockNumber).hash` canonical chain parity.
 - In-flight mutex locks and SQLite unique transaction indices prevent race conditions and double-spending across bridge operations.
 
 ---
@@ -424,7 +428,7 @@ To protect non-custodial users from CDN tampering, DNS poisoning, and malicious 
 LockTrace incorporates multiple interlocking cyber defense shields:
 1. **Per-Wallet Mempool Quota (`MAX_PENDING_TX_PER_WALLET = 25`):** Restricts single addresses from spamming the mempool.
 2. **Priority RBF Mempool Eviction:** Protects against mempool saturation by evicting lowest-fee transactions on the 5,000-tx ceiling.
-3. **Emergency LWMA Failsafe:** Halves difficulty after 120s stalls to prevent network deadlocks.
+3. **Emergency LWMA Failsafe:** Steps difficulty down by 1 hex zero per 60s after 120s stalls (floored at 4 post-block #1304) to prevent network deadlocks.
 4. **Bounded Sliding-Window Rate Limiter:** Bounds memory tables (25,000 IP buckets, 50,000 sig cache entries) to prevent RAM exhaustion.
 5. **Full-History Signature Replay Immunity:** $O(1)$ set lookup over all committed and pending signatures guarantees zero transaction replay.
 6. **IPv4 `/24` & IPv6 `/48` Subnet Deduplication:** Normalizes validator IPs to prevent cloud VM Sybil attacks from draining the 40% Active Validator Quorum Pool.
@@ -447,7 +451,7 @@ LockTrace incorporates multiple interlocking cyber defense shields:
 
 | Attack / Failure Vector | Threat Mechanism | LockTrace Defense Mechanism | Complexity / Bound |
 |:------------------------|:-----------------|:-----------------------------------|:-------------------|
-| **Mining Stall / Chain Deadlock** | Sudden drop-off in active mining hashrate | **Emergency LWMA Failsafe** dynamically halves target difficulty if interval > 120s | **$O(1)$ Recovery** |
+| **Mining Stall / Chain Deadlock** | Sudden drop-off in active mining hashrate | **Emergency LWMA Failsafe** steps difficulty down (-1 hex zero / 60s past 120s, floor 4 post-#1304) | **$O(1)$ Recovery** |
 | **Mempool Saturation Spam** | Botnet flooding 10,000+ zero-fee transactions | **Priority Replace-By-Fee (RBF)** evicts lowest-fee txs on 5,000 ceiling + 25-tx per-wallet cap | **$O(\log N)$ Eviction** |
 | **P2P Bandwidth Spike / Congestion** | High transaction volumes bloating block gossip | **P2P Compact Block Relay (BIP-152)** transmits 16-hex short IDs, cutting payload > 90% | **$O(1)$ Propagation** |
 | **Initial Node Sync Latency** | Downloading full historical chain from Genesis | **State Snapshot Warp Sync** restores state root, replaying only recent 1,000 blocks to tip | **Seconds vs Hours** |
@@ -516,6 +520,7 @@ LockTrace incorporates multiple interlocking cyber defense shields:
 - **v2.39.0 (Completed):** On-chain photos with a local AI check, 80% royalties on likes and comments, 50/40/10 split of post and photo fees, photo download and serving in `node_runner.py`, and the BlocTag Home page in UI v2.
 - **v2.39.1 (Completed):** Non-consensus security and reliability hardening across P2P photo fetching (`?local=1` & on-chain reference gating), multi-SOS progressive JPEG & `APP0`/`APP2`/`APP14` metadata validation, upstream photo proxy HTTP status preservation, BNS handle normalization on photo posts, and UI v2 (`v69`) CSS/DOM/Site Security/storage hardening.
 - **v2.39.2 (Completed):** Full-stack consensus, bridge, and frontend hardening — chain-bound validator attestation acceptance, 2-step `.bct` handle binding verification, V3/V4 `validator_unstake` & V4 observer/validator reward parity across `core/blockchain.py` and `node_runner.py`, tuple-scoped bridge claim negative cache, Base RPC quorum/failover & `BEGIN IMMEDIATE` SQLite concurrency, signed `metamask-sdk.js` UI v2 inventory (`v70`), PIN-to-device encryption persistence, and Classic Pro (`v152`) bridge vault pinning.
+- **v2.39.3 (Completed):** Security audit remediation & narrative/documentation alignment — `validator_slash` stake-cap/replay parity in `is_chain_valid` and `node_runner.py`, fail-closed V3+ on-chain `evm_address` relayer verification, server-side `/uiv2/` 403 tamper lock & `no-store` on `/uiv2/integrity.json`, `/api/v1/rooms/notifications` rate-limiting, Classic v4-only vault persistence in modern browsers, secure `mkdtemp` backup tempdirs, Nginx Port 80 `server_tokens off`, pinned Python dependencies, VPS `PHOTO_AI_TOKEN` authentication, and full cross-document Whitepaper/README/UI v2 (`v81`) narrative parity.
 - **v2.37.0** — Wallet balance consistency, sender-paid fee previews, bridge claim compatibility and PWA cache isolation. No change to monetary rules.
 - **v2.36.1:** VPS & Nginx edge security hardening (port 443 `default_server` `return 444` direct-IP drop, `proxy_hide_header` single-layer security/CSP alignment, Fail2ban `nginx-limit-req` + `nginx-botsearch` jails, `BCT_CORS_ORIGINS` deduplication, `https://locktrace.space` Genesis node endpoint) and documented historical Block `#476` → `#1098` solvency audit trail.
 - **v3.0+ (Future Research):** Optional zk-SNARK shielded transfers, decentralized encrypted direct messaging (E2EE ECDH over SECP256k1), and native cross-chain HTLC atomic swaps.
