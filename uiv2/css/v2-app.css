@@ -23,9 +23,17 @@ html, body {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
-  touch-action: pan-x pan-y;
   overscroll-behavior-x: none;
   overflow-x: hidden;
+}
+
+:focus-visible {
+  outline: 2px solid var(--v2-primary);
+  outline-offset: 2px;
+}
+
+.v2-btn, .v2-bottom-btn, .v2-icon-btn, .v2-tab-btn, .v2-icon-pill {
+  touch-action: manipulation;
 }
 
 img, svg {
@@ -546,7 +554,8 @@ body.v2-kbd-open .v2-bottom-nav {
   box-shadow: var(--v2-shadow-sm);
 }
 
-.v2-qr-frame img {
+.v2-qr-frame img,
+.v2-qr-frame svg {
   display: block;
   border-radius: 8px;
 }
@@ -1586,13 +1595,13 @@ body.v2-guest-shared .v2-main {
   color: var(--v2-text);
   font-family: var(--v2-font-sans);
   font-size: 15px;
-  outline: none;
+  outline: 2px solid transparent;
   transition: border-color var(--v2-ease-fast), box-shadow var(--v2-ease-fast);
 }
 
 .v2-input::placeholder, .v2-textarea::placeholder {
   color: var(--v2-text-muted);
-  opacity: 0.6;
+  opacity: 0.85;
 }
 
 .v2-input:focus, .v2-textarea:focus, .v2-select:focus {
@@ -3383,6 +3392,12 @@ html:not([data-theme="light"]) .v2-date-line input { color-scheme:dark; }
   50% { transform: translateY(3px); }
 }
 @media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
   .v2-ios-arrow-ico { animation: none; }
 }
 .v2-land-shots { display: grid; grid-template-columns: 1.25fr 1fr; grid-auto-rows: 138px; gap: 8px; }

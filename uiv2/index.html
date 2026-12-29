@@ -2,7 +2,7 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=overlays-content">
   <meta name="theme-color" content="#f4f6f8">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -20,10 +20,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@300..600,0..1&display=block" rel="stylesheet">
 
-  <link rel="stylesheet" href="/uiv2/css/v2-tokens.css?v=81">
-  <link rel="stylesheet" href="/uiv2/css/v2-app.css?v=81">
-  <link rel="stylesheet" href="/vendor/locktrace-notes.css?v=81" integrity="sha256-SiGeek+BH369DJXtOG7JjfOa8Sp9ank3Q6vJRGVb+DI=" crossorigin="anonymous">
-  <script src="/vendor/locktrace-notes.js?v=81" integrity="sha256-9kbUKabl97CEyPe4qtJ7V3CZBxPBiZPYbkfXG132XQQ=" crossorigin="anonymous" defer></script>
+  <link rel="stylesheet" href="/uiv2/css/v2-tokens.css?v=82">
+  <link rel="stylesheet" href="/uiv2/css/v2-app.css?v=82">
+  <link rel="stylesheet" href="/vendor/locktrace-notes.css?v=82" integrity="sha256-SiGeek+BH369DJXtOG7JjfOa8Sp9ank3Q6vJRGVb+DI=" crossorigin="anonymous">
+  <script src="/vendor/locktrace-notes.js?v=82" integrity="sha256-1LnQinhQCMWcaAsMbO2lJC9u23sWTn6GPn14jCp2grY=" crossorigin="anonymous" defer></script>
 </head>
 <body>
   <!-- Opening film with the characters of Yaban. js/intro.js decides whether it plays. -->
@@ -31,7 +31,7 @@
     <video class="v2-intro-film" muted playsinline preload="none" disablepictureinpicture aria-hidden="true"></video>
     <button type="button" class="v2-intro-skip">Skip</button>
   </div>
-  <script src="/uiv2/js/intro.js?v=81"></script>
+  <script defer src="/uiv2/js/intro.js?v=82"></script>
 
   <div class="v2-shell">
     <!-- Desktop Sidebar -->
@@ -51,31 +51,31 @@
         <div class="v2-nav-group-label">Core</div>
         <nav class="v2-nav-list" aria-label="Core Pages">
           <button type="button" class="v2-nav-btn" data-nav="home">
-            <span class="material-symbols-outlined">home</span>
+            <span class="material-symbols-outlined" aria-hidden="true">home</span>
             <span>Home</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="wallet">
-            <span class="material-symbols-outlined">account_balance_wallet</span>
+            <span class="material-symbols-outlined" aria-hidden="true">account_balance_wallet</span>
             <span>Wallet</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="send">
-            <span class="material-symbols-outlined">north_east</span>
+            <span class="material-symbols-outlined" aria-hidden="true">north_east</span>
             <span>Send</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="space">
-            <span class="material-symbols-outlined">groups</span>
+            <span class="material-symbols-outlined" aria-hidden="true">groups</span>
             <span>Space</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="rooms">
-            <span class="material-symbols-outlined">forum</span>
+            <span class="material-symbols-outlined" aria-hidden="true">forum</span>
             <span>Rooms</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="profile">
-            <span class="material-symbols-outlined">person</span>
+            <span class="material-symbols-outlined" aria-hidden="true">person</span>
             <span>Profile &amp; Avatars</span>
           </button>
           <a href="https://yaban.bloctag.space/" target="_blank" rel="noopener" class="v2-nav-btn" style="text-decoration:none;">
-            <span class="material-symbols-outlined">sports_esports</span>
+            <span class="material-symbols-outlined" aria-hidden="true">sports_esports</span>
             <span>Yaban, our game</span>
           </a>
         </nav>
@@ -83,27 +83,27 @@
         <div class="v2-nav-group-label">Network &amp; Pro</div>
         <nav class="v2-nav-list" aria-label="Network and Pro Pages">
           <button type="button" class="v2-nav-btn" data-nav="bns">
-            <span class="material-symbols-outlined">alternate_email</span>
+            <span class="material-symbols-outlined" aria-hidden="true">alternate_email</span>
             <span>BNS Domains</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="explorer">
-            <span class="material-symbols-outlined">explore</span>
+            <span class="material-symbols-outlined" aria-hidden="true">explore</span>
             <span>Explorer</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="nodes">
-            <span class="material-symbols-outlined">dns</span>
+            <span class="material-symbols-outlined" aria-hidden="true">dns</span>
             <span>Nodes &amp; Staking</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="bridge">
-            <span class="material-symbols-outlined">sync_alt</span>
+            <span class="material-symbols-outlined" aria-hidden="true">sync_alt</span>
             <span>Bridge</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="system-wallets">
-            <span class="material-symbols-outlined">account_balance</span>
+            <span class="material-symbols-outlined" aria-hidden="true">account_balance</span>
             <span>System Wallets</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="api-docs">
-            <span class="material-symbols-outlined">code</span>
+            <span class="material-symbols-outlined" aria-hidden="true">code</span>
             <span>API &amp; Developer</span>
           </button>
           <button type="button" class="v2-nav-btn" data-release-notes aria-haspopup="dialog">
@@ -111,7 +111,7 @@
             <span>Release Notes</span>
           </button>
           <button type="button" class="v2-nav-btn" data-nav="settings">
-            <span class="material-symbols-outlined">tune</span>
+            <span class="material-symbols-outlined" aria-hidden="true">tune</span>
             <span>Security &amp; Settings</span>
           </button>
         </nav>
@@ -121,7 +121,7 @@
         <div class="v2-row between" style="padding:0 4px 2px;gap:6px;">
           <button type="button" class="v2-net-pill" id="v2-net-pill" data-action="open-network-info" title="Network Information">Connecting…</button>
           <button type="button" class="v2-sec-dot-btn" id="v2-desktop-sec-btn" data-nav="site-security" aria-label="Verify Site Security" title="Verify Site Security" style="gap:4px;padding:4px 8px;width:auto;">
-            <span class="material-symbols-outlined" style="font-size:15px;color:var(--v2-text-secondary);">verified_user</span>
+            <span class="material-symbols-outlined" aria-hidden="true" style="font-size:15px;color:var(--v2-text-secondary);">verified_user</span>
             <span class="v2-wallet-dot offline" id="v2-desktop-net-dot"></span>
           </button>
         </div>
@@ -131,10 +131,10 @@
             <span class="v2-wallet-chip-title" id="v2-sidebar-wallet-title">No Wallet Connected</span>
             <span class="v2-wallet-chip-sub" id="v2-sidebar-wallet-sub">Create or Import</span>
           </span>
-          <span class="material-symbols-outlined" style="font-size:18px;color:var(--v2-text-muted)">unfold_more</span>
+          <span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px;color:var(--v2-text-muted)">unfold_more</span>
         </button>
         <button type="button" class="v2-nav-btn v2-sidebar-install-btn" id="v2-sidebar-install-btn" data-action="install-pwa" data-install-only hidden>
-          <span class="material-symbols-outlined" style="font-size:18px;color:var(--v2-primary);">install_mobile</span>
+          <span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px;color:var(--v2-primary);">install_mobile</span>
           <span>Install BlocTag App</span>
         </button>
       </div>
@@ -145,10 +145,10 @@
       <div class="v2-mobile-header-inner">
         <div class="v2-mobile-title">
           <button type="button" class="v2-icon-btn" id="v2-mobile-back-btn" aria-label="Go Back" title="Go Back" style="width:32px;height:32px;" hidden>
-            <span class="material-symbols-outlined" style="font-size:18px;">arrow_back</span>
+            <span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px;">arrow_back</span>
           </button>
           <button type="button" class="v2-avatar" id="v2-mobile-avatar-btn" data-nav="profile" aria-label="My Profile" style="width:32px;height:32px;cursor:pointer;padding:0;">
-            <span class="material-symbols-outlined" style="font-size:18px;">person</span>
+            <span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px;">person</span>
           </button>
           <button type="button" class="v2-header-ver-btn v2-mobile-brand" id="v2-mobile-ver-btn" data-action="open-network-info" aria-label="BlocTag by LockTrace, network information" title="Tap for Network Info">
             <span class="v2-wordmark" aria-hidden="true">
@@ -163,14 +163,14 @@
         </div>
         <div class="v2-mobile-actions">
           <button type="button" class="v2-sec-dot-btn" id="v2-mobile-sec-btn" data-nav="site-security" aria-label="Verify Site Security" title="Verify Site Security" style="gap:3px;padding:4px 7px;width:auto;">
-            <span class="material-symbols-outlined" style="font-size:15px;color:var(--v2-text-secondary);">verified_user</span>
+            <span class="material-symbols-outlined" aria-hidden="true" style="font-size:15px;color:var(--v2-text-secondary);">verified_user</span>
             <span class="v2-wallet-dot offline" id="v2-mobile-net-dot"></span>
           </button>
           <button type="button" class="v2-icon-btn" id="v2-mobile-notif-btn" aria-label="Notifications">
-            <span class="material-symbols-outlined">notifications</span>
+            <span class="material-symbols-outlined" aria-hidden="true">notifications</span>
           </button>
           <button type="button" class="v2-icon-btn" id="v2-mobile-wallet-btn" aria-label="Wallets">
-            <span class="material-symbols-outlined">account_balance_wallet</span>
+            <span class="material-symbols-outlined" aria-hidden="true">account_balance_wallet</span>
           </button>
         </div>
       </div>
@@ -180,13 +180,13 @@
     <main class="v2-main" id="v2-main" tabindex="-1">
       <div class="v2-desktop-back-wrap" id="v2-desktop-back-wrap" hidden>
         <button type="button" class="v2-btn v2-btn-ghost xs" id="v2-desktop-back-btn" aria-label="Go Back">
-          <span class="material-symbols-outlined" style="font-size:16px;">arrow_back</span>
+          <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">arrow_back</span>
           <span>Back</span>
         </button>
       </div>
       <div class="v2-container" id="v2-view">
         <div class="v2-empty">
-          <span class="material-symbols-outlined">hourglass_top</span>
+          <span class="material-symbols-outlined" aria-hidden="true">hourglass_top</span>
           <div class="v2-empty-title">Loading BlocTag…</div>
         </div>
       </div>
@@ -196,23 +196,23 @@
     <nav class="v2-bottom-nav" aria-label="Bottom Navigation">
       <div class="v2-bottom-nav-inner">
         <button type="button" class="v2-bottom-btn" data-nav="wallet">
-          <span class="v2-bnav-ico"><span class="material-symbols-outlined">account_balance_wallet</span></span>
+          <span class="v2-bnav-ico"><span class="material-symbols-outlined" aria-hidden="true">account_balance_wallet</span></span>
           <span>Wallet</span>
         </button>
         <button type="button" class="v2-bottom-btn" data-nav="space">
-          <span class="v2-bnav-ico"><span class="material-symbols-outlined">groups</span></span>
+          <span class="v2-bnav-ico"><span class="material-symbols-outlined" aria-hidden="true">groups</span></span>
           <span>Space</span>
         </button>
         <button type="button" class="v2-bottom-btn v2-bottom-center" data-nav="send" aria-label="Send &amp; QR">
-          <span class="v2-bnav-fab"><span class="material-symbols-outlined">north_east</span></span>
+          <span class="v2-bnav-fab"><span class="material-symbols-outlined" aria-hidden="true">north_east</span></span>
           <span>Send</span>
         </button>
         <button type="button" class="v2-bottom-btn" data-nav="rooms">
-          <span class="v2-bnav-ico"><span class="material-symbols-outlined">forum</span></span>
+          <span class="v2-bnav-ico"><span class="material-symbols-outlined" aria-hidden="true">forum</span></span>
           <span>Rooms</span>
         </button>
         <button type="button" class="v2-bottom-btn" data-nav="home">
-          <span class="v2-bnav-ico"><span class="material-symbols-outlined">home</span></span>
+          <span class="v2-bnav-ico"><span class="material-symbols-outlined" aria-hidden="true">home</span></span>
           <span>Home</span>
         </button>
       </div>
@@ -225,7 +225,7 @@
       <div class="v2-modal-head">
         <h2 class="v2-card-title" id="v2-modal-title" style="font-size:17px;"></h2>
         <button type="button" class="v2-icon-btn" id="v2-modal-close" aria-label="Close">
-          <span class="material-symbols-outlined">close</span>
+          <span class="material-symbols-outlined" aria-hidden="true">close</span>
         </button>
       </div>
       <div id="v2-modal-body"></div>
@@ -235,13 +235,13 @@
   <!-- Toast Stack -->
   <div class="v2-toast-wrap" id="v2-toast-wrap" aria-live="polite"></div>
 
-  <script src="/vendor/ethers.umd.min.js" integrity="sha384-NRAZj94DQk3dgtsOZzVYHbYVV1DFkF5QhL5RRxF0ILZLi6OQ7CsMlun748D42JbO" crossorigin="anonymous"></script>
-  <script src="/uiv2/js/api.js?v=81"></script>
-  <script src="/uiv2/js/photos.js?v=81"></script>
-  <script src="/uiv2/js/pages-home.js?v=81"></script>
-  <script src="/uiv2/js/pages-core.js?v=81"></script>
-  <script src="/uiv2/js/pages-profile.js?v=81"></script>
-  <script src="/uiv2/js/pages-pro.js?v=81"></script>
-  <script src="/uiv2/js/app.js?v=81"></script>
+  <script defer src="/uiv2/js/api.js?v=82"></script>
+  <script defer src="/uiv2/js/qr.js?v=82"></script>
+  <script defer src="/uiv2/js/photos.js?v=82"></script>
+  <script defer src="/uiv2/js/pages-home.js?v=82"></script>
+  <script defer src="/uiv2/js/pages-core.js?v=82"></script>
+  <script defer src="/uiv2/js/pages-profile.js?v=82"></script>
+  <script defer src="/uiv2/js/pages-pro.js?v=82"></script>
+  <script defer src="/uiv2/js/app.js?v=82"></script>
 </body>
 </html>

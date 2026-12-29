@@ -601,8 +601,11 @@
       const subBtn = document.getElementById('v2-burn-confirm-submit');
 
       let verifiedMatch = false;
+      let evalSeq = 0;
+      void V2.ensureEthers().catch(() => {});
 
-      const evaluate = () => {
+      const evaluate = async () => {
+        const seq = ++evalSeq;
         if (noKeyCb.checked) {
           subBtn.disabled = wordInp.value.trim() !== 'BURN';
           return;
@@ -616,6 +619,8 @@
           return;
         }
         try {
+          await V2.ensureEthers();
+          if (seq !== evalSeq || !secInp.isConnected) return;
           const words = raw.split(/\s+/).filter(Boolean);
           const derived = words.length >= 12
             ? V2.deriveWalletFromMnemonic(raw)
@@ -631,6 +636,7 @@
             subBtn.disabled = true;
           }
         } catch (_e) {
+          if (seq !== evalSeq || !secInp.isConnected) return;
           keyStatus.style.color = 'var(--v2-error)';
           keyStatus.textContent = 'Invalid private key or 12-word phrase format.';
           subBtn.disabled = true;
@@ -1014,11 +1020,11 @@
           <p class="v2-page-sub">Keys are generated strictly on your device and encrypted with AES-256-GCM.</p>
         </div>
         <div class="v2-pills v2-morph-tabs" role="tablist">
-          <button type="button" class="v2-icon-pill ${initialMode === 'create' ? 'active' : ''}" data-cw-tab="create" aria-label="Create New" title="Create New">
+          <button type="button" class="v2-icon-pill ${initialMode === 'create' ? 'active' : ''}" data-cw-tab="create" role="tab" aria-selected="${initialMode === 'create' ? 'true' : 'false'}" aria-label="Create New" title="Create New">
             <span class="material-symbols-outlined">add_circle</span>
             <span class="v2-ip-lbl">Create New</span>
           </button>
-          <button type="button" class="v2-icon-pill ${initialMode === 'import' ? 'active' : ''}" data-cw-tab="import" aria-label="Import Wallet" title="Import Wallet">
+          <button type="button" class="v2-icon-pill ${initialMode === 'import' ? 'active' : ''}" data-cw-tab="import" role="tab" aria-selected="${initialMode === 'import' ? 'true' : 'false'}" aria-label="Import Wallet" title="Import Wallet">
             <span class="material-symbols-outlined">download</span>
             <span class="v2-ip-lbl">Import</span>
           </button>
@@ -1072,17 +1078,20 @@
     `;
 
     let previewMnemonic = '';
-    const genLocalWords = () => {
+    const genLocalWords = async () => {
       const box = container.querySelector('#v2-cw-words');
       try {
+        await V2.ensureEthers();
+        if (!box || !box.isConnected) return;
         previewMnemonic = '';
         previewMnemonic = V2.generateMnemonic();
         const words = Array(12).fill('hidden');
         revealBtn.disabled = false;
         box.innerHTML = words.map((w, i) => `<div class="v2-word-pill"><span class="v2-word-num">${i + 1}.</span><span>${V2.esc(w)}</span></div>`).join('');
+        syncConfirm();
       } catch (err) {
         revealBtn.disabled = true;
-        box.innerHTML = `<div class="v2-word-pill" style="grid-column:1/-1;">${V2.esc(err.message)}</div>`;
+        if (box) box.innerHTML = `<div class="v2-word-pill" style="grid-column:1/-1;">${V2.esc(err.message)}</div>`;
       }
     };
 
@@ -1090,7 +1099,11 @@
       btn.addEventListener('click', () => {
         const t = btn.getAttribute('data-cw-tab');
         if (t !== 'create') concealWords();
-        container.querySelectorAll('[data-cw-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+        container.querySelectorAll('[data-cw-tab]').forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
         container.querySelector('#v2-cw-create').hidden = t !== 'create';
         container.querySelector('#v2-cw-import').hidden = t !== 'import';
       });
@@ -1131,7 +1144,7 @@
       syncConfirm();
     });
     ackBox.addEventListener('change', syncConfirm);
-    container.querySelector('#v2-cw-regen').addEventListener('click', () => { genLocalWords(); concealWords(); });
+    container.querySelector('#v2-cw-regen').addEventListener('click', async () => { await genLocalWords(); concealWords(); });
 
     container.querySelector('#v2-cw-confirm').addEventListener('click', async () => {
       const btn = container.querySelector('#v2-cw-confirm');
@@ -1144,6 +1157,7 @@
       syncConfirm();
       btn.textContent = 'Solving verification…';
       try {
+        await V2.ensureEthers();
         const derived = V2.deriveWalletFromMnemonic(previewMnemonic);
         const chRes = await V2.apiGet('/api/v1/auth/human-challenge', { force: true, ttl: 0 });
         const ch = chRes.data || chRes;
@@ -1184,6 +1198,7 @@
       const btn = container.querySelector('#v2-imp-submit');
       btn.disabled = true;
       try {
+        await V2.ensureEthers();
         const isMnemonic = secret.split(/\s+/).length >= 12;
         const derived = isMnemonic ? V2.deriveWalletFromMnemonic(secret) : V2.deriveWalletFromPrivateKey(secret);
         const res = await V2.apiPost('/api/v1/wallet/import', {
@@ -1202,7 +1217,7 @@
     });
 
     concealWords();
-    genLocalWords();
+    await genLocalWords();
   };
 
   /* ── 5. SPACE (Compact Header, Expandable Icon Pills, #Tag Composer + Right Publish) ── */
@@ -1339,19 +1354,19 @@
         </div>
         <div class="v2-space-topbar">
           <div class="v2-pills v2-morph-tabs" role="tablist">
-            <button type="button" class="v2-icon-pill active" data-sp-tab="for_you" aria-label="For You" title="For You">
+            <button type="button" class="v2-icon-pill active" data-sp-tab="for_you" role="tab" aria-selected="true" aria-label="For You" title="For You">
               <span class="material-symbols-outlined">auto_awesome</span>
               <span class="v2-ip-lbl">For You</span>
             </button>
-            <button type="button" class="v2-icon-pill" data-sp-tab="latest" aria-label="Latest" title="Latest">
+            <button type="button" class="v2-icon-pill" data-sp-tab="latest" role="tab" aria-selected="false" aria-label="Latest" title="Latest">
               <span class="material-symbols-outlined">schedule</span>
               <span class="v2-ip-lbl">Latest</span>
             </button>
-            <button type="button" class="v2-icon-pill" data-sp-tab="mine" aria-label="My Posts" title="My Posts">
+            <button type="button" class="v2-icon-pill" data-sp-tab="mine" role="tab" aria-selected="false" aria-label="My Posts" title="My Posts">
               <span class="material-symbols-outlined">person</span>
               <span class="v2-ip-lbl">My Posts</span>
             </button>
-            <button type="button" class="v2-icon-pill" data-sp-tab="tags" aria-label="Trending" title="Trending">
+            <button type="button" class="v2-icon-pill" data-sp-tab="tags" role="tab" aria-selected="false" aria-label="Trending" title="Trending">
               <span class="material-symbols-outlined">local_fire_department</span>
               <span class="v2-ip-lbl">Trending</span>
             </button>
@@ -2011,8 +2026,11 @@
         searchBtn.focus();
         if (!['for_you', 'latest', 'mine'].includes(activeTab)) {
           activeTab = currentSort;
-          container.querySelectorAll('[data-sp-tab]').forEach(b =>
-            b.classList.toggle('active', b.getAttribute('data-sp-tab') === activeTab));
+          container.querySelectorAll('[data-sp-tab]').forEach(b => {
+            const active = b.getAttribute('data-sp-tab') === activeTab;
+            b.classList.toggle('active', active);
+            b.setAttribute('aria-selected', String(active));
+          });
         }
         runActiveTab();
       });
@@ -2035,7 +2053,11 @@
 
     container.querySelectorAll('[data-sp-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        container.querySelectorAll('[data-sp-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+        container.querySelectorAll('[data-sp-tab]').forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
         const t = btn.getAttribute('data-sp-tab');
         activeTab = t;
         activeTagFilter = '';
@@ -2053,7 +2075,11 @@
         reelsToggleBtn.setAttribute('aria-pressed', reelsMode ? 'true' : 'false');
         if (reelsMode && activeTab === 'tags') {
           activeTab = currentSort || 'for_you';
-          container.querySelectorAll('[data-sp-tab]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-sp-tab') === activeTab));
+          container.querySelectorAll('[data-sp-tab]').forEach((b) => {
+            const active = b.getAttribute('data-sp-tab') === activeTab;
+            b.classList.toggle('active', active);
+            b.setAttribute('aria-selected', String(active));
+          });
         }
         runActiveTab();
       });
@@ -2137,7 +2163,11 @@
         feedOptions.firstChild.value = '';
         activeTagFilter = tagBtn.getAttribute('data-filter-tag') || '';
         activeTab = currentSort || 'for_you';
-        container.querySelectorAll('[data-sp-tab]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-sp-tab') === activeTab));
+        container.querySelectorAll('[data-sp-tab]').forEach((b) => {
+          const active = b.getAttribute('data-sp-tab') === activeTab;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
         runActiveTab();
         return;
       }
@@ -2302,7 +2332,11 @@
     feedOptions.classList.add('v2-feed-options');
     feedOptions.querySelector('[name=rank]').addEventListener('change', () => {
       currentSort = activeTab = 'for_you';
-      container.querySelectorAll('[data-sp-tab]').forEach(b => b.classList.toggle('active',b.dataset.spTab === activeTab));
+      container.querySelectorAll('[data-sp-tab]').forEach(b => {
+        const active = b.dataset.spTab === activeTab;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', String(active));
+      });
       runActiveTab();
     });
     feedOptions.firstChild.addEventListener('change', e => { activeTagFilter = e.target.value; runActiveTab(); });

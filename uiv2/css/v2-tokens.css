@@ -94,8 +94,8 @@ html[data-theme="light"] {
   --v2-surface-highest: #d8dfe6;
   --v2-surface-glass: rgba(244, 246, 248, 0.88);
 
-  --v2-primary: #059669;
-  --v2-primary-container: #10b981;
+  --v2-primary: #047857;
+  --v2-primary-container: #047857;
   --v2-primary-hover: #059669;
   --v2-on-primary: #ffffff;
   --v2-on-primary-container: #ffffff;
@@ -106,7 +106,7 @@ html[data-theme="light"] {
 
   --v2-text: #111827;
   --v2-text-secondary: #4b5563;
-  --v2-text-muted: #6b7280;
+  --v2-text-muted: #525c6a;
 
   --v2-border: #e2e8f0;
   --v2-border-subtle: #edf2f7;

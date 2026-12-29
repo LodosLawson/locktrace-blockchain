@@ -11,6 +11,39 @@
   "theme_color": "#f4f6f8",
   "lang": "en",
   "categories": ["finance", "social", "utilities"],
+  "launch_handler": {
+    "client_mode": ["navigate-existing", "auto"]
+  },
+  "shortcuts": [
+    {
+      "name": "Wallet",
+      "short_name": "Wallet",
+      "description": "Open your BCT wallet balance and activity",
+      "url": "/uiv2/#wallet",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Space",
+      "short_name": "Space",
+      "description": "Browse on-chain posts and photos",
+      "url": "/uiv2/#space",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Send",
+      "short_name": "Send",
+      "description": "Send BCT or scan a payment QR code",
+      "url": "/uiv2/#send",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Rooms",
+      "short_name": "Rooms",
+      "description": "Open community rooms and topics",
+      "url": "/uiv2/#rooms",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
   "icons": [
     {
       "src": "/icons/icon-192.png",

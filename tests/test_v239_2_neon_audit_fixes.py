@@ -132,10 +132,10 @@ class TestV239_2NeonAuditFixes(unittest.TestCase):
 
     def test_uiv2_signed_inventory_includes_metamask_sdk_and_sri_pins(self):
         self.assertIn("frontend/vendor/metamask-sdk.js", UIV2_SIGNED_FILES)
-        uiv2_html = (ROOT / "uiv2" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('src="/vendor/ethers.umd.min.js" integrity="sha384-', uiv2_html)
         api_js = (ROOT / "uiv2" / "js" / "api.js").read_text(encoding="utf-8")
-        self.assertIn("s.integrity = 'sha384-", api_js)
+        self.assertIn("s.src = '/vendor/ethers.umd.min.js';", api_js)
+        self.assertIn("s.integrity = 'sha384-NRAZj94DQk3dgtsOZzVYHbYVV1DFkF5QhL5RRxF0ILZLi6OQ7CsMlun748D42JbO';", api_js)
+        self.assertIn("s.integrity = 'sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+';", api_js)
         self.assertIn("hasExplicitV2Protection", api_js)
 
     def test_server_attest_accepts_chain_bound_and_neg_cache_is_tuple_scoped(self):

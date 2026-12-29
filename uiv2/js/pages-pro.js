@@ -267,11 +267,11 @@
       <div id="v2-bns-pane-market" class="v2-stack" hidden>
         <div class="v2-row between wrap">
           <div class="v2-pills v2-morph-tabs" role="tablist">
-            <button type="button" class="v2-icon-pill active" data-bns-mfilter="sale" aria-label="For Sale" title="For Sale">
+            <button type="button" class="v2-icon-pill active" data-bns-mfilter="sale" role="tab" aria-selected="true" aria-label="For Sale" title="For Sale">
               <span class="material-symbols-outlined">sell</span>
               <span class="v2-ip-lbl">For Sale</span>
             </button>
-            <button type="button" class="v2-icon-pill" data-bns-mfilter="all" aria-label="All Registered (Bid)" title="All Registered (Make Offer)">
+            <button type="button" class="v2-icon-pill" data-bns-mfilter="all" role="tab" aria-selected="false" aria-label="All Registered (Bid)" title="All Registered (Make Offer)">
               <span class="material-symbols-outlined">gavel</span>
               <span class="v2-ip-lbl">All (Bid)</span>
             </button>
@@ -604,7 +604,11 @@
     container.querySelectorAll('[data-bns-mfilter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         marketFilter = btn.getAttribute('data-bns-mfilter');
-        container.querySelectorAll('[data-bns-mfilter]').forEach((b) => b.classList.toggle('active', b === btn));
+        container.querySelectorAll('[data-bns-mfilter]').forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
         loadMarket();
       });
     });
@@ -1522,6 +1526,7 @@
       info.textContent = 'Wallet disconnected. Reconnect to check balances.';
       actions.hidden = burn.disabled = true;
     };
+    await V2.ensureEthers().catch(() => null);
     const abi = global.ethers?.Interface && new global.ethers.Interface(['function balanceOf(address) view returns (uint256)',
       'function burnToBridge(uint256 amount,string locktraceRecipient)']);
     const readBase = async (wallet, address) => {
@@ -2521,7 +2526,7 @@
         }
         if (!subscription) throw new Error('No active push subscription.');
         const address = wallet.address;
-        const hash = global.ethers.sha256(global.ethers.toUtf8Bytes(subscription.endpoint)).slice(2);
+        const hash = await V2.sha256Hex(subscription.endpoint);
         const command = task === 'test-push' ? 'PUSH_TEST:' + address :
           (task === 'subscribe' ? 'LOCKTRACE_PUSH_SUB:' : 'LOCKTRACE_PUSH_UNSUB:') + address + ':' + hash;
         if (V2.state.wallet !== wallet || V2.getApiBase()) throw new Error('Wallet or node changed.');
@@ -2667,7 +2672,7 @@
             const cb = prefForm.querySelector(`[data-pref-key="${k}"]`);
             ordered[k] = Boolean(cb && cb.checked);
           });
-          const pHash = global.ethers.sha256(global.ethers.toUtf8Bytes(JSON.stringify(ordered))).replace(/^0x/, '').slice(0, 16);
+          const pHash = (await V2.sha256Hex(JSON.stringify(ordered))).slice(0, 16);
           const auth = await V2.signAction(`LOCKTRACE_PUSH_PREFS:${w.address}:${pHash}`, false);
           const r = await V2.apiPost('/api/v1/notifications/preferences', { wallet_address: w.address, preferences: ordered, ...auth });
           if (r.success === false) throw new Error(r.message || 'Save failed');
@@ -2752,6 +2757,7 @@
     let checkedFiles = 0, manifestVersion = '';
     async function computeClientDigest() {
       manifestVersion = '';
+      await V2.ensureEthers();
       const base = location.href || location.origin;
       const scripts = Array.from(document.querySelectorAll('script[src]'), el => new URL((el.getAttribute ? el.getAttribute('src') : '') || el.src, base));
       if (scripts.some(a => a.origin !== location.origin)) return '';

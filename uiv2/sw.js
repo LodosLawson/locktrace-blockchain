@@ -1,24 +1,23 @@
-/* LockTrace UI v2 — Minimal PWA Service Worker (Network-only API, network-first shell) */
-const CACHE_NAME = 'locktrace-uiv2-shell-v81';
+/* LockTrace UI v2 — PWA Service Worker (Network-first HTML/manifest, cache-first versioned/vendor/images, network-only API) */
+const CACHE_NAME = 'locktrace-uiv2-shell-v82';
 const SHELL_ASSETS = [
-  '/vendor/locktrace-notes.css?v=81',
-  '/vendor/locktrace-notes.js?v=81',
+  '/vendor/locktrace-notes.css?v=82',
+  '/vendor/locktrace-notes.js?v=82',
   '/uiv2/',
   '/uiv2/index.html',
   '/uiv2/manifest.json',
   '/uiv2/css/v2-tokens.css',
   '/uiv2/css/v2-app.css',
-  '/vendor/ethers.umd.min.js',
-  '/vendor/html5-qrcode.min.js',
   '/uiv2/js/intro.js',
   '/uiv2/js/api.js',
+  '/uiv2/js/qr.js',
   '/uiv2/js/pages-home.js',
   '/uiv2/js/pages-core.js',
   '/uiv2/js/pages-profile.js',
   '/uiv2/js/pages-pro.js',
   '/uiv2/js/photos.js',
   '/uiv2/js/app.js'
-].map(path => /^\/uiv2\/(css|js)\//.test(path) ? path + '?v=81' : path);
+].map(path => /^\/uiv2\/(css|js)\//.test(path) ? path + '?v=82' : path);
 
 self.addEventListener('push', event => {
   let data;
@@ -35,7 +34,12 @@ self.addEventListener('push', event => {
     } catch (_) { /* Use device defaults if storage is unavailable. */ }
     const options = prefs.quiet ? {silent:true} : prefs.vibrate === false ? {vibrate:[]} : {};
     await self.registration.showNotification(data.title || 'BlocTag', {
-    ...options, body:String(data.body || 'New activity'), tag:data.tag, data:{page}
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-32.png',
+      ...options,
+      body: String(data.body || 'New activity'),
+      tag: data.tag,
+      data: {page}
     });
   })());
 });
@@ -72,26 +76,58 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function cacheFirst(req, validate) {
+  return caches.open(CACHE_NAME).then(async (cache) => {
+    const cached = await cache.match(req);
+    if (cached) return cached;
+    const res = await fetch(req);
+    if (res.ok && (!validate || validate(res))) {
+      await cache.put(req, res.clone()).catch(() => {});
+    }
+    return res;
+  });
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
   if (url.origin !== self.location.origin) return;
-  if (url.pathname === '/vendor/ethers.umd.min.js' || url.pathname === '/vendor/html5-qrcode.min.js') {
-    event.respondWith(fetch(req).catch(async () => (await caches.open(CACHE_NAME)).match(req)));
-    return;
-  }
 
   // Films are asked for in parts; the browser handles that best by itself.
   if (url.pathname.endsWith('.mp4')) return;
 
-  // Never cache live blockchain API responses
+  // Never cache live blockchain API responses.
   if (url.pathname.startsWith('/api/')) {
     return;
   }
 
-  if (url.pathname.startsWith('/uiv2/') || url.pathname.startsWith('/vendor/locktrace-notes.')) {
+  // Cache-first for avatars and app icons (with image Content-Type guard).
+  if (url.pathname.startsWith('/avatars/') || url.pathname.startsWith('/icons/')) {
+    event.respondWith(
+      cacheFirst(req, (res) => (res.headers.get('content-type') || '').toLowerCase().startsWith('image/'))
+        .catch(() => Response.error())
+    );
+    return;
+  }
+
+  // Cache-first for immutable SRI-pinned /vendor/* and versioned /uiv2/(css|js)/*?v=* assets.
+  if (
+    url.pathname.startsWith('/vendor/') ||
+    (/^\/uiv2\/(css|js)\//.test(url.pathname) && url.searchParams.has('v'))
+  ) {
+    event.respondWith(cacheFirst(req).catch(() => Response.error()));
+    return;
+  }
+
+  // Network-first ONLY for HTML navigations and manifest.json (preserves HTTP 403 tamper lock).
+  if (
+    req.mode === 'navigate' ||
+    url.pathname === '/uiv2/' ||
+    url.pathname === '/uiv2/index.html' ||
+    url.pathname === '/uiv2/manifest.json'
+  ) {
     event.respondWith(
       fetch(req, { cache: 'no-store' })
         .then(async (res) => {

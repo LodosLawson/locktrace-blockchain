@@ -246,9 +246,6 @@
     }
   }
 
-  const sha256 = bytes => global.ethers.sha256(bytes).slice(2);
-  const utf8 = text => global.ethers.toUtf8Bytes(text);
-
   /* ── Photo studio: choose, preview and set the quality ── */
   function mountStudio(host, { onChange = () => {}, caption = () => '' } = {}) {
     const uid = 'v2-ph-' + Math.random().toString(36).slice(2, 8);
@@ -492,8 +489,12 @@
     const author = V2.normalizeAddr(wallet.address);
     const cleanBns = String(bnsName || '').trim().toLowerCase();
     const text = String(content || '').replace(/\r\n/g, '\n').trim();
-    const media = `${sha256(photo.bytes)}:${photo.bytes.length}:${photo.codec}:${photo.w}x${photo.h}`;
-    const payload = `SPACE_PHOTO:${config.network}:${author}:${media}:${photoCost(photo.bytes.length).toFixed(8)}:${sha256(utf8(cleanBns + '\n' + text))}`;
+    const [mediaHash, textHash] = await Promise.all([
+      V2.sha256Hex(photo.bytes),
+      V2.sha256Hex(cleanBns + '\n' + text)
+    ]);
+    const media = `${mediaHash}:${photo.bytes.length}:${photo.codec}:${photo.w}x${photo.h}`;
+    const payload = `SPACE_PHOTO:${config.network}:${author}:${media}:${photoCost(photo.bytes.length).toFixed(8)}:${textHash}`;
     const auth = await V2.signAction(payload, true);
     assertConsistentContext(wallet, base, 'publishing');
     V2.toast('Checking your photo…');

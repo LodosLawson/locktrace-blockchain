@@ -437,7 +437,8 @@ test('UI v2 precaches versioned scripts and styles and preserves the Classic cac
   assert.deepEqual(deleted, ['locktrace-uiv2-shell-v1']);
   const html = read('uiv2/index.html');
   for (const [,url] of html.matchAll(/(?:src|href)="(\/uiv2\/(?:js|css)\/[^"]+)"/g)) assert.ok(assets.includes(url), url);
-  assert.match(html, /maximum-scale=1.0, user-scalable=no/);
+  assert.match(html, /viewport-fit=cover, interactive-widget=overlays-content/);
+  assert.doesNotMatch(html, /user-scalable=no/);
 });
 
 test('net movement uses signed ledger units including partial room rebates', () => {
@@ -451,7 +452,7 @@ test('net movement uses signed ledger units including partial room rebates', () 
 
 function mobileRouter() {
   const {v, sandbox} = client();
-  sandbox.document.body = {classList:{contains:()=>false}};
+  sandbox.document.body = {classList:{contains:()=>false, toggle:()=>false, add(){}, remove(){}}};
   sandbox.window.location = {hash:''};
   sandbox.window.history = {replaceState(_state, _title, hash) { sandbox.window.location.hash = hash; }};
   return {v, location:sandbox.window.location};
@@ -700,7 +701,8 @@ test('the browser verifies every file of the signed release, blocks cross-origin
         const text = read(name.startsWith('vendor/') ? 'frontend/' + name : name);
         return {ok: true, json: async () => JSON.parse(text), text: async () => name === change ? text + ' ' : text};
       },
-      global: {ethers: require('../frontend/vendor/ethers.umd.min.js')}
+      global: {ethers: require('../frontend/vendor/ethers.umd.min.js')},
+      V2: {ensureEthers: async () => require('../frontend/vendor/ethers.umd.min.js')}
     });
     return vm.runInContext(source + '; computeClientDigest().then(digest => ({digest, checkedFiles, manifestVersion}))', sandbox);
   };
@@ -771,7 +773,7 @@ test('modal onClose callback, SPV escaping, Reels pagination map, report ownersh
   assert.match(read('uiv2/js/app.js'), /V2\.esc\(String\(md\.block_index \?\? ''\)\)/);
   assert.match(read('uiv2/js/pages-core.js'), /morePosts\.forEach\(\(p\) => \{\s*const k = String\(p\.id \|\| p\.post_id \|\| ''\);\s*if \(k\) reelItemsById\.set\(k, p\);/);
   assert.match(read('uiv2/js/pages-core.js'), /\$\{item\.media && !isRoyaltyOwner \? V2\.photos\.reportButton\(pid, 'v2-btn v2-btn-ghost sm'\) : ''\}/);
-  assert.match(read('uiv2/js/photos.js'), /if \(!input\.disabled \|\| checking\) return;/);
+  assert.match(read('uiv2/js/photos.js'), /if \(locked \|\| !input\.disabled \|\| checking\) return;/);
   assert.match(read('uiv2/js/photos.js'), /await loadConfig\(true\);\s*if \(!host\.isConnected\) return;/);
   assert.doesNotMatch(read('uiv2/js/pages-profile.js'), /20% creator royalties/);
   assert.doesNotMatch(read('uiv2/js/pages-pro.js'), /\+0\.002 BCT|\+0\.004 BCT|Each like costs 0\.01 BCT/);

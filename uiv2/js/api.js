@@ -660,6 +660,7 @@
 
   V2.changeProtection = async (wallet, currentPin, newPin) => {
     if (!wallet || wallet !== V2.state.wallet) throw new Error('Wallet changed.');
+    await V2.ensureEthers();
     const secret = wallet.vaultEncrypted ? await V2.decryptSecretsWithPin(wallet.vaultBundle, currentPin)
       : await V2.unlockDeviceEnvelopeV4(wallet.deviceEncryptedEnvelope);
     const key = _extractPrivFromSecrets(secret);
@@ -732,6 +733,36 @@
     if (!address) return false;
     const s = _sessionSecrets.get(V2.normalizeAddr(address));
     return Boolean(s && s.private_key);
+  };
+
+  let _ethersPromise = null;
+  V2.ensureEthers = function ensureEthers() {
+    if (global.ethers && global.ethers.SigningKey) return Promise.resolve(global.ethers);
+    if (_ethersPromise) return _ethersPromise;
+    _ethersPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = '/vendor/ethers.umd.min.js';
+      s.integrity = 'sha384-NRAZj94DQk3dgtsOZzVYHbYVV1DFkF5QhL5RRxF0ILZLi6OQ7CsMlun748D42JbO';
+      s.crossOrigin = 'anonymous';
+      s.onload = () => {
+        if (global.ethers && global.ethers.SigningKey) resolve(global.ethers);
+        else { _ethersPromise = null; reject(new Error('Cryptography library failed to initialize.')); }
+      };
+      s.onerror = () => {
+        _ethersPromise = null;
+        reject(new Error('Failed to load cryptography library.'));
+      };
+      document.head.appendChild(s);
+    });
+    return _ethersPromise;
+  };
+
+  V2.sha256Hex = async function sha256Hex(input) {
+    const bytes = typeof input === 'string'
+      ? new TextEncoder().encode(input)
+      : (input instanceof Uint8Array ? input : new Uint8Array(input));
+    const buf = await global.crypto.subtle.digest('SHA-256', bytes);
+    return _bytesToHex(new Uint8Array(buf));
   };
 
   V2.ensureHtml5Qrcode = function ensureHtml5Qrcode() {
@@ -1035,6 +1066,7 @@
     const normAddr = V2.normalizeAddr(w.address);
     if (global.navigator?.onLine === false) throw new Error('Offline. Read-only mode.');
     const signingBase = V2.getApiBase();
+    await V2.ensureEthers();
     const privRaw = await V2.resolvePrivateKey(w);
     if (!privRaw || privRaw.length !== 64) {
       throw new Error('Signing cancelled — wallet key is still locked.');
@@ -1455,6 +1487,7 @@
   };
 
   let _pollTimer = null;
+  let _heartbeatVisBound = false;
   V2.startNetworkHeartbeat = function startNetworkHeartbeat() {
     if (_pollTimer) return;
     V2.refreshNetwork();
@@ -1464,5 +1497,13 @@
       V2.refreshNetwork();
       if (V2.state.wallet) V2.refreshBalance();
     }, 20000);
+    if (!_heartbeatVisBound) {
+      _heartbeatVisBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible') return;
+        V2.refreshNetwork();
+        if (V2.state.wallet) V2.refreshBalance();
+      });
+    }
   };
 })(window);

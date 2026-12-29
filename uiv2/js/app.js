@@ -1050,11 +1050,12 @@
       const inp = document.getElementById('v2-ku-secret');
       const errEl = document.getElementById('v2-ku-err');
       if (form) {
-        form.addEventListener('submit', (ev) => {
+        form.addEventListener('submit', async (ev) => {
           ev.preventDefault();
           const raw = inp.value.trim();
           errEl.hidden = true;
           try {
+            await V2.ensureEthers();
             const isMn = raw.split(/\s+/).length >= 12;
             const derived = isMn ? V2.deriveWalletFromMnemonic(raw) : V2.deriveWalletFromPrivateKey(raw);
             if (derived.address.toLowerCase() !== V2.normalizeAddr(w.address).toLowerCase()) {
@@ -1141,7 +1142,15 @@
       button.removeAttribute('data-unread');
       button.setAttribute('aria-label','Notifications');
     }
-    if (!w || document.hidden || global.navigator?.onLine === false || V2.getApiBase()) return;
+    if (
+      !w ||
+      document.hidden ||
+      global.navigator?.onLine === false ||
+      V2.getApiBase() ||
+      button.getClientRects().length === 0 ||
+      V2.isMobileBrowser() ||
+      V2.isGuestSharedLocked()
+    ) return;
     try {
       const mentions = await recentMentions(w);
       if (w !== V2.state.wallet || V2.getApiBase()) return;
@@ -1226,13 +1235,12 @@
   V2.openReceiveModal = function openReceiveModal() {
     const w = V2.state.wallet;
     if (!w) { V2.navigate('create-wallet'); return; }
-    const buildQrUrl = (data) =>
-      'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=' + encodeURIComponent(data);
+    const renderQr = (data) => (typeof V2.generateQrSvg === 'function' ? V2.generateQrSvg(data, 210) : '');
 
     V2.openModal('Receive BCT (QR)', `
       <div class="v2-stack" style="align-items:center;">
-        <div class="v2-qr-frame">
-          <img id="v2-recv-qr-img" src="${V2.esc(buildQrUrl(w.address))}" alt="BCT QR Code" width="210" height="210">
+        <div class="v2-qr-frame" id="v2-recv-qr-wrap" role="img" aria-label="BCT QR Code">
+          ${renderQr(w.address)}
         </div>
         <div class="v2-field" style="width:100%;">
           <label class="v2-label" for="v2-recv-req-amt">Request Amount (Optional BCT)</label>
@@ -1285,16 +1293,16 @@
       if (radar.isConnected) setTimeout(watch, 12000);
     };
     void watch();
-    const qrImg = document.getElementById('v2-recv-qr-img');
-    if (amtInp && qrImg) {
+    const qrWrap = document.getElementById('v2-recv-qr-wrap');
+    if (amtInp && qrWrap) {
       let qrDebounce = 0;
       amtInp.addEventListener('input', () => {
         clearTimeout(qrDebounce);
         qrDebounce = setTimeout(() => {
-          if (!qrImg.isConnected) return;
+          if (!qrWrap.isConnected) return;
           const val = Number(amtInp.value);
           const payload = (Number.isFinite(val) && val > 0) ? `locktrace:${w.address}?amount=${val}` : w.address;
-          qrImg.src = buildQrUrl(payload);
+          qrWrap.innerHTML = renderQr(payload);
         }, 250);
       });
     }
@@ -2216,7 +2224,7 @@
     }
 
     void refreshMentions();
-    global.setInterval(refreshMentions,45000);
+    global.setInterval(refreshMentions,120000);
     document.addEventListener('visibilitychange',refreshMentions);
     const mobileNotifBtn = document.getElementById('v2-mobile-notif-btn');
     if (mobileNotifBtn) {
@@ -2238,25 +2246,6 @@
     if (mBack) mBack.addEventListener('click', V2.goBack);
     const dBack = document.getElementById('v2-desktop-back-btn');
     if (dBack) dBack.addEventListener('click', V2.goBack);
-
-    /* ── Zero-Zoom Lock (iOS Safari Pinch / Double-Tap Guard) ── */
-    ['gesturestart', 'gesturechange', 'gestureend'].forEach((evtName) => {
-      document.addEventListener(evtName, (ev) => ev.preventDefault(), { passive: false });
-    });
-    document.addEventListener('touchmove', (ev) => {
-      if (ev.touches && ev.touches.length > 1) ev.preventDefault();
-    }, { passive: false });
-    let lastTouchEnd = 0;
-    document.addEventListener('touchend', (ev) => {
-      // Preserve native activation when moving quickly between controls.
-      if (ev.target.closest?.('button, a, label, input, textarea, select, [role="button"], [contenteditable]')) {
-        lastTouchEnd = 0;
-        return;
-      }
-      const now = Date.now();
-      if (now - lastTouchEnd <= 300) ev.preventDefault();
-      lastTouchEnd = now;
-    }, { passive: false });
 
     /* ── Bottom-Nav Keyboard Lock (Prevents Floating Above Soft Keyboard) ── */
     const viewport = global.visualViewport;
