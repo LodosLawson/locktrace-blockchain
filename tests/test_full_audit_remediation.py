@@ -4,7 +4,6 @@ Local-only Red->Green security & bug regression suite for the Full-Stack Audit.
 """
 
 import os
-import sqlite3
 import tempfile
 import time
 import unittest
@@ -33,7 +32,8 @@ class TestFullAuditRemediation(unittest.TestCase):
 
     # 2. SQLiteStorage atomic snapshot reads
     def test_storage_uses_begin_deferred_snapshots(self):
-        src = open("core/storage.py", "r", encoding="utf-8").read()
+        with open("core/storage.py", "r", encoding="utf-8") as f:
+            src = f.read()
         self.assertIn("BEGIN DEFERRED", src)
 
     # 3. /api/v1/notifications/test-push no longer crashes with AttributeError 500
@@ -213,17 +213,21 @@ class TestFullAuditRemediation(unittest.TestCase):
 
     # 11. Static security invariants for Relayer, Market Maker, Frontend & SW
     def test_relayer_market_maker_and_frontend_hardening(self):
-        rel = open("core/bridge_relayer.py", "r", encoding="utf-8").read()
+        with open("core/bridge_relayer.py", "r", encoding="utf-8") as f:
+            rel = f.read()
         self.assertNotIn("is_finalized = (tip_b >= l1_b_idx)", rel)
 
-        mm = open("scripts/wbct_market_maker.py", "r", encoding="utf-8").read()
+        with open("scripts/wbct_market_maker.py", "r", encoding="utf-8") as f:
+            mm = f.read()
         self.assertNotIn("int(time.time()) + 1800", mm)
         self.assertIn("MAX_SLIPPAGE_BPS", mm)
 
-        sw = open("frontend/sw.js", "r", encoding="utf-8").read()
+        with open("frontend/sw.js", "r", encoding="utf-8") as f:
+            sw = f.read()
         self.assertIn("content-type", sw.lower())
 
-        sm = open("frontend/simple-mode/simple-mode.js", "r", encoding="utf-8").read()
+        with open("frontend/simple-mode/simple-mode.js", "r", encoding="utf-8") as f:
+            sm = f.read()
         self.assertIn("applySimpleModeState(false, false)", sm)
 
 

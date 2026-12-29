@@ -66,7 +66,8 @@ class TestWave4PostAuditFixes(unittest.TestCase):
 
         dep = (ROOT / "scripts" / "fast_deploy.py").read_text(encoding="utf-8")
         self.assertNotIn("| head -c 250", dep)
-        self.assertIn("| cut -c 1-250 || true", dep)
+        self.assertIn("http://127.0.0.1:5000/api/v1/health", dep)
+        self.assertIn("cv is True and fv is True", dep)
 
     def test_frontend_and_simple_mode_wave4_fixes(self):
         html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")

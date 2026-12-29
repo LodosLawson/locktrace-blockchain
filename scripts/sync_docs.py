@@ -7,12 +7,17 @@ in README.md and docs/WHITEPAPER.md match config.py (Single Source of Truth).
 
 import os
 import sys
-import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from config import Config
+
+
+def _require(condition: bool, message: str) -> None:
+    if not condition:
+        raise SystemExit(f"[!] {message}")
+
 
 def verify_and_sync():
     print(f"=== LOCKTRACE SSOT VERIFIER (v{Config.PROTOCOL_VERSION}) ===")
@@ -32,23 +37,23 @@ def verify_and_sync():
     with open(readme_path, "r", encoding="utf-8") as f:
         readme = f.read()
 
-    assert f"{Config.SPACE_POST_FEE:.2f} BCT" in readme, "README.md space_post fee mismatch!"
-    assert f"{Config.SPACE_LIKE_FEE:.2f} BCT" in readme, "README.md space_like fee mismatch!"
-    assert f"{Config.SPACE_COMMENT_FEE:.2f} BCT" in readme, "README.md space_comment fee mismatch!"
-    assert f"{Config.SPACE_FOLLOW_FEE:.2f} BCT" in readme, "README.md space_follow fee mismatch!"
-    assert f"{Config.BNS_FEES[3]:.1f} BCT" in readme, "README.md 3-letter BNS fee mismatch!"
+    _require(f"{Config.SPACE_POST_FEE:.2f} BCT" in readme, "README.md space_post fee mismatch!")
+    _require(f"{Config.SPACE_LIKE_FEE:.2f} BCT" in readme, "README.md space_like fee mismatch!")
+    _require(f"{Config.SPACE_COMMENT_FEE:.2f} BCT" in readme, "README.md space_comment fee mismatch!")
+    _require(f"{Config.SPACE_FOLLOW_FEE:.2f} BCT" in readme, "README.md space_follow fee mismatch!")
+    _require(f"{Config.BNS_FEES[3]:.1f} BCT" in readme, "README.md 3-letter BNS fee mismatch!")
 
     # Check WHITEPAPER.md
     wp_path = os.path.join(ROOT, "docs", "WHITEPAPER.md")
     with open(wp_path, "r", encoding="utf-8") as f:
         wp = f.read()
 
-    assert f"{Config.SPACE_POST_FEE:.2f}\\text{{ BCT}}" in wp, "WHITEPAPER.md space_post fee mismatch!"
-    assert f"{Config.SPACE_LIKE_FEE:.2f}\\text{{ BCT}}" in wp, "WHITEPAPER.md space_like fee mismatch!"
-    assert f"{Config.SPACE_COMMENT_FEE:.2f}\\text{{ BCT}}" in wp, "WHITEPAPER.md space_comment fee mismatch!"
-    assert f"{Config.SPACE_FOLLOW_FEE:.2f}\\text{{ BCT}}" in wp, "WHITEPAPER.md space_follow fee mismatch!"
-    assert f"{Config.BNS_FEES[3]:.2f}\\text{{ BCT}}" in wp, "WHITEPAPER.md 3-letter BNS fee mismatch!"
-    assert f"{Config.MIN_VALIDATOR_STAKE:,.1f}" in wp or "1{,}000.0" in wp, "WHITEPAPER.md MIN_VALIDATOR_STAKE mismatch!"
+    _require(f"{Config.SPACE_POST_FEE:.2f}\\text{{ BCT}}" in wp, "WHITEPAPER.md space_post fee mismatch!")
+    _require(f"{Config.SPACE_LIKE_FEE:.2f}\\text{{ BCT}}" in wp, "WHITEPAPER.md space_like fee mismatch!")
+    _require(f"{Config.SPACE_COMMENT_FEE:.2f}\\text{{ BCT}}" in wp, "WHITEPAPER.md space_comment fee mismatch!")
+    _require(f"{Config.SPACE_FOLLOW_FEE:.2f}\\text{{ BCT}}" in wp, "WHITEPAPER.md space_follow fee mismatch!")
+    _require(f"{Config.BNS_FEES[3]:.2f}\\text{{ BCT}}" in wp, "WHITEPAPER.md 3-letter BNS fee mismatch!")
+    _require(f"{Config.MIN_VALIDATOR_STAKE:,.1f}" in wp or "1{,}000.0" in wp, "WHITEPAPER.md MIN_VALIDATOR_STAKE mismatch!")
 
     # Verify SSOT PROTOCOL_VERSION & wBCT contract parity across all core files & docs
     ver = Config.PROTOCOL_VERSION
@@ -67,8 +72,9 @@ def verify_and_sync():
         "frontend/docs/WHITEPAPER.md",
         "docs/LOCKTRACE_NOTION_WORKSPACE.md",
     ]:
-        content = open(os.path.join(ROOT, rel_file), "r", encoding="utf-8").read()
-        assert ver in content, f"{rel_file} is missing current PROTOCOL_VERSION ({ver})!"
+        with open(os.path.join(ROOT, rel_file), "r", encoding="utf-8") as f:
+            content = f.read()
+        _require(ver in content, f"{rel_file} is missing current PROTOCOL_VERSION ({ver})!")
         if rel_file not in (
             "node_runner.py",
             "package.json",
@@ -77,7 +83,7 @@ def verify_and_sync():
             "crates/locktrace_core/src/lib.rs",
             "uiv2/index.html",
         ):
-            assert wbct.lower() in content.lower(), f"{rel_file} is missing current WBCT_CONTRACT_ADDRESS ({wbct})!"
+            _require(wbct.lower() in content.lower(), f"{rel_file} is missing current WBCT_CONTRACT_ADDRESS ({wbct})!")
 
     print("\n[SUCCESS] All documentation matches config.py with 100% precision!")
 

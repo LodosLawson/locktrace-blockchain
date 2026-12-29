@@ -1,4 +1,4 @@
-"""Gunicorn WSGI giriş noktası."""
+"""Gunicorn WSGI entry point."""
 from server import app
 
 if __name__ == "__main__":

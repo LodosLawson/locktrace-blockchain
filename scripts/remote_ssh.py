@@ -10,14 +10,8 @@ import subprocess
 WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKSPACE_KEY = os.path.join(WORKSPACE_DIR, ".keys", "vps.key")
 WORKSPACE_KNOWN_HOSTS = os.path.join(WORKSPACE_DIR, ".keys", "known_hosts")
-DEFAULT_KEY = os.path.join(os.path.expanduser("~"), "Downloads", "ssh-key-2026-11-02.key")
 
-if os.path.exists(WORKSPACE_KEY):
-    SSH_KEY = os.environ.get("LOCKTRACE_SSH_KEY", WORKSPACE_KEY)
-elif os.path.exists(DEFAULT_KEY):
-    SSH_KEY = os.environ.get("LOCKTRACE_SSH_KEY", DEFAULT_KEY)
-else:
-    SSH_KEY = os.environ.get("LOCKTRACE_SSH_KEY", "deploy/id_rsa")
+SSH_KEY = os.environ.get("LOCKTRACE_SSH_KEY") or WORKSPACE_KEY
 
 VPS_HOST = os.environ.get("LOCKTRACE_SSH_HOST") or "ubuntu@129.151.205.219"
 

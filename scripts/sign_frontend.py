@@ -55,7 +55,7 @@ def verify_local_frontend() -> bool:
     manifest_path = os.path.join(ROOT_DIR, "frontend", "integrity.json")
 
     if not os.path.exists(index_path) or not os.path.exists(manifest_path):
-        print("⛔ UYARI: Frontend veya integrity.json dosyası bulunamadı!")
+        print("[!] WARNING: Frontend or integrity.json file not found!")
         return False
 
     with open(manifest_path, "r", encoding="utf-8") as f:
@@ -72,22 +72,22 @@ def verify_local_frontend() -> bool:
     expected_cid = manifest.get("ipfs_cid_v1", "")
 
     if pub.strip().lower() != RELEASE_AUTHORITY_PUBKEY.lower() or public_key_to_address(pub) != RELEASE_AUTHORITY_ADDRESS:
-        print("⛔ UYARI: İmza yetkili açık anahtarı (Release Authority) geçersiz!")
+        print("[!] WARNING: Invalid Release Authority public key in integrity.json!")
         return False
 
     canonical_msg = f"LOCKTRACE_FRONTEND_RELEASE:{ver}:{expected_index_sha}:{expected_sw_sha}:{expected_cid}"
     if not verify_signature(RELEASE_AUTHORITY_PUBKEY, canonical_msg, sig):
-        print("⛔ UYARI: ECDSA sürüm imzası geçersiz! integrity.json manipüle edilmiş!")
+        print("[!] WARNING: Invalid ECDSA release signature! integrity.json may have been tampered with.")
         return False
 
     if actual_index_sha != expected_index_sha:
-        print("⛔ UYARI: Bu frontend dosyası değiştirilmiş veya manipüle edilmiş! Çalıştırılamaz.")
-        print(f"   Beklenen SHA-256 : {expected_index_sha}")
-        print(f"   Mevcut SHA-256   : {actual_index_sha}")
+        print("[!] WARNING: Frontend index.html has been modified or tampered with! Refusing to verify.")
+        print(f"   Expected SHA-256 : {expected_index_sha}")
+        print(f"   Actual SHA-256   : {actual_index_sha}")
         return False
 
     if expected_sw_sha and actual_sw_sha != expected_sw_sha:
-        print("⛔ UYARI: Service Worker (sw.js) dosyası eksik, değiştirilmiş veya manipüle edilmiş! Çalıştırılamaz.")
+        print("[!] WARNING: Service Worker (sw.js) is missing, modified, or tampered with! Refusing to verify.")
         return False
 
     # v2.27.1: Also verify official node_integrity.json & node_runner.py when published
@@ -101,27 +101,27 @@ def verify_local_frontend() -> bool:
         n_ver = str(nm.get("version", "")).strip()
         n_exp_sha = str(nm.get("node_runner_sha256", "")).strip().lower()
         if n_pub.lower() != RELEASE_AUTHORITY_PUBKEY.lower() or public_key_to_address(n_pub) != RELEASE_AUTHORITY_ADDRESS:
-            print("⛔ UYARI: node_integrity.json Release Authority açık anahtarı geçersiz!")
+            print("[!] WARNING: Invalid Release Authority public key in node_integrity.json!")
             return False
         if not verify_signature(RELEASE_AUTHORITY_PUBKEY, f"LOCKTRACE_NODE_RELEASE:{n_ver}:{n_exp_sha}", n_sig):
-            print("⛔ UYARI: node_integrity.json ECDSA imzası geçersiz!")
+            print("[!] WARNING: Invalid ECDSA signature in node_integrity.json!")
             return False
         if not os.path.exists(node_runner_path):
-            print("⛔ UYARI: node_runner.py bulunamadı!")
+            print("[!] WARNING: node_runner.py not found!")
             return False
         actual_node_sha = hashlib.sha256(canonical_file_bytes(node_runner_path)).hexdigest()
         if actual_node_sha != n_exp_sha:
-            print("⛔ UYARI: node_runner.py SHA-256 özeti node_integrity.json ile uyuşmuyor!")
+            print("[!] WARNING: node_runner.py SHA-256 does not match node_integrity.json!")
             return False
 
     if not verify_release(ROOT_DIR, ver, RELEASE_AUTHORITY_PUBKEY):
-        print("UI v2 release verification failed")
+        print("[!] WARNING: UI v2 release verification failed!")
         return False
-    print("✅ [DOĞRULANDI] LockTrace Frontend & Node SHA-256 Checksum & ECDSA İmzası Geçerli!")
-    print(f"   Sürüm            : v{ver}")
+    print("[VERIFIED] LockTrace Frontend & Node SHA-256 Checksum & ECDSA Signature Valid!")
+    print(f"   Version          : v{ver}")
     print(f"   index.html SHA256: {actual_index_sha}")
     print(f"   IPFS CIDv1       : ipfs://{expected_cid}")
-    print(f"   İmza Yetkilisi   : {RELEASE_AUTHORITY_ADDRESS}")
+    print(f"   Release Authority: {RELEASE_AUTHORITY_ADDRESS}")
     return True
 
 
@@ -192,7 +192,8 @@ def sign_release(version: str, key_file: str):
     canonical_payload = f"LOCKTRACE_FRONTEND_RELEASE:{version}:{index_sha256}:{sw_sha256}:{ipfs_cid}"
     signature = signer.sign(canonical_payload)
 
-    assert verify_signature(RELEASE_AUTHORITY_PUBKEY, canonical_payload, signature), "Self-verification failed!"
+    if not verify_signature(RELEASE_AUTHORITY_PUBKEY, canonical_payload, signature):
+        raise RuntimeError("Frontend manifest self-verification failed!")
 
     manifest = {
         "version": version,
@@ -227,7 +228,8 @@ def sign_release(version: str, key_file: str):
         node_sha256 = hashlib.sha256(node_bytes).hexdigest()
         node_payload = f"LOCKTRACE_NODE_RELEASE:{version}:{node_sha256}"
         node_sig = signer.sign(node_payload)
-        assert verify_signature(RELEASE_AUTHORITY_PUBKEY, node_payload, node_sig), "Node manifest self-verification failed!"
+        if not verify_signature(RELEASE_AUTHORITY_PUBKEY, node_payload, node_sig):
+            raise RuntimeError("Node manifest self-verification failed!")
         node_manifest = {
             "version": version,
             "released_at": manifest["released_at"],

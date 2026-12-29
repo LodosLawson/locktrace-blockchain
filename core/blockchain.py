@@ -21,12 +21,12 @@ import logging
 import urllib.parse
 import urllib.request
 from collections import OrderedDict, deque
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, ROUND_HALF_UP
 from typing import List, Dict, Optional, Tuple
 from core.wallet import public_key_to_address, verify_signature, normalize_bct_address
 from core.consensus_rules import (
     CR_PARAMS,
-    CR_USER_TX_PREFIXES,
     cr_royalty_target_ok,
     cr_social_fee,
     cr_units,
@@ -51,7 +51,6 @@ from core.storage import PendingMediaStore, SQLiteStorage, media_matches
 from core.avatar_catalog import (
     AVATAR_COLLECTIONS,
     AVATAR_CATALOG,
-    AVATAR_CATALOG_BY_ID,
     AVATAR_EQUIP_FEE,
     AVATAR_SWAP_FEE,
     CURATED_BG_COLORS,
@@ -81,6 +80,34 @@ from core.rooms_engine import (
 )
 
 logger = logging.getLogger("LockTrace")
+
+try:
+    from core.native_bridge import (
+        is_rust_accelerated as _is_rust_accelerated,
+        fast_compute_merkle_root as _native_compute_merkle_root,
+        fast_solve_pow as _native_solve_pow,
+    )
+except Exception:
+    def _is_rust_accelerated() -> bool:
+        return False
+
+    _native_compute_merkle_root = None
+    _native_solve_pow = None
+
+_GOSSIP_EXECUTOR: Optional[ThreadPoolExecutor] = None
+_GOSSIP_EXECUTOR_LOCK = threading.Lock()
+
+
+def _get_gossip_executor() -> ThreadPoolExecutor:
+    global _GOSSIP_EXECUTOR
+    if _GOSSIP_EXECUTOR is None:
+        with _GOSSIP_EXECUTOR_LOCK:
+            if _GOSSIP_EXECUTOR is None:
+                _GOSSIP_EXECUTOR = ThreadPoolExecutor(
+                    max_workers=8,
+                    thread_name_prefix="LockTrace-Gossip",
+                )
+    return _GOSSIP_EXECUTOR
 
 
 ATOMIC_UNIT = 100_000_000                 # 1 BCT = 10^8 atomic units (prevents IEEE-754 drift at 1T scale)
@@ -345,6 +372,9 @@ def compute_merkle_root(tx_hashes: List[str]) -> str:
     if not tx_hashes:
         return "0" * 64
 
+    if _native_compute_merkle_root is not None and _is_rust_accelerated():
+        return _native_compute_merkle_root(tx_hashes)
+
     clean_hashes = [str(h).strip().lower() for h in tx_hashes]
     if any(not HEX_64_PATTERN.match(h) for h in clean_hashes):
         raise ValueError("Invalid transaction hash format in Merkle tree")
@@ -518,8 +548,37 @@ class Block:
         self.merkle_root = compute_merkle_root(
             [tx.hash(include_signature=(self.version >= 3)) for tx in self.transactions]
         )
-        tx_dicts = [tx.to_dict() for tx in self.transactions]
         target = "0" * difficulty
+        if (
+            _native_solve_pow is not None
+            and _is_rust_accelerated()
+            and self.version >= 2
+            and 1 <= int(difficulty) <= 64
+        ):
+            candidate = {
+                "version": self.version,
+                "index": self.index,
+                "merkle_root": self.merkle_root,
+                "previous_hash": self.previous_hash,
+                "timestamp": self.timestamp,
+                "miner": self.miner,
+                "nonce": self.nonce,
+            }
+            start_n = max(0, int(self.nonce))
+            chunk = 1_000_000
+            for _ in range(100):
+                ok, found_nonce, found_hash, _ = _native_solve_pow(
+                    candidate, int(difficulty), max_nonces=chunk, start_nonce=start_n
+                )
+                if ok:
+                    self.nonce = int(found_nonce)
+                    if self._header_hash() == found_hash and found_hash.startswith(target):
+                        self.hash = found_hash
+                        self._cached_dict = None
+                        return
+                    break
+                start_n += chunk
+        tx_dicts = [tx.to_dict() for tx in self.transactions]
         sentinel = -(10**15 + secrets.randbelow(10**12))
         if self.version >= 2:
             payload = {
@@ -5818,14 +5877,19 @@ class Blockchain:
                 break
         return cnt
 
-    def compute_lwma_difficulty(self, chain_slice: List[Block], now_ts: Optional[float] = None) -> int:
+    def compute_lwma_difficulty(
+        self,
+        chain_slice: List[Block],
+        now_ts: Optional[float] = None,
+        next_height: Optional[int] = None,
+    ) -> int:
         """
         Deterministic Cumulative LWMA (Linearly Weighted Moving Average) Difficulty.
         Tracks effective difficulty from the median leading-zero work of the recent LWMA_WINDOW
         so difficulty scales cumulatively across [MIN_DIFFICULTY=2 .. MAX_DIFFICULTY=8] instead
         of being clamped to base_difficulty +/- 1.
         """
-        next_height = len(chain_slice)
+        next_height = len(chain_slice) if next_height is None else int(next_height)
         hardened = next_height >= POW_HARDENING_HEIGHT
         base_diff = max(self.difficulty, HARDENED_BASE_DIFFICULTY) if hardened else self.difficulty
         max_diff = max(base_diff, int(os.environ.get("BCT_MAX_DIFFICULTY", str(MAX_DIFFICULTY))))
@@ -6125,12 +6189,19 @@ class Blockchain:
         blocks = self.chain if chain_slice is None else chain_slice
         week_blocks = max(1, int(getattr(Config, "V4_SOLO_VALIDATOR_WEEK_BLOCKS", V4_SOLO_VALIDATOR_WEEK_BLOCKS)))
         v4_h = int(getattr(Config, "V4_CONSENSUS_HEIGHT", V4_CONSENSUS_HEIGHT))
-        week_start = max(v4_h, (int(block_index) // week_blocks) * week_blocks)
+        end_idx = int(block_index)
+        week_start = max(v4_h, (end_idx // week_blocks) * week_blocks)
+        if week_start >= end_idx or not blocks:
+            return 0
+        if week_start < len(blocks) and blocks[week_start].index == week_start:
+            scan_iter = blocks[week_start:min(len(blocks), end_idx)]
+        else:
+            scan_iter = blocks
         solo_cnt = 0
-        for blk in blocks:
+        for blk in scan_iter:
             if blk.index < week_start:
                 continue
-            if blk.index >= int(block_index):
+            if blk.index >= end_idx:
                 break
             v_cnt = sum(1 for tx in blk.transactions if tx.tx_type == "validator_reward")
             if v_cnt == 1:
@@ -6153,12 +6224,19 @@ class Blockchain:
         blocks = self.chain if chain_slice is None else chain_slice
         v4_h = int(getattr(Config, "V4_CONSENSUS_HEIGHT", V4_CONSENSUS_HEIGHT))
         win = int(getattr(Config, "V4_ATTESTATION_WINDOW_BLOCKS", V4_ATTESTATION_WINDOW_BLOCKS))
-        scan_start = max(v4_h, int(block_index) - win - 2)
+        end_idx = int(block_index)
+        scan_start = max(v4_h, end_idx - win - 2)
         rewarded = set()
-        for blk in blocks:
+        if scan_start >= end_idx or not blocks:
+            return rewarded
+        if scan_start < len(blocks) and blocks[scan_start].index == scan_start:
+            scan_iter = blocks[scan_start:min(len(blocks), end_idx)]
+        else:
+            scan_iter = blocks
+        for blk in scan_iter:
             if blk.index < scan_start:
                 continue
-            if blk.index >= int(block_index):
+            if blk.index >= end_idx:
                 break
             for tx in blk.transactions:
                 if tx.tx_type != "validator_reward":
@@ -6177,13 +6255,24 @@ class Blockchain:
     ) -> List[dict]:
         """Collect up to 10 validators with valid, unrewarded on-chain ECDSA attestations in [N-3, N-1]."""
         win = int(getattr(Config, "V4_ATTESTATION_WINDOW_BLOCKS", V4_ATTESTATION_WINDOW_BLOCKS))
-        min_bidx = max(0, int(block_index) - win)
+        end_idx = int(block_index)
+        min_bidx = max(0, end_idx - win)
         min_val_u = _to_units(MIN_VALIDATOR_STAKE)
         sys_vaults = {TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS, VALIDATOR_STAKE_VAULT_ADDRESS, BNS_ESCROW_VAULT_ADDRESS}
         clean_exclude = normalize_bct_address(exclude_miner) if exclude_miner else ""
         already_rewarded = self._collect_v4_rewarded_attestations(block_index)
         net_name, gen16 = self._chain_attest_context()
-        chain_by_idx = {blk.index: blk.hash for blk in self.chain}
+        if self.chain and min_bidx < len(self.chain) and self.chain[min_bidx].index == min_bidx:
+            chain_by_idx = {
+                blk.index: blk.hash
+                for blk in self.chain[min_bidx:min(len(self.chain), end_idx)]
+            }
+        else:
+            chain_by_idx = {
+                blk.index: blk.hash
+                for blk in self.chain
+                if min_bidx <= blk.index < end_idx
+            }
 
         def _canon_hash(idx: int) -> str:
             return chain_by_idx.get(idx, "")
@@ -6712,7 +6801,7 @@ class Blockchain:
         if not peers:
             return
 
-        def _worker(endpoints: List[str], payload_bytes: bytes):
+        def _send_to_peer(ep: str, payload_bytes: bytes):
             import http.client
             import ssl
 
@@ -6726,46 +6815,50 @@ class Blockchain:
                     raw_sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
                     self.sock = self._context.wrap_socket(raw_sock, server_hostname=self._sni_host)
 
-            for ep in endpoints[:25]:
-                resolved = self._resolve_safe_peer_endpoint(ep)
-                if not resolved:
-                    continue
-                conn = None
-                try:
-                    scheme = resolved["scheme"]
-                    host = resolved["host"]
-                    port = resolved["port"]
-                    pinned_ip = resolved["ip"]
-                    req_path = f"{resolved['base_path']}/p2p/gossip/block"
-                    default_port = 443 if scheme == "https" else 80
-                    host_header = host if port == default_port else f"{host}:{port}"
-                    if scheme == "https":
-                        conn = _PinnedHTTPSConnection(pinned_ip, host, port, timeout=2.5)
-                    else:
-                        conn = http.client.HTTPConnection(pinned_ip, port=port, timeout=2.5)
-                    conn.request(
-                        "POST",
-                        req_path,
-                        body=payload_bytes,
-                        headers={
-                            "Host": host_header,
-                            "Content-Type": "application/json",
-                            "User-Agent": "LockTrace-P2P/1.4",
-                        },
-                    )
-                    resp = conn.getresponse()
-                    resp.read(256)
-                except Exception:
-                    pass
-                finally:
-                    if conn is not None:
-                        try:
-                            conn.close()
-                        except Exception:
-                            pass
+            resolved = self._resolve_safe_peer_endpoint(ep)
+            if not resolved:
+                return
+            conn = None
+            try:
+                scheme = resolved["scheme"]
+                host = resolved["host"]
+                port = resolved["port"]
+                pinned_ip = resolved["ip"]
+                req_path = f"{resolved['base_path']}/p2p/gossip/block"
+                default_port = 443 if scheme == "https" else 80
+                host_header = host if port == default_port else f"{host}:{port}"
+                if scheme == "https":
+                    conn = _PinnedHTTPSConnection(pinned_ip, host, port, timeout=2.5)
+                else:
+                    conn = http.client.HTTPConnection(pinned_ip, port=port, timeout=2.5)
+                conn.request(
+                    "POST",
+                    req_path,
+                    body=payload_bytes,
+                    headers={
+                        "Host": host_header,
+                        "Content-Type": "application/json",
+                        "User-Agent": "LockTrace-P2P/1.4",
+                    },
+                )
+                resp = conn.getresponse()
+                resp.read(256)
+            except Exception:
+                pass
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
 
         body = json.dumps({"block": block_dict, "network_height": len(self.chain)}).encode("utf-8")
-        threading.Thread(target=_worker, args=(peers, body), daemon=True).start()
+        executor = _get_gossip_executor()
+        for ep in peers[:25]:
+            try:
+                executor.submit(_send_to_peer, ep, body)
+            except Exception:
+                pass
 
     def _filter_valid_mempool_transactions_for_block(self) -> List[Transaction]:
         """
@@ -7682,26 +7775,36 @@ class Blockchain:
         gen_h = str(self.chain[0].hash if self.chain else "").strip().lower()
         return net_name, gen_h[:16]
 
-    def _rehydrate_last_attestation_timestamps(self, storage: SQLiteStorage) -> None:
-        """Restores validator last attestation timestamps from persistent SQLite tables & node records across restarts."""
+    def _rehydrate_last_attestation_timestamps(
+        self, storage: SQLiteStorage, min_block_index: Optional[int] = None
+    ) -> None:
+        """Restores validator last attestation timestamps from SQLite & node records (full on initial load, incremental on delta sync)."""
         ts_map: Dict[str, float] = dict(getattr(self, "_last_attestation_timestamps", {}) or {})
         try:
             conn = storage._connect()
             try:
-                for row in conn.execute(
-                    "SELECT miner_address, MAX(timestamp) AS max_ts FROM block_attestations GROUP BY miner_address;"
-                ).fetchall():
+                if min_block_index is None:
+                    rows = conn.execute(
+                        "SELECT miner_address, MAX(timestamp) AS max_ts FROM block_attestations GROUP BY miner_address;"
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT miner_address, MAX(timestamp) AS max_ts FROM block_attestations WHERE block_index >= ? GROUP BY miner_address;",
+                        (max(0, int(min_block_index)),),
+                    ).fetchall()
+                for row in rows:
                     addr = normalize_bct_address(row["miner_address"] or "")
                     ts_val = float(row["max_ts"] or 0.0)
                     if addr and math.isfinite(ts_val) and ts_val > ts_map.get(addr, 0.0):
                         ts_map[addr] = ts_val
-                for row in conn.execute(
-                    "SELECT miner_address, MAX(CAST(timestamp_str AS REAL)) AS max_ts FROM attestation_ledger WHERE timestamp_str != '' GROUP BY miner_address;"
-                ).fetchall():
-                    addr = normalize_bct_address(row["miner_address"] or "")
-                    ts_val = float(row["max_ts"] or 0.0)
-                    if addr and math.isfinite(ts_val) and ts_val > ts_map.get(addr, 0.0):
-                        ts_map[addr] = ts_val
+                if min_block_index is None:
+                    for row in conn.execute(
+                        "SELECT miner_address, MAX(CAST(timestamp_str AS REAL)) AS max_ts FROM attestation_ledger WHERE timestamp_str != '' GROUP BY miner_address;"
+                    ).fetchall():
+                        addr = normalize_bct_address(row["miner_address"] or "")
+                        ts_val = float(row["max_ts"] or 0.0)
+                        if addr and math.isfinite(ts_val) and ts_val > ts_map.get(addr, 0.0):
+                            ts_map[addr] = ts_val
             finally:
                 conn.close()
         except Exception as exc:
@@ -8925,6 +9028,7 @@ class Blockchain:
                     stakes[u_addr] = max(0, int(stakes.get(u_addr, 0)) - u_amt_u)
             elif tt == "validator_slash":
                 sv_addr = normalize_bct_address(ex.get("slashed_validator", ""))
+                tx_amt_u = _to_units(tx.amount)
                 if enforce and not partial:
                     if (
                         not sv_addr
@@ -9031,7 +9135,11 @@ class Blockchain:
                     if current.version < 3:
                         self._chain_valid_cache = (len(self.chain), tip_hash, False)
                         return False
-                    req_diff = self.compute_lwma_difficulty(self.chain[:i], now_ts=cur_ts)
+                    req_diff = self.compute_lwma_difficulty(
+                        self.chain[max(0, i - LWMA_WINDOW):i],
+                        now_ts=cur_ts,
+                        next_height=i,
+                    )
                     req_target = "0" * req_diff
                 else:
                     hardened = i >= POW_HARDENING_HEIGHT
@@ -9213,8 +9321,12 @@ class Blockchain:
                             return False
                         clean_cur_miner = normalize_bct_address(current.miner) if current.miner else ""
                         seen_val_recs = set()
-                        prior_rewarded_atts = self._collect_v4_rewarded_attestations(i, chain_slice=self.chain[:i])
-                        chain_hash_prefix = {b.index: b.hash for b in self.chain[:i]}
+                        prior_rewarded_atts = self._collect_v4_rewarded_attestations(i, chain_slice=self.chain)
+                        v4_att_win = int(getattr(Config, "V4_ATTESTATION_WINDOW_BLOCKS", V4_ATTESTATION_WINDOW_BLOCKS))
+                        chain_hash_prefix = {
+                            self.chain[k].index: self.chain[k].hash
+                            for k in range(max(0, i - v4_att_win - 2), i)
+                        }
                         for vtx in val_txs:
                             v_rec = normalize_bct_address(vtx.receiver)
                             if not v_rec or v_rec == clean_cur_miner or v_rec in seen_val_recs:
@@ -9250,7 +9362,7 @@ class Blockchain:
                         if len(val_txs) == 0:
                             exp_val_pct = 0
                         elif len(val_txs) == 1:
-                            exp_val_pct = self._get_v4_solo_validator_percent(i, chain_slice=self.chain[:i])
+                            exp_val_pct = self._get_v4_solo_validator_percent(i, chain_slice=self.chain)
                         else:
                             exp_val_pct = 40
                         base_pct = int(getattr(Config, "V4_PROPOSER_BASE_PERCENT", V4_PROPOSER_BASE_PERCENT))
@@ -9581,6 +9693,11 @@ class Blockchain:
         ]
         for k in stale_keys:
             self.nodes.pop(k, None)
+        if stale_keys:
+            try:
+                self._get_storage().delete_nodes(stale_keys)
+            except Exception:
+                pass
         return len(stale_keys)
 
     def get_nodes(self) -> List[dict]:
@@ -10112,12 +10229,12 @@ class Blockchain:
                 })
 
     def _load_in_memory_bns_index(self):
-        """Incremental O(Δ) BNS (.bct handles) registry & marketplace indexer with O(|Mempool|) overlay."""
+        """Incremental O(Δ) BNS (.bct handles) registry & marketplace indexer with O(|Mempool|) CoW overlay."""
         import copy
         tip_hash = self.chain[-1].hash if self.chain else ""
         bns_mempool_txs = [tx for tx in self.pending_transactions if tx.tx_type.startswith("bns_")]
         mempool_hashes = tuple(tx.hash() for tx in bns_mempool_txs)
-        bns_key = (len(self.chain), tip_hash, mempool_hashes, self._loaded_revision)
+        bns_key = (len(self.chain), tip_hash, mempool_hashes)
         if self._bns_index_key == bns_key and self.bns_records is not None:
             return
 
@@ -10153,9 +10270,14 @@ class Blockchain:
             self.bns_records = self._confirmed_bns_records
             self.bns_reverse = self._confirmed_bns_reverse
         else:
-            new_bns_records = copy.deepcopy(self._confirmed_bns_records)
+            new_bns_records = dict(self._confirmed_bns_records)
             new_bns_reverse = dict(self._confirmed_bns_reverse)
+            copied_bns_keys = set()
             for tx in bns_mempool_txs:
+                b_name = tx.extra_data.get("name") if isinstance(tx.extra_data, dict) else None
+                if b_name and b_name in new_bns_records and b_name not in copied_bns_keys:
+                    new_bns_records[b_name] = copy.deepcopy(new_bns_records[b_name])
+                    copied_bns_keys.add(b_name)
                 self._apply_tx_to_bns_maps("Mempool", "mempool", tx, new_bns_records, new_bns_reverse)
             self.bns_records = new_bns_records
             self.bns_reverse = new_bns_reverse
@@ -10338,12 +10460,12 @@ class Blockchain:
                     following[follower].append(target)
 
     def _load_in_memory_space_index(self):
-        """Incremental O(Δ) Space Posts, Likes, Comments & Follows indexer with O(|Mempool|) overlay."""
+        """Incremental O(Δ) Space Posts, Likes, Comments & Follows indexer with O(|Mempool|) CoW overlay."""
         import copy
         tip_hash = self.chain[-1].hash if self.chain else ""
         space_mempool_txs = [tx for tx in self.pending_transactions if tx.tx_type.startswith("space_") or tx.tx_type == "photo_report"]
         mempool_hashes = tuple(tx.hash() for tx in space_mempool_txs)
-        space_key = (len(self.chain), tip_hash, mempool_hashes, self._loaded_revision)
+        space_key = (len(self.chain), tip_hash, mempool_hashes)
         if self._space_index_key == space_key and self.space_posts is not None:
             return
 
@@ -10380,10 +10502,40 @@ class Blockchain:
             self.follows = self._confirmed_follows
             self.following = self._confirmed_following
         else:
-            new_space_posts = copy.deepcopy(self._confirmed_space_posts)
-            new_follows = {k: list(v) for k, v in self._confirmed_follows.items()}
-            new_following = {k: list(v) for k, v in self._confirmed_following.items()}
+            new_space_posts = dict(self._confirmed_space_posts)
+            new_follows = dict(self._confirmed_follows)
+            new_following = dict(self._confirmed_following)
+            copied_post_ids = set()
+            copied_follows = set()
+            copied_following = set()
             for tx in space_mempool_txs:
+                ex = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+                if tx.tx_type == "space_follow":
+                    tgt = normalize_bct_address(ex.get("target"))
+                    flw = normalize_bct_address(tx.sender)
+                    if tgt and tgt in new_follows and tgt not in copied_follows:
+                        new_follows[tgt] = list(new_follows[tgt])
+                        copied_follows.add(tgt)
+                    if flw and flw in new_following and flw not in copied_following:
+                        new_following[flw] = list(new_following[flw])
+                        copied_following.add(flw)
+                elif tx.tx_type == "space_royalty_transfer_all":
+                    for raw_pid in (ex.get("post_ids") or []):
+                        pid = str(raw_pid or "").strip()
+                        if pid and pid in new_space_posts and pid not in copied_post_ids:
+                            new_space_posts[pid] = copy.deepcopy(new_space_posts[pid])
+                            copied_post_ids.add(pid)
+                elif tx.tx_type not in ("space_post", "space_photo"):
+                    pid = ex.get("post_id")
+                    if tx.tx_type == "space_royalty_transfer":
+                        pid_key = str(pid or "").strip()
+                    elif tx.tx_type == "photo_report":
+                        pid_key = str(pid or "")
+                    else:
+                        pid_key = pid
+                    if pid_key and pid_key in new_space_posts and pid_key not in copied_post_ids:
+                        new_space_posts[pid_key] = copy.deepcopy(new_space_posts[pid_key])
+                        copied_post_ids.add(pid_key)
                 self._apply_tx_to_space_maps("Mempool", "mempool", tx, new_space_posts, new_follows, new_following)
             self.space_posts = new_space_posts
             self.follows = new_follows
@@ -10664,12 +10816,12 @@ class Blockchain:
                 room["upvotes_count"] += 1
 
     def _load_in_memory_rooms_index(self):
-        """Incremental O(Δ) Protocol Rooms, Topics & Replies indexer with O(|Mempool|) overlay."""
+        """Incremental O(Δ) Protocol Rooms, Topics & Replies indexer with O(|Mempool|) CoW overlay."""
         import copy
         tip_hash = self.chain[-1].hash if self.chain else ""
         room_mempool_txs = [tx for tx in self.pending_transactions if tx.tx_type.startswith("room_")]
         mempool_hashes = tuple(tx.hash() for tx in room_mempool_txs)
-        rooms_key = (len(self.chain), tip_hash, mempool_hashes, self._loaded_revision)
+        rooms_key = (len(self.chain), tip_hash, mempool_hashes)
         if self._rooms_index_key == rooms_key and self.rooms is not None:
             return
 
@@ -10706,10 +10858,25 @@ class Blockchain:
             self.room_slug_index = self._confirmed_room_slugs
             self.room_topics = self._confirmed_room_topics
         else:
-            new_rooms = copy.deepcopy(self._confirmed_rooms)
+            new_rooms = dict(self._confirmed_rooms)
             new_slugs = dict(self._confirmed_room_slugs)
-            new_topics = copy.deepcopy(self._confirmed_room_topics)
+            new_topics = dict(self._confirmed_room_topics)
+            copied_rooms = set()
+            copied_topics = set()
             for tx in room_mempool_txs:
+                ex = tx.extra_data if isinstance(tx.extra_data, dict) else {}
+                rid = str(ex.get("room_id", "") or "").strip().upper()
+                tid = str(ex.get("topic_id", "") or "").strip()
+                if tid and tid in new_topics:
+                    if tid not in copied_topics:
+                        new_topics[tid] = copy.deepcopy(new_topics[tid])
+                        copied_topics.add(tid)
+                    t_rid = new_topics[tid].get("room_id")
+                    if t_rid and not rid:
+                        rid = t_rid
+                if rid and rid in new_rooms and rid not in copied_rooms:
+                    new_rooms[rid] = copy.deepcopy(new_rooms[rid])
+                    copied_rooms.add(rid)
                 self._apply_tx_to_room_maps("Mempool", "mempool", tx, new_rooms, new_slugs, new_topics)
             self.rooms = new_rooms
             self.room_slug_index = new_slugs
@@ -11892,9 +12059,14 @@ class Blockchain:
             self.avatar_equipped = self._confirmed_avatar_equipped
         else:
             new_counts = dict(self._confirmed_avatar_variant_counts)
-            new_owners = copy.deepcopy(self._confirmed_avatar_owners)
-            new_equipped = copy.deepcopy(self._confirmed_avatar_equipped)
+            new_owners = dict(self._confirmed_avatar_owners)
+            new_equipped = dict(self._confirmed_avatar_equipped)
+            copied_owners = set()
             for tx in avatar_mempool_txs:
+                snd = normalize_bct_address(tx.sender)
+                if snd and snd in new_owners and snd not in copied_owners:
+                    new_owners[snd] = list(new_owners[snd])
+                    copied_owners.add(snd)
                 self._apply_tx_to_avatar_maps("Mempool", "mempool", tx, new_counts, new_owners, new_equipped)
             self.avatar_variant_counts = new_counts
             self.avatar_owners = new_owners
@@ -12380,39 +12552,43 @@ class Blockchain:
 
             now = time.time()
             path = os.path.join(active_dir, "blockchain.json")
+            try:
+                json_backup_interval = max(15.0, float(os.environ.get("BCT_JSON_BACKUP_INTERVAL", "1800")))
+            except (TypeError, ValueError):
+                json_backup_interval = 1800.0
             should_write_json = (
                 force_json_backup
                 or not os.path.exists(path)
                 or (
                     len(self.chain) != self._last_saved_chain_len
-                    and (now - self._last_json_backup_ts) >= 15.0
+                    and (now - self._last_json_backup_ts) >= json_backup_interval
                 )
-                or (now - self._last_json_backup_ts) >= 60.0
+                or (now - self._last_json_backup_ts) >= (json_backup_interval * 4.0)
             )
             if should_write_json and not self._json_backup_in_flight:
                 self._last_json_backup_ts = now
                 self._last_saved_chain_len = len(self.chain)
+                wallets_snap = {k: dict(v) if isinstance(v, dict) else v for k, v in self.wallets.items()}
+                nodes_snap = {k: dict(v) if isinstance(v, dict) else v for k, v in self.nodes.items()}
                 if force_json_backup or not os.path.exists(path):
                     full_blocks_dicts = [b.to_dict() for b in self.chain]
                     state = {
                         "chain": full_blocks_dicts,
                         "pending_transactions": pending_dicts,
                         "balances": dict(self.balances),
-                        "wallets": dict(self.wallets),
-                        "nodes": dict(self.nodes),
+                        "wallets": wallets_snap,
+                        "nodes": nodes_snap,
                         "total_transactions": self.total_transactions,
                         "total_fees_collected": self.total_fees_collected,
                     }
                     tmp_path = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
                     with open(tmp_path, "w", encoding="utf-8") as f:
-                        json.dump(state, f, indent=2, ensure_ascii=False)
+                        json.dump(state, f, separators=(",", ":"), ensure_ascii=False)
                     os.replace(tmp_path, path)
                 else:
                     self._json_backup_in_flight = True
                     chain_snapshot = list(self.chain)
                     balances_snap = dict(self.balances)
-                    wallets_snap = dict(self.wallets)
-                    nodes_snap = dict(self.nodes)
                     tot_tx_snap = self.total_transactions
                     tot_fee_snap = self.total_fees_collected
 
@@ -12429,7 +12605,7 @@ class Blockchain:
                             }
                             tmp_p = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
                             with open(tmp_p, "w", encoding="utf-8") as f_bg:
-                                json.dump(state_bg, f_bg, indent=2, ensure_ascii=False)
+                                json.dump(state_bg, f_bg, separators=(",", ":"), ensure_ascii=False)
                             os.replace(tmp_p, path)
                         except Exception:
                             pass
@@ -12493,8 +12669,9 @@ class Blockchain:
 
             # Fast O(Δ) incremental sync when canonical chain tip is already in memory
             if self.chain and self._loaded_revision > 0:
+                prev_tip_idx = self.chain[-1].index
                 delta_loaded = storage.load_delta_state(
-                    since_block_index=self.chain[-1].index,
+                    since_block_index=prev_tip_idx,
                     expected_tip_hash=self.chain[-1].hash,
                 )
                 if delta_loaded is not None:
@@ -12556,7 +12733,7 @@ class Blockchain:
                     self._load_in_memory_space_index()
                     self._load_in_memory_avatar_index()
                     self._load_in_memory_rooms_index()
-                    self._rehydrate_last_attestation_timestamps(storage)
+                    self._rehydrate_last_attestation_timestamps(storage, min_block_index=max(0, prev_tip_idx - 3))
                     if sweep_overdue:
                         self._sweep_overdue_mempool()
                     return True

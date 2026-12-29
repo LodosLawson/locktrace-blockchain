@@ -34,12 +34,10 @@ import ipaddress
 import json
 import logging
 import math
-import mimetypes
 import os
 import re
 import secrets
 import socket
-import ssl
 import sys
 import threading
 import time
@@ -1554,10 +1552,20 @@ class LockTraceNode:
         self.synced = False
         self.integrity_ok = True
         self.last_attested_index = -1
+        self._ledger_units: dict = {}
+        self._ledger_nonces: dict = {}
+        self._ledger_exists: set = set()
+        self._ledger_sigs: set = set()
+        self._ledger_cache_snap_h: int = -1
+        self._ledger_cache_len: int = -1
+        self._ledger_cache_max_idx: int = -1
+        self._ledger_cache_tip_hash: str = ""
+        self._last_persist_ts: float = 0.0
+        self._persist_dirty: bool = False
 
         self.frontend_dir = self._resolve_frontend_dir()
         self.frontend_verified = False
-        self.frontend_status_msg = "Kontrol ediliyor..."
+        self.frontend_status_msg = "Checking..."
         self.frontend_manifest: dict = {}
 
         self.blocks_mined = 0
@@ -2112,16 +2120,22 @@ class LockTraceNode:
                         return {"success": False, "message": "Response size limit exceeded", "_blocked": True}
                     return _answer(raw_bytes)
             except urllib.error.HTTPError as he:
-                if he.code in (301, 302, 303, 307, 308):
-                    return {"success": False, "message": "Redirect blocked by SSRF defense", "_blocked": True, "_http_code": he.code}
                 try:
-                    parsed = json.loads(he.read(256 * 1024).decode("utf-8"))
-                    if isinstance(parsed, dict):
-                        parsed.setdefault("_http_code", he.code)
-                        return parsed
-                except Exception:
-                    pass
-                return {"success": False, "message": f"HTTP {he.code}", "_http_code": he.code}
+                    if he.code in (301, 302, 303, 307, 308):
+                        return {"success": False, "message": "Redirect blocked by SSRF defense", "_blocked": True, "_http_code": he.code}
+                    try:
+                        parsed = json.loads(he.read(256 * 1024).decode("utf-8"))
+                        if isinstance(parsed, dict):
+                            parsed.setdefault("_http_code", he.code)
+                            return parsed
+                    except Exception:
+                        pass
+                    return {"success": False, "message": f"HTTP {he.code}", "_http_code": he.code}
+                finally:
+                    try:
+                        he.close()
+                    except Exception:
+                        pass
             except urllib.error.URLError as ue:
                 return {"success": False, "message": str(ue.reason), "_offline": True}
             except Exception as e:
@@ -2144,16 +2158,22 @@ class LockTraceNode:
                     return {"success": False, "message": "Response size limit exceeded", "_blocked": True}
                 return _answer(raw_bytes)
         except urllib.error.HTTPError as he:
-            if he.code in (301, 302, 303, 307, 308):
-                return {"success": False, "message": "Redirect blocked by SSRF defense", "_blocked": True, "_http_code": he.code}
             try:
-                parsed = json.loads(he.read(256 * 1024).decode("utf-8"))
-                if isinstance(parsed, dict):
-                    parsed.setdefault("_http_code", he.code)
-                    return parsed
-            except Exception:
-                pass
-            return {"success": False, "message": f"HTTP {he.code}", "_http_code": he.code}
+                if he.code in (301, 302, 303, 307, 308):
+                    return {"success": False, "message": "Redirect blocked by SSRF defense", "_blocked": True, "_http_code": he.code}
+                try:
+                    parsed = json.loads(he.read(256 * 1024).decode("utf-8"))
+                    if isinstance(parsed, dict):
+                        parsed.setdefault("_http_code", he.code)
+                        return parsed
+                except Exception:
+                    pass
+                return {"success": False, "message": f"HTTP {he.code}", "_http_code": he.code}
+            finally:
+                try:
+                    he.close()
+                except Exception:
+                    pass
         except urllib.error.URLError:
             if not is_local and not base_url and self.seed_url != FALLBACK_SEED:
                 alt_req = urllib.request.Request(f"{FALLBACK_SEED}{req_path}", data=body, headers=headers, method=method)
@@ -2174,189 +2194,269 @@ class LockTraceNode:
     # =================================================================
     # 3. LOCAL ARCHIVAL LEDGER QUERIES & AUTONOMOUS SURVIVAL MINING
     # =================================================================
+    _LOCAL_FEE_BEARING_TYPES = frozenset((
+        "transfer", "space_post", "space_photo", "photo_penalty", "photo_report", "space_like", "space_comment", "space_follow",
+        "space_royalty_transfer", "space_royalty_transfer_all",
+        "bns_register", "bns_transfer", "bns_set_price", "bns_buy", "bns_accept_offer",
+        "bns_set_primary", "bns_offer", "bns_cancel_offer",
+        "avatar_mint", "avatar_equip",
+        "room_create", "room_set_avatar", "room_transfer", "room_topic", "room_reply", "room_upvote",
+        "room_verify",
+    ))
+    _LOCAL_NET_CREDIT_TYPES = frozenset((
+        "transfer", "space_post", "space_photo", "photo_penalty", "photo_report", "space_royalty_transfer", "space_royalty_transfer_all",
+        "bns_register", "bns_buy", "bns_set_price", "bns_set_primary", "bns_offer", "bns_cancel_offer",
+        "validator_stake", "validator_unstake",
+        "avatar_mint", "avatar_equip",
+        "room_create", "room_set_avatar", "room_transfer", "room_verify",
+    ))
+
+    def _apply_block_to_local_ledger_cache(self, blk: dict) -> None:
+        units_map = self._ledger_units
+        nonces_map = self._ledger_nonces
+        exists_set = self._ledger_exists
+        sigs_set = self._ledger_sigs
+        fee_bearing = self._LOCAL_FEE_BEARING_TYPES
+        net_credit_types = self._LOCAL_NET_CREDIT_TYPES
+
+        for tx in blk.get("transactions", []):
+            sig_raw = str(tx.get("signature", "") or "").strip().lower()
+            if sig_raw.startswith("0x"):
+                sig_raw = sig_raw[2:]
+            if sig_raw:
+                sigs_set.add(sig_raw)
+
+            sender = _normalize_bct_address(str(tx.get("sender", "")))
+            receiver = _normalize_bct_address(str(tx.get("receiver", "")))
+            tx_type = tx.get("tx_type", "transfer")
+            amt_u = _to_units(tx.get("amount", 0.0))
+            fee_u = _to_units(tx.get("fee", 0.0))
+            extra = tx.get("extra_data") or {}
+            sig_str = str(tx.get("signature", "") or "")
+
+            if tx_type == "wallet_burn":
+                if receiver:
+                    exists_set.add(receiver)
+                    units_map[receiver] = units_map.get(receiver, 0) + amt_u
+                if sender:
+                    exists_set.add(sender)
+                    units_map[sender] = 0
+                    nonces_map[sender] = nonces_map.get(sender, 0) + 1
+                continue
+
+            if tx_type == "bns_offer" and extra.get("escrowed"):
+                offer_cost_u = _to_units(extra.get("offer_fee", 0.05))
+                if sender:
+                    exists_set.add(sender)
+                    units_map[sender] = units_map.get(sender, 0) - (amt_u + offer_cost_u)
+                    nonces_map[sender] = nonces_map.get(sender, 0) + 1
+                if receiver:
+                    exists_set.add(receiver)
+                    units_map[receiver] = units_map.get(receiver, 0) + amt_u
+                if offer_cost_u > 0:
+                    units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + offer_cost_u
+                continue
+
+            if tx_type == "bns_expire_offer":
+                actor_addr = _normalize_bct_address(str(extra.get("actor", "")))
+                if receiver:
+                    exists_set.add(receiver)
+                    units_map[receiver] = units_map.get(receiver, 0) + amt_u
+                if sender:
+                    exists_set.add(sender)
+                    units_map[sender] = units_map.get(sender, 0) - amt_u
+                if actor_addr:
+                    exists_set.add(actor_addr)
+                    nonces_map[actor_addr] = nonces_map.get(actor_addr, 0) + 1
+                continue
+
+            if tx_type == "bns_accept_offer":
+                if extra and extra.get("seller") and sender == _normalize_bct_address(str(extra.get("seller"))):
+                    if extra.get("escrowed"):
+                        units_map[BNS_ESCROW_VAULT_ADDRESS] = units_map.get(BNS_ESCROW_VAULT_ADDRESS, 0) - amt_u
+                    elif receiver:
+                        exists_set.add(receiver)
+                        units_map[receiver] = units_map.get(receiver, 0) - amt_u
+                    if sender:
+                        exists_set.add(sender)
+                        units_map[sender] = units_map.get(sender, 0) + (amt_u - fee_u)
+                        nonces_map[sender] = nonces_map.get(sender, 0) + 1
+                    if fee_u > 0:
+                        units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + fee_u
+                    for ref in (extra.get("escrow_refunds") or []):
+                        if isinstance(ref, dict):
+                            r_amt_u = _to_units(ref.get("amount", 0.0))
+                            if r_amt_u <= 0:
+                                continue
+                            units_map[BNS_ESCROW_VAULT_ADDRESS] = units_map.get(BNS_ESCROW_VAULT_ADDRESS, 0) - r_amt_u
+                            r_bidder = _normalize_bct_address(str(ref.get("bidder", "")))
+                            if r_bidder:
+                                exists_set.add(r_bidder)
+                                units_map[r_bidder] = units_map.get(r_bidder, 0) + r_amt_u
+                continue
+
+            if receiver:
+                exists_set.add(receiver)
+                if tx_type == "transfer" and extra.get("fee_mode") == "sender_pays":
+                    units_map[receiver] = units_map.get(receiver, 0) + amt_u
+                elif tx_type in net_credit_types:
+                    units_map[receiver] = units_map.get(receiver, 0) + (amt_u - fee_u)
+                elif tx_type == "bns_transfer":
+                    if receiver == TREASURY_ADDRESS:
+                        units_map[receiver] = units_map.get(receiver, 0) + (amt_u - fee_u)
+                elif tx_type in ("space_like", "space_comment", "space_follow", "room_topic", "room_reply", "room_upvote"):
+                    units_map[receiver] = units_map.get(receiver, 0) + _to_units(extra.get("treasury_cut", 0.0))
+                else:
+                    units_map[receiver] = units_map.get(receiver, 0) + amt_u
+                if tx_type == "validator_unstake" and sig_str and not sig_str.startswith("UNSTAKE_RELEASE_"):
+                    nonces_map[receiver] = nonces_map.get(receiver, 0) + 1
+
+            if tx_type == "bns_transfer" and receiver != TREASURY_ADDRESS:
+                units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + (amt_u - fee_u)
+
+            if sender:
+                exists_set.add(sender)
+                if tx_type == "transfer" and extra.get("fee_mode") == "sender_pays":
+                    units_map[sender] = units_map.get(sender, 0) - (amt_u + fee_u)
+                else:
+                    units_map[sender] = units_map.get(sender, 0) - amt_u
+                if not (tx_type == "validator_unstake" and sig_str and not sig_str.startswith("UNSTAKE_RELEASE_")):
+                    nonces_map[sender] = nonces_map.get(sender, 0) + 1
+
+            if tx_type in ("space_like", "space_comment"):
+                roy_target = _normalize_bct_address(str(extra.get("royalty_recipient") or extra.get("author") or ""))
+                if roy_target:
+                    exists_set.add(roy_target)
+                    units_map[roy_target] = units_map.get(roy_target, 0) + _to_units(extra.get("author_cut", 0.0))
+            elif tx_type == "space_follow":
+                follow_target = _normalize_bct_address(str(extra.get("royalty_recipient") or extra.get("target") or ""))
+                if follow_target:
+                    exists_set.add(follow_target)
+                    units_map[follow_target] = units_map.get(follow_target, 0) + _to_units(extra.get("creator_cut", 0.0))
+            elif tx_type in ("room_topic", "room_reply", "room_upvote"):
+                rc_addr = _normalize_bct_address(str(extra.get("room_creator_royalty_recipient") or extra.get("room_creator") or ""))
+                if rc_addr:
+                    exists_set.add(rc_addr)
+                    units_map[rc_addr] = units_map.get(rc_addr, 0) + _to_units(extra.get("room_creator_cut", 0.0))
+                ta_addr = _normalize_bct_address(str(extra.get("topic_author_royalty_recipient") or extra.get("topic_author") or ""))
+                if ta_addr:
+                    exists_set.add(ta_addr)
+                    units_map[ta_addr] = units_map.get(ta_addr, 0) + _to_units(extra.get("topic_author_cut", 0.0))
+                au_addr = _normalize_bct_address(str(extra.get("royalty_recipient") or extra.get("author_royalty_recipient") or extra.get("author") or ""))
+                if au_addr and tx_type == "room_upvote":
+                    exists_set.add(au_addr)
+                    units_map[au_addr] = units_map.get(au_addr, 0) + _to_units(extra.get("author_cut", 0.0))
+
+            if tx_type == "bns_cancel_offer" and extra.get("escrowed"):
+                r_u = _to_units(extra.get("refund_amount", 0.0))
+                if r_u > 0:
+                    r_bid = _normalize_bct_address(str(extra.get("refund_bidder", ""))) or TREASURY_ADDRESS
+                    units_map[BNS_ESCROW_VAULT_ADDRESS] = units_map.get(BNS_ESCROW_VAULT_ADDRESS, 0) - r_u
+                    exists_set.add(r_bid)
+                    units_map[r_bid] = units_map.get(r_bid, 0) + r_u
+            elif tx_type in ("bns_buy", "bns_transfer") and isinstance(extra.get("escrow_refunds"), list):
+                for ref in extra.get("escrow_refunds") or []:
+                    if not isinstance(ref, dict):
+                        continue
+                    r_u = _to_units(ref.get("amount", 0.0))
+                    if r_u <= 0:
+                        continue
+                    r_bid = _normalize_bct_address(str(ref.get("bidder", ""))) or TREASURY_ADDRESS
+                    units_map[BNS_ESCROW_VAULT_ADDRESS] = units_map.get(BNS_ESCROW_VAULT_ADDRESS, 0) - r_u
+                    exists_set.add(r_bid)
+                    units_map[r_bid] = units_map.get(r_bid, 0) + r_u
+
+            if tx_type in fee_bearing and fee_u > 0:
+                units_map[TREASURY_ADDRESS] = units_map.get(TREASURY_ADDRESS, 0) + fee_u
+
+    def _ensure_local_ledger_cache(self) -> None:
+        """Maintains an incremental balance/nonce/used-sig cache under self.chain_lock, invalidated on tip/reorg/snapshot changes."""
+        if not hasattr(self, "_ledger_cache_len"):
+            self._ledger_units = {}
+            self._ledger_nonces = {}
+            self._ledger_exists = set()
+            self._ledger_sigs = set()
+            self._ledger_cache_snap_h = -1
+            self._ledger_cache_len = -1
+            self._ledger_cache_max_idx = -1
+            self._ledger_cache_tip_hash = ""
+        cur_len = len(self.chain_by_index)
+        cur_max = max(self.chain_by_index.keys()) if cur_len else -1
+        cur_tip_h = str(self.chain_by_index[cur_max].get("hash", "")) if cur_max >= 0 else ""
+        snap_h = int(self.snapshot_height) if (self.snapshot_height > 0 and self.snapshot_balances) else 0
+
+        if (
+            cur_len == self._ledger_cache_len
+            and cur_max == self._ledger_cache_max_idx
+            and cur_tip_h == self._ledger_cache_tip_hash
+            and snap_h == self._ledger_cache_snap_h
+        ):
+            return
+
+        # Fast incremental path: contiguous append onto the previously cached tip
+        if (
+            snap_h == self._ledger_cache_snap_h
+            and self._ledger_cache_len >= 0
+            and cur_len > self._ledger_cache_len
+            and self._ledger_cache_max_idx >= 0
+            and self._ledger_cache_max_idx in self.chain_by_index
+            and str(self.chain_by_index[self._ledger_cache_max_idx].get("hash", "")) == self._ledger_cache_tip_hash
+            and (cur_len - self._ledger_cache_len) == (cur_max - self._ledger_cache_max_idx)
+        ):
+            all_present = True
+            for idx in range(self._ledger_cache_max_idx + 1, cur_max + 1):
+                if idx not in self.chain_by_index:
+                    all_present = False
+                    break
+            if all_present:
+                start_idx = snap_h + 1 if snap_h > 0 else 0
+                for idx in range(self._ledger_cache_max_idx + 1, cur_max + 1):
+                    if idx >= start_idx:
+                        self._apply_block_to_local_ledger_cache(self.chain_by_index[idx])
+                self._ledger_cache_len = cur_len
+                self._ledger_cache_max_idx = cur_max
+                self._ledger_cache_tip_hash = cur_tip_h
+                return
+
+        # Full rebuild (initial load, reorg, or snapshot change)
+        self._ledger_units = {}
+        self._ledger_nonces = {}
+        self._ledger_exists = set()
+        self._ledger_sigs = set()
+        start_idx = 0
+        if snap_h > 0:
+            start_idx = snap_h + 1
+            for addr, u_val in self.snapshot_balances.items():
+                self._ledger_units[addr] = int(u_val)
+                self._ledger_exists.add(addr)
+            for addr, n_val in self.snapshot_nonces.items():
+                self._ledger_nonces[addr] = int(n_val)
+                self._ledger_exists.add(addr)
+
+        for idx in sorted(self.chain_by_index.keys()):
+            blk = self.chain_by_index[idx]
+            if idx < start_idx:
+                for tx in blk.get("transactions", []):
+                    sig_raw = str(tx.get("signature", "") or "").strip().lower()
+                    if sig_raw.startswith("0x"):
+                        sig_raw = sig_raw[2:]
+                    if sig_raw:
+                        self._ledger_sigs.add(sig_raw)
+                continue
+            self._apply_block_to_local_ledger_cache(blk)
+
+        self._ledger_cache_snap_h = snap_h
+        self._ledger_cache_len = cur_len
+        self._ledger_cache_max_idx = cur_max
+        self._ledger_cache_tip_hash = cur_tip_h
+
     def local_calc_balance_and_nonce(self, address: str) -> tuple:
         clean_addr = _normalize_bct_address((address or "").strip())
-        units = 0
-        nonce = 0
-        exists = clean_addr in (TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS)
-        fee_bearing = (
-            "transfer", "space_post", "space_photo", "photo_penalty", "photo_report", "space_like", "space_comment", "space_follow",
-            "space_royalty_transfer", "space_royalty_transfer_all",
-            "bns_register", "bns_transfer", "bns_set_price", "bns_buy", "bns_accept_offer",
-            "bns_set_primary", "bns_offer", "bns_cancel_offer",
-            "avatar_mint", "avatar_equip",
-            "room_create", "room_set_avatar", "room_transfer", "room_topic", "room_reply", "room_upvote",
-            "room_verify",
-        )
-        net_credit_types = (
-            "transfer", "space_post", "space_photo", "photo_penalty", "photo_report", "space_royalty_transfer", "space_royalty_transfer_all",
-            "bns_register", "bns_buy", "bns_set_price", "bns_set_primary", "bns_offer", "bns_cancel_offer",
-            "validator_stake", "validator_unstake",
-            "avatar_mint", "avatar_equip",
-            "room_create", "room_set_avatar", "room_transfer", "room_verify",
-        )
-
         with self.chain_lock:
-            # v2.30.0: snapshot_height is inclusive (tip.index); replay strictly post-snapshot blocks (idx > snapshot_height)
-            start_idx = 0
-            if self.snapshot_height > 0 and self.snapshot_balances:
-                start_idx = int(self.snapshot_height) + 1
-                if clean_addr in self.snapshot_balances:
-                    units = int(self.snapshot_balances[clean_addr])
-                    exists = True
-                if clean_addr in self.snapshot_nonces:
-                    nonce = int(self.snapshot_nonces[clean_addr])
-                    exists = True
-
-            for idx in sorted(self.chain_by_index.keys()):
-                if idx < start_idx:
-                    continue
-                blk = self.chain_by_index[idx]
-                for tx in blk.get("transactions", []):
-                    sender = _normalize_bct_address(str(tx.get("sender", "")))
-                    receiver = _normalize_bct_address(str(tx.get("receiver", "")))
-                    tx_type = tx.get("tx_type", "transfer")
-                    amt_u = _to_units(tx.get("amount", 0.0))
-                    fee_u = _to_units(tx.get("fee", 0.0))
-                    extra = tx.get("extra_data") or {}
-                    sig_str = str(tx.get("signature", "") or "")
-
-                    if tx_type == "wallet_burn":
-                        if receiver == clean_addr:
-                            exists = True
-                            units += amt_u
-                        if sender == clean_addr:
-                            exists = True
-                            units = 0
-                            nonce += 1
-                        continue
-
-                    if tx_type == "bns_offer" and extra.get("escrowed"):
-                        offer_cost_u = _to_units(extra.get("offer_fee", 0.05))
-                        if sender == clean_addr:
-                            exists = True
-                            units -= (amt_u + offer_cost_u)
-                            nonce += 1
-                        if receiver == clean_addr:
-                            exists = True
-                            units += amt_u
-                        if clean_addr == TREASURY_ADDRESS and offer_cost_u > 0:
-                            units += offer_cost_u
-                        continue
-
-                    if tx_type == "bns_expire_offer":
-                        actor_addr = _normalize_bct_address(str(extra.get("actor", "")))
-                        if receiver == clean_addr:
-                            exists = True
-                            units += amt_u
-                        if sender == clean_addr:
-                            exists = True
-                            units -= amt_u
-                        if actor_addr and actor_addr == clean_addr:
-                            exists = True
-                            nonce += 1
-                        continue
-
-                    if tx_type == "bns_accept_offer":
-                        if extra and extra.get("seller") and sender == _normalize_bct_address(str(extra.get("seller"))):
-                            if extra.get("escrowed"):
-                                if clean_addr == BNS_ESCROW_VAULT_ADDRESS:
-                                    units -= amt_u
-                            else:
-                                if receiver == clean_addr:
-                                    exists = True
-                                    units -= amt_u
-                            if sender == clean_addr:
-                                exists = True
-                                units += (amt_u - fee_u)
-                                nonce += 1
-                            if clean_addr == TREASURY_ADDRESS and fee_u > 0:
-                                units += fee_u
-                            for ref in (extra.get("escrow_refunds") or []):
-                                if isinstance(ref, dict):
-                                    r_amt_u = _to_units(ref.get("amount", 0.0))
-                                    if r_amt_u <= 0:
-                                        continue
-                                    if clean_addr == BNS_ESCROW_VAULT_ADDRESS:
-                                        units -= r_amt_u
-                                    if _normalize_bct_address(str(ref.get("bidder", ""))) == clean_addr:
-                                        exists = True
-                                        units += r_amt_u
-                        continue
-
-                    if receiver == clean_addr:
-                        exists = True
-                        if tx_type == "transfer" and extra.get("fee_mode") == "sender_pays":
-                            units += amt_u
-                        elif tx_type in net_credit_types:
-                            units += (amt_u - fee_u)
-                        elif tx_type == "bns_transfer":
-                            if receiver == TREASURY_ADDRESS:
-                                units += (amt_u - fee_u)
-                        elif tx_type in ("space_like", "space_comment", "space_follow", "room_topic", "room_reply", "room_upvote"):
-                            units += _to_units(extra.get("treasury_cut", 0.0))
-                        else:
-                            units += amt_u
-                        if tx_type == "validator_unstake" and sig_str and not sig_str.startswith("UNSTAKE_RELEASE_"):
-                            nonce += 1
-                    if tx_type == "bns_transfer" and receiver != TREASURY_ADDRESS and clean_addr == TREASURY_ADDRESS:
-                        units += (amt_u - fee_u)
-                    if sender == clean_addr:
-                        exists = True
-                        if tx_type == "transfer" and extra.get("fee_mode") == "sender_pays":
-                            units -= (amt_u + fee_u)
-                        else:
-                            units -= amt_u
-                        if not (tx_type == "validator_unstake" and sig_str and not sig_str.startswith("UNSTAKE_RELEASE_")):
-                            nonce += 1
-                    if tx_type in ("space_like", "space_comment"):
-                        roy_target = _normalize_bct_address(str(extra.get("royalty_recipient") or extra.get("author") or ""))
-                        if roy_target == clean_addr:
-                            exists = True
-                            units += _to_units(extra.get("author_cut", 0.0))
-                    elif tx_type == "space_follow":
-                        follow_target = _normalize_bct_address(str(extra.get("royalty_recipient") or extra.get("target") or ""))
-                        if follow_target == clean_addr:
-                            exists = True
-                            units += _to_units(extra.get("creator_cut", 0.0))
-                    elif tx_type in ("room_topic", "room_reply", "room_upvote"):
-                        rc_addr = _normalize_bct_address(str(extra.get("room_creator_royalty_recipient") or extra.get("room_creator") or ""))
-                        if rc_addr and rc_addr == clean_addr:
-                            exists = True
-                            units += _to_units(extra.get("room_creator_cut", 0.0))
-                        ta_addr = _normalize_bct_address(str(extra.get("topic_author_royalty_recipient") or extra.get("topic_author") or ""))
-                        if ta_addr and ta_addr == clean_addr:
-                            exists = True
-                            units += _to_units(extra.get("topic_author_cut", 0.0))
-                        au_addr = _normalize_bct_address(str(extra.get("royalty_recipient") or extra.get("author_royalty_recipient") or extra.get("author") or ""))
-                        if au_addr and au_addr == clean_addr and tx_type == "room_upvote":
-                            exists = True
-                            units += _to_units(extra.get("author_cut", 0.0))
-                    # Escrow refunds mirror core _apply_tx_to_ledger_maps (escrow vault -> bidder).
-                    if tx_type == "bns_cancel_offer" and extra.get("escrowed"):
-                        r_u = _to_units(extra.get("refund_amount", 0.0))
-                        if r_u > 0:
-                            r_bid = _normalize_bct_address(str(extra.get("refund_bidder", ""))) or TREASURY_ADDRESS
-                            if clean_addr == BNS_ESCROW_VAULT_ADDRESS:
-                                units -= r_u
-                            if clean_addr == r_bid:
-                                exists = True
-                                units += r_u
-                    elif tx_type in ("bns_buy", "bns_transfer") and isinstance(extra.get("escrow_refunds"), list):
-                        for ref in extra.get("escrow_refunds") or []:
-                            if not isinstance(ref, dict):
-                                continue
-                            r_u = _to_units(ref.get("amount", 0.0))
-                            if r_u <= 0:
-                                continue
-                            r_bid = _normalize_bct_address(str(ref.get("bidder", ""))) or TREASURY_ADDRESS
-                            if clean_addr == BNS_ESCROW_VAULT_ADDRESS:
-                                units -= r_u
-                            if clean_addr == r_bid:
-                                exists = True
-                                units += r_u
-                    if clean_addr == TREASURY_ADDRESS and tx_type in fee_bearing and fee_u > 0:
-                        units += fee_u
+            self._ensure_local_ledger_cache()
+            units = int(self._ledger_units.get(clean_addr, 0))
+            nonce = int(self._ledger_nonces.get(clean_addr, 0))
+            exists = (clean_addr in self._ledger_exists) or (clean_addr in (TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS))
 
         bal = max(0.0, round(units / ATOMIC_UNIT, 8)) if clean_addr not in (TREASURY_ADDRESS, BRIDGE_VAULT_ADDRESS) else round(units / ATOMIC_UNIT, 8)
         return bal, nonce, exists
@@ -4249,15 +4349,26 @@ class LockTraceNode:
         except Exception:
             pass
 
-    def _persist_local_chain(self):
-        chain_file = os.path.join(self.data_dir, "archival_chain.json")
-        tmp_file = f"{chain_file}.{os.getpid()}.{threading.get_ident()}.tmp"
+    def _persist_local_chain(self, force: bool = False):
+        try:
+            debounce_sec = max(0.0, float(os.environ.get("BCT_NODE_PERSIST_INTERVAL", "5.0")))
+        except (TypeError, ValueError):
+            debounce_sec = 5.0
+        now = time.time()
         with self._persist_lock:
+            last_ts = float(getattr(self, "_last_persist_ts", 0.0) or 0.0)
+            if not force and last_ts > 0.0 and (now - last_ts) < debounce_sec:
+                self._persist_dirty = True
+                return
+            chain_file = os.path.join(self.data_dir, "archival_chain.json")
+            tmp_file = f"{chain_file}.{os.getpid()}.{threading.get_ident()}.tmp"
             with self.chain_lock:
                 ordered = [self.chain_by_index[k] for k in sorted(self.chain_by_index.keys())]
             with open(tmp_file, "w", encoding="utf-8") as f:
-                json.dump(ordered, f)
+                json.dump(ordered, f, separators=(",", ":"))
             os.replace(tmp_file, chain_file)
+            self._last_persist_ts = time.time()
+            self._persist_dirty = False
 
     # ---------------- V5 stateful consensus checks (chain-scan based; mirrors core stateful validation) ----------------
     @staticmethod
@@ -4626,15 +4737,19 @@ class LockTraceNode:
         existing_chain_sigs = set()
         if is_v3:
             with self.chain_lock:
-                for cb_idx, cb in self.chain_by_index.items():
-                    if cb_idx >= b_idx:
-                        continue
-                    for ctx in cb.get("transactions", []):
-                        cs = str(ctx.get("signature", "") or "").strip().lower()
-                        if cs.startswith("0x"):
-                            cs = cs[2:]
-                        if cs:
-                            existing_chain_sigs.add(cs)
+                self._ensure_local_ledger_cache()
+                if b_idx > self._ledger_cache_max_idx:
+                    existing_chain_sigs = self._ledger_sigs
+                else:
+                    for cb_idx, cb in self.chain_by_index.items():
+                        if cb_idx >= b_idx:
+                            continue
+                        for ctx in cb.get("transactions", []):
+                            cs = str(ctx.get("signature", "") or "").strip().lower()
+                            if cs.startswith("0x"):
+                                cs = cs[2:]
+                            if cs:
+                                existing_chain_sigs.add(cs)
 
         use_sig_merkle = b_ver >= 3
         photo_count = photo_bytes = 0
@@ -4855,6 +4970,7 @@ class LockTraceNode:
 
         # Each observer_reward may carry up to 0.25 BCT of dust accrued across prior blocks before v4 activation
         is_v4_blk = b_idx >= V4_CONSENSUS_HEIGHT
+        v3_pre_st = None
         if is_v4_blk and b_idx > 0:
             is_epoch_payout = (b_idx > V4_CONSENSUS_HEIGHT) and ((b_idx % V4_OBSERVER_EPOCH_BLOCKS) == 0)
             if not is_epoch_payout and observer_reward_count > 0:
@@ -4867,11 +4983,16 @@ class LockTraceNode:
             clean_blk_miner = _normalize_bct_address(str(blk.get("miner", "") or ""))
             att_net, att_gen16 = self._attest_chain_context()
             min_att_idx = max(0, b_idx - V4_ATTESTATION_WINDOW_BLOCKS)
+            att_scan_start = max(0, b_idx - V4_ATTESTATION_WINDOW_BLOCKS - 2)
             with self.chain_lock:
-                prior_chain_snap = dict(self.chain_by_index)
+                att_window_blks = {
+                    k: self.chain_by_index[k]
+                    for k in range(att_scan_start, b_idx)
+                    if k in self.chain_by_index
+                }
             prior_rewarded_atts = set()
             for scan_i in range(max(V4_CONSENSUS_HEIGHT, b_idx - V4_ATTESTATION_WINDOW_BLOCKS - 2), b_idx):
-                pb = prior_chain_snap.get(scan_i)
+                pb = att_window_blks.get(scan_i)
                 if not pb:
                     continue
                 for ptx in (pb.get("transactions") or []):
@@ -4884,7 +5005,8 @@ class LockTraceNode:
                             prior_rewarded_atts.add((_normalize_bct_address(str(ptx.get("receiver", ""))), int(patt["block_index"])))
                         except (TypeError, ValueError):
                             pass
-            v4_pre_st = self._v3_scan_state(b_idx)
+            v3_pre_st = self._v3_scan_state(b_idx)
+            v4_pre_st = v3_pre_st
             v4_min_val_u = _to_units(1000.0)
             seen_val_recs = set()
             for vtx in val_txs:
@@ -4916,7 +5038,7 @@ class LockTraceNode:
                 att_sig = str(att.get("signature", "") or "").strip()
                 if not att_hash or not att_ts or not att_pub or not att_sig:
                     return False
-                ref_blk = prior_chain_snap.get(att_bidx)
+                ref_blk = att_window_blks.get(att_bidx)
                 if ref_blk is not None:
                     if str(ref_blk.get("hash", "") or "").strip().lower() != att_hash:
                         return False
@@ -4988,10 +5110,11 @@ class LockTraceNode:
             elif len(val_txs) == 1:
                 wk_start = max(V4_CONSENSUS_HEIGHT, (b_idx // V4_SOLO_VALIDATOR_WEEK_BLOCKS) * V4_SOLO_VALIDATOR_WEEK_BLOCKS)
                 solo_cnt = 0
-                for si in range(wk_start, b_idx):
-                    sb = prior_chain_snap.get(si)
-                    if sb and sum(1 for x in (sb.get("transactions") or []) if str(x.get("tx_type", "")) == "validator_reward") == 1:
-                        solo_cnt += 1
+                with self.chain_lock:
+                    for si in range(wk_start, b_idx):
+                        sb = self.chain_by_index.get(si)
+                        if sb and sum(1 for x in (sb.get("transactions") or []) if str(x.get("tx_type", "")) == "validator_reward") == 1:
+                            solo_cnt += 1
                 exp_val_pct = max(V4_SOLO_VALIDATOR_MIN_PERCENT, V4_SOLO_VALIDATOR_START_PERCENT - solo_cnt)
             else:
                 exp_val_pct = 40
@@ -5026,10 +5149,12 @@ class LockTraceNode:
                             return False
                     seen_obs_recs.add(o_rec)
                 ep_start = max(V4_CONSENSUS_HEIGHT, b_idx - V4_OBSERVER_EPOCH_BLOCKS)
-                if all(ei in prior_chain_snap for ei in range(ep_start, b_idx)):
+                with self.chain_lock:
+                    has_full_ep = all(ei in self.chain_by_index for ei in range(ep_start, b_idx))
+                    ep_blks = [(ei, self.chain_by_index[ei]) for ei in range(ep_start, b_idx)] if has_full_ep else None
+                if ep_blks is not None:
                     ep_pool_u = 0
-                    for ei in range(ep_start, b_idx):
-                        eb = prior_chain_snap[ei]
+                    for ei, eb in ep_blks:
                         eb_non_rew = [x for x in (eb.get("transactions") or []) if str(x.get("tx_type", "")) not in ("mining_reward", "validator_reward", "observer_reward")]
                         ep_pool_u += cr_v4_reward_units(
                             _calc_pool_u(eb_non_rew, str(eb.get("miner", "") or "")), _split_fee_u(eb_non_rew, ei), 0, 0
@@ -5056,7 +5181,7 @@ class LockTraceNode:
 
         # V5 Hardening: stateful BNS escrow / ownership / royalty-recipient checks for v3 blocks.
         if is_v3 and b_idx > 0:
-            v3_st = self._v3_scan_state(b_idx)
+            v3_st = v3_pre_st if v3_pre_st is not None else self._v3_scan_state(b_idx)
             for t in txs:
                 if not self._v3_check_state_tx(v3_st, t, b_idx):
                     logger.warning(f"[STATE_VERIFY] Rejected block #{b_idx}: invalid {t.get('tx_type')} state transition")
@@ -5395,7 +5520,7 @@ class LockTraceNode:
             "hashrate_hs": self.last_hashrate_hs,
         }
         res = self.request("/api/v1/nodes/register", data=payload, method="POST")
-        if not res.get("success") and ("başka bir" in str(res.get("message", "")).lower() or "another" in str(res.get("message", "")).lower()):
+        if not res.get("success") and ("already registered" in str(res.get("message", "")).lower() or "another" in str(res.get("message", "")).lower()):
             # Node ID collision with another key -> generate new unique node_id and re-sign
             self.node_id = f"node-{socket.gethostname().lower()[:10]}-{secrets.token_hex(4)}"
             self.node_id = "".join(c for c in self.node_id if c.isalnum() or c in "._-")[:48]

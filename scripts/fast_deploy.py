@@ -6,14 +6,8 @@ import tarfile
 
 WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKSPACE_KEY = os.path.join(WORKSPACE_DIR, ".keys", "vps.key")
-DEFAULT_KEY = os.path.join(os.path.expanduser("~"), "Downloads", "ssh-key-2026-11-02.key")
 
-if os.path.exists(WORKSPACE_KEY):
-    SSH_KEY = os.environ.get("LOCKTRACE_SSH_KEY", WORKSPACE_KEY)
-elif os.path.exists(DEFAULT_KEY):
-    SSH_KEY = os.environ.get("LOCKTRACE_SSH_KEY", DEFAULT_KEY)
-else:
-    SSH_KEY = os.environ.get("LOCKTRACE_SSH_KEY", "deploy/id_rsa")
+SSH_KEY = os.environ.get("LOCKTRACE_SSH_KEY") or WORKSPACE_KEY
 
 VPS_HOST = os.environ.get("LOCKTRACE_SSH_HOST") or "ubuntu@129.151.205.219"
 RELEASE_KEY_FILE = os.environ.get(
@@ -291,11 +285,33 @@ sudo systemctl restart blockchaint-relayer.service
 sleep 3
 sudo systemctl restart nginx
 
-echo "[*] Verifying integrity endpoint..."
-curl -fsS --max-time 10 http://127.0.0.1:5000/api/v1/frontend/integrity | cut -c 1-250 || true
-echo ""
+echo "[*] Verifying health endpoint (chain_valid & frontend_verified)..."
+HEALTH_OK=0
+for attempt in 1 2 3 4 5; do
+    HEALTH_JSON=$(curl -fsS --max-time 10 http://127.0.0.1:5000/api/v1/health 2>/dev/null || true)
+    if [ -n "$HEALTH_JSON" ] && /opt/blockchaint/venv/bin/python3 -c '
+import json, sys
+payload = json.loads(sys.argv[1])
+data = payload.get("data", payload) if isinstance(payload, dict) else {{}}
+cv = data.get("chain_valid")
+fv = data.get("frontend_verified")
+if cv is True and fv is True:
+    print(f"[+] Health verified: chain_valid={{cv}}, frontend_verified={{fv}}")
+    sys.exit(0)
+print(f"[!] Health check pending/failed: chain_valid={{cv}}, frontend_verified={{fv}}")
+sys.exit(1)
+' "$HEALTH_JSON"; then
+        HEALTH_OK=1
+        break
+    fi
+    echo "[*] Health attempt $attempt/5 not ready; retrying in 2s..."
+    sleep 2
+done
+if [ "$HEALTH_OK" -ne 1 ]; then
+    echo "[!] Post-deploy health verification failed after 5 attempts!"
+    exit 1
+fi
 echo "[*] Checking blockchaint service status..."
-sleep 2
 systemctl is-active blockchaint.service
 systemctl is-active blockchaint-relayer.service
 """

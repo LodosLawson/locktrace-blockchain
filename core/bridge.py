@@ -8,20 +8,25 @@ Enables seamless wrapping to wBCT and decentralized trading on Uniswap / Pancake
 
 import os
 import re
-import sys
 import math
 import time
 import json
 import sqlite3
 import hashlib
 import logging
+import threading
 import contextlib
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, Any, List, Optional, Tuple
 from core.wallet import normalize_bct_address
 
 logger = logging.getLogger("LockTrace.Bridge")
+
+_BASE_RPC_HEAD_CACHE: Dict[Tuple[str, str, bool], Tuple[float, Dict[str, Any]]] = {}
+_BASE_RPC_HEAD_CACHE_LOCK = threading.Lock()
+_BASE_RPC_HEAD_CACHE_TTL = 5.0
 
 WBCT_OFFICIAL_CONTRACT = "0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28"
 BURNED_TO_BRIDGE_TOPIC = "0x3275d83b87617ce084971fb014e237c81fb767cfb2fb708a12be7ec5a6c5afd0"
@@ -77,6 +82,7 @@ def _call_base_rpc(
     primary_rpc: str = "https://mainnet.base.org",
     timeout: int = 10,
     require_quorum: bool = False,
+    try_fallbacks: bool = True,
 ) -> Optional[Dict[str, Any]]:
     """
     Helper to query Base RPC with automatic failover and optional multi-provider quorum (Y2 hardening).
@@ -87,10 +93,53 @@ def _call_base_rpc(
         return str(u or "").strip().rstrip("/").lower()
 
     norm_primary = _norm_ep(primary_rpc)
+    method = str(payload.get("method", ""))
+    params = payload.get("params") if isinstance(payload.get("params"), list) else None
+
+    # Short 5s in-memory cache for Base head queries (eth_blockNumber and safe block tag)
+    is_cacheable_head = (
+        method == "eth_blockNumber"
+        or (
+            method == "eth_getBlockByNumber"
+            and isinstance(params, list)
+            and len(params) >= 1
+            and str(params[0]).strip().lower() == "safe"
+        )
+    )
+    head_cache_key = (method, norm_primary, bool(require_quorum))
+    if is_cacheable_head:
+        now_m = time.monotonic()
+        with _BASE_RPC_HEAD_CACHE_LOCK:
+            cached = _BASE_RPC_HEAD_CACHE.get(head_cache_key)
+            if cached and (now_m - cached[0]) < _BASE_RPC_HEAD_CACHE_TTL:
+                return cached[1]
+
+    def _store_head_cache(result_obj: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        if is_cacheable_head and result_obj is not None:
+            now_s = time.monotonic()
+            with _BASE_RPC_HEAD_CACHE_LOCK:
+                if len(_BASE_RPC_HEAD_CACHE) > 64:
+                    expired_keys = [
+                        k for k, (ts, _) in list(_BASE_RPC_HEAD_CACHE.items())
+                        if (now_s - ts) >= _BASE_RPC_HEAD_CACHE_TTL
+                    ]
+                    for k in expired_keys:
+                        _BASE_RPC_HEAD_CACHE.pop(k, None)
+                    if len(_BASE_RPC_HEAD_CACHE) > 64:
+                        for k in list(_BASE_RPC_HEAD_CACHE.keys())[:16]:
+                            _BASE_RPC_HEAD_CACHE.pop(k, None)
+                _BASE_RPC_HEAD_CACHE[head_cache_key] = (now_s, result_obj)
+        return result_obj
+
     norm_fallbacks = {_norm_ep(ep) for ep in BASE_RPC_FALLBACKS if ep}
     seen_norms = set()
     endpoints: List[str] = []
-    for cand in ([primary_rpc] if primary_rpc else []) + list(BASE_RPC_FALLBACKS):
+    candidate_pool = (
+        ([primary_rpc] if primary_rpc else []) + list(BASE_RPC_FALLBACKS)
+        if (try_fallbacks or require_quorum)
+        else ([primary_rpc] if primary_rpc else list(BASE_RPC_FALLBACKS[:1]))
+    )
+    for cand in candidate_pool:
         nc = _norm_ep(cand)
         if nc and nc not in seen_norms:
             seen_norms.add(nc)
@@ -98,8 +147,6 @@ def _call_base_rpc(
 
     req_bytes = json.dumps(payload).encode("utf-8")
     headers = {"Content-Type": "application/json", "User-Agent": "LockTraceBridge/2.0"}
-    method = str(payload.get("method", ""))
-    params = payload.get("params") if isinstance(payload.get("params"), list) else None
 
     # Private/authenticated RPCs require explicit BRIDGE_TRUSTED_PRIVATE_RPC=true to satisfy single-source trust;
     # if the private primary fails when require_quorum=True, fall through to multi-provider quorum across public fallbacks.
@@ -113,7 +160,7 @@ def _call_base_rpc(
             with urllib.request.urlopen(req, timeout=timeout) as response:
                 res = json.loads(response.read().decode("utf-8"))
                 if res and "result" in res:
-                    return res
+                    return _store_head_cache(res)
         except Exception as e:
             logger.debug(f"Trusted primary RPC {primary_rpc} failed, falling back to quorum/public pool: {e}")
         endpoints = [ep for ep in endpoints if _norm_ep(ep) != norm_primary]
@@ -127,40 +174,74 @@ def _call_base_rpc(
                 with urllib.request.urlopen(req, timeout=timeout) as response:
                     res = json.loads(response.read().decode("utf-8"))
                     if res and "result" in res:
-                        return res
+                        return _store_head_cache(res)
             except Exception as e:
                 logger.debug(f"RPC {ep} attempt failed: {e}")
                 continue
         return None
 
-    votes: Dict[str, List[Tuple[str, Dict[str, Any]]]] = {}
-    for ep in endpoints:
+    per_rpc_timeout = min(max(1.0, float(timeout)), 5.0)
+    total_deadline = time.monotonic() + 15.0
+
+    def _query_one(ep_url: str) -> Tuple[str, Optional[Dict[str, Any]]]:
         try:
-            req = urllib.request.Request(ep, data=req_bytes, headers=headers)
-            with urllib.request.urlopen(req, timeout=timeout) as response:
+            req = urllib.request.Request(ep_url, data=req_bytes, headers=headers)
+            with urllib.request.urlopen(req, timeout=per_rpc_timeout) as response:
                 res = json.loads(response.read().decode("utf-8"))
-                if not (res and "result" in res):
+                if res and "result" in res:
+                    return ep_url, res
+        except Exception as exc:
+            logger.debug(f"RPC {ep_url} quorum attempt failed: {exc}")
+        return ep_url, None
+
+    votes: Dict[str, List[Tuple[str, Dict[str, Any]]]] = {}
+    executor = ThreadPoolExecutor(max_workers=min(len(endpoints), 4), thread_name_prefix="base-rpc-quorum")
+    futures = [executor.submit(_query_one, ep) for ep in endpoints]
+    processed_futures = set()
+    try:
+        remaining = max(0.1, total_deadline - time.monotonic())
+        for fut in as_completed(futures, timeout=remaining):
+            if fut in processed_futures:
+                continue
+            batch = [fut] + [f for f in futures if f.done() and f is not fut and f not in processed_futures]
+            for done_fut in batch:
+                processed_futures.add(done_fut)
+                try:
+                    ep, res = done_fut.result()
+                except Exception:
+                    continue
+                if not res:
                     continue
                 fp = _extract_rpc_consensus_key(method, res, params=params)
                 if fp is None:
                     continue
                 votes.setdefault(fp, []).append((ep, res))
-                if len(votes[fp]) >= min_quorum:
-                    # Reject if another independent provider already returned a conflicting non-null result
-                    non_null_fps = [k for k in votes.keys() if k != "NULL"]
-                    if len(non_null_fps) > 1:
-                        logger.error(f"[BRIDGE_QUORUM] Conflicting Base RPC responses for {method}: aborting fail-closed")
-                        return None
+
+            non_null_fps = [k for k in votes.keys() if k != "NULL"]
+            if len(non_null_fps) > 1:
+                logger.error(f"[BRIDGE_QUORUM] Conflicting Base RPC responses for {method}: aborting fail-closed")
+                return None
+
+            for fp, agreeing in votes.items():
+                if len(agreeing) >= min_quorum:
                     if method == "eth_blockNumber":
-                        # Use the conservative minimum block height across agreeing providers
-                        heights = [int(r["result"], 16) for _, r in votes[fp]]
-                        return {"jsonrpc": "2.0", "id": payload.get("id", 1), "result": hex(min(heights))}
+                        heights = [int(r["result"], 16) for _, r in agreeing]
+                        out = {"jsonrpc": "2.0", "id": payload.get("id", 1), "result": hex(min(heights))}
+                        return _store_head_cache(out)
                     if method == "eth_getBlockByNumber" and fp == "TAG_BLK":
-                        return min(votes[fp], key=lambda item: int(item[1]["result"]["number"], 16))[1]
-                    return votes[fp][0][1]
-        except Exception as e:
-            logger.debug(f"RPC {ep} quorum attempt failed: {e}")
-            continue
+                        out = min(agreeing, key=lambda item: int(item[1]["result"]["number"], 16))[1]
+                        return _store_head_cache(out)
+                    return _store_head_cache(agreeing[0][1])
+
+            if time.monotonic() >= total_deadline:
+                break
+    except TimeoutError:
+        logger.warning(f"[BRIDGE_QUORUM] Total deadline exceeded while awaiting {min_quorum}-provider consensus for {method}")
+    finally:
+        for f in futures:
+            if not f.done():
+                f.cancel()
+        executor.shutdown(wait=False, cancel_futures=True)
 
     logger.warning(f"[BRIDGE_QUORUM] Could not reach {min_quorum}-provider consensus for {method}")
     return None
@@ -228,26 +309,36 @@ def scan_base_burn_logs(
     to_block: int,
     rpc_url: str = "https://mainnet.base.org",
     wbct_contract: str = WBCT_OFFICIAL_CONTRACT,
+    try_fallbacks: bool = True,
 ) -> Tuple[bool, List[Dict[str, Any]]]:
     """Queries Base Mainnet eth_getLogs for BurnedToBridge events in [from_block, to_block]."""
     if to_block < from_block:
         return True, []
     target_contract = (wbct_contract or WBCT_OFFICIAL_CONTRACT).strip().lower()
-    res = _call_base_rpc(
-        {
-            "jsonrpc": "2.0",
-            "method": "eth_getLogs",
-            "params": [{
-                "address": target_contract,
-                "topics": [BURNED_TO_BRIDGE_TOPIC],
-                "fromBlock": hex(int(from_block)),
-                "toBlock": hex(int(to_block)),
-            }],
-            "id": 11,
-        },
-        primary_rpc=rpc_url or "https://mainnet.base.org",
-        timeout=15,
-    )
+    rpc_payload = {
+        "jsonrpc": "2.0",
+        "method": "eth_getLogs",
+        "params": [{
+            "address": target_contract,
+            "topics": [BURNED_TO_BRIDGE_TOPIC],
+            "fromBlock": hex(int(from_block)),
+            "toBlock": hex(int(to_block)),
+        }],
+        "id": 11,
+    }
+    try:
+        res = _call_base_rpc(
+            rpc_payload,
+            primary_rpc=rpc_url or "https://mainnet.base.org",
+            timeout=15,
+            try_fallbacks=try_fallbacks,
+        )
+    except TypeError:
+        res = _call_base_rpc(
+            rpc_payload,
+            primary_rpc=rpc_url or "https://mainnet.base.org",
+            timeout=15,
+        )
     if not res or not isinstance(res.get("result"), list):
         return False, []
     decoded = []
@@ -278,11 +369,19 @@ def verify_evm_burn_receipt(
 
     target_contract = (wbct_contract or WBCT_OFFICIAL_CONTRACT).strip().lower()
     clean_recipient = (expected_recipient or "").strip()
+    verify_deadline = time.monotonic() + 15.0
 
+    def _remaining_timeout(cap: float = 5.0) -> int:
+        rem = verify_deadline - time.monotonic()
+        if rem <= 0.2:
+            return 0
+        return max(1, int(min(cap, rem)))
+
+    t_rcpt = _remaining_timeout(5.0)
     res_data = _call_base_rpc(
         {"jsonrpc": "2.0", "method": "eth_getTransactionReceipt", "params": [clean_hash], "id": 1},
         primary_rpc=rpc_url or "https://mainnet.base.org",
-        timeout=12,
+        timeout=t_rcpt or 5,
         require_quorum=True,
     )
 
@@ -317,10 +416,13 @@ def verify_evm_burn_receipt(
     confs = 0
     try:
         rb_int = int(receipt_block, 16) if isinstance(receipt_block, str) and receipt_block.startswith("0x") else int(receipt_block)
+        t_blk = _remaining_timeout(5.0)
+        if t_blk <= 0:
+            return False, "Base RPC verification deadline exceeded; please retry shortly.", {"network_error": True}
         b_data = _call_base_rpc(
             {"jsonrpc": "2.0", "method": "eth_blockNumber", "params": [], "id": 2},
             primary_rpc=rpc_url or "https://mainnet.base.org",
-            timeout=8,
+            timeout=t_blk,
             require_quorum=True,
         )
         if not b_data:
@@ -366,10 +468,13 @@ def verify_evm_burn_receipt(
         # if the safe block cannot be obtained via RPC quorum, the claim is NOT accepted (retryable error).
         safe_block_num: Optional[int] = None
         try:
+            t_safe = _remaining_timeout(5.0)
+            if t_safe <= 0:
+                return False, "Base RPC verification deadline exceeded; please retry shortly.", {"network_error": True, "confirmations": confs, "required": min_confs}
             safe_blk_res = _call_base_rpc(
                 {"jsonrpc": "2.0", "method": "eth_getBlockByNumber", "params": ["safe", False], "id": 4},
                 primary_rpc=rpc_url or "https://mainnet.base.org",
-                timeout=8,
+                timeout=t_safe,
                 require_quorum=True,
             )
             safe_blk = (safe_blk_res or {}).get("result") if isinstance(safe_blk_res, dict) else None
@@ -403,10 +508,13 @@ def verify_evm_burn_receipt(
             )
 
         # 2c. Verify receipt.blockHash matches the canonical Base block at receipt_block height (multi-RPC quorum)
+        t_canon = _remaining_timeout(5.0)
+        if t_canon <= 0:
+            return False, "Base RPC verification deadline exceeded; please retry shortly.", {"network_error": True}
         canon_blk_res = _call_base_rpc(
             {"jsonrpc": "2.0", "method": "eth_getBlockByNumber", "params": [hex(rb_int), False], "id": 3},
             primary_rpc=rpc_url or "https://mainnet.base.org",
-            timeout=8,
+            timeout=t_canon,
             require_quorum=True,
         )
         canon_blk = (canon_blk_res or {}).get("result") if isinstance(canon_blk_res, dict) else None

@@ -1,6 +1,5 @@
 import os
 import sys
-import json
 import time
 import tempfile
 import unittest
@@ -18,7 +17,6 @@ from core.blockchain import (
     TREASURY_ADDRESS,
     BRIDGE_VAULT_ADDRESS,
     VALIDATOR_STAKE_VAULT_ADDRESS,
-    ATOMIC_UNIT,
 )
 from core.bridge import BridgeManager
 from config import Config
@@ -362,7 +360,8 @@ class TestV228SecurityHardening(unittest.TestCase):
         self.assertEqual(self.client.post("/api/v1/trade/sell", json={}).status_code, 410)
         self.assertNotIn("localhost", Config._prod_cors)
         self.assertNotIn("127.0.0.1", Config._prod_cors)
-        legacy_sol = open(os.path.join(ROOT_DIR, "contracts", "WrappedBCT.sol"), encoding="utf-8").read()
+        with open(os.path.join(ROOT_DIR, "contracts", "WrappedBCT.sol"), encoding="utf-8") as f:
+            legacy_sol = f.read()
         self.assertIn("@deprecated", legacy_sol)
         self.assertIn("WrappedBlocTag.sol", legacy_sol)
         m = generate_mnemonic()

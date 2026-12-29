@@ -16,15 +16,17 @@ import hashlib
 import hmac
 import inspect
 import logging
+from logging.handlers import RotatingFileHandler
 import secrets
 import threading
 import urllib.parse
 import urllib.request
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Optional, Tuple, Dict, Set, List, Any
 
-from flask import Flask, request, jsonify, render_template, g, send_file, send_from_directory, Response
+from flask import Flask, request, jsonify, g, send_file, send_from_directory, Response, has_request_context
 from flask_cors import CORS
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -46,14 +48,10 @@ from core.blockchain import (
     MIN_VALIDATOR_STAKE,
 )
 from core.wallet import (
-    Wallet,
-    restore_wallet,
-    restore_wallet_from_mnemonic,
     public_key_to_address,
     verify_signature,
     normalize_bct_address,
 )
-from core.mnemonic import generate_mnemonic, validate_mnemonic
 from core.bridge import BridgeManager, BRIDGE_VAULT_ADDRESS, WBCT_OFFICIAL_CONTRACT, verify_evm_burn_receipt, is_transient_bridge_error
 
 bridge_manager = BridgeManager(getattr(Config, "DB_PATH", "blockchain.db"))
@@ -64,17 +62,39 @@ app.config["MAX_CONTENT_LENGTH"] = 1 * 1024 * 1024  # 1 MB strict JSON body cap
 
 CORS(app, resources={r"/api/*": {"origins": Config.CORS_ORIGINS or "*"}})
 
-# Logging
+
+class _RequestIdLogFilter(logging.Filter):
+    """Injects the current Flask request_id (or '-') into every log record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            record.request_id = getattr(g, "request_id", "-") if has_request_context() else "-"
+        except Exception:
+            record.request_id = "-"
+        return True
+
+
+# Logging with rotation and request_id correlation
 os.makedirs("logs", exist_ok=True)
+_req_id_filter = _RequestIdLogFilter()
+_stream_handler = logging.StreamHandler()
+_stream_handler.addFilter(_req_id_filter)
+_file_handler = RotatingFileHandler(
+    Config.LOG_FILE,
+    maxBytes=20 * 1024 * 1024,
+    backupCount=5,
+    encoding="utf-8",
+)
+_file_handler.addFilter(_req_id_filter)
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s",
-    handlers=[
-        logging.StreamHandler(),
-        logging.FileHandler(Config.LOG_FILE, encoding="utf-8"),
-    ],
+    format="%(asctime)s [%(levelname)s] [req=%(request_id)s] %(message)s",
+    handlers=[_stream_handler, _file_handler],
 )
 logger = logging.getLogger("LockTrace")
+logger.addFilter(_req_id_filter)
+
+_TELEMETRY_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="telemetry-refresh")
 
 try:
     from core.push_service import PushNotificationService
@@ -176,6 +196,7 @@ class SlidingWindowRateLimiter:
         with self._lock:
             if not hasattr(self, "_action_cooldowns"):
                 self._action_cooldowns = {}
+            self._cleanup_if_needed(now, force=(len(self._action_cooldowns) > self.MAX_BUCKETS))
             last_ts = self._action_cooldowns.get(key, 0.0)
             elapsed = now - last_ts
             if elapsed < cooldown_seconds:
@@ -422,6 +443,7 @@ _ABUSE_JAIL_UNTIL: dict = {}    # ip -> epoch expiry timestamp
 _ABUSE_WHITELIST = {"127.0.0.1", "::1", "localhost"}
 
 # Dynamic Tor Exit Node POST Shield (reloaded automatically from data/tor_exits.txt)
+_TOR_EXIT_LOCK = threading.Lock()
 _TOR_EXIT_SET: set = set()
 _TOR_EXIT_MTIME: float = 0.0
 _TOR_EXIT_LAST_CHECK: float = 0.0
@@ -435,20 +457,23 @@ def _is_tor_exit_ip(ip: str) -> bool:
         return False
     now = time.time()
     if now - _TOR_EXIT_LAST_CHECK > 60.0:
-        _TOR_EXIT_LAST_CHECK = now
-        try:
-            if os.path.exists(_TOR_EXIT_FILE):
-                mt = os.path.getmtime(_TOR_EXIT_FILE)
-                if mt != _TOR_EXIT_MTIME:
-                    with open(_TOR_EXIT_FILE, "r", encoding="utf-8", errors="ignore") as f:
-                        loaded = {ln.strip() for ln in f if ln.strip() and not ln.startswith("#")}
-                    _TOR_EXIT_SET = loaded
-                    _TOR_EXIT_MTIME = mt
-        except Exception:
-            pass
+        with _TOR_EXIT_LOCK:
+            if now - _TOR_EXIT_LAST_CHECK > 60.0:
+                _TOR_EXIT_LAST_CHECK = now
+                try:
+                    if os.path.exists(_TOR_EXIT_FILE):
+                        mt = os.path.getmtime(_TOR_EXIT_FILE)
+                        if mt != _TOR_EXIT_MTIME:
+                            with open(_TOR_EXIT_FILE, "r", encoding="utf-8", errors="ignore") as f:
+                                loaded = {ln.strip() for ln in f if ln.strip() and not ln.startswith("#")}
+                            _TOR_EXIT_SET = loaded
+                            _TOR_EXIT_MTIME = mt
+                except Exception:
+                    pass
+    exit_set = _TOR_EXIT_SET
     norm_ip = _normalize_rate_limit_ip(ip)
     raw_clean = (ip or "").strip()
-    return (raw_clean in _TOR_EXIT_SET) or (norm_ip in _TOR_EXIT_SET)
+    return (raw_clean in exit_set) or (norm_ip in exit_set)
 
 
 def _normalize_rate_limit_ip(ip: str) -> str:
@@ -582,10 +607,8 @@ def after_request(response):
     duration = time.time() - getattr(g, "start_time", time.time())
     response.headers["X-Request-ID"] = getattr(g, "request_id", "unknown")
     response.headers["X-Response-Time"] = f"{duration:.4f}s"
-    response.headers["X-Powered-By"] = f"LockTrace-Blockchain/{Config.PROTOCOL_VERSION}"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
-    response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=(self)"
     # LT-04 Hardening: Comprehensive Content-Security-Policy (XSS & Key Exfiltration Defense)
@@ -610,7 +633,8 @@ def after_request(response):
     if origin_allowed:
         response.headers["Access-Control-Allow-Origin"] = origin
         response.headers.add("Vary", "Origin")
-        response.headers["Access-Control-Allow-Private-Network"] = "true"
+        if is_local_or_lan_request():
+            response.headers["Access-Control-Allow-Private-Network"] = "true"
     elif not origin and "Access-Control-Allow-Origin" not in response.headers:
         response.headers["Access-Control-Allow-Origin"] = allowed[0] if allowed else "*"
     response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
@@ -1017,7 +1041,10 @@ def serve_uiv2_assets(filename):
     lock_resp = _uiv2_tamper_lock_response()
     if lock_resp is not None:
         return lock_resp
-    return send_from_directory(uiv2_dir, filename)
+    resp = send_from_directory(uiv2_dir, filename)
+    if request.args.get("v") and filename not in ("integrity.json", "sw.js"):
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return resp
 
 
 _IOS_MOBILECONFIG_ICON_CACHE: Optional[bytes] = None
@@ -1284,19 +1311,56 @@ _stats_cache = {"key": None, "ts": 0.0, "data": None}
 _stats_cache_lock = threading.Lock()
 
 
-_health_solvency_cache = {"key": None, "ts": 0.0, "ok": True, "neg": []}
+_health_solvency_cache = {
+    "key": None,
+    "ts": 0.0,
+    "ok": True,
+    "neg": [],
+    "chain_ok": True,
+    "historical_only": False,
+}
 _health_solvency_lock = threading.Lock()
+
+
+def _current_chain_weak_etag() -> str:
+    tip_hash = blockchain.chain[-1].hash[:16] if blockchain.chain else "empty"
+    mempool_len = len(blockchain.pending_transactions)
+    return f'W/"{tip_hash}:{mempool_len}"'
+
+
+def _check_weak_etag(etag: str) -> Optional[Response]:
+    inm = request.headers.get("If-None-Match", "").strip()
+    if not inm:
+        return None
+    candidates = [c.strip() for c in inm.split(",") if c.strip()]
+    if "*" in candidates or etag in candidates or etag.removeprefix("W/") in [c.removeprefix("W/") for c in candidates]:
+        resp = Response("", status=304)
+        resp.headers["ETag"] = etag
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+    return None
+
+
+def _allow_telemetry_force_refresh(last_ts: float, min_cooldown: float = 15.0) -> bool:
+    if is_local_or_lan_request() or _require_admin_api_key():
+        return True
+    return (time.time() - float(last_ts or 0.0)) >= min_cooldown
 
 
 @app.route("/api/v1/health", methods=["GET"])
 def api_health():
+    client_ip = get_client_ip()
+    if client_ip not in ("127.0.0.1", "::1", "localhost"):
+        if not check_rate_limit("api_v1_health", limit=120, window_seconds=60):
+            return api_response(False, message="Health probe rate limit exceeded (120/min).", status=429)
     check = _inspect_local_frontend_integrity()
     tip_key = (len(blockchain.chain), blockchain.chain[-1].hash if blockchain.chain else "")
     now_h = time.time()
     with _health_solvency_lock:
-        if _health_solvency_cache["key"] == tip_key and (now_h - _health_solvency_cache["ts"]) < 5.0:
+        if _health_solvency_cache["key"] == tip_key and (now_h - _health_solvency_cache["ts"]) < 8.0:
             sol_ok = _health_solvency_cache["ok"]
             historical_only = _health_solvency_cache.get("historical_only", False)
+            chain_ok = _health_solvency_cache.get("chain_ok", True)
         else:
             # Only the exact documented pre-V4 ledger discrepancy is advisory.
             with blockchain.lock:
@@ -1304,12 +1368,13 @@ def api_health():
                 legacy = "BCTa3cf1fe94acd83ea39b247665ccb8fcee080cb44"
                 historical_only = (not sol_ok and _sol_neg == [legacy] and
                                    blockchain._confirmed_units_map.get(legacy) == -98_996_800_000)
+            chain_ok = blockchain.is_chain_valid()
             _health_solvency_cache["historical_only"] = historical_only
+            _health_solvency_cache["chain_ok"] = chain_ok
             _health_solvency_cache["key"] = tip_key
             _health_solvency_cache["ts"] = now_h
             _health_solvency_cache["ok"] = sol_ok
             _health_solvency_cache["neg"] = _sol_neg
-    chain_ok = blockchain.is_chain_valid()
     return api_response(True, data={
         "status": "healthy" if (chain_ok and sol_ok) else "degraded",
         "version": Config.PROTOCOL_VERSION,
@@ -1331,6 +1396,11 @@ def api_health():
 
 @app.route("/api/v1/stats", methods=["GET"])
 def api_stats():
+    etag = _current_chain_weak_etag()
+    not_modified = _check_weak_etag(etag)
+    if not_modified is not None:
+        return not_modified
+
     now = time.time()
     cache_key = (
         getattr(blockchain, "_loaded_revision", 0),
@@ -1343,7 +1413,10 @@ def api_stats():
             and _stats_cache["key"] == cache_key
             and (now - _stats_cache["ts"]) < 3.0
         ):
-            return api_response(True, data=_stats_cache["data"])
+            resp, status = api_response(True, data=_stats_cache["data"])
+            resp.headers["ETag"] = etag
+            resp.headers["Cache-Control"] = "no-cache"
+            return resp, status
     stats_data = blockchain.get_stats()
     new_key = (
         getattr(blockchain, "_loaded_revision", 0),
@@ -1354,7 +1427,11 @@ def api_stats():
         _stats_cache["key"] = new_key
         _stats_cache["ts"] = time.time()
         _stats_cache["data"] = stats_data
-    return api_response(True, data=stats_data)
+    etag = _current_chain_weak_etag()
+    resp, status = api_response(True, data=stats_data)
+    resp.headers["ETag"] = etag
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp, status
 
 
 # ── Live / Cached DEX & Uniswap Market Price ───────────────────
@@ -1371,59 +1448,69 @@ _market_price_cache = {
 _market_price_lock = threading.Lock()
 
 
-@app.route("/api/v1/market/price", methods=["GET"])
-def api_market_price():
-    """Returns cached/live Uniswap v3/v4 wBCT market price on Base (CORS & CSP safe)."""
-    global _market_price_cache
-    now = time.time()
-    if (now - _market_price_cache.get("last_fetched", 0.0)) > 30.0 and _market_price_lock.acquire(blocking=False):
+def _refresh_market_price_locked() -> None:
+    try:
+        now = time.time()
+        fetched_ok = False
+        token_addr = getattr(Config, "WBCT_CONTRACT_ADDRESS", "0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28")
+        # 1. Primary source: DexScreener Token API (automatically discovers active Base pool & pairAddress)
         try:
-            fetched_ok = False
-            token_addr = getattr(Config, "WBCT_CONTRACT_ADDRESS", "0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28")
-            # 1. Primary source: DexScreener Token API (automatically discovers active Base pool & pairAddress)
+            ds_url = f"https://api.dexscreener.com/latest/dex/tokens/{token_addr}"
+            req_ds = urllib.request.Request(ds_url, headers={"User-Agent": "LockTrace/2.11"})
+            with urllib.request.urlopen(req_ds, timeout=3.5) as resp_ds:
+                ds_data = json.loads(resp_ds.read().decode())
+                pairs = [p for p in (ds_data.get("pairs") or []) if p.get("chainId") == "base" and p.get("priceUsd")]
+                if not pairs:
+                    pairs = [p for p in (ds_data.get("pairs") or []) if p.get("priceUsd")]
+                if pairs:
+                    p_usd = float(pairs[0]["priceUsd"])
+                    if p_usd > 0:
+                        _market_price_cache["price_usd"] = p_usd
+                        _market_price_cache["pair"] = pairs[0].get("pairAddress") or token_addr
+                        _market_price_cache["dex"] = pairs[0].get("dexId", "Uniswap (Base)")
+                        _market_price_cache["last_fetched"] = now
+                        fetched_ok = True
+        except Exception:
+            pass
+
+        # 2. Secondary fallback: GeckoTerminal Token API for Base
+        if not fetched_ok:
             try:
-                import urllib.request, json
-                ds_url = f"https://api.dexscreener.com/latest/dex/tokens/{token_addr}"
-                req_ds = urllib.request.Request(ds_url, headers={"User-Agent": "LockTrace/2.11"})
-                with urllib.request.urlopen(req_ds, timeout=3.5) as resp_ds:
-                    ds_data = json.loads(resp_ds.read().decode())
-                    pairs = [p for p in (ds_data.get("pairs") or []) if p.get("chainId") == "base" and p.get("priceUsd")]
-                    if not pairs:
-                        pairs = [p for p in (ds_data.get("pairs") or []) if p.get("priceUsd")]
-                    if pairs:
-                        p_usd = float(pairs[0]["priceUsd"])
-                        if p_usd > 0:
-                            _market_price_cache["price_usd"] = p_usd
-                            _market_price_cache["pair"] = pairs[0].get("pairAddress") or token_addr
-                            _market_price_cache["dex"] = pairs[0].get("dexId", "Uniswap (Base)")
-                            _market_price_cache["last_fetched"] = now
-                            fetched_ok = True
+                url = f"https://api.geckoterminal.com/api/v2/networks/base/tokens/{token_addr}"
+                req = urllib.request.Request(url, headers={"User-Agent": "LockTrace/2.11"})
+                with urllib.request.urlopen(req, timeout=3.5) as resp:
+                    data = json.loads(resp.read().decode())
+                    p_usd = float(data.get("data", {}).get("attributes", {}).get("price_usd", 0.0) or 0.0)
+                    if p_usd > 0:
+                        _market_price_cache["price_usd"] = p_usd
+                        _market_price_cache["last_fetched"] = now
+                        fetched_ok = True
             except Exception:
                 pass
 
-            # 2. Secondary fallback: GeckoTerminal Token API for Base
-            if not fetched_ok:
-                try:
-                    import urllib.request, json
-                    url = f"https://api.geckoterminal.com/api/v2/networks/base/tokens/{token_addr}"
-                    req = urllib.request.Request(url, headers={"User-Agent": "LockTrace/2.11"})
-                    with urllib.request.urlopen(req, timeout=3.5) as resp:
-                        data = json.loads(resp.read().decode())
-                        p_usd = float(data.get("data", {}).get("attributes", {}).get("price_usd", 0.0) or 0.0)
-                        if p_usd > 0:
-                            _market_price_cache["price_usd"] = p_usd
-                            _market_price_cache["last_fetched"] = now
-                            fetched_ok = True
-                except Exception:
-                    pass
+        _market_price_cache["price_available"] = fetched_ok
+        if not fetched_ok:
+            _market_price_cache["last_fetched"] = now
+    finally:
+        _market_price_lock.release()
 
-            _market_price_cache["price_available"] = fetched_ok
-            if not fetched_ok:
-                _market_price_cache["last_fetched"] = now
-        finally:
-            _market_price_lock.release()
 
-    return api_response(True, data=_market_price_cache)
+@app.route("/api/v1/market/price", methods=["GET"])
+def api_market_price():
+    """Returns cached/live Uniswap v3/v4 wBCT market price on Base (CORS & CSP safe)."""
+    now = time.time()
+    last_fetched = _market_price_cache.get("last_fetched", 0.0)
+    if (now - last_fetched) > 30.0 and _market_price_lock.acquire(blocking=False):
+        if last_fetched > 0.0:
+            # Stale-while-revalidate: serve cached price immediately and refresh in background
+            try:
+                _TELEMETRY_EXECUTOR.submit(_refresh_market_price_locked)
+            except Exception:
+                _market_price_lock.release()
+        else:
+            _refresh_market_price_locked()
+
+    return api_response(True, data=dict(_market_price_cache))
 
 
 # ── Market Maker & Protocol Bot Wallets Registry & Transparency ────
@@ -1496,44 +1583,50 @@ BOT_WALLETS = {
 _bot_wallets_telemetry_cache = {"data": None, "timestamp": 0.0}
 _bot_wallets_telemetry_lock = threading.Lock()
 _eth_usd_price_cache = {"price": 0.0, "timestamp": 0.0}
+_eth_usd_price_lock = threading.Lock()
+
+
+def _refresh_eth_usd_price_locked() -> float:
+    try:
+        now = time.time()
+        for url, kind in (
+            ("https://api.coinbase.com/v2/prices/ETH-USD/spot", "cb"),
+            ("https://api.binance.com/api/v3/ticker/price?symbol=ETHUSDT", "bn"),
+        ):
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "LockTrace-Explorer/2.22"})
+                with urllib.request.urlopen(req, timeout=2.5) as resp:
+                    obj = json.loads(resp.read().decode("utf-8"))
+                    p = float(obj["data"]["amount"]) if kind == "cb" else float(obj["price"])
+                    if p > 0:
+                        _eth_usd_price_cache["price"] = p
+                        _eth_usd_price_cache["timestamp"] = now
+                        return p
+            except Exception:
+                continue
+        return _eth_usd_price_cache["price"]
+    finally:
+        _eth_usd_price_lock.release()
 
 
 def _get_cached_eth_usd_price() -> float:
     now = time.time()
-    if _eth_usd_price_cache["price"] > 0 and (now - _eth_usd_price_cache["timestamp"] < 120):
+    cached_price = _eth_usd_price_cache["price"]
+    if cached_price > 0 and (now - _eth_usd_price_cache["timestamp"] < 120):
+        return cached_price
+    if not _eth_usd_price_lock.acquire(blocking=False):
         return _eth_usd_price_cache["price"]
-    import urllib.request
-    for url, kind in (
-        ("https://api.coinbase.com/v2/prices/ETH-USD/spot", "cb"),
-        ("https://api.binance.com/api/v3/ticker/price?symbol=ETHUSDT", "bn"),
-    ):
+    if cached_price > 0:
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "LockTrace-Explorer/2.22"})
-            with urllib.request.urlopen(req, timeout=2.5) as resp:
-                obj = json.loads(resp.read().decode("utf-8"))
-                p = float(obj["data"]["amount"]) if kind == "cb" else float(obj["price"])
-                if p > 0:
-                    _eth_usd_price_cache["price"] = p
-                    _eth_usd_price_cache["timestamp"] = now
-                    return p
+            _TELEMETRY_EXECUTOR.submit(_refresh_eth_usd_price_locked)
         except Exception:
-            continue
-    return _eth_usd_price_cache["price"]
+            _eth_usd_price_lock.release()
+        return cached_price
+    return _refresh_eth_usd_price_locked()
 
 
-def get_live_bot_wallets_telemetry(force_refresh: bool = False) -> dict:
-    """Fetches live Base Mainnet ETH, USDC, and wBCT balances for all protocol bot wallets in a single RPC batch."""
+def _fetch_bot_wallets_telemetry_locked(ttl: int) -> dict:
     global _bot_wallets_telemetry_cache
-    now = time.time()
-    ttl = 10 if force_refresh else 25
-    if _bot_wallets_telemetry_cache["data"] and (now - _bot_wallets_telemetry_cache["timestamp"] < ttl):
-        return _bot_wallets_telemetry_cache["data"]
-
-    if not _bot_wallets_telemetry_lock.acquire(blocking=False):
-        if _bot_wallets_telemetry_cache["data"]:
-            return _bot_wallets_telemetry_cache["data"]
-        _bot_wallets_telemetry_lock.acquire()
-
     try:
         now = time.time()
         if _bot_wallets_telemetry_cache["data"] and (now - _bot_wallets_telemetry_cache["timestamp"] < ttl):
@@ -1557,7 +1650,6 @@ def get_live_bot_wallets_telemetry(force_refresh: bool = False) -> dict:
 
         rpc_results = {}
         try:
-            import urllib.request
             req = urllib.request.Request(
                 base_rpc,
                 data=json.dumps(rpc_batch).encode("utf-8"),
@@ -1626,12 +1718,38 @@ def get_live_bot_wallets_telemetry(force_refresh: bool = False) -> dict:
         _bot_wallets_telemetry_lock.release()
 
 
+def get_live_bot_wallets_telemetry(force_refresh: bool = False) -> dict:
+    """Fetches live Base Mainnet ETH, USDC, and wBCT balances for all protocol bot wallets in a single RPC batch."""
+    now = time.time()
+    ttl = 10 if force_refresh else 25
+    cached = _bot_wallets_telemetry_cache["data"]
+    if cached and (now - _bot_wallets_telemetry_cache["timestamp"] < ttl):
+        return cached
+
+    if not _bot_wallets_telemetry_lock.acquire(blocking=False):
+        if cached:
+            return cached
+        _bot_wallets_telemetry_lock.acquire()
+
+    # Stale-while-revalidate: serve cached telemetry immediately and refresh in background unless forced
+    if cached and not force_refresh:
+        try:
+            _TELEMETRY_EXECUTOR.submit(_fetch_bot_wallets_telemetry_locked, ttl)
+        except Exception:
+            _bot_wallets_telemetry_lock.release()
+        return cached
+
+    return _fetch_bot_wallets_telemetry_locked(ttl)
+
+
 @app.route("/api/v1/market/bot-wallets", methods=["GET"])
 def api_market_bot_wallets():
     """Returns live on-chain Base Mainnet balances for official AMM bot wallets + Bridge Relayer."""
-    force = request.args.get("refresh", "").lower() in ("1", "true")
-    telemetry = dict(get_live_bot_wallets_telemetry(force_refresh=force))
-    telemetry["relayer"] = get_relayer_public_status(force_refresh=force)
+    wants_refresh = request.args.get("refresh", "").lower() in ("1", "true")
+    force_bots = wants_refresh and _allow_telemetry_force_refresh(_bot_wallets_telemetry_cache.get("timestamp", 0.0))
+    force_relayer = wants_refresh and _allow_telemetry_force_refresh(_relayer_status_cache.get("timestamp", 0.0))
+    telemetry = dict(get_live_bot_wallets_telemetry(force_refresh=force_bots))
+    telemetry["relayer"] = get_relayer_public_status(force_refresh=force_relayer)
     return api_response(True, data=telemetry)
 
 
@@ -1642,7 +1760,8 @@ def api_market_bot_wallet_detail(address):
     if addr_clean not in BOT_WALLETS:
         return api_response(False, message="Bot wallet not found", code="NOT_FOUND", status=404)
 
-    force = request.args.get("refresh", "").lower() in ("1", "true")
+    wants_refresh = request.args.get("refresh", "").lower() in ("1", "true")
+    force = wants_refresh and _allow_telemetry_force_refresh(_bot_wallets_telemetry_cache.get("timestamp", 0.0))
     telemetry = get_live_bot_wallets_telemetry(force_refresh=force)
     for w in telemetry.get("wallets", []):
         if w["address"].lower() == addr_clean:
@@ -1681,7 +1800,8 @@ def _count_leading_zero_bits(digest: bytes) -> int:
 
 
 def _sign_human_challenge(challenge_id: str, salt: str, difficulty_bits: int, expires_at: int, ip: str) -> str:
-    msg = f"LT_HUMAN_CHAL:{challenge_id}:{salt}:{difficulty_bits}:{expires_at}:{ip}".encode("utf-8")
+    norm_ip = _normalize_rate_limit_ip(ip)
+    msg = f"LT_HUMAN_CHAL:{challenge_id}:{salt}:{difficulty_bits}:{expires_at}:{norm_ip}".encode("utf-8")
     return hmac.new(str(Config.SECRET_KEY).encode("utf-8"), msg, hashlib.sha256).hexdigest()
 
 
@@ -1760,12 +1880,12 @@ def _verify_human_proof(data: dict, ip: str) -> Tuple[bool, str]:
         return False, "Human verification proof-of-work did not meet required difficulty."
 
     with _HUMAN_CHALLENGE_LOCK:
-        # Prune expired used challenge IDs
-        expired_ids = [cid for cid, exp in _USED_HUMAN_CHALLENGES.items() if exp < now]
-        for cid in expired_ids:
-            _USED_HUMAN_CHALLENGES.pop(cid, None)
-        if challenge_id in _USED_HUMAN_CHALLENGES:
-            return False, "Human verification challenge has already been used."
+        _prune_bounded_dict(_USED_HUMAN_CHALLENGES, 50000, lambda exp: exp < now)
+        prev_exp = _USED_HUMAN_CHALLENGES.get(challenge_id)
+        if prev_exp is not None:
+            if prev_exp >= now:
+                return False, "Human verification challenge has already been used."
+            _USED_HUMAN_CHALLENGES.pop(challenge_id, None)
         _USED_HUMAN_CHALLENGES[challenge_id] = float(expires_at)
     return True, ""
 
@@ -2138,6 +2258,61 @@ def _build_explorer_account_summary(addr: str, primary_handle: str = "", preload
     }
 
 
+def _build_explorer_account_summaries_batch(
+    addrs: List[str],
+    handles_by_addr: Optional[Dict[str, str]] = None,
+    histories_by_addr: Optional[Dict[str, list]] = None,
+) -> List[dict]:
+    """Batch-build normalized account summaries under a single blockchain.lock acquisition."""
+    if not addrs:
+        return []
+    handles_by_addr = handles_by_addr or {}
+    histories_by_addr = histories_by_addr or {}
+    addr_set = set(addrs)
+    all_handles_map: Dict[str, List[str]] = {a: [] for a in addr_set}
+    rev_map: Dict[str, str] = {}
+    indexed_tx_cnt_map: Dict[str, int] = {}
+    balances_map: Dict[str, float] = {}
+
+    with blockchain.lock:
+        blockchain._load_state()
+        blockchain._ensure_ledger_index()
+        for h, rec in blockchain.bns_records.items():
+            owner = rec.get("owner")
+            if owner in addr_set:
+                all_handles_map[owner].append(h)
+        for a in addr_set:
+            rev_map[a] = blockchain.bns_reverse.get(a, "")
+            indexed_tx_cnt_map[a] = int(blockchain._tx_counts_map.get(a, 0) or 0)
+
+    for a in addr_set:
+        balances_map[a] = blockchain.get_balance(a)
+
+    results = []
+    for addr in addrs:
+        bal = balances_map.get(addr, 0.0)
+        pct = round((bal / TOTAL_SUPPLY * 100), 4) if TOTAL_SUPPLY > 0 else 0.0
+        history = histories_by_addr.get(addr)
+        if history is None:
+            history = blockchain.get_wallet_transactions(addr)
+        all_handles = all_handles_map.get(addr, [])
+        rev = rev_map.get(addr, "")
+        handle = handles_by_addr.get(addr, "") or rev or (all_handles[0] if all_handles else "")
+        tx_count = max(len(history), indexed_tx_cnt_map.get(addr, 0))
+        role, is_system_vault = _explorer_account_role(addr)
+        results.append({
+            "address": addr,
+            "handle": handle,
+            "all_handles": all_handles,
+            "balance": bal,
+            "supply_pct": pct,
+            "transaction_count": tx_count,
+            "role": role,
+            "is_system_vault": is_system_vault,
+        })
+    return results
+
+
 def _block_summary_from_obj(blk, match_reason: str = "") -> dict:
     """Build compact block metadata dict for Explorer search result listings."""
     return {
@@ -2164,10 +2339,28 @@ def _collect_blocks_for_addresses_and_txs(target_addrs: set, txs: list, limit: i
         if bidx is not None:
             reasons_by_idx.setdefault(int(bidx), set()).add("tx")
 
+    used_sqlite_miner_query = False
+    if target_addrs:
+        storage = blockchain._get_storage() if hasattr(blockchain, "_get_storage") else None
+        if storage is not None:
+            try:
+                addr_list = list(target_addrs)
+                placeholders = ",".join("?" for _ in addr_list)
+                conn = storage._connect()
+                rows = conn.execute(
+                    f"SELECT block_index FROM blocks WHERE miner IN ({placeholders})",
+                    addr_list,
+                ).fetchall()
+                for row in rows:
+                    reasons_by_idx.setdefault(int(row[0]), set()).add("mined")
+                used_sqlite_miner_query = True
+            except Exception:
+                used_sqlite_miner_query = False
+
     with blockchain.lock:
         blockchain._load_state()
         chain_len = len(blockchain.chain)
-        if target_addrs:
+        if target_addrs and not used_sqlite_miner_query:
             for blk in blockchain.chain:
                 if blk.miner in target_addrs:
                     reasons_by_idx.setdefault(blk.index, set()).add("mined")
@@ -2213,7 +2406,7 @@ def api_explorer_search():
                 if cand and is_valid_bct_address(cand) and cand not in seen_addrs and len(participant_addrs) < 15:
                     seen_addrs.add(cand)
                     participant_addrs.append(cand)
-        matched_accounts = [_build_explorer_account_summary(a) for a in participant_addrs]
+        matched_accounts = _build_explorer_account_summaries_batch(participant_addrs)
         return api_response(True, data={
             "type": "block",
             "query": q,
@@ -2235,7 +2428,7 @@ def api_explorer_search():
             if cand and is_valid_bct_address(cand) and cand not in seen:
                 seen.add(cand)
                 related_addrs.append(cand)
-        matched_accounts = [_build_explorer_account_summary(a) for a in related_addrs]
+        matched_accounts = _build_explorer_account_summaries_batch(related_addrs)
         matched_blocks = []
         if tx.get("block_index") is not None:
             blk = blockchain.get_block_by_index_or_hash(str(tx["block_index"]))
@@ -2324,12 +2517,13 @@ def api_explorer_search():
                         break
 
     if matched_addr_handles:
-        accounts = []
+        ordered_addrs = list(matched_addr_handles.keys())
+        histories_by_addr: Dict[str, list] = {}
         combined_txs = []
         seen_hashes = set()
-        for idx, (m_addr, m_handle) in enumerate(matched_addr_handles.items()):
+        for idx, m_addr in enumerate(ordered_addrs):
             h_list = blockchain.get_wallet_transactions(m_addr)
-            accounts.append(_build_explorer_account_summary(m_addr, primary_handle=m_handle, preloaded_history=h_list))
+            histories_by_addr[m_addr] = h_list
             if idx < 5:
                 for t in h_list[:40]:
                     th = t.get("tx_hash") or t.get("hash") or ""
@@ -2338,10 +2532,15 @@ def api_explorer_search():
                     if th:
                         seen_hashes.add(th)
                     combined_txs.append(t)
+        accounts = _build_explorer_account_summaries_batch(
+            ordered_addrs,
+            handles_by_addr=matched_addr_handles,
+            histories_by_addr=histories_by_addr,
+        )
         combined_txs.sort(key=lambda t: float(t.get("timestamp") or 0), reverse=True)
-        blocks_list, total_blocks = _collect_blocks_for_addresses_and_txs(set(matched_addr_handles.keys()), combined_txs, limit=40)
+        blocks_list, total_blocks = _collect_blocks_for_addresses_and_txs(set(ordered_addrs), combined_txs, limit=40)
         primary = accounts[0]
-        primary_history = blockchain.get_wallet_transactions(primary["address"])
+        primary_history = histories_by_addr.get(primary["address"], [])
         return api_response(True, data={
             "type": "address",
             "query": q,
@@ -2379,24 +2578,58 @@ def api_explorer_search():
                     prefix_matches.append(td)
                     if len(prefix_matches) >= 20:
                         break
-            if len(prefix_matches) < 20:
-                scanned_blocks = 0
-                for blk in reversed(blockchain.chain):
-                    scanned_blocks += 1
-                    if scanned_blocks > 2000:
-                        break
-                    for btx in blk.transactions:
-                        if btx.hash().lower().startswith(q_low):
-                            td = btx.to_dict()
-                            td["block_index"] = blk.index
-                            td["block_hash"] = blk.hash
-                            td["status"] = "confirmed"
-                            prefix_matches.append(td)
-                            prefix_blocks[blk.index] = _block_summary_from_obj(blk, match_reason="tx")
-                            if len(prefix_matches) >= 20:
-                                break
-                    if len(prefix_matches) >= 20:
-                        break
+
+        if len(prefix_matches) < 20:
+            needed = 20 - len(prefix_matches)
+            sqlite_rows = None
+            storage = blockchain._get_storage() if hasattr(blockchain, "_get_storage") else None
+            if storage is not None:
+                try:
+                    upper_bound = q_low[:-1] + chr(ord(q_low[-1]) + 1)
+                    conn = storage._connect()
+                    sqlite_rows = conn.execute(
+                        "SELECT tx_hash, block_index FROM tx_lookup WHERE tx_hash >= ? AND tx_hash < ? ORDER BY block_index DESC LIMIT ?",
+                        (q_low, upper_bound, needed),
+                    ).fetchall()
+                except Exception:
+                    sqlite_rows = None
+
+            with blockchain.lock:
+                blockchain._load_state()
+                chain_len = len(blockchain.chain)
+                if sqlite_rows is not None:
+                    for row in sqlite_rows:
+                        txh_match = str(row[0]).lower()
+                        b_idx = int(row[1])
+                        if 0 <= b_idx < chain_len:
+                            blk = blockchain.chain[b_idx]
+                            for btx in blk.transactions:
+                                if btx.hash().lower() == txh_match:
+                                    td = btx.to_dict()
+                                    td["block_index"] = blk.index
+                                    td["block_hash"] = blk.hash
+                                    td["status"] = "confirmed"
+                                    prefix_matches.append(td)
+                                    prefix_blocks[blk.index] = _block_summary_from_obj(blk, match_reason="tx")
+                                    break
+                else:
+                    scanned_blocks = 0
+                    for blk in reversed(blockchain.chain):
+                        scanned_blocks += 1
+                        if scanned_blocks > 2000:
+                            break
+                        for btx in blk.transactions:
+                            if btx.hash().lower().startswith(q_low):
+                                td = btx.to_dict()
+                                td["block_index"] = blk.index
+                                td["block_hash"] = blk.hash
+                                td["status"] = "confirmed"
+                                prefix_matches.append(td)
+                                prefix_blocks[blk.index] = _block_summary_from_obj(blk, match_reason="tx")
+                                if len(prefix_matches) >= 20:
+                                    break
+                        if len(prefix_matches) >= 20:
+                            break
         if prefix_matches:
             for mtx in prefix_matches:
                 for k in ("sender", "receiver", "recipient"):
@@ -2404,7 +2637,7 @@ def api_explorer_search():
                     if c_addr and is_valid_bct_address(c_addr) and c_addr not in seen_pa and len(prefix_addrs) < 15:
                         seen_pa.add(c_addr)
                         prefix_addrs.append(c_addr)
-            matched_accounts = [_build_explorer_account_summary(a) for a in prefix_addrs]
+            matched_accounts = _build_explorer_account_summaries_batch(prefix_addrs)
             sorted_blks = [prefix_blocks[idx] for idx in sorted(prefix_blocks.keys(), reverse=True)]
             return api_response(True, data={
                 "type": "transaction",
@@ -2476,7 +2709,9 @@ def api_explorer_block(query):
                         "is_slashed": False
                     }
         block["validator_node"] = node_meta
-        return api_response(True, data=block)
+        resp, status = api_response(True, data=block)
+        resp.headers["Cache-Control"] = "public, max-age=300"
+        return resp, status
     return api_response(False, message="Block not found", status=404)
 
 
@@ -2494,7 +2729,10 @@ def api_download_node():
 def api_explorer_tx(tx_hash):
     tx = blockchain.get_tx_by_hash((tx_hash or "").strip()[:128])
     if tx:
-        return api_response(True, data=tx)
+        resp, status = api_response(True, data=tx)
+        if str(tx.get("status", "")).lower() == "confirmed" and tx.get("block_index") is not None:
+            resp.headers["Cache-Control"] = "public, max-age=300"
+        return resp, status
     return api_response(False, message="Transaction not found", status=404)
 
 
@@ -2513,7 +2751,7 @@ def api_explorer_holders():
     """Returns paginated rich list of all accounts holding native BCT."""
     if not check_rate_limit("explorer_holders", limit=45, window_seconds=60):
         return api_response(False, message="Too many requests. Please wait.", status=429)
-    page = safe_int(request.args.get("page", 1), default=1, min_val=1)
+    page = safe_int(request.args.get("page", 1), default=1, min_val=1, max_val=100000)
     limit = safe_int(request.args.get("limit", 10), default=10, min_val=1, max_val=50)
     data = blockchain.get_holders(page=page, limit=limit)
     return api_response(True, data=data)
@@ -2523,7 +2761,7 @@ def api_explorer_holders():
 @app.route("/api/v1/transactions", methods=["GET"])
 def api_latest_transactions():
     limit = safe_int(request.args.get("limit", 10), default=10, min_val=1, max_val=100)
-    page = safe_int(request.args.get("page", 1), default=1, min_val=1)
+    page = safe_int(request.args.get("page", 1), default=1, min_val=1, max_val=100000)
     page_txs, total = blockchain.get_paginated_transactions(page=page, limit=limit)
     total_pages = max(1, (total + limit - 1) // limit)
     page = min(page, total_pages)
@@ -2567,7 +2805,7 @@ def api_wallet_transactions(address):
     txs = blockchain.get_wallet_transactions(clean)
     total = len(txs)
     limit = safe_int(request.args.get("limit", 100), default=100, min_val=1, max_val=500)
-    page = safe_int(request.args.get("page", 1), default=1, min_val=1)
+    page = safe_int(request.args.get("page", 1), default=1, min_val=1, max_val=100000)
     start_idx = (page - 1) * limit
     page_txs = txs[start_idx:start_idx + limit]
     return api_response(True, data={
@@ -2587,7 +2825,7 @@ def api_latest_blocks():
     limit_param = request.args.get("limit")
     limit_val = count_param if count_param is not None and limit_param is None else (limit_param or 10)
     limit = safe_int(limit_val, default=10, min_val=1, max_val=100)
-    page = safe_int(request.args.get("page", 1), default=1, min_val=1)
+    page = safe_int(request.args.get("page", 1), default=1, min_val=1, max_val=100000)
 
     with blockchain.lock:
         blockchain._load_state()
@@ -3271,9 +3509,13 @@ def api_space_feed():
             raise ValueError
     except ValueError:
         return api_response(False, message="Invalid search or date range.", status=400)
+    etag = _current_chain_weak_etag()
+    not_modified = _check_weak_etag(etag)
+    if not_modified is not None:
+        return not_modified
     page = blockchain.get_space_feed_page(limit=limit, offset=offset, feed_type=feed_type,
                                           tag=tag, author=author, query=query, start=start, end=end)
-    return api_response(True, data={
+    resp, status = api_response(True, data={
         "posts": page["posts"],
         "count": len(page["posts"]),
         "total": page["total"],
@@ -3284,6 +3526,9 @@ def api_space_feed():
         "filter_tag": tag,
         "search_supported": True,
     })
+    resp.headers["ETag"] = _current_chain_weak_etag()
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp, status
 
 
 @app.route("/api/v1/space/trending_tags", methods=["GET"])
@@ -4520,8 +4765,8 @@ def api_bns_lookup(query):
 @app.route("/api/v1/bns/names", methods=["GET"])
 def api_bns_list_names():
     """Returns registered .bct names with optional filter for secondary marketplace items."""
-    page = max(1, request.args.get("page", 1, type=int))
-    limit = min(100, max(1, request.args.get("limit", 50, type=int)))
+    page = safe_int(request.args.get("page", 1), default=1, min_val=1, max_val=100000)
+    limit = safe_int(request.args.get("limit", 50), default=50, min_val=1, max_val=100)
     for_sale = request.args.get("for_sale", "").lower() in ("true", "1", "yes")
     res = blockchain.get_all_bns_names(page=page, limit=limit, for_sale_only=for_sale)
     return api_response(True, data=res)
@@ -5254,20 +5499,10 @@ def _require_admin_api_key() -> bool:
 _relayer_status_cache = {"data": None, "timestamp": 0}
 _relayer_status_lock = threading.Lock()
 
-def get_relayer_public_status(force_refresh: bool = False) -> Dict[str, Any]:
+def _fetch_relayer_public_status_locked(relayer_ttl: int) -> Dict[str, Any]:
     global _relayer_status_cache
-    now = time.time()
-    if not force_refresh and _relayer_status_cache["data"] and (now - _relayer_status_cache["timestamp"] < 10):
-        return _relayer_status_cache["data"]
-
-    if not _relayer_status_lock.acquire(blocking=False):
-        if _relayer_status_cache["data"]:
-            return _relayer_status_cache["data"]
-        _relayer_status_lock.acquire()
-
     try:
         now = time.time()
-        relayer_ttl = 10 if force_refresh else 15
         if _relayer_status_cache["data"] and (now - _relayer_status_cache["timestamp"] < relayer_ttl):
             return _relayer_status_cache["data"]
 
@@ -5281,7 +5516,6 @@ def get_relayer_public_status(force_refresh: bool = False) -> Dict[str, Any]:
         quorum_required = None
         active_relayer_count = None
         try:
-            import urllib.request
             base_rpc = getattr(Config, "BASE_RPC_URL", "https://mainnet.base.org")
             wbct_addr = getattr(Config, "WBCT_CONTRACT_ADDRESS", "0xCa6152Ae0E785F90ED65cd706B386E5B83D0EB28")
             batch_payload = json.dumps([
@@ -5345,6 +5579,28 @@ def get_relayer_public_status(force_refresh: bool = False) -> Dict[str, Any]:
         _relayer_status_lock.release()
 
 
+def get_relayer_public_status(force_refresh: bool = False) -> Dict[str, Any]:
+    now = time.time()
+    cached = _relayer_status_cache["data"]
+    if not force_refresh and cached and (now - _relayer_status_cache["timestamp"] < 10):
+        return cached
+
+    if not _relayer_status_lock.acquire(blocking=False):
+        if cached:
+            return cached
+        _relayer_status_lock.acquire()
+
+    relayer_ttl = 10 if force_refresh else 15
+    if cached and not force_refresh:
+        try:
+            _TELEMETRY_EXECUTOR.submit(_fetch_relayer_public_status_locked, relayer_ttl)
+        except Exception:
+            _relayer_status_lock.release()
+        return cached
+
+    return _fetch_relayer_public_status_locked(relayer_ttl)
+
+
 @app.route("/api/v1/bridge/config", methods=["GET"])
 def api_bridge_config():
     cfg = bridge_manager.get_bridge_config()
@@ -5354,7 +5610,8 @@ def api_bridge_config():
 
 @app.route("/api/v1/bridge/relayer", methods=["GET"])
 def api_bridge_relayer():
-    force = request.args.get("refresh", "").lower() in ("1", "true")
+    wants_refresh = request.args.get("refresh", "").lower() in ("1", "true")
+    force = wants_refresh and _allow_telemetry_force_refresh(_relayer_status_cache.get("timestamp", 0.0))
     return api_response(True, data=get_relayer_public_status(force_refresh=force))
 
 
@@ -5712,7 +5969,9 @@ def api_bridge_claim_burn():
     Called after a user burns wBCT on Base Mainnet via `burnToBridge`.
     Verifies parameters and executes immediate 1:1 unlock on LockTrace Layer-1.
     """
-    if not check_rate_limit("bridge_claim_burn", limit=30, window_seconds=60):
+    claim_ip = get_client_ip()
+    claim_limit = 60 if claim_ip in ("127.0.0.1", "::1", "localhost") else 6
+    if not check_rate_limit("bridge_claim_burn", limit=claim_limit, window_seconds=60):
         return api_response(False, message="Too many unlock requests. Please wait.", status=429)
 
     payload = get_json_object()
@@ -5758,8 +6017,7 @@ def api_bridge_claim_burn():
         neg_entry = _BRIDGE_CLAIM_NEG_CACHE.get(neg_cache_key)
         if neg_entry and neg_entry[0] > now_ts:
             return api_response(False, message=neg_entry[1], status=400)
-        if len(_BRIDGE_CLAIM_NEG_CACHE) > 2000:
-            _BRIDGE_CLAIM_NEG_CACHE.clear()
+        _prune_bounded_dict(_BRIDGE_CLAIM_NEG_CACHE, 2000, lambda entry: entry[0] <= now_ts)
         in_flight_conflict = (
             claim_key in _BRIDGE_CLAIMS_IN_FLIGHT
             or flight_key in _BRIDGE_CLAIMS_IN_FLIGHT

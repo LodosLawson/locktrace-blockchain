@@ -96,9 +96,15 @@ class PhotoCheckClient:
                 raise ValueError("invalid fingerprint")
             return result
         except urllib.error.HTTPError as exc:
-            if exc.code == 422:
-                raise PhotoCheckInvalid("This file is not a supported still photo.") from exc
-            raise PhotoCheckUnavailable("error") from exc
+            try:
+                if exc.code == 422:
+                    raise PhotoCheckInvalid("This file is not a supported still photo.") from exc
+                raise PhotoCheckUnavailable("error") from exc
+            finally:
+                try:
+                    exc.close()
+                except Exception:
+                    pass
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise PhotoCheckUnavailable("error") from exc
         finally:

@@ -12,6 +12,7 @@ import re
 import sqlite3
 import threading
 import time
+import weakref
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -29,6 +30,38 @@ class _ReusableConnection(sqlite3.Connection):
 
     def force_close(self):
         super().close()
+
+    def __del__(self):
+        try:
+            super().close()
+        except Exception:
+            pass
+
+
+def _close_tracked_connections(
+    tracked: "weakref.WeakSet",
+    lock: threading.Lock,
+    rev_box: Optional[List[Optional[sqlite3.Connection]]] = None,
+    rev_lock: Optional[threading.Lock] = None,
+) -> None:
+    """Force-closes all tracked SQLite connections without retaining a strong reference to the store."""
+    with lock:
+        conns = list(tracked)
+        tracked.clear()
+    for c in conns:
+        try:
+            c.force_close()
+        except Exception:
+            pass
+    if rev_box is not None and rev_lock is not None:
+        with rev_lock:
+            rr = rev_box[0]
+            rev_box[0] = None
+            if rr is not None:
+                try:
+                    rr.close()
+                except Exception:
+                    pass
 
 
 _ACTIVITY_FIELDS = ("author", "target", "royalty_recipient", "room_creator", "room_creator_royalty_recipient", "topic_author", "topic_author_royalty_recipient")
@@ -68,18 +101,67 @@ class PendingMediaStore:
 
     def __init__(self, db_path: str):
         self.db_path = db_path
+        self._local = threading.local()
+        self._conns_lock = threading.Lock()
+        self._tracked_conns: "weakref.WeakSet[_ReusableConnection]" = weakref.WeakSet()
+        self._finalizer = weakref.finalize(
+            self, _close_tracked_connections, self._tracked_conns, self._conns_lock
+        )
         with self._open() as conn:
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS pending_media ("
                 "media_id TEXT PRIMARY KEY, bytes BLOB NOT NULL, size INTEGER NOT NULL, created_at REAL NOT NULL)"
             )
 
+    def _connect(self) -> sqlite3.Connection:
+        cur_pid = os.getpid()
+        conn = getattr(self._local, "conn", None)
+        bound_path = getattr(self._local, "db_path", None)
+        bound_pid = getattr(self._local, "pid", None)
+        if conn is not None and bound_pid != cur_pid:
+            self._local.conn = None
+            conn = None
+            with self._conns_lock:
+                self._tracked_conns.clear()
+        if conn is not None and bound_path == self.db_path:
+            try:
+                if conn.in_transaction:
+                    conn.rollback()
+                return conn
+            except Exception:
+                try:
+                    conn.force_close()
+                except Exception:
+                    pass
+                self._local.conn = None
+
+        conn = sqlite3.connect(
+            self.db_path,
+            timeout=15.0,
+            isolation_level=None,
+            factory=_ReusableConnection,
+        )
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA busy_timeout=15000;")
+        conn.execute("PRAGMA temp_store=MEMORY;")
+        conn.execute("PRAGMA cache_size=-16384;")
+        conn.execute("PRAGMA mmap_size=67108864;")
+        self._local.conn = conn
+        self._local.db_path = self.db_path
+        self._local.pid = cur_pid
+        with self._conns_lock:
+            self._tracked_conns.add(conn)
+        return conn
+
+    def close_all(self):
+        self._local.conn = None
+        _close_tracked_connections(self._tracked_conns, self._conns_lock)
+
     @contextmanager
     def _open(self):
-        conn = sqlite3.connect(self.db_path, timeout=15.0, isolation_level=None)
+        conn = self._connect()
         try:
-            conn.execute("PRAGMA journal_mode=WAL;")
-            conn.execute("PRAGMA synchronous=NORMAL;")
             yield conn
         finally:
             conn.close()
@@ -164,9 +246,19 @@ class SQLiteStorage:
     def __init__(self, db_path: str):
         self.db_path = db_path
         self._local = threading.local()
+        self._conns_lock = threading.Lock()
+        self._tracked_conns: "weakref.WeakSet[_ReusableConnection]" = weakref.WeakSet()
         self._revision_lock = threading.Lock()
-        self._revision_reader = None
+        self._rev_reader_box: List[Optional[sqlite3.Connection]] = [None]
         self._revision_pid = os.getpid()
+        self._finalizer = weakref.finalize(
+            self,
+            _close_tracked_connections,
+            self._tracked_conns,
+            self._conns_lock,
+            self._rev_reader_box,
+            self._revision_lock,
+        )
         db_dir = os.path.dirname(self.db_path)
         if db_dir:
             os.makedirs(db_dir, exist_ok=True)
@@ -181,6 +273,8 @@ class SQLiteStorage:
             # Never reuse or force-close an SQLite handle inherited across os.fork() (e.g. Gunicorn --preload)
             self._local.conn = None
             conn = None
+            with self._conns_lock:
+                self._tracked_conns.clear()
         if conn is not None and bound_path == self.db_path:
             try:
                 if conn.in_transaction:
@@ -205,9 +299,13 @@ class SQLiteStorage:
         conn.execute("PRAGMA busy_timeout=15000;")
         conn.execute("PRAGMA temp_store=MEMORY;")
         conn.execute("PRAGMA journal_size_limit=33554432;")
+        conn.execute("PRAGMA cache_size=-16384;")
+        conn.execute("PRAGMA mmap_size=67108864;")
         self._local.conn = conn
         self._local.db_path = self.db_path
         self._local.pid = cur_pid
+        with self._conns_lock:
+            self._tracked_conns.add(conn)
         return conn
 
     def close_thread_connection(self):
@@ -217,7 +315,17 @@ class SQLiteStorage:
                 conn.force_close()
             except Exception:
                 pass
+            with self._conns_lock:
+                self._tracked_conns.discard(conn)
             self._local.conn = None
+
+    def close_all(self):
+        """Force-closes all tracked SQLite connections and the read-only revision reader."""
+        self._local.conn = None
+        _close_tracked_connections(
+            self._tracked_conns, self._conns_lock,
+            self._rev_reader_box, self._revision_lock,
+        )
 
     def _init_schema(self):
         conn = self._connect()
@@ -395,11 +503,20 @@ class SQLiteStorage:
         finally:
             conn.close()
 
+    @property
+    def _revision_reader(self) -> Optional[sqlite3.Connection]:
+        return self._rev_reader_box[0]
+
+    @_revision_reader.setter
+    def _revision_reader(self, conn: Optional[sqlite3.Connection]) -> None:
+        self._rev_reader_box[0] = conn
+
     def close_revision_reader(self):
         with self._revision_lock:
-            if self._revision_reader is not None:
-                self._revision_reader.close()
-                self._revision_reader = None
+            rr = self._rev_reader_box[0]
+            self._rev_reader_box[0] = None
+            if rr is not None:
+                rr.close()
 
     def read_balance_revision(self) -> int:
         """Check committed state without creating a WAL writer for each HTTP thread."""
@@ -407,16 +524,16 @@ class SQLiteStorage:
         if pid != self._revision_pid:
             # A pre-fork server must never query the parent's SQLite handle.
             self._revision_lock = threading.Lock()
-            self._revision_reader = None
+            self._rev_reader_box = [None]
             self._revision_pid = pid
         with self._revision_lock:
             try:
-                if self._revision_reader is None:
+                if self._rev_reader_box[0] is None:
                     uri = Path(self.db_path).resolve().as_uri() + "?mode=ro"
-                    self._revision_reader = sqlite3.connect(
+                    self._rev_reader_box[0] = sqlite3.connect(
                         uri, uri=True, isolation_level=None, check_same_thread=False, timeout=1.0
                     )
-                cursor = self._revision_reader.execute(
+                cursor = self._rev_reader_box[0].execute(
                     "SELECT value FROM meta WHERE key = 'state_revision'"
                 )
                 try:
@@ -425,9 +542,10 @@ class SQLiteStorage:
                 finally:
                     cursor.close()
             except (sqlite3.Error, ValueError, OSError):
-                if self._revision_reader is not None:
-                    self._revision_reader.close()
-                    self._revision_reader = None
+                rr = self._rev_reader_box[0]
+                self._rev_reader_box[0] = None
+                if rr is not None:
+                    rr.close()
                 return 0
 
     def get_state_revision(self) -> int:
@@ -760,13 +878,16 @@ class SQLiteStorage:
                 except Exception:
                     pass
 
+            att_floor = max(0, int(since_block_index) - 10)
             att_rows = conn.execute(
                 """
                 SELECT ba.block_index, COUNT(DISTINCT ba.miner_address) AS cnt
                 FROM block_attestations ba
                 INNER JOIN blocks b ON b.block_index = ba.block_index AND LOWER(ba.block_hash) = LOWER(b.hash)
+                WHERE ba.block_index >= ?
                 GROUP BY ba.block_index;
-                """
+                """,
+                (att_floor,),
             ).fetchall()
             attestation_counts: Dict[int, int] = {int(r["block_index"]): int(r["cnt"]) for r in att_rows}
 
@@ -921,24 +1042,43 @@ class SQLiteStorage:
                     # Check the merged WAL state inside the transaction. Avoid JSON
                     # encoding and AUTOINCREMENT updates for unchanged entries.
                     existing = {r[0] for r in conn.execute("SELECT tx_hash FROM mempool")}
+                    candidates = []
+                    seen_cand = set()
                     for p_tx in pending_dicts:
                         tx_h = str(p_tx.get("tx_hash") or "")
-                        if not tx_h or tx_h in existing:
+                        if not tx_h or tx_h in existing or tx_h in seen_cand:
                             continue
-                        already_mined = conn.execute(
-                            "SELECT 1 FROM tx_lookup WHERE tx_hash = ? LIMIT 1;",
-                            (tx_h,),
-                        ).fetchone()
-                        if already_mined is None:
-                            tombstoned = conn.execute(
-                                "SELECT 1 FROM mempool_tombstones WHERE tx_hash = ? LIMIT 1;",
-                                (tx_h.lower(),),
-                            ).fetchone()
-                            if tombstoned is None:
-                                conn.execute(
-                                    "INSERT OR IGNORE INTO mempool (tx_hash, tx_json, created_at) VALUES (?, ?, ?);",
-                                    (tx_h, json.dumps(p_tx, ensure_ascii=False), float(p_tx.get("timestamp", time.time()))),
-                                )
+                        seen_cand.add(tx_h)
+                        candidates.append((tx_h, p_tx))
+                    if candidates:
+                        mined_set = set()
+                        tombstoned_set = set()
+                        chunk_size = 400
+                        for off in range(0, len(candidates), chunk_size):
+                            batch = candidates[off:off + chunk_size]
+                            placeholders = ",".join("?" for _ in batch)
+                            raw_hashes = [h for h, _ in batch]
+                            low_hashes = [h.lower() for h in raw_hashes]
+                            for row in conn.execute(
+                                f"SELECT tx_hash FROM tx_lookup WHERE tx_hash IN ({placeholders});",
+                                raw_hashes,
+                            ).fetchall():
+                                mined_set.add(row[0])
+                            for row in conn.execute(
+                                f"SELECT tx_hash FROM mempool_tombstones WHERE tx_hash IN ({placeholders});",
+                                low_hashes,
+                            ).fetchall():
+                                tombstoned_set.add(row[0])
+                        to_insert = [
+                            (tx_h, json.dumps(p_tx, ensure_ascii=False), float(p_tx.get("timestamp", time.time())))
+                            for tx_h, p_tx in candidates
+                            if tx_h not in mined_set and tx_h.lower() not in tombstoned_set
+                        ]
+                        if to_insert:
+                            conn.executemany(
+                                "INSERT OR IGNORE INTO mempool (tx_hash, tx_json, created_at) VALUES (?, ?, ?);",
+                                to_insert,
+                            )
 
             # A stale receiver placeholder must not erase a registered key or its nonce.
             wallets_to_upsert = dirty_wallets if dirty_wallets is not None else wallets
@@ -1076,6 +1216,33 @@ class SQLiteStorage:
                     ),
                 )
             conn.execute("COMMIT;")
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+            raise
+        finally:
+            conn.close()
+
+    def delete_nodes(self, node_ids: List[str]) -> int:
+        """Removes pruned stale node rows from SQLite."""
+        clean_ids = [str(nid) for nid in (node_ids or []) if nid]
+        if not clean_ids:
+            return 0
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            deleted = 0
+            chunk_size = 400
+            for off in range(0, len(clean_ids), chunk_size):
+                batch = clean_ids[off:off + chunk_size]
+                placeholders = ",".join("?" for _ in batch)
+                cur = conn.execute(
+                    f"DELETE FROM nodes WHERE node_id IN ({placeholders});",
+                    batch,
+                )
+                deleted += max(0, int(cur.rowcount or 0))
+            conn.execute("COMMIT;")
+            return deleted
         except Exception:
             if conn.in_transaction:
                 conn.execute("ROLLBACK;")

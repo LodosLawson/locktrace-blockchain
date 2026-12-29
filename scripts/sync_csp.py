@@ -3,8 +3,8 @@
 CSP Hash Synchronizer (F-07)
 ============================
 Removes `'unsafe-inline'` and CDN allow-lists from `script-src`. Inline <script> blocks of
-frontend/index.html are authorised by SHA-256 hash; inline event-handler *attributes* stay
-allowed through `script-src-attr` only (injected <script> tags are blocked).
+frontend/index.html are authorised by SHA-256 hash; inline event-handler attributes are
+blocked via `script-src-attr 'none'`.
 
 Run after ANY edit of frontend/index.html (fast_deploy.py does it automatically):
     python scripts/sync_csp.py          # rewrite CSP in nginx / netlify / server.py
@@ -60,7 +60,8 @@ class InlineScriptExtractor(HTMLParser):
 
 
 def inline_hashes(path):
-    text = open(os.path.join(ROOT, path), encoding="utf-8", newline="").read().replace("\r\n", "\n")
+    with open(os.path.join(ROOT, path), encoding="utf-8", newline="") as f:
+        text = f.read().replace("\r\n", "\n")
     parser = InlineScriptExtractor()
     parser.feed(text)
     return sorted(set(parser.hashes))
@@ -81,16 +82,19 @@ def sync_simple_mode_sri(check: bool) -> bool:
     sm_path = os.path.join(ROOT, "frontend", "simple-mode", "simple-mode.js")
     if not os.path.exists(sm_path):
         return False
-    raw_bytes = open(sm_path, "rb").read()
+    with open(sm_path, "rb") as f:
+        raw_bytes = f.read()
     lf_bytes = raw_bytes.replace(b"\r\n", b"\n")
     if not check and raw_bytes != lf_bytes:
-        open(sm_path, "wb").write(lf_bytes)
+        with open(sm_path, "wb") as f:
+            f.write(lf_bytes)
     sri_val = "sha256-" + base64.b64encode(hashlib.sha256(lf_bytes).digest()).decode("ascii")
     tag_re = re.compile(r'<script\s+src="(/simple-mode/simple-mode\.js[^"]*)"[^>]*></script>')
     stale = False
     for rel in INDEXES:
         idx_path = os.path.join(ROOT, rel)
-        raw_html = open(idx_path, encoding="utf-8", newline="").read()
+        with open(idx_path, encoding="utf-8", newline="") as f:
+            raw_html = f.read()
         new_html, n = tag_re.subn(
             lambda m: f'<script src="{m.group(1)}" integrity="{sri_val}" crossorigin="anonymous" defer></script>',
             raw_html,
@@ -100,7 +104,8 @@ def sync_simple_mode_sri(check: bool) -> bool:
         if new_html != raw_html:
             stale = True
             if not check:
-                open(idx_path, "w", encoding="utf-8", newline="").write(new_html)
+                with open(idx_path, "w", encoding="utf-8", newline="") as f:
+                    f.write(new_html)
                 print(f"[+] pinned simple-mode.js SRI ({sri_val[:20]}...) in {rel}")
             else:
                 print(f"[!] simple-mode.js SRI out of sync in {rel}")
@@ -115,16 +120,19 @@ def sync_tailwind_css_sri(check: bool) -> bool:
     tw_path = os.path.join(ROOT, "frontend", "vendor", "tailwind.min.css")
     if not os.path.exists(tw_path):
         return False
-    raw_bytes = open(tw_path, "rb").read()
+    with open(tw_path, "rb") as f:
+        raw_bytes = f.read()
     lf_bytes = raw_bytes.replace(b"\r\n", b"\n")
     if not check and raw_bytes != lf_bytes:
-        open(tw_path, "wb").write(lf_bytes)
+        with open(tw_path, "wb") as f:
+            f.write(lf_bytes)
     sri_val = "sha256-" + base64.b64encode(hashlib.sha256(lf_bytes).digest()).decode("ascii")
     tag_re = re.compile(r'<link\s+rel="stylesheet"\s+href="(/vendor/tailwind\.min\.css[^"]*)"[^>]*/?>')
     stale = False
     for rel in INDEXES:
         idx_path = os.path.join(ROOT, rel)
-        raw_html = open(idx_path, encoding="utf-8", newline="").read()
+        with open(idx_path, encoding="utf-8", newline="") as f:
+            raw_html = f.read()
         new_html, n = tag_re.subn(
             lambda m: f'<link rel="stylesheet" href="{m.group(1)}" integrity="{sri_val}" crossorigin="anonymous" />',
             raw_html,
@@ -134,7 +142,8 @@ def sync_tailwind_css_sri(check: bool) -> bool:
         if new_html != raw_html:
             stale = True
             if not check:
-                open(idx_path, "w", encoding="utf-8", newline="").write(new_html)
+                with open(idx_path, "w", encoding="utf-8", newline="") as f:
+                    f.write(new_html)
                 print(f"[+] pinned tailwind.min.css SRI ({sri_val[:20]}...) in {rel}")
             else:
                 print(f"[!] tailwind.min.css SRI out of sync in {rel}")
@@ -149,16 +158,19 @@ def sync_simple_mode_css_sri(check: bool) -> bool:
     css_path = os.path.join(ROOT, "frontend", "simple-mode", "simple-mode.css")
     if not os.path.exists(css_path):
         return False
-    raw_bytes = open(css_path, "rb").read()
+    with open(css_path, "rb") as f:
+        raw_bytes = f.read()
     lf_bytes = raw_bytes.replace(b"\r\n", b"\n")
     if not check and raw_bytes != lf_bytes:
-        open(css_path, "wb").write(lf_bytes)
+        with open(css_path, "wb") as f:
+            f.write(lf_bytes)
     sri_val = "sha256-" + base64.b64encode(hashlib.sha256(lf_bytes).digest()).decode("ascii")
     tag_re = re.compile(r'<link\s+rel="stylesheet"\s+href="(/simple-mode/simple-mode\.css[^"]*)"[^>]*/?>')
     stale = False
     for rel in INDEXES:
         idx_path = os.path.join(ROOT, rel)
-        raw_html = open(idx_path, encoding="utf-8", newline="").read()
+        with open(idx_path, encoding="utf-8", newline="") as f:
+            raw_html = f.read()
         new_html, n = tag_re.subn(
             lambda m: f'<link rel="stylesheet" href="{m.group(1)}" integrity="{sri_val}" crossorigin="anonymous" />',
             raw_html,
@@ -168,7 +180,8 @@ def sync_simple_mode_css_sri(check: bool) -> bool:
         if new_html != raw_html:
             stale = True
             if not check:
-                open(idx_path, "w", encoding="utf-8", newline="").write(new_html)
+                with open(idx_path, "w", encoding="utf-8", newline="") as f:
+                    f.write(new_html)
                 print(f"[+] pinned simple-mode.css SRI ({sri_val[:20]}...) in {rel}")
             else:
                 print(f"[!] simple-mode.css SRI out of sync in {rel}")
@@ -181,10 +194,12 @@ def sync_release_notes_sri(check: bool) -> bool:
     for ext in ("js", "css"):
         name = f"vendor/locktrace-notes.{ext}"
         asset_path = os.path.join(ROOT, "frontend", name)
-        raw_bytes = open(asset_path, "rb").read()
+        with open(asset_path, "rb") as f:
+            raw_bytes = f.read()
         lf_bytes = raw_bytes.replace(b"\r\n", b"\n")
         if not check and raw_bytes != lf_bytes:
-            open(asset_path, "wb").write(lf_bytes)
+            with open(asset_path, "wb") as f:
+                f.write(lf_bytes)
         digest = base64.b64encode(hashlib.sha256(lf_bytes).digest()).decode("ascii")
         pattern = re.compile(r'((?:src|href)="/' + re.escape(name) + r'\?v=\d+" integrity="sha256-)[^"]+')
         for rel in [*INDEXES, "uiv2/index.html"]:
@@ -219,7 +234,8 @@ def main():
     stale = sri_stale
     for rel in TARGETS:
         path = os.path.join(ROOT, rel)
-        raw = open(path, encoding="utf-8", newline="").read()
+        with open(path, encoding="utf-8", newline="") as f:
+            raw = f.read()
         s = raw.replace(" script-src-attr 'unsafe-inline';", "").replace(" script-src-attr 'none';", "")
         new, n = re.subn(r"script-src\s[^;\"]*;", lambda _m: directive, s)
         if n == 0:
@@ -228,7 +244,8 @@ def main():
         if new != raw:
             stale = True
             if not check:
-                open(path, "w", encoding="utf-8", newline="").write(new)
+                with open(path, "w", encoding="utf-8", newline="") as f:
+                    f.write(new)
                 print(f"[+] updated {rel} ({n} policy block(s))")
             else:
                 print(f"[!] out of sync: {rel}")

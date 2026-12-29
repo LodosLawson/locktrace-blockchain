@@ -127,7 +127,10 @@ class TestNodePhotos(unittest.TestCase):
                 with opener.open(base + path, timeout=5) as r:
                     return r.status, r.read(), r.headers.get("Cache-Control", "")
             except urllib.error.HTTPError as he:
-                return he.code, he.read(), ""
+                try:
+                    return he.code, he.read(), ""
+                finally:
+                    he.close()
 
         # 1. Peer ?local=1 request for unstored photo returns 404 without calling fetch_photo
         code, _, _ = get_status(f"/api/v1/photos/{pid(PHOTO)}?local=1")
@@ -198,7 +201,10 @@ class TestNodePhotos(unittest.TestCase):
                 with opener.open(req, timeout=5) as r:
                     return r.status, json.loads(r.read().decode("utf-8"))
             except urllib.error.HTTPError as he:
-                return he.code, json.loads(he.read().decode("utf-8"))
+                try:
+                    return he.code, json.loads(he.read().decode("utf-8"))
+                finally:
+                    he.close()
 
         for expected_code in (422, 423, 429, 503):
             next_reply[:] = [expected_code, json.dumps({"success": False, "message": f"err-{expected_code}"}).encode()]
