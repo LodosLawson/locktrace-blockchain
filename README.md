@@ -260,7 +260,7 @@ curl -s "https://locktrace.space/api/v1/health"
   "data": {
     "status": "healthy",
     "network": "mainnet",
-    "version": "2.39.3",
+    "version": "2.39.4",
     "chain_valid": true,
     "consensus": "pow-v2-merkle-quorum",
     "storage_engine": "sqlite-wal",
@@ -333,7 +333,7 @@ curl -s "https://locktrace.space/api/v1/validator/telemetry/BCT3fec00e39c728050c
       "last_seen_seconds_ago": 0,
       "is_online": true,
       "hashrate_hs": 59369.73,
-      "version": "2.39.3"
+      "version": "2.39.4"
     },
     "blocks_produced": 139,
     "rewards_earned": 157.6394503
@@ -688,6 +688,11 @@ MIT License. Built for decentralization, transparency, and sovereign peer-to-pee
 - **Frontend XSS Defense, Nginx & Stitch Day/Night Theme Suite (`frontend/`, `templates/`, `deploy/nginx_ssl.conf`):**
   - **Stitch Night/Day Theme across Web, Pro Mobile & Simple Mode:** Full Day/Light & Night/Dark Stitch theme engine with desktop top-bar toggle, Pro Mode Preferences & PWA settings toggle, Simple Mode frame/header/glass-solid bottom nav contrast overrides, and Day/Night adaptation for toast popups, notification drawer, and modals.
   - Replaced inline `onclick` `esc()`/`escapeHtml()` sinks with `sanitizeJsAttr()`, validated `basescan_tx_url` (`https://basescan.org/tx/0x...`), `/avatars/` image paths, and `#RRGGBB` hex colors, added `server_tokens off` + HSTS `preload` in `nginx_ssl.conf`, synced pinned CSP/SRI hashes, and verified **58/58 automated local security & consensus tests passing**.
+
+### v2.39.4 Release: Full-Stack Performance, Bridge, UI v2 PWA & Reliability Optimization (uiv2 v82, Classic v154)
+- **Core, Consensus & Storage (`core/blockchain.py`, `core/storage.py`, `node_runner.py`):** fixed `validator_slash` `tx_amt_u` `NameError` parity in `_apply_block_to_v3_validation_state()`; eliminated O(N²) chain slicing in `is_chain_valid()` and V4 helpers; switched BNS/Space/Rooms/Avatar mempool overlays to Copy-on-Write (CoW); wired `locktrace_rs` native bridge into `compute_merkle_root()` and `Block.mine_block()`; added SQLite WAL/cache/mmap PRAGMAs, `PendingMediaStore` pooling, batched mempool persistence, `delete_nodes()`, and `weakref.finalize` cleanup (0 SQLite `ResourceWarning`s); added incremental ledger cache in `node_runner.py` and bounded `ThreadPoolExecutor(max_workers=8)` P2P gossip fan-out.
+- **API, Security & Bridge (`server.py`, `core/bridge.py`, `core/bridge_relayer.py`, `deploy/nginx_ssl.conf`):** cached `is_chain_valid()` on `/api/v1/health` (8s TTL) + external probe rate limiting; parallelized Base RPC quorum calls with 5s head cache and 15s deadline; standardized `BridgeRelayer` SQLite connections with `WAL`/`BEGIN IMMEDIATE`, graceful `TimeExhausted` (`KEEP_MINTING`), `MAX_BASE_FEE_GWEI` gas ceiling, `SIGTERM` shutdown, and O(N) RPC failover; optimized Explorer search via SQLite indexes, added weak `ETag`/`304`, stale-while-revalidate telemetry, `RotatingFileHandler`, `request_id` log correlation, and aligned Nginx `client_max_body_size 1m`.
+- **UI v2 (`v82`) & DevOps (`uiv2/`, `scripts/`, `tests/`):** switched `uiv2/sw.js` to cache-first for versioned `?v=82` assets/vendors/avatars/icons while keeping HTML/manifest network-first for the HTTP 403 tamper lock; lazy-loaded `ethers.umd.min.js` (505 KB) with SHA-384 SRI pinning and WebCrypto SHA-256; added 100% offline client-side QR SVG generator (`uiv2/js/qr.js`) removing `api.qrserver.com`; improved WCAG AA light-theme contrast, `:focus-visible`, ARIA tablists/icons, `prefers-reduced-motion`, and PWA manifest shortcuts; upgraded `fast_deploy.py` to fail-closed `/api/v1/health` verification (`346/346` Python + `47/47` Node.js tests passing).
 
 ### v2.39.3 Release: Deep Security Audit Remediation & Narrative/Doc Parity (uiv2 v81, Classic v154)
 - **Consensus & Bridge Security (`core/blockchain.py`, `node_runner.py`, `core/bridge_relayer.py`):** enforced `validator_slash` stake-cap (`<= staked`), double-slash rejection, and `VALIDATOR_STAKE_VAULT_ADDRESS` balance guards in both `is_chain_valid()` and `node_runner.py`; enforced fail-closed V3+ (`block_index >= 1500`) on-chain `evm_address` verification in `core/bridge_relayer.py`.

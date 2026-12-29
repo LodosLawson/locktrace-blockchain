@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.39.3)
+LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.39.4)
 ============================================================================================
 Run your own independent archival validator, Proof-of-Work miner (Rust Rayon / Multi-Worker CPU),
 and cryptographically verified decentralized Web Wallet on Linux, macOS, or Windows with
@@ -56,7 +56,7 @@ logger = logging.getLogger("LockTraceNode")
 DEFAULT_SEED = "https://www.locktrace.space"
 FALLBACK_SEED = "https://locktrace.space"
 MAINNET_GENESIS_HASH = "000f37c14b84937c84c1787755dae58a6db697aedc8636379595b55330743dd4"
-VERSION = "2.39.3"
+VERSION = "2.39.4"
 
 # ═════════════════════════════════════════════════════════════════════
 # HIGH-PERFORMANCE MINING ENGINE (OPENCL GPU & MULTI-WORKER CPU)
@@ -3562,7 +3562,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self'; script-src 'self' 'sha256-I7zjeCcUc1iTCL8ukxNaTdiuhSXqKxLNntrYbsweb88=' 'sha256-IOZmA0qB5niB6EmEQW2tp8fWMeqBbArIVaSHnlXgleI='; script-src-attr 'none'; connect-src 'self' https://bloctag.space https://www.bloctag.space https://locktrace.space https://www.locktrace.space https://mainnet.base.org https://base-rpc.publicnode.com https://basescan.org https://*.api.cx.metamask.io wss://*.api.cx.metamask.io https://api.coinbase.com https://api.geckoterminal.com https://api.dexscreener.com http://127.0.0.1:* http://localhost:*; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; frame-src 'self' https://dexscreener.com https://*.dexscreener.com https://www.geckoterminal.com https://geckoterminal.com; object-src 'none'; frame-ancestors 'self'; form-action 'self'; base-uri 'self';"
+                node_csp = "default-src 'self'; script-src 'self' 'sha256-I7zjeCcUc1iTCL8ukxNaTdiuhSXqKxLNntrYbsweb88=' 'sha256-rPuOziX0KBIT4Ud3h1B6UA6Wf3bDkomNmcbVU6IZw90='; script-src-attr 'none'; connect-src 'self' https://bloctag.space https://www.bloctag.space https://locktrace.space https://www.locktrace.space https://mainnet.base.org https://base-rpc.publicnode.com https://basescan.org https://*.api.cx.metamask.io wss://*.api.cx.metamask.io https://api.coinbase.com https://api.geckoterminal.com https://api.dexscreener.com http://127.0.0.1:* http://localhost:*; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; frame-src 'self' https://dexscreener.com https://*.dexscreener.com https://www.geckoterminal.com https://geckoterminal.com; object-src 'none'; frame-ancestors 'self'; form-action 'self'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],

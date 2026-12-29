@@ -6,7 +6,7 @@ The following versions of LockTrace are actively supported with security patches
 
 | Version | Supported          | Status |
 | ------- | ------------------ | ------ |
-| 2.39.x | :white_check_mark: | **Current Release (`2.39.3`)** (on-chain photos with a local AI check, 80% creator royalties, `/uiv2/` tamper lock, `validator_slash` parity) |
+| 2.39.x | :white_check_mark: | **Current Release (`2.39.4`)** (on-chain photos with a local AI check, 80% creator royalties, `/uiv2/` tamper lock, `validator_slash` parity, parallel Base RPC quorum, offline QR & lazy SRI `ethers`) |
 | < 2.39.0 | :x: | Upgrade required: older nodes reject blocks that follow the new fee and photo rules |
 
 ## Security Architecture & Core Guarantees

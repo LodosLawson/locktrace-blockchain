@@ -5,7 +5,7 @@ const PRECACHE_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/vendor/tailwind.min.css?v=2.39.3',
+  '/vendor/tailwind.min.css?v=2.39.4',
   '/simple-mode/simple-mode.css?v=153',
   '/simple-mode/simple-mode.js?v=154',
   '/icons/icon-192.png',

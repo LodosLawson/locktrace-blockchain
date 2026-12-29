@@ -34,6 +34,9 @@
 - **Strict CSP:** Zero inline scripts and zero inline `on*` event attributes (`script-src 'self'; script-src-attr 'none'`).
 - **Server-Side Tamper Lock (`v2.39.3` / `v81`):** Live `/uiv2/` routes enforce a fail-closed HTTP 403 guard against `uiv2/integrity.json` (`Cache-Control: no-store`).
 
+## v82 (2026-12-29 — Protocol v2.39.4)
+- Cache-first Service Worker for versioned assets/vendors/avatars/icons (keeping HTML & manifest network-first for HTTP 403 tamper lock), lazy SRI-pinned `ethers.umd.min.js` (505 KB), offline client-side Receive QR SVG generator (`uiv2/js/qr.js`), WCAG AA light-theme contrast, `:focus-visible`, ARIA tablists/icons, global `prefers-reduced-motion`, and PWA manifest shortcuts.
+
 ## v81 (2026-12-27 — Protocol v2.39.3)
 - Server-side `/uiv2/` 403 tamper lock, `no-store` on `/uiv2/integrity.json`, updated 80% creator royalty & `/api/v1/peers` API Docs, 24h validator unbonding & V4 split details, and fixed 40-zero Treasury fallback address.
 
