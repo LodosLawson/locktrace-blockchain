@@ -1,8 +1,8 @@
 /* LockTrace UI v2 — PWA Service Worker (Network-first HTML/manifest, cache-first versioned/vendor/images, network-only API) */
-const CACHE_NAME = 'locktrace-uiv2-shell-v82';
+const CACHE_NAME = 'locktrace-uiv2-shell-v83';
 const SHELL_ASSETS = [
-  '/vendor/locktrace-notes.css?v=82',
-  '/vendor/locktrace-notes.js?v=82',
+  '/vendor/locktrace-notes.css?v=83',
+  '/vendor/locktrace-notes.js?v=83',
   '/uiv2/',
   '/uiv2/index.html',
   '/uiv2/manifest.json',
@@ -17,7 +17,7 @@ const SHELL_ASSETS = [
   '/uiv2/js/pages-pro.js',
   '/uiv2/js/photos.js',
   '/uiv2/js/app.js'
-].map(path => /^\/uiv2\/(css|js)\//.test(path) ? path + '?v=82' : path);
+].map(path => /^\/uiv2\/(css|js)\//.test(path) ? path + '?v=83' : path);
 
 self.addEventListener('push', event => {
   let data;

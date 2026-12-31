@@ -438,6 +438,7 @@
       }
     };
     let view = 'activity';
+    let autoOpenedArchive = false;
     const toggle = container.querySelector('#activity-toggle');
     const filters = container.querySelector('#activity-filters');
     toggle.addEventListener('click', () => {
@@ -449,10 +450,18 @@
       view = btn.dataset.ledger;
       container.querySelectorAll('[data-ledger]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
       container.querySelector('#activity-tools').hidden = view === 'balances';
+      container.querySelector('#v2-history-status').hidden = view !== 'activity';
       container.querySelector('#v2-w-txs').hidden = view !== 'activity';
       container.querySelector('#activity-summary').hidden = view !== 'analytics';
       container.querySelector('#wallet-balances').hidden = view !== 'balances';
       container.querySelector('#wallet-market').hidden = view !== 'analytics';
+      if (view === 'balances' && !autoOpenedArchive && !V2.state.hideBalance) {
+        const archive = container.querySelector('#wallet-archive');
+        if (archive && !archive.hidden && !archive.open) {
+          autoOpenedArchive = true;
+          archive.open = true;
+        }
+      }
       paintTxs();
     }));
     const filterChanged = () => {
