@@ -1,6 +1,6 @@
 {
   "name": "blockchaint",
-  "version": "2.39.4",
+  "version": "2.40.0",
   "private": true,
   "description": "LockTrace Blockchain — PoW/PoS Layer-1 blockchain, BNS, Space social protocol, Base wBCT bridge, and PWA web wallet.",
   "scripts": {

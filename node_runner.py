@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.39.4)
+LockTrace Blockchain - Decentralized P2P Validator, PoW Miner & Verified Web Server (v2.40.0)
 ============================================================================================
 Run your own independent archival validator, Proof-of-Work miner (Rust Rayon / Multi-Worker CPU),
 and cryptographically verified decentralized Web Wallet on Linux, macOS, or Windows with
@@ -56,7 +56,7 @@ logger = logging.getLogger("LockTraceNode")
 DEFAULT_SEED = "https://www.locktrace.space"
 FALLBACK_SEED = "https://locktrace.space"
 MAINNET_GENESIS_HASH = "000f37c14b84937c84c1787755dae58a6db697aedc8636379595b55330743dd4"
-VERSION = "2.39.4"
+VERSION = "2.40.0"
 
 # ═════════════════════════════════════════════════════════════════════
 # HIGH-PERFORMANCE MINING ENGINE (OPENCL GPU & MULTI-WORKER CPU)
@@ -1533,6 +1533,7 @@ class LockTraceNode:
         self.seed_url = seed_url.rstrip("/")
         self.location = location or "Decentralized"
         self.role = role or "Community Validator Peer"
+        self.is_observer_only = str(self.role or "").strip().lower() == "observer"
         self.host = host
         self.server_mode = str(host or "").strip() not in ("127.0.0.1", "localhost", "::1")
         self._persist_lock = threading.Lock()
@@ -1552,6 +1553,8 @@ class LockTraceNode:
         self.synced = False
         self.integrity_ok = True
         self.last_attested_index = -1
+        self._attest_backoff_tip = -1
+        self._attest_status_note = ""
         self._ledger_units: dict = {}
         self._ledger_nonces: dict = {}
         self._ledger_exists: set = set()
@@ -3562,7 +3565,7 @@ class LockTraceNode:
                     return
 
                 manifest = check["manifest"]
-                node_csp = "default-src 'self'; script-src 'self' 'sha256-I7zjeCcUc1iTCL8ukxNaTdiuhSXqKxLNntrYbsweb88=' 'sha256-rPuOziX0KBIT4Ud3h1B6UA6Wf3bDkomNmcbVU6IZw90='; script-src-attr 'none'; connect-src 'self' https://bloctag.space https://www.bloctag.space https://locktrace.space https://www.locktrace.space https://mainnet.base.org https://base-rpc.publicnode.com https://basescan.org https://*.api.cx.metamask.io wss://*.api.cx.metamask.io https://api.coinbase.com https://api.geckoterminal.com https://api.dexscreener.com http://127.0.0.1:* http://localhost:*; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; frame-src 'self' https://dexscreener.com https://*.dexscreener.com https://www.geckoterminal.com https://geckoterminal.com; object-src 'none'; frame-ancestors 'self'; form-action 'self'; base-uri 'self';"
+                node_csp = "default-src 'self'; script-src 'self' 'sha256-7Y0FXjBlQBnY5pgr4BhC85NvMGF0mfQpxm64kJoPJ7I=' 'sha256-I7zjeCcUc1iTCL8ukxNaTdiuhSXqKxLNntrYbsweb88='; script-src-attr 'none'; connect-src 'self' https://bloctag.space https://www.bloctag.space https://locktrace.space https://www.locktrace.space https://mainnet.base.org https://base-rpc.publicnode.com https://basescan.org https://*.api.cx.metamask.io wss://*.api.cx.metamask.io https://api.coinbase.com https://api.geckoterminal.com https://api.dexscreener.com http://127.0.0.1:* http://localhost:*; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https: blob:; font-src 'self' https: data:; frame-src 'self' https://dexscreener.com https://*.dexscreener.com https://www.geckoterminal.com https://geckoterminal.com; object-src 'none'; frame-ancestors 'self'; form-action 'self'; base-uri 'self';"
                 self._send_bytes(
                     200,
                     check["index_bytes"],
@@ -5780,7 +5783,7 @@ class LockTraceNode:
             if not self.chain_by_index:
                 return
             tip_idx = max(self.chain_by_index.keys())
-            if tip_idx <= self.last_attested_index:
+            if tip_idx <= self.last_attested_index or tip_idx <= int(getattr(self, "_attest_backoff_tip", -1)):
                 return
             tip_photos = self._photo_refs(self.chain_by_index[tip_idx])
             tip_hash = str(self.chain_by_index[tip_idx]["hash"]).lower()
@@ -5837,7 +5840,15 @@ class LockTraceNode:
         )
         if res.get("success"):
             self.last_attested_index = tip_idx
+            self._attest_backoff_tip = -1
+            self._attest_status_note = "Active Validator Quorum (40%)"
             self.blocks_attested = int(res.get("data", {}).get("blocks_attested", self.blocks_attested + 1))
+        else:
+            err_msg = str(res.get("message", "") or "")
+            low_msg = err_msg.lower()
+            if any(k in low_msg for k in ("stake", "collateral", "slashed", "burned")):
+                self._attest_backoff_tip = tip_idx
+                self._attest_status_note = "Observer (Stake < 1,000 BCT for 40% Quorum)" if ("stake" in low_msg or "collateral" in low_msg) else err_msg[:64]
 
     # ── Real Local CPU Proof-of-Work Miner ───────────────────────
     def mine_template_locally(self) -> bool:
@@ -6068,9 +6079,10 @@ class LockTraceNode:
         print(f" Wallet Vault     : {os.path.join(self.home_dir, 'miner_wallet.json')}")
         print(f" Wallet Balance   : {self.wallet_balance:.8f} BCT")
         print(f" PoW Blocks Mined : {self.blocks_mined} (50% Proposer Share: +{self.proposer_rewards:.6f} BCT)")
-        print(f" Blocks Attested  : {self.blocks_attested} (Eligible for 40% Active Validator Quorum Pool)")
+        att_lbl = self._attest_status_note or "Eligible for 40% Active Validator Quorum Pool"
+        print(f" Blocks Attested  : {self.blocks_attested} ({att_lbl})")
         print(f" Local Hashrate   : {self.last_hashrate_hs:,.0f} H/s (SHA-256 v2 Merkle)")
-        print(f" Mining Engine    : {self.miner_engine_info.get('active_engine')}")
+        print(f" Mining Engine    : {'Disabled (Observer Role)' if self.is_observer_only else self.miner_engine_info.get('active_engine')}")
         if self.miner_engine_info.get("gpu_available"):
             print(f" GPU Model        : {self.miner_engine_info.get('device_name')}")
         try:
@@ -6094,6 +6106,10 @@ class LockTraceNode:
     def run(self):
         print(f"[INIT] Syncing archival chain & peers from {self.seed_url}...")
         self.discover_peers()
+        if self.register():
+            print("[OK] Authenticated ECDSA Validator Node registered on LockTrace Mainnet!")
+        else:
+            print("[WARN] Running in Autonomous Decentralized P2P Mode.")
         self.sync_chain()
 
         if self.enable_web:
@@ -6121,11 +6137,6 @@ class LockTraceNode:
             else:
                 print(f"[BLOCKED] Browser launch aborted -> {TAMPER_WARNING_TEXT}")
 
-        if self.register():
-            print("[OK] Authenticated ECDSA Validator Node registered on LockTrace Mainnet!")
-        else:
-            print("[WARN] Running in Autonomous Decentralized P2P Mode.")
-
         tick = 0
         try:
             while self._running:
@@ -6133,7 +6144,8 @@ class LockTraceNode:
                     self.sync_chain()
                     if self.enable_web:
                         self.verify_frontend_integrity(allow_bootstrap=False)
-                    self.mine_template_locally()
+                    if not self.is_observer_only:
+                        self.mine_template_locally()
                     if tick % 2 == 0:
                         self.heartbeat()
                     if tick % 5 == 0:

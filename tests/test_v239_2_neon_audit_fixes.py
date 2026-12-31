@@ -150,9 +150,9 @@ class TestV239_2NeonAuditFixes(unittest.TestCase):
         self.assertIn("if (activeRelayerCount >= 2 && requiredApprovals < 2)", v2)
 
     def test_version_239_2_and_uiv2_limits_aligned(self):
-        self.assertEqual(Config.PROTOCOL_VERSION, "2.39.4")
+        self.assertEqual(Config.PROTOCOL_VERSION, "2.40.0")
         pyproject = (ROOT / "crates" / "locktrace_core" / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "2.39.4"', pyproject)
+        self.assertIn('version = "2.40.0"', pyproject)
         pages_core = (ROOT / "uiv2" / "js" / "pages-core.js").read_text(encoding="utf-8")
         self.assertIn('id="v2-pd-comment-input" maxlength="140"', pages_core)
         self.assertIn('id="v2-tp-title" type="text" maxlength="120"', pages_core)

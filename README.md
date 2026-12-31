@@ -260,7 +260,7 @@ curl -s "https://locktrace.space/api/v1/health"
   "data": {
     "status": "healthy",
     "network": "mainnet",
-    "version": "2.39.4",
+    "version": "2.40.0",
     "chain_valid": true,
     "consensus": "pow-v2-merkle-quorum",
     "storage_engine": "sqlite-wal",
@@ -333,7 +333,7 @@ curl -s "https://locktrace.space/api/v1/validator/telemetry/BCT3fec00e39c728050c
       "last_seen_seconds_ago": 0,
       "is_online": true,
       "hashrate_hs": 59369.73,
-      "version": "2.39.4"
+      "version": "2.40.0"
     },
     "blocks_produced": 139,
     "rewards_earned": 157.6394503
@@ -688,6 +688,11 @@ MIT License. Built for decentralization, transparency, and sovereign peer-to-pee
 - **Frontend XSS Defense, Nginx & Stitch Day/Night Theme Suite (`frontend/`, `templates/`, `deploy/nginx_ssl.conf`):**
   - **Stitch Night/Day Theme across Web, Pro Mobile & Simple Mode:** Full Day/Light & Night/Dark Stitch theme engine with desktop top-bar toggle, Pro Mode Preferences & PWA settings toggle, Simple Mode frame/header/glass-solid bottom nav contrast overrides, and Day/Night adaptation for toast popups, notification drawer, and modals.
   - Replaced inline `onclick` `esc()`/`escapeHtml()` sinks with `sanitizeJsAttr()`, validated `basescan_tx_url` (`https://basescan.org/tx/0x...`), `/avatars/` image paths, and `#RRGGBB` hex colors, added `server_tokens off` + HSTS `preload` in `nginx_ssl.conf`, synced pinned CSP/SRI hashes, and verified **58/58 automated local security & consensus tests passing**.
+
+### v2.40.0 Release: Standalone Node Hardening, UI v2 Desktop Fullscreen Wallet & Milestone Release (uiv2 v84, Classic v155)
+- **Standalone Node (`node_runner.py`):** registered ECDSA validator identity before initial sync attestation; added per-height attestation backoff and clear status reporting for unstaked observer nodes (`Stake < 1,000 BCT`) to eliminate redundant 5-second attestation retries; respected `--role observer` by disabling local PoW mining while keeping full archival verification and P2P gossip active.
+- **UI v2 (`v84`) Desktop Fullscreen Wallet Optimization (`uiv2/css/v2-app.css`, `uiv2/js/pages-core.js`):** widened desktop 2-column wallet canvas (`1200px` max-width, balanced side/activity tracks), added fluid balance typography (`clamp`) with automatic 8-decimal precision scaling, eliminated quick-action and address-chip clipping, disabled sticky side overflow on short screens (`<= 760px`), and auto-expanded confirmed block balances when opening the `Balances` tab.
+- **Milestone Release & Parity:** synchronized protocol version `2.40.0` across core, Rust crate, Whitepaper (Markdown + PDF), README, Security policy, Classic (`v155`), and UI v2 (`v84`).
 
 ### v2.39.4 Release: Full-Stack Performance, Bridge, UI v2 PWA & Reliability Optimization (uiv2 v82, Classic v154)
 - **Core, Consensus & Storage (`core/blockchain.py`, `core/storage.py`, `node_runner.py`):** fixed `validator_slash` `tx_amt_u` `NameError` parity in `_apply_block_to_v3_validation_state()`; eliminated O(N²) chain slicing in `is_chain_valid()` and V4 helpers; switched BNS/Space/Rooms/Avatar mempool overlays to Copy-on-Write (CoW); wired `locktrace_rs` native bridge into `compute_merkle_root()` and `Block.mine_block()`; added SQLite WAL/cache/mmap PRAGMAs, `PendingMediaStore` pooling, batched mempool persistence, `delete_nodes()`, and `weakref.finalize` cleanup (0 SQLite `ResourceWarning`s); added incremental ledger cache in `node_runner.py` and bounded `ThreadPoolExecutor(max_workers=8)` P2P gossip fan-out.

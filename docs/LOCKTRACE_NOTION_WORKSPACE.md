@@ -218,7 +218,7 @@ Reklam çalışmalarında, sosyal medya gönderilerinde, influencer işbirlikler
 
 | Parametre | Değer | Açıklama |
 | :--- | :--- | :--- |
-| **Network version** | `v2.39.4` | On-chain photos, 80% creator royalties, V4 attestation rewards (#2000), `/uiv2/` tamper lock, O(N) core/bridge optimization & offline QR/lazy-ethers UI v2 (`v82`, Classic `v154`) |
+| **Network version** | `v2.40.0` | Standalone node observer/attestation hardening, on-chain photos, 80% creator royalties, V4 attestation rewards (#2000), `/uiv2/` tamper lock, O(N) core/bridge optimization & UI v2 desktop wallet (`v84`, Classic `v155`) |
 | **Konsensüs** | `pow-v2-merkle-quorum` | %50 SHA-256 PoW + %40 ECDSA Validator Quorum + %10 Gözlemci (Observer) Staking |
 | **Validator Teminatı** | `1.000,0 BCT` (Min 100 BCT Gözlemci) | %40 Quorum (1.000+ BCT + Düğüm) ve %10 Gözlemci Staking Havuzu (24 saat unbonding) |
 | **Transfer Ücreti** | `%1.0` | %50 Hazine Havuzu Kilidi, %25 Madenci, %20 Aktif Doğrulayıcılar, %5 Gözlemciler |

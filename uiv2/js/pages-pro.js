@@ -2928,7 +2928,7 @@
         scoreChip.textContent = `${passed} / ${total} Passed`;
       }
       if (metaEl) {
-        const ver = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.39.4';
+        const ver = h.version ? ('v' + String(h.version).replace(/^v/i, '')) : 'v2.40.0';
         metaEl.innerHTML = `
           <span class="v2-chip ok">${V2.esc(host || 'locktrace.space')}</span>
           <span class="v2-chip">${isPwa ? 'PWA Standalone' : 'Web App'}</span>

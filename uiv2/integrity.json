@@ -1,25 +1,25 @@
 {
-  "version": "2.39.4",
+  "version": "2.40.0",
   "files": {
-    "uiv2/index.html": "daefbe8e47dc80675f222a8450b25fffb9d2d352cede9c23fa1cc0fa441cf7cc",
-    "uiv2/sw.js": "eee30adc75ae323d42fa765aa48889a37599a7095af24cc94b6651b2b5812bac",
+    "uiv2/index.html": "d218bee536242e60b27f133e7faab82bf38b7f3f7ae11ddd8a55c8c9b817a9ce",
+    "uiv2/sw.js": "3d5e9cd8d46b8be03742e3b004498fd821d15f4b5b4daece25e3e83eac2bf169",
     "uiv2/manifest.json": "32b1ca356326058ed3cbf68763b5d70127173b9387c371d01892141a3ef9be32",
     "uiv2/css/v2-app.css": "04732cc63608d3755602ed6b2f47babcab48c0dacc43013ca795c14103795a66",
     "uiv2/css/v2-tokens.css": "a7661838521d9b84089301402aa606ef24243536b7e813c0327850c31e3da273",
     "uiv2/js/intro.js": "a778f7d45ff59277196fd8f95dcb4f432918a90d0a4e0a173b2fa489a4c8127f",
     "uiv2/js/qr.js": "0caee714abfb95477cc064f8b00a13511d7d197cb1d57c97fd947dd837946726",
-    "uiv2/js/api.js": "2859b5401cfd88c44ddec544950c0e31451648f61771039de639b31343525bb4",
-    "uiv2/js/app.js": "98fee98981423cf7ea65eb19486f91945e2676fbc9c1aa2331c948b3c395b831",
+    "uiv2/js/api.js": "1327cba91e6c81f80564b5e4497988445b606d3155496a74359f31ca532fefb3",
+    "uiv2/js/app.js": "65de4095b088d85680bff48c270ea320704ab24d43801d87e8ddb5febdda95f3",
     "uiv2/js/pages-core.js": "4d172881486e1ed6d3d18eb9fe19407d79f31f98a72927856c567929572bbcfe",
     "uiv2/js/pages-profile.js": "753e39152435a415acd975babfd5e51b00a98a05373fa38368d8c57f8267bd59",
-    "uiv2/js/pages-pro.js": "0f89c1f00cd31027b125cedf11a7fd39ba199421c7345daaa6d6d7feb93400a5",
+    "uiv2/js/pages-pro.js": "6f2d3b69d896560d3efab94a23dd8ab27dbf9413ee3c791a7e7d5a6f749982f9",
     "uiv2/js/photos.js": "eafbdac859f3d14bdf91767648593a1d8cb740173875f7572d9a094e67c01f78",
     "uiv2/js/pages-home.js": "9ec733a532a9adb641bb9e1fc8501528924e3042215c5e4f297ddf6449cf9fde",
-    "frontend/vendor/locktrace-notes.js": "413269111e77284933e92f040544f6a3d36a3f412cf96bd295dbf49e1d127b5c",
+    "frontend/vendor/locktrace-notes.js": "af9b578b9438c3591e50be1850238e1275ce6c8bbc72c62d5cf315429a7b712f",
     "frontend/vendor/locktrace-notes.css": "4a219e7a4f811f7ebd0c95ed386ec98df39af12a7d6a793743abc944655bf832",
     "frontend/vendor/ethers.umd.min.js": "c8550f9644492f2d1278467b301c615c768a0d61d5c22d5bcd107ec7c9cbd329",
     "frontend/vendor/html5-qrcode.min.js": "660b12437b1d747e3e68b8be0685c08cb728140110ad213f167b14b66f8b1d8e",
     "frontend/vendor/metamask-sdk.js": "59c6a42dab12589c8fd806962577fe404ae0d3dbaa64327ac8faec74eacd32aa"
   },
-  "signature": "88aaca315cd29c770a66a70f5d204084140d3b14e23b3100281c9c3c1e11e98f3297f1aa583e31678c441996e56dde0c51104766dea4d9def71ecd47fbde6999"
+  "signature": "b5d4cdc8d9a0fbf51254f791390e7b11331ee71e81d38cdc60052b8c8e7f2c922b64a5b94463db33d97f52d2da91f208434dcea1a026869e48290e857ddca8c2"
 }

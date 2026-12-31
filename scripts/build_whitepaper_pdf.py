@@ -22,9 +22,9 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT_DIR)
 try:
     from config import Config
-    PROTOCOL_VERSION = getattr(Config, "PROTOCOL_VERSION", "2.39.4")
+    PROTOCOL_VERSION = getattr(Config, "PROTOCOL_VERSION", "2.40.0")
 except Exception:
-    PROTOCOL_VERSION = "2.39.4"
+    PROTOCOL_VERSION = "2.40.0"
 WP_MD_PATH = os.path.join(ROOT_DIR, "docs", "WHITEPAPER.md")
 PDF_OUTPUT_PATH = os.path.join(ROOT_DIR, "docs", "LockTrace_Whitepaper.pdf")
 
