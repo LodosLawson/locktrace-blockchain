@@ -3,7 +3,7 @@ cryptography==47.0.0
 flask-cors==5.0.0
 flask-limiter==3.8.0
 gunicorn==23.0.0
-requests==2.32.4
+requests==2.33.0
 web3==7.16.0
 eth-account==0.13.7
 pywebpush==2.1.2
